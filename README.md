@@ -14,6 +14,28 @@ packages have different app data/UIDs; installing the main package is not an
 in-place update of a test package. Never uninstall, clear data or reset settings
 as a migration shortcut.
 
+## Deployment status: canonical debug 27214
+
+The canonical debug build 27214 is installed; its installed APK was read back
+and verified byte-for-byte against the accepted candidate. Permission-blocked
+initialization retained all 105 original typed migrated settings and the separate
+string version value `"4"`. This verifies deployment and settings retention,
+not successful camera startup or capture qualification.
+
+Canonical runtime permissions and its own Storage Access Framework (SAF) grant
+remain incomplete. Normal debug startup on modern Android requires both
+`READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO`, as well as SAF authorization; the
+temporary manual-photo build has different startup requirements. Grants belonging
+to another package/UID do not transfer. The current lockscreen/input restriction
+has not been bypassed.
+
+Physical Photo, Video and RAW capture, portrait and both landscape orientations,
+native writer drain, and eligible handheld Night processing remain unqualified.
+Original app state and outputs, including helper recordings and logs, are
+preserved without reset or uninstall. All five temporary test/helper packages
+remain installed intentionally until canonical qualification and fresh
+data-preservation checks permit their removal.
+
 ## Photo and video preview layout
 
 PHOTO and ordinary VIDEO share the saved PHOTO viewport and control anchors.
