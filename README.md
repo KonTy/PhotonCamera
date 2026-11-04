@@ -19,18 +19,29 @@ as a migration shortcut.
 The canonical debug build 27214 is installed; its installed APK was read back
 and verified byte-for-byte against the accepted candidate. Permission-blocked
 initialization retained all 105 original typed migrated settings and the separate
-string version value `"4"`. This verifies deployment and settings retention,
-not successful camera startup or capture qualification.
+string version value `"4"`. After camera initialization, 103 entries remain
+type-identical; two OIS capability caches normalized string flags to equivalent
+booleans. All 105 configuration values across seven settings scopes remain
+semantically preserved, with schema version 4 retained.
 
-Canonical runtime permissions and its own Storage Access Framework (SAF) grant
-remain incomplete. Normal debug startup on modern Android requires both
-`READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO`, as well as SAF authorization; the
-temporary manual-photo build has different startup requirements. Grants belonging
-to another package/UID do not transfer. The current lockscreen/input restriction
-has not been bypassed.
+Camera and microphone permissions were approved through Android's normal
+while-in-use permission flow. The camera UI loaded and a canonical camera client
+was observed. Portrait Fn open/close and Photo-to-Video-to-Photo idle controls
+completed without capture or recording and changed no settings entries. Returning
+to Settings released the camera clients; no microphone access was recorded.
 
-Physical Photo, Video and RAW capture, portrait and both landscape orientations,
-native writer drain, and eligible handheld Night processing remain unqualified.
+Full image/video/selected-media and notification permissions remain ungranted;
+no location, all-files or Storage Access Framework (SAF) access was provisioned.
+This warm permission-flow session does not establish general cold-start behavior:
+normal non-secure debug cold-start policy requests `READ_MEDIA_IMAGES`,
+`READ_MEDIA_VIDEO` and SAF, while secure and temporary manual-photo paths differ.
+Grants belonging to another package/UID do not transfer. Normal Android keyguard
+dismissal changed no credentials or lock policy.
+
+Physical Photo, Video and RAW capture/output, portrait and both landscape sensor
+rotation, RAW container/audio writer drain, optical/display behavior, and eligible
+handheld Night processing remain unqualified. Idle UI success is not proof of
+hardware continuity or capture quality.
 Original app state and outputs, including helper recordings and logs, are
 preserved without reset or uninstall. All five temporary test/helper packages
 remain installed intentionally until canonical qualification and fresh
