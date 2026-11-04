@@ -3699,7 +3699,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void runOnMain(Runnable r) {
         DiagnosticWriteScope.submit(task -> {
-            if (Looper.myLooper() == Looper.getMainLooper()) task.run();
+            // Restart teardown can join callbacks that need this monitor.
+            if (Looper.myLooper() == Looper.getMainLooper() && !Thread.holdsLock(mVideoLock)) task.run();
             else handlerExecutor(mMainHandler).execute(task);
         }, r);
     }

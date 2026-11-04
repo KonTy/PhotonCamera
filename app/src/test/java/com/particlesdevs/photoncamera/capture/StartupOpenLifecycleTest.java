@@ -5,6 +5,9 @@ import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CaptureRequest;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
 
 import androidx.core.content.ContextCompat;
 
@@ -30,15 +33,115 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 public class StartupOpenLifecycleTest {
+    @Test public void restartUnderPreviewMonitorDefersRealTeardownUntilCallbacksCanDrain() throws Exception {
+        withController((original, executor, events, queued) -> {
+            CaptureController controller = spy(original);
+            Object monitor = controller.getPreviewRequestLock();
+            List<Runnable> mainTasks = new ArrayList<>();
+            Handler main = mock(Handler.class);
+            doAnswer(call -> {
+                mainTasks.add(call.getArgument(0));
+                return true;
+            }).when(main).post(any(Runnable.class));
+            set(controller, "mMainHandler", main);
+            set(controller, "isCameraResumed", true);
+            set(controller, "paramController", mock(ParamController.class));
+            PhotonCamera.getSettings().selectedMode = CameraMode.NIGHT;
+            PhotonCamera.getSettings().mCameraID = "0";
+            when(PreferenceKeys.getCameraID()).thenReturn("0");
+            CameraCaptureSession session = mock(CameraCaptureSession.class);
+            set(controller, "mCaptureSession", session);
+            CountDownLatch callbackReady = new CountDownLatch(1);
+            CountDownLatch callbackReleased = new CountDownLatch(1);
+            AtomicBoolean callbackCompleted = new AtomicBoolean();
+            AtomicReference<Throwable> callbackFailure = new AtomicReference<>();
+            Method diagnostic = CaptureController.class.getDeclaredMethod(
+                    "diagnosticForSession", CameraCaptureSession.class);
+            diagnostic.setAccessible(true);
+            HandlerThread callbacks = new HandlerThread("FixtureRestartCallbacks") {
+                @Override public void run() {
+                    callbackReady.countDown();
+                    try {
+                        if (!callbackReleased.await(5, TimeUnit.SECONDS))
+                            throw new AssertionError("fixture callback not released");
+                        diagnostic.invoke(controller, session);
+                        callbackCompleted.set(true);
+                    } catch (Throwable error) {
+                        callbackFailure.set(error);
+                    }
+                }
+                @Override public boolean quitSafely() {
+                    callbackReleased.countDown();
+                    return true;
+                }
+            };
+            set(controller, "mBackgroundThread", callbacks);
+            doNothing().when(controller).startBackgroundThread();
+            doAnswer(call -> {
+                // Fail before joining on the old implementation, rather than hanging the test.
+                assertFalse("teardown must not join under the callback monitor", Thread.holdsLock(monitor));
+                return call.callRealMethod();
+            }).when(controller).stopBackgroundThread();
+            callbacks.start();
+            try (MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
+                Looper ui = mock(Looper.class);
+                loopers.when(Looper::getMainLooper).thenReturn(ui);
+                loopers.when(Looper::myLooper).thenReturn(ui);
+                assertTrue(callbackReady.await(5, TimeUnit.SECONDS));
+                synchronized (monitor) {
+                    controller.restartCamera();
+                    assertEquals(1, mainTasks.size());
+                    verify(controller, never()).stopBackgroundThread();
+                    verify(session, never()).close();
+                }
+                for (int i = 0; i < mainTasks.size(); i++) mainTasks.get(i).run();
+                verify(controller).stopBackgroundThread();
+                verify(session).close();
+                verify(events).onCameraRestarted();
+                assertTrue(callbackCompleted.get());
+                assertNull(callbackFailure.get());
+                assertFalse(callbacks.isAlive());
+                assertNull(get(controller, "mBackgroundThread"));
+                assertTrue(DiagnosticWriteScope.isOrdinaryIdle());
+            } finally {
+                callbackReleased.countDown();
+                callbacks.join(5000);
+                assertFalse("fixture callback must retire", callbacks.isAlive());
+            }
+        });
+    }
+
+    @Test public void mainDispatchOutsidePreviewMonitorRemainsInline() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            Handler main = mock(Handler.class);
+            set(controller, "mMainHandler", main);
+            AtomicBoolean ran = new AtomicBoolean();
+            Method dispatch = CaptureController.class.getDeclaredMethod("runOnMain", Runnable.class);
+            dispatch.setAccessible(true);
+            try (MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
+                Looper ui = mock(Looper.class);
+                loopers.when(Looper::getMainLooper).thenReturn(ui);
+                loopers.when(Looper::myLooper).thenReturn(ui);
+                dispatch.invoke(controller, (Runnable) () -> ran.set(true));
+                assertTrue(ran.get());
+                verify(main, never()).post(any(Runnable.class));
+                assertTrue(DiagnosticWriteScope.isOrdinaryIdle());
+            }
+        });
+    }
+
     @Test public void closedPreviewStateRemainsAReportedPrerequisiteFailure() throws Exception {
         withController((controller, executor, events, queued) -> {
             set(controller, "mPreviewRequestBuilder", mock(CaptureRequest.Builder.class));
@@ -285,7 +388,18 @@ public class StartupOpenLifecycleTest {
                     .when(executor).execute(any(Runnable.class));
             CameraEventsListener events = mock(CameraEventsListener.class);
             CaptureController controller = new CaptureController(mock(Activity.class), executor, events);
-            check.run(controller, executor, events, queued);
+            List<Runnable> mainTasks = new ArrayList<>();
+            Handler main = mock(Handler.class);
+            doAnswer(call -> {
+                mainTasks.add(call.getArgument(0));
+                return true;
+            }).when(main).post(any(Runnable.class));
+            set(controller, "mMainHandler", main);
+            try {
+                check.run(controller, executor, events, queued);
+            } finally {
+                for (int i = 0; i < mainTasks.size(); i++) mainTasks.get(i).run();
+            }
         }
     }
 

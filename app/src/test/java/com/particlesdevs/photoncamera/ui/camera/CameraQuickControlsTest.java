@@ -277,6 +277,24 @@ public class CameraQuickControlsTest {
         verify(camera, never()).beginPreviewModeChange();
     }
 
+    @Test public void photoAspectSelectionUsesRestartWithoutRewritingOtherSettings() {
+        set(Key.KEY_WIDE169, "0");
+        Map<String, ?> before = new java.util.HashMap<>(prefs.getAll());
+        binding.captureQuickControls.show();
+        tile(CameraQuickSettings.Field.ASPECT);
+        option("wide");
+        assertTrue(PreferenceKeys.isAspect169On());
+        assertTrue(cache.aspect169);
+        verify(camera).beginPreviewModeChange();
+        verify(camera).restartCamera();
+        Map<String, ?> after = new java.util.HashMap<>(prefs.getAll());
+        before.remove(Key.KEY_WIDE169.mValue);
+        after.remove(Key.KEY_WIDE169.mValue);
+        assertEquals(before, after);
+        verify(camera, never()).VideoStart();
+        verify(camera, never()).callUnlimitedStart();
+    }
+
     @Test public void actualNormalEightKFnRejectsWrongCodecHdrSessionAndOutOfRangeBitrate() {
         normalEightK();
         set(Key.KEY_FPS_PREVIEW, "2");

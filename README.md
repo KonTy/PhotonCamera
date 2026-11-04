@@ -42,6 +42,11 @@ Physical Photo, Video and RAW capture/output, portrait and both landscape sensor
 rotation, RAW container/audio writer drain, optical/display behavior, and eligible
 handheld Night processing remain unqualified. Idle UI success is not proof of
 hardware continuity or capture quality.
+Selecting an Fn capture pipeline in the installed build produced a confirmed
+input-dispatch ANR: restart teardown joined the camera callback thread while
+holding a monitor needed by that thread. The source fix defers main-thread
+dispatch while that monitor is held, preserving the atomic setting selection
+before teardown. Handset verification of the fix remains pending.
 Original app state and outputs, including helper recordings and logs, are
 preserved without reset or uninstall. All five temporary test/helper packages
 remain installed intentionally until canonical qualification and fresh
