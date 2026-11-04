@@ -18,6 +18,7 @@ import androidx.annotation.Nullable;
 
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
@@ -119,9 +120,11 @@ public class TouchFocus {
     private final Runnable hideFocusCircleRunnable = this::hideFocusCircleView;
     private final Runnable hideSpotWbRunnable = this::hideSpotWbIndicatorView;
     public volatile boolean isTouchFocus = false;
+    private volatile boolean subjectFocusOwned;
 
     public TouchFocus(CaptureController captureController, View focusCircle, View spotWbIndicator, View viewfinderFrame) {
         this.captureController = captureController;
+        this.seqLock = java.util.Objects.requireNonNull(captureController.getPreviewRequestLock());
         this.focusCircleView = focusCircle;
         this.spotWbIndicatorView = spotWbIndicator;
         this.viewfinderFrame = viewfinderFrame;
@@ -137,7 +140,8 @@ public class TouchFocus {
         resetSpotWbIndicator();
     }
 
-    private final Object seqLock = new Object();
+    private final Object seqLock;
+    private CaptureRequest.Builder seqBuilder;
     private int seqState = SEQ_IDLE;
     // Invalidate in-flight continuations (timeouts, ack waits) on re-tap or reset.
     private int seqGeneration = 0;
@@ -190,6 +194,7 @@ public class TouchFocus {
      */
     public void processSpotWb(float fx, float fy) {
         if (viewfinderFrame == null || captureController == null) return;
+        if (captureController.isLivePreviewChangePending()) return;
         if (isInsideSpotWbIndicator(fx, fy)) {
             cancelSpotWb();
             return;
@@ -289,12 +294,30 @@ public class TouchFocus {
     }
 
     public void processTouchToFocus(float fx, float fy) {
-        if (isTapInsideFocusCircle(fx, fy)) {
+        processTouchToFocus(fx, fy, viewfinderFrame, fx, fy);
+    }
+
+    public void processTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY) {
+        DiagnosticWriteScope.submit(Runnable::run,
+                () -> processAdmittedTouchToFocus(fx, fy, source, sourceX, sourceY));
+    }
+
+    private void processAdmittedTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY) {
+        if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.tap")) return;
+        View circleParent = focusCircleView.getParent() instanceof View ? (View) focusCircleView.getParent() : null;
+        float circleX = fx, circleY = fy;
+        if (source != null && circleParent != null) {
+            int[] origin = new int[2], parentOrigin = new int[2];
+            source.getLocationInWindow(origin);
+            circleParent.getLocationInWindow(parentOrigin);
+            circleX = sourceX + origin[0] - parentOrigin[0];
+            circleY = sourceY + origin[1] - parentOrigin[1];
+        }
+        if (isTapInsideFocusCircle(subjectFocusOwned ? circleX : fx, subjectFocusOwned ? circleY : fy)) {
             // Tapping the visible focus circle cancels the touch focus and restores
             // full-frame 3A. The circle itself must stay non-clickable so taps and
             // long-presses pass through to the viewfinder gesture handler.
             resetFocusCircle();
-            setInitialAFAE();
             return;
         }
         MeteringRectangle region = computeTapRegion(fx, fy);
@@ -303,6 +326,16 @@ public class TouchFocus {
             return;
         }
         focusCircleView.removeCallbacks(hideFocusCircleRunnable);
+        if (circleParent != null && captureController.trySelectSubjectFocus(sourceX, sourceY, source, isTouchFocus)) {
+            subjectFocusOwned = true;
+            final float selectedX = circleX, selectedY = circleY;
+            focusCircleView.post(() -> {
+                if (subjectFocusOwned && captureController.isSubjectFocusActive()) showFocusCircle(selectedX, selectedY);
+            });
+            focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
+            return;
+        }
+        clearSubjectOwnership();
         focusCircleView.post(() -> showFocusCircle(fx, fy));
         startFocusSequence(region);
         focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
@@ -352,10 +385,6 @@ public class TouchFocus {
         }
     }
 
-    private void setInitialAFAE() {
-        captureController.reset3Aparams();
-    }
-
     /**
      * Updates current device orientation and forwards it to the Spot WB indicator.
      */
@@ -373,10 +402,15 @@ public class TouchFocus {
      */
     @Nullable
     private MeteringRectangle computeTapRegion(float viewX, float viewY) {
+        if (captureController.isLivePreviewChangePending()) return null;
         CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
         if (characteristics == null) return null;
         Rect crop = currentCropRegion(characteristics);
         if (crop == null) return null;
+        if (captureController.mBufferSize != null) {
+            crop = captureController.previewMeteringCrop(crop);
+            if (crop == null) return null;
+        }
         Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
         boolean mirrored = facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
         int gravityRotation = currentGravityRotation();
@@ -474,17 +508,18 @@ public class TouchFocus {
     // ------------------------------------------------------------------ sequence
 
     private void startFocusSequence(MeteringRectangle region) {
-        CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
-        CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
-        if (builder == null || characteristics == null) {
-            Log.w(TAG, "startFocusSequence(): camera not ready");
-            return;
-        }
         synchronized (seqLock) {
-            if (CaptureController.burst) return;
+            CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
+            CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
+            if (builder == null || characteristics == null) {
+                Log.w(TAG, "startFocusSequence(): camera not ready");
+                return;
+            }
+            if (CaptureController.burst || captureController.isLivePreviewChangePending()) return;
             // Invalidate any sequence still in flight from a previous tap/reset.
             seqGeneration++;
             abortSequenceLocked();
+            seqBuilder = builder;
 
             // Submission identity for the ack gate (spec rev2): every request built
             // from now on — one-shots and the repeating update — carries this tag.
@@ -567,7 +602,7 @@ public class TouchFocus {
      */
     private void sendAfStartLocked() {
         CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
-        if (builder == null || CaptureController.burst) {
+        if (builder == null || builder != seqBuilder || CaptureController.burst) {
             abortSequenceLocked();
             return;
         }
@@ -627,9 +662,14 @@ public class TouchFocus {
      * from requests carrying a different (pre-tap) region are stale.
      */
     public void onCaptureResult(CaptureResult result) {
-        if (seqState == SEQ_IDLE) return;
+        if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.result")) return;
         Integer afState = result.get(CaptureResult.CONTROL_AF_STATE);
         synchronized (seqLock) {
+            if (seqState == SEQ_IDLE) return;
+            if (seqBuilder != captureController.mPreviewRequestBuilder) {
+                abortSequenceLocked();
+                return;
+            }
             if (CaptureController.burst) {
                 abortSequenceLocked();
                 return;
@@ -746,6 +786,7 @@ public class TouchFocus {
 
     private void abortSequenceLocked() {
         seqState = SEQ_IDLE;
+        seqBuilder = null;
         scanWatchArmed = false;
         armedRegionsTag = null;
         lastLoggedSeqState = Integer.MIN_VALUE;
@@ -808,11 +849,30 @@ public class TouchFocus {
         timeoutRunnable = null;
     }
 
-    private void resetAutoFocus() {
+    /** Drop tap ownership without changing requests (manual focus or a replacement session). */
+    public void clearFocusOwnership() {
+        clearSubjectOwnership();
         synchronized (seqLock) {
             seqGeneration++;
             abortSequenceLocked();
             isTouchFocus = false;
+        }
+    }
+
+    public void onPreviewModeChanged() {
+        clearFocusOwnership();
+        SpotWhiteBalanceHelper.cancelPendingMeasurement();
+        resetFocusCircle();
+        resetSpotWbIndicator();
+    }
+
+    private void resetAutoFocus() {
+        clearSubjectOwnership();
+        if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.reset")) return;
+        synchronized (seqLock) {
+            boolean hadTouchFocus = isTouchFocus;
+            clearFocusOwnership();
+            if (!hadTouchFocus) return;
             if (CaptureController.burst) return;
             CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
             CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
@@ -827,14 +887,18 @@ public class TouchFocus {
                 builder.set(CaptureRequest.CONTROL_AF_REGIONS, regionsOr(captureController.mPreviewMeteringAF, zero));
             if (maxRegions(characteristics, CameraCharacteristics.CONTROL_MAX_REGIONS_AE) > 0)
                 builder.set(CaptureRequest.CONTROL_AE_REGIONS, regionsOr(captureController.mPreviewMeteringAE, zero));
-            builder.set(CaptureRequest.CONTROL_AF_MODE, captureController.mPreviewAFMode);
-            builder.set(CaptureRequest.CONTROL_AE_MODE, captureController.mPreviewAEMode);
             builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
-            captureController.rebuildPreviewBuilder();
+            captureController.reset3Aparams();
         }
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private void clearSubjectOwnership() {
+        if (!subjectFocusOwned) return;
+        subjectFocusOwned = false;
+        captureController.clearSubjectFocusOwnership();
+    }
 
     private static int supportedMode(CameraCharacteristics characteristics,
                                      CameraCharacteristics.Key<int[]> availableKey,

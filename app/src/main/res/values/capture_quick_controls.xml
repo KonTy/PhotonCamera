@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_video_af_mode_key" translatable="false">pref_video_af_mode_key</string>
+    <string name="pref_af_region_policy_key" translatable="false">pref_af_region_policy_key</string>
+    <string name="pref_photo_resolution_key" translatable="false">pref_photo_resolution_key</string>
+    <string name="quick_controls">Quick capture controls</string>
+    <string name="quick_fn" translatable="false">Fn</string>
+    <string name="quick_close">Close quick controls</string>
+    <string name="quick_pipeline">Capture</string>
+    <string name="quick_pipeline_desc">Capture pipeline</string>
+    <string name="quick_encoded_video_desc">Capture pipeline: encoded video</string>
+    <string name="quick_raw_video_desc">Capture pipeline: RAW video</string>
+    <string name="raw_capture_saving">Saving RAW recording. New recording is unavailable until saving finishes.</string>
+    <string name="raw_capture_drain_unresolved">RAW saving did not finish. New recording remains unavailable.</string>
+    <string name="raw_capture_failed">RAW recording stopped after a backend failure. Queued frames are still being saved.</string>
+    <string name="quick_resolution">Resolution</string>
+    <string name="quick_output">Format</string>
+    <string name="quick_color">Color</string>
+    <string name="quick_fps">Frame rate</string>
+    <string name="quick_aspect">Aspect</string>
+    <string name="quick_focus">Focus</string>
+    <string name="quick_af_area">AF area</string>
+    <string name="quick_metering">Metering</string>
+    <string name="quick_stabilization">Stabilization</string>
+    <string name="quick_bitrate">Bit rate</string>
+    <string name="quick_bracket">Bracket</string>
+    <string name="quick_native">Native / automatic</string>
+    <string name="quick_auto_area">Automatic area</string>
+    <string name="quick_legacy_area">Existing area policy</string>
+    <string name="quick_center_area">Center</string>
+    <string name="quick_multi_area">Three regions</string>
+    <string name="quick_settings_requested">Configured values, not measured output. Recording validates the complete camera/encoder configuration at the shutter.</string>
+    <string name="quick_unavailable">Unavailable on this lens or capture backend</string>
+    <string name="quick_busy">Capture configuration is unavailable while opening, switching, recording, saving, or paused.</string>
+    <string name="quick_apply_failed">Could not apply capture configuration. The previous setting was restored.</string>
+    <string name="quick_resolution_fallback">Saved photo resolution is unavailable on this lens. Using native automatic resolution without changing the saved setting.</string>
+    <string name="quick_area_fallback">Saved AF area is unavailable on this lens. Using automatic area without changing the saved setting.</string>
+    <string name="quick_olog_unavailable">O-Log2 is not implemented by this recording backend.</string>
+    <string name="quick_raw_color">RAW sensor data; no baked video color profile</string>
+    <string name="quick_photo_color">Photo color matrix; not a video log profile</string>
+    <string name="quick_video_native_aspect">This recording backend uses native 16:9 output.</string>
+    <string name="quick_preview_fps">Preview FPS; not a saved photo frame rate</string>
+    <string name="quick_cfg_hud">CFG %1$s · %2$s · %3$s</string>
+    <string name="quick_unknown">Unknown</string>
+    <string name="quick_requested_fps">%1$s fps requested</string>
+    <string name="quick_input_size">%1$s input</string>
+</resources>

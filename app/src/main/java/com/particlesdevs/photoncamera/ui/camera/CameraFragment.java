@@ -82,6 +82,7 @@ import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.api.CameraReflectionApi;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.capture.CaptureEventsListener;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualInstanceProvider;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
@@ -223,8 +224,37 @@ public class CameraFragment extends Fragment {
         return manualModeConsole;
     }
 
+    private void installManualLabelGestures() {
+        if (!(manualModeConsole instanceof ManualModeConsoleImpl console)) {
+            throw new IllegalStateException("Manual console has no parameter reset support");
+        }
+        for (int id : new int[]{R.id.focus_option_tv, R.id.exposure_option_tv, R.id.iso_option_tv,
+                R.id.ev_option_tv, R.id.wb_option_tv}) {
+            View label = cameraFragmentBinding.manualMode.findViewById(id);
+            if (label == null) throw new IllegalStateException("Manual parameter label is missing");
+            ManualLabelGesture.install(label, () -> console.supportsAutoReset(id));
+        }
+    }
+
     public CameraFragmentViewModel getCameraFragmentViewModel() {
         return cameraFragmentViewModel;
+    }
+
+    public void onDisplayRotationChanged() {
+        if (getView() == null || cameraFragmentBinding == null || captureController == null
+                || cameraFragmentViewModel == null) return;
+        // The window now rotates; rotating individual controls as well would double-rotate them.
+        CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
+        model.setDuration(0);
+        model.setOrientation(0);
+        cameraFragmentBinding.executePendingBindings();
+        cameraFragmentBinding.textureHolder.requestLayout();
+        captureController.onDisplayRotationChanged();
+        if (mViewfinderHudView != null) mViewfinderHudView.setOrientation(0);
+        if (mTouchFocus != null) mTouchFocus.setOrientation(0);
+        if (mHorizonIndicatorView != null) {
+            mHorizonIndicatorView.updateDisplayRotation(activity.getWindowManager().getDefaultDisplay().getRotation());
+        }
     }
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -242,10 +272,16 @@ public class CameraFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container,
                              Bundle savedInstanceState) {
         //create the ui binding
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_BINDING_BEGIN);
         this.cameraFragmentBinding = DataBindingUtil.inflate(inflater, R.layout.camera_fragment, container, false);
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_BINDING_READY);
         Log.d(TAG, "onCreateView: ");
         initMembers();
         setModelsToLayout();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_MODELS_READY);
         return cameraFragmentBinding.getRoot();
     }
     private void initMembers() {
@@ -328,6 +364,8 @@ public class CameraFragment extends Fragment {
     }
     @Override
     public void onViewCreated(@NonNull final View view, Bundle savedInstanceState) {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_CREATED_BEGIN);
         // System back closes any in-fragment surface; otherwise the dispatcher falls
         // through to the default behaviour (predictive-back compatible).
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), cameraBackCallback);
@@ -338,10 +376,18 @@ public class CameraFragment extends Fragment {
         if (bottomBar != null) {
             SystemBarsHelper.padBottomForNavBar(bottomBar);
         }
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_INSETS_READY);
         this.mCameraUIView = new CameraUIViewImpl(this);
         this.mCameraUIEventsListener = new CameraUIController(this);
         this.mCameraUIView.setCameraUIEventsListener(mCameraUIEventsListener);
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_CONTROLLERS_READY);
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_CONTROLLER_BEGIN);
         this.captureController = new CaptureController(activity, processExecutorService, new CameraEventsListenerImpl());
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_CONTROLLER_READY);
         this.captureController.setManualModeConsole(manualModeConsole);
         this.manualModeConsole.addParamObserver(captureController.getParamController());
         this.textureView.setManualModeConsole(manualModeConsole);
@@ -360,15 +406,19 @@ public class CameraFragment extends Fragment {
                 captureController,
                 cameraFragmentViewModel);
         lensZoomBarController.init();
-        // Preview surface geometry: frame-sized by default, full-bleed with
-        // mirrored edge-blur bands when the option is on.
+        cameraFragmentBinding.textureHolder.setOrientationLayoutChanged(landscape ->
+                lensZoomBarController.setLandscape(landscape));
+        // The surface follows the stable outer viewport, or the full root for blur.
         this.edgeBlurController = new ViewfinderEdgeBlurController(
                 cameraFragmentBinding.textureHolder,
                 cameraFragmentBinding.texture,
+                cameraFragmentBinding.layoutViewfinder.getRoot(),
                 cameraFragmentBinding.layoutViewfinder.viewfinderFrame);
         cameraFragmentBinding.textureHolder.addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> edgeBlurController.update());
         cameraFragmentBinding.layoutViewfinder.viewfinderFrame.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> edgeBlurController.update());
+        cameraFragmentBinding.layoutViewfinder.getRoot().addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> edgeBlurController.update());
         edgeBlurController.setEnabled(PreferenceKeys.isBlurViewfinderEdgesOn());
         textureView.setRoundCorners(PreferenceKeys.isRoundEdgeOn());
@@ -384,14 +434,14 @@ public class CameraFragment extends Fragment {
                         }
                         if (propertyId == BR._all || propertyId == BR.settingsBarVisibility) {
                             lensZoomBarController.setSettingsHidden(model.isSettingsBarVisibility());
-                            applyManualDomeHeight();
+                            scheduleManualDomeHeight();
                             updateBackIntercept();
                         }
                     }
                 });
         var gyro = PhotonCamera.getGyro();
         if ((mHorizonIndicatorView != null) && (gyro != null)) {
-            mHorizonIndicatorView.updateDisplayRotation(getCameraFragmentViewModel().getCameraFragmentModel().getOrientation());
+            mHorizonIndicatorView.updateDisplayRotation(activity.getWindowManager().getDefaultDisplay().getRotation());
             mHorizonIndicatorView.setGyro(gyro);
         }
         if (mHorizonIndicatorView != null) {
@@ -401,6 +451,7 @@ public class CameraFragment extends Fragment {
         manualPanelBar = view.findViewById(R.id.buttons_container);
         manualKnobContainer = view.findViewById(R.id.knobViewContainer);
         manualKnobView = view.findViewById(R.id.knobView);
+        manualToggle = view.findViewById(R.id.open_close_manual);
         // The burst ring and the frame timer hide through their alpha, which
         // capture callbacks manage. The viewfinder root's layout transition
         // would fade a reappearing child (returning from a video/raw-video
@@ -435,15 +486,21 @@ public class CameraFragment extends Fragment {
         // visible preview above the bottom bar).
         cameraFragmentBinding.dummyReferenceView.addOnLayoutChangeListener(
                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                        applyManualDomeHeight());
+                        scheduleManualDomeHeight());
         cameraFragmentBinding.settingsBar.addOnLayoutChangeListener(
                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                        applyManualDomeHeight());
-        view.post(this::applyManualDomeHeight);
+                        scheduleManualDomeHeight());
+        scheduleManualDomeHeight();
         textureView.postOnAnimation(panelBlurTracker);
         view.getViewTreeObserver().addOnPreDrawListener(lensOffsetCorrection);
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_SETTINGS_BAR_BEGIN);
         initSettingsBar();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_SETTINGS_BAR_READY);
         applySecureSessionUI();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_FRAGMENT_VIEW_READY);
     }
 
     private void initSettingsBar() {
@@ -489,8 +546,13 @@ public class CameraFragment extends Fragment {
     }
     @Override
     public void onResume() {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_BEGIN);
         super.onResume();
+        final int resourceGeneration = ++resumeResourceGeneration;
         updateSettingsBar();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_SETTINGS_BAR_READY);
         lensZoomBarController.applyPosition(PreferenceKeys.getLensBarPosition(), true);
         edgeBlurController.setEnabled(PreferenceKeys.isBlurViewfinderEdgesOn());
         textureView.setRoundCorners(PreferenceKeys.isRoundEdgeOn());
@@ -501,20 +563,16 @@ public class CameraFragment extends Fragment {
             // Never expose pre-lock library content on the gallery button while locked.
             cameraFragmentViewModel.clearGalleryThumb();
         }
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_UI_READY);
+        PhotonCamera.getGyro().register();
+        PhotonCamera.getGravity().register();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_SENSORS_READY);
+        final Activity resourceOwner = activity;
         AsyncTask.execute(() -> {
-            PhotonCamera.getGyro().register();
-            PhotonCamera.getGravity().register();
-            // onPause may already have released the players if the app was
-            // backgrounded before this task ran; only create what is missing.
-            if (burstPlayer == null) {
-                burstPlayer = MediaPlayer.create(activity, R.raw.sound_burst2);
-            }
-            if (endPlayer == null) {
-                endPlayer = MediaPlayer.create(activity, R.raw.sound_end);
-            }
-            if (!lockedAtResume) {
-                cameraFragmentViewModel.updateGalleryThumb(null);
-            }
+            loadResumePlayers(resourceOwner, resourceGeneration);
+            if (!lockedAtResume) cameraFragmentViewModel.updateGalleryThumb(null);
         });
         cameraFragmentViewModel.onResume();
         auxButtonsViewModel.setAuxButtonListener(mCameraUIEventsListener);
@@ -522,10 +580,14 @@ public class CameraFragment extends Fragment {
             mHorizonIndicatorView.setVisible(PreferenceKeys.isHorizonOn());
         }
         captureController.startBackgroundThread();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_WORKERS_READY);
+        textureView.getStartupTiming().begin();
         textureView.onResume();
         captureController.resumeCamera();
         initTouchFocus();
         manualModeConsole.onResume();
+        onDisplayRotationChanged();
     }
 
     private void initTouchFocus() {
@@ -542,13 +604,22 @@ public class CameraFragment extends Fragment {
 
     @Override
     public void onPause() {
+        DiagnosticWriteScope.submitRetiring(Runnable::run, this::pauseOwnedCamera);
+    }
+
+    private void pauseOwnedCamera() {
+        ++resumeResourceGeneration;
+        if (mCameraUIView != null) mCameraUIView.closeQuickControls();
+        textureView.getStartupTiming().end();
         PhotonCamera.getGravity().unregister();
         PhotonCamera.getGyro().unregister();
-        PhotonCamera.getSettings().saveID();
+        if (DiagnosticWriteScope.allowStatusWrite("CameraFragment.onPause.saveID")) {
+            PhotonCamera.getSettings().saveID();
+        }
+        captureController.closeCamera();
         textureView.onPause();
         surfaceView.clear();
         if (mViewfinderHudView != null) mViewfinderHudView.clear();
-        captureController.closeCamera();
 //        stopBackgroundThread();
         cameraFragmentViewModel.onPause();
         mCameraUIEventsListener.onPause();
@@ -571,6 +642,41 @@ public class CameraFragment extends Fragment {
         super.onPause();
     }
 
+    private int resumeResourceGeneration;
+
+    private void loadResumePlayers(Activity owner, int generation) {
+        MediaPlayer burst = null;
+        MediaPlayer end = null;
+        boolean posted = false;
+        try {
+            burst = MediaPlayer.create(owner, R.raw.sound_burst2);
+            end = MediaPlayer.create(owner, R.raw.sound_end);
+            final MediaPlayer createdBurst = burst;
+            final MediaPlayer createdEnd = end;
+            posted = PhotonCamera.getMainHandler().post(
+                    () -> publishResumePlayers(owner, generation, createdBurst, createdEnd));
+            if (!posted) Log.e(TAG, "Camera resume resource publication rejected");
+        } finally {
+            if (!posted) {
+                if (burst != null) burst.release();
+                if (end != null) end.release();
+            }
+        }
+    }
+
+    private void publishResumePlayers(Activity owner, int generation, MediaPlayer burst, MediaPlayer end) {
+        if (generation != resumeResourceGeneration || activity != owner || !isResumed()) {
+            if (burst != null) burst.release();
+            if (end != null) end.release();
+            return;
+        }
+        if (burstPlayer != null) burstPlayer.release();
+        if (endPlayer != null) endPlayer.release();
+        burstPlayer = burst;
+        endPlayer = end;
+        if (burst == null || end == null) Log.e(TAG, "Camera resume sound initialization failed");
+    }
+
     /** Corner radius of the rounded panels (settings bar, manual bar), cached. */
     private float camPanelCornerPx;
     /** Blur kernel radius shared by every panel, cached. */
@@ -578,6 +684,9 @@ public class CameraFragment extends Fragment {
     /** Manual-console hierarchy that carries a blurred backdrop while visible. */
     private View manualPanelRoot;
     private View manualPanelBar;
+    private View manualToggle;
+    private boolean manualToggleGeometryErrorReported;
+    private final Runnable manualDomeResize = this::applyManualDomeHeight;
     private View manualKnobContainer;
     private KnobView manualKnobView;
     /** Applied manual wheel dome height in px, -1 until the first layout. */
@@ -689,14 +798,55 @@ public class CameraFragment extends Fragment {
             }
         }
         if (!Float.isNaN(lensClusterOffset) && Math.abs(offset - lensClusterOffset) < 0.25f) {
-            return false;
+            return syncManualTogglePosition();
         }
         lensClusterOffset = offset;
         cameraFragmentBinding.lensZoomBar.setTranslationY(offset);
         cameraFragmentBinding.zoomLockPill.setTranslationY(offset);
         cameraFragmentBinding.zoomSliderContainer.setTranslationY(offset);
         cameraFragmentBinding.zoomIndicator.setTranslationY(offset);
+        syncManualTogglePosition();
         return true;
+    }
+
+    private boolean syncManualTogglePosition() {
+        if (manualToggle == null || manualToggle.getHeight() == 0
+                || !(manualToggle.getParent() instanceof View parent) || parent.getHeight() == 0) return false;
+        float ceiling = cameraFragmentBinding.textureHolder.isLandscapeLayout() ? parent.getHeight()
+                : cameraFragmentBinding.layoutBottombar.getRoot().getTop();
+        try {
+            ceiling = manualToggleCeiling(ceiling, manualPanelRoot);
+            ceiling = manualToggleCeiling(ceiling, cameraFragmentBinding.lensZoomBar);
+            ceiling = manualToggleCeiling(ceiling, cameraFragmentBinding.zoomLockPill);
+            ceiling = manualToggleCeiling(ceiling, cameraFragmentBinding.zoomSliderContainer);
+            ceiling = manualToggleCeiling(ceiling, cameraFragmentBinding.zoomIndicator);
+            float margin = manualToggle.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params
+                    ? params.bottomMargin : 0;
+            float offset = ManualToggleGeometry.translationY(manualToggle.getTop(), manualToggle.getHeight(),
+                    parent.getHeight(), ceiling, margin);
+            if (Math.abs(offset - manualToggle.getTranslationY()) < 0.25f) return false;
+            manualToggle.setTranslationY(offset);
+            return true;
+        } catch (IllegalArgumentException error) {
+            if (!manualToggleGeometryErrorReported) {
+                manualToggleGeometryErrorReported = true;
+                Log.w(TAG, "Manual toggle geometry unavailable", error);
+            }
+            return false;
+        }
+    }
+
+    private float manualToggleCeiling(float ceiling, View chrome) {
+        if (chrome == null || chrome.getVisibility() != View.VISIBLE || chrome.getWidth() == 0) return ceiling;
+        if (chrome.getParent() != manualToggle.getParent()) {
+            throw new IllegalArgumentException("Manual/chrome coordinate parents differ");
+        }
+        return ManualToggleGeometry.aboveOverlappingChrome(ceiling, manualToggle.getX(), manualToggle.getWidth(),
+                chrome.getX(), chrome.getWidth(), chrome.getY());
+    }
+
+    private void scheduleManualDomeHeight() {
+        if (manualPanelRoot != null) ManualPaletteLayout.schedule(manualPanelRoot, manualDomeResize);
     }
 
     private static float clampAlpha(float alpha) {
@@ -733,18 +883,8 @@ public class CameraFragment extends Fragment {
         if (Math.abs(domePx - manualDomeHeightPx) < 1f) {
             return;
         }
+        ManualPaletteLayout.resize(manualPanelBar, manualKnobContainer, domePx);
         manualDomeHeightPx = domePx;
-        ViewGroup.LayoutParams params = manualKnobContainer.getLayoutParams();
-        if (params != null) {
-            params.height = (int) domePx;
-            manualKnobContainer.setLayoutParams(params);
-        }
-        manualPanelBar.setPadding(manualPanelBar.getPaddingLeft(), (int) domePx,
-                manualPanelBar.getPaddingRight(), manualPanelBar.getPaddingBottom());
-        if (manualPanelBar.getBackground() instanceof ManualPaletteBackground) {
-            ((ManualPaletteBackground) manualPanelBar.getBackground()).setDomeHeightPx(domePx);
-        }
-        manualPanelBar.post(() -> Binding.pinOptionBarPivot(manualPanelBar));
     }
 
     /** Adds a rounded-rect blur region for {@code view}, or nothing when hidden/empty. */
@@ -887,6 +1027,7 @@ public class CameraFragment extends Fragment {
         public void handleOnBackStarted(@NonNull BackEventCompat backEvent) {
             // API 34+: remember which surface the gesture started on.
             backProgressTarget = BACK_TARGET_NONE;
+            if (mCameraUIView != null && mCameraUIView.areQuickControlsVisible()) return;
             if (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible()) {
                 backProgressTarget = BACK_TARGET_SETTINGS_BAR;
             } else if (manualModeConsole != null && manualModeConsole.isPanelVisible()) {
@@ -940,6 +1081,10 @@ public class CameraFragment extends Fragment {
         @Override
         public void handleOnBackPressed() {
             backProgressTarget = BACK_TARGET_NONE;
+            if (mCameraUIView != null && mCameraUIView.areQuickControlsVisible()) {
+                mCameraUIView.closeQuickControls();
+                return;
+            }
             if (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible()) {
                 cameraFragmentViewModel.setSettingsBarVisible(false);
             }
@@ -964,15 +1109,35 @@ public class CameraFragment extends Fragment {
 
     /** Enabled-state mirrors any open in-fragment surface, so back-to-home keeps the system animation when idle. */
     private void updateBackIntercept() {
-        boolean intercept = (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
+        boolean intercept = (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
+                || (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible());
         cameraBackCallback.setEnabled(intercept);
+    }
+
+    void onQuickControlsVisibilityChanged() {
+        if (cameraFragmentBinding != null) {
+            View overlay = cameraFragmentBinding.layoutViewfinder.getRoot();
+            overlay.setTranslationZ(mCameraUIView != null && mCameraUIView.areQuickControlsVisible()
+                    ? 8f * overlay.getResources().getDisplayMetrics().density : 0f);
+        }
+        updateBackIntercept();
     }
 
     private Observer manualPanelObserver;
 
     @Override
     public void onDestroyView() {
+        if (cameraFragmentBinding != null) cameraFragmentBinding.textureHolder.setOrientationLayoutChanged(null);
+        if (manualPanelRoot != null) manualPanelRoot.removeCallbacks(manualDomeResize);
+        manualPanelRoot = null;
+        manualPanelBar = null;
+        manualToggle = null;
+        manualKnobContainer = null;
+        manualKnobView = null;
+        manualDomeHeightPx = -1f;
+        manualToggleGeometryErrorReported = false;
+        lensClusterOffset = Float.NaN;
         if (textureView != null) {
             textureView.removeCallbacks(panelBlurTracker);
             textureView.setPanelBlur(null);
@@ -985,7 +1150,13 @@ public class CameraFragment extends Fragment {
 
     @Override
     public void onDestroy() {
+        DiagnosticWriteScope.submitRetiring(Runnable::run, this::destroyOwnedCamera);
+    }
+
+    private void destroyOwnedCamera() {
         super.onDestroy();
+        final CaptureController retiringController = captureController;
+        if (DiagnosticWriteScope.ownedBy(retiringController)) retiringController.closeCamera();
 //        Log.d(TAG, "onDestroy() called");
         try {
             captureController.stopBackgroundThread();
@@ -1015,16 +1186,48 @@ public class CameraFragment extends Fragment {
         }
         this.captureController = null;
 
-        processExecutorService.shutdown();
+        final java.util.concurrent.ExecutorService retiringExecutor = processExecutorService;
+        if (!retiringController.deferDiagnosticTeardown(() -> {
+            retiringExecutor.shutdown();
+            try {
+                if (!retiringExecutor.awaitTermination(retiringController.diagnosticRemainingNanos(),
+                        java.util.concurrent.TimeUnit.NANOSECONDS)) {
+                    throw new IllegalStateException("UNKNOWN: retiring executor has not terminated");
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("UNKNOWN: retiring executor teardown interrupted", error);
+            }
+        })) {
+            processExecutorService.shutdown();
+        }
         Log.d(TAG, "onDestroy() finished");
+    }
+
+    private void postDiagnosticUi(View view, Runnable task) {
+        if (DiagnosticWriteScope.readOnly() && (view == null || getView() == null)) {
+            Log.w(TAG, "Retiring diagnostic UI submission rejected");
+            return;
+        }
+        DiagnosticWriteScope.submit(command -> {
+            if (!view.post(command)) throw new IllegalStateException("UNKNOWN: UI post rejected");
+        }, () -> {
+            if (DiagnosticWriteScope.readOnly() && getView() == null) {
+                Log.w(TAG, "Retiring diagnostic UI continuation rejected");
+                return;
+            }
+            task.run();
+        });
     }
 
     @SuppressLint("DefaultLocale")
     private void updateScreenLog(CaptureResult result) {
-        surfaceView.post(() -> {
+        postDiagnosticUi(surfaceView, () -> {
+            if (captureController == null || !captureController.isCurrentPreviewObservation(result)) return;
+            if (mCameraUIView != null) mCameraUIView.updateConfigurationHud(result);
             int orientation = getCameraFragmentViewModel().getCameraFragmentModel().getOrientation();
             if (mHorizonIndicatorView != null) {
-                mHorizonIndicatorView.updateDisplayRotation(orientation);
+                mHorizonIndicatorView.updateDisplayRotation(activity.getWindowManager().getDefaultDisplay().getRotation());
             }
             if (mViewfinderHudView != null) {
                 mViewfinderHudView.setOrientation(orientation);
@@ -1340,7 +1543,7 @@ public class CameraFragment extends Fragment {
             try {
                 android.view.PixelCopy.request(textureView, mHistBitmap, copyResult -> {
                     if (copyResult == android.view.PixelCopy.SUCCESS) {
-                        processExecutorService.execute(this::processHistogramData);
+                        DiagnosticWriteScope.submit(processExecutorService, this::processHistogramData);
                     }
                 }, surfaceView.getHandler() != null ? surfaceView.getHandler() : new android.os.Handler(android.os.Looper.getMainLooper()));
             } catch (Exception ignored) {
@@ -1390,7 +1593,7 @@ public class CameraFragment extends Fragment {
 
         final int calculatedMaxY = maxY;
         if (mViewfinderHudView != null) {
-            mViewfinderHudView.post(() -> {
+            postDiagnosticUi(mViewfinderHudView, () -> {
                 mViewfinderHudView.setHistogramData(mHistData, calculatedMaxY, size);
             });
         }
@@ -1771,6 +1974,22 @@ public class CameraFragment extends Fragment {
         public void onVideoRecordingStopped() {
             if (mCameraUIView != null) {
                 mCameraUIView.setVideoRecordingInfoVisible(false);
+                if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
+                    mCameraUIView.setShutterRecording(false);
+                }
+            }
+        }
+
+        @Override
+        public void onContinuousCaptureStartFailed(String message) {
+            showToast(message);
+            CameraMode mode = PhotonCamera.getSettings().selectedMode;
+            if (mCameraUIView != null && captureController != null && !captureController.onUnlimited
+                    && (mode == CameraMode.RAWVIDEO || mode == CameraMode.UNLIMITED)) {
+                mCameraUIView.setShutterRecording(false);
+                mCameraUIView.activateShutterButton(true);
+                mCameraUIView.lockUIForBurst(false);
+                mCameraUIView.setVideoRecordingInfoVisible(false);
             }
         }
 
@@ -1913,6 +2132,10 @@ public class CameraFragment extends Fragment {
 
         @Override
         public void onPreviewCaptureCompleted(CaptureResult captureResult) {
+            if (DiagnosticWriteScope.readOnly() && (getView() == null || captureController == null)) {
+                Log.w(TAG, "Retiring preview UI callback rejected");
+                return;
+            }
             // While recording, the per-frame UI post (orientation, AF state,
             // HUD) runs at sensor rate for no visible benefit and pressures
             // the UI queue/GC at 30/60fps: throttle to the HUD interval.
@@ -1987,6 +2210,10 @@ public class CameraFragment extends Fragment {
 
         @Override
         public void onCharacteristicsUpdated(CameraCharacteristics characteristics) {
+            if (DiagnosticWriteScope.readOnly() && (getView() == null || captureController == null)) {
+                Log.w(TAG, "Retiring characteristics UI callback rejected");
+                return;
+            }
             // See onCameraRestarted: the overlay survives same-sensor ISZ entry.
             if (!CameraManager2.isIszVirtual(PhotonCamera.getSettings().mCameraID)) {
                 surfaceView.clear();
@@ -2013,7 +2240,14 @@ public class CameraFragment extends Fragment {
             Boolean flashAvailable = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
             mCameraUIView.showFlashButton(flashAvailable != null && flashAvailable);
             manualModeConsole.setPreserveManualWb(PreferenceKeys.isPreserveManualWbOn());
-            manualModeConsole.init(activity, characteristics);
+            try (var trace = captureController.traceStartupInitialManualUi()) {
+                try {
+                    manualModeConsole.init(activity, characteristics);
+                } finally {
+                    captureController.traceStartupManualUiEnd();
+                }
+            }
+            installManualLabelGestures();
             captureController.setManualModeConsole(manualModeConsole);
             manualModeConsole.onResume();
         }

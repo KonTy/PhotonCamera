@@ -43,7 +43,13 @@ public final class FlowNetNcnnProcessor {
     private volatile long nativeHandle;
     private volatile boolean ready = false;
 
-    static { System.loadLibrary("ncnnMl"); }
+    static {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_BEGIN);
+        System.loadLibrary("ncnnMl");
+        com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_READY);
+    }
 
     /**
      * Ensures the singleton is loading the model in the background (idempotent).

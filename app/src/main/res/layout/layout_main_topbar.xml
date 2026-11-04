@@ -32,6 +32,9 @@
                 name="quad_visible"
                 type="boolean"/>
         <variable
+                name="quad_available"
+                type="boolean"/>
+        <variable
                 name="top_bar_click_listener"
                 type="android.view.View.OnClickListener"/>
 
@@ -107,7 +110,7 @@
                     android:textOff=""
                     android:textOn=""
                     android:onClick="@{top_bar_click_listener}"
-                    android:visibility="@{timer_visible ? View.VISIBLE : View.GONE}"
+                    android:visibility="@{timer_visible ? View.VISIBLE : View.INVISIBLE}"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toEndOf="@id/eis_toggle_button"
                     app:layout_constraintEnd_toStartOf="@id/quad_res_toggle_button"
@@ -126,10 +129,10 @@
                     android:textOff=""
                     android:textOn=""
                     android:onClick="@{top_bar_click_listener}"
-                    android:visibility="@{quad_visible ? View.VISIBLE : View.GONE}"
+                    android:visibility="@{quad_available ? (quad_visible ? View.VISIBLE : View.INVISIBLE) : View.GONE}"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toEndOf="@id/countdown_timer_button"
-                    app:layout_constraintEnd_toStartOf="@id/fps_toggle_button"
+                    app:layout_constraintEnd_toStartOf="@id/grid_toggle_button"
                     app:layout_constraintTop_toTopOf="parent"
                     tools:visibility="visible"
                     />
@@ -137,18 +140,17 @@
             <com.particlesdevs.photoncamera.ui.camera.views.FpsButton
                     android:id="@+id/fps_toggle_button"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    app:layout_constraintDimensionRatio="1:1"
+                    android:layout_height="0dp"
                     android:backgroundTint="@color/cam_on_surface"
                     android:foreground="?attr/selectableItemBackgroundBorderless"
                     android:textOff=""
                     android:textOn=""
                     android:onClick="@{top_bar_click_listener}"
-                    android:visibility="@{fps_visible ? View.VISIBLE : View.GONE}"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toEndOf="@id/quad_res_toggle_button"
-                    app:layout_constraintEnd_toStartOf="@id/grid_toggle_button"
-                    app:layout_constraintTop_toTopOf="parent"
+                    android:visibility="@{fps_visible ? View.VISIBLE : View.INVISIBLE}"
+                    app:layout_constraintBottom_toBottomOf="@id/countdown_timer_button"
+                    app:layout_constraintStart_toStartOf="@id/countdown_timer_button"
+                    app:layout_constraintEnd_toEndOf="@id/countdown_timer_button"
+                    app:layout_constraintTop_toTopOf="@id/countdown_timer_button"
                     tools:visibility="visible"
                     />
 
@@ -165,7 +167,7 @@
                     android:textOn=""
                     android:onClick="@{top_bar_click_listener}"
                     app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toEndOf="@id/fps_toggle_button"
+                    app:layout_constraintStart_toEndOf="@id/quad_res_toggle_button"
                     app:layout_constraintEnd_toStartOf="@id/flash_button"
                     app:layout_constraintTop_toTopOf="parent"
                     tools:visibility="visible"
@@ -186,7 +188,7 @@
                     app:layout_constraintStart_toEndOf="@id/grid_toggle_button"
                     app:layout_constraintEnd_toStartOf="@id/settings_button"
                     app:layout_constraintTop_toTopOf="parent"
-                    android:visibility='@{flash_visible ? View.VISIBLE:View.GONE, default=visible}'
+                    android:visibility='@{flash_visible ? View.VISIBLE:View.INVISIBLE, default=visible}'
                     tools:visibility="visible"
                     />
 

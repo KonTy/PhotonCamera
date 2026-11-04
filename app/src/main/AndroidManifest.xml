@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Storage: read for gallery (system camera images). Write only via SAF on Android 11+. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
             android:maxSdkVersion="32" />
@@ -44,6 +46,15 @@
         <activity
             android:name="com.particlesdevs.photoncamera.ui.settings.SettingsActivity"
             android:theme="@style/Theme.Photon.SettingsActivity" />
+        <service
+                android:name="com.particlesdevs.photoncamera.app.CameraReadyService"
+                android:exported="false"
+                android:stopWithTask="true"
+                android:foregroundServiceType="specialUse">
+            <property
+                    android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                    android:value="Explicit user-enabled ongoing camera-app quick-launch cache availability, with visible Stop notification; no background camera or microphone access." />
+        </service>
         <activity
             android:name="com.particlesdevs.photoncamera.ui.SplashActivity"
             android:theme="@style/Theme.Photon.Splash"

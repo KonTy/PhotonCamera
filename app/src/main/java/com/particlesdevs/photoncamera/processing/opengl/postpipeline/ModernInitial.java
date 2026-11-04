@@ -99,6 +99,7 @@ public class ModernInitial extends Node {
                 basePipeline.mParameters.sensorPix.bottom-basePipeline.mParameters.sensorPix.top-2);
         glProg.setTexture("InputBuffer",super.previousNode.WorkingTexture);
         glProg.setTexture("GainMap", ((PostPipeline)basePipeline).GainMap);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         //setVar resolves locations on the active program: only valid after
         //useAssetProgram above.
         if(aeCurve) {

@@ -20,9 +20,8 @@
             android:animateLayoutChanges="true">
 
         <!--    Full-bleed preview surface, behind every control. ViewfinderEdgeBlurController
-                sizes it to the viewfinder frame (default) or the whole layout when the
-                edge-blur option is on; the renderer letterboxes the sharp image and paints
-                the mirrored blurred bands around it. -->
+                sizes it to the stable outer viewport (default) or the whole layout when
+                edge blur is on. The complete sharp image fits inside the inner frame. -->
         <com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview
                 android:id="@+id/texture"
                 android:layout_width="0dp"
@@ -53,7 +52,8 @@
                     android:id="@+id/layout_viewfinder"
                     layout="@layout/layout_main_viewfinder"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="0dp"
+                    app:setAspectRatio="@{uimodel.viewfinderAspectRatio}"
                     tools:visibility="visible"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
@@ -225,11 +225,12 @@
                     android:layout_height="@dimen/arrow_size"
                     android:background="@drawable/chevron_up"
                     android:contentDescription="Arrow"
+                    android:clickable="true"
                     android:visibility="visible"
-                    app:layout_constraintTop_toBottomOf="@id/layout_viewfinder"
+                    app:layout_constraintBottom_toTopOf="@id/layout_bottombar"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
-                    android:layout_marginTop="8dp" />
+                    android:layout_marginBottom="8dp" />
 
             <!--    Block 1.6-->
             <!--    includes the Layout resource of BottomBar-->

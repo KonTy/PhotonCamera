@@ -16,6 +16,13 @@ import android.view.TextureView;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
 
 public class GLPreview extends GLSurfaceView {
+    private final com.particlesdevs.photoncamera.util.CameraStartupTiming startupTiming =
+            new com.particlesdevs.photoncamera.util.CameraStartupTiming();
+
+    public com.particlesdevs.photoncamera.util.CameraStartupTiming getStartupTiming() {
+        return startupTiming;
+    }
+
     MainRenderer mRenderer;
     public Point cameraSize;
     private TextureView.SurfaceTextureListener surfaceTextureListener;
@@ -94,6 +101,7 @@ public class GLPreview extends GLSurfaceView {
         // for the current GL surface, so from this point on the preview consumer
         // exists and the camera can be opened against it.
         surfaceAlive = true;
+        startupTiming.mark(com.particlesdevs.photoncamera.util.CameraStartupTiming.TEXTURE_AVAILABLE);
         handler.post(() -> {
             if (surfaceTextureListener != null)
                 surfaceTextureListener.onSurfaceTextureAvailable(surfaceTexture, w, h);
@@ -142,6 +150,10 @@ public class GLPreview extends GLSurfaceView {
     @Override
     public void onPause() {
         fireOnSurfaceTextureDestroyed(getSurfaceTexture());
+        retireLivePreview();
+        queueEvent(() -> {
+            if (mRenderer != null) mRenderer.releaseConsumers();
+        });
         // mRenderer.onPause();
         super.onPause();
     }
@@ -160,6 +172,67 @@ public class GLPreview extends GLSurfaceView {
         return mRenderer == null ? null : mRenderer.getmSTexture();
     }
 
+    public SurfaceTexture getSecondarySurfaceTexture() {
+        return mRenderer == null ? null : mRenderer.getSecondaryTexture();
+    }
+
+    public SurfaceTexture getActiveSurfaceTexture() {
+        return mRenderer == null ? null : mRenderer.getActiveTexture();
+    }
+
+    public void activateDualPreview(boolean enabled, int feed) {
+        if (mRenderer != null) mRenderer.activateDualPreview(enabled, feed);
+    }
+
+    public long beginLivePreviewChange(int feed, int width, int height) {
+        return mRenderer == null ? 0 : mRenderer.beginLiveImageChange(feed, width, height);
+    }
+
+    public boolean isLivePreviewChangePending() {
+        return mRenderer != null && mRenderer.liveImageChangePending();
+    }
+
+    public boolean canSwitchLivePreview() {
+        return mRenderer != null && mRenderer.canSwitchLivePreview();
+    }
+
+    public void clearLivePreviewAdmission() {
+        if (mRenderer != null) mRenderer.clearLiveImageAdmission();
+    }
+
+    public void invalidateLivePreviewAdmission(long generation) {
+        if (mRenderer != null) mRenderer.invalidateLiveImageAdmission(generation);
+    }
+
+    public void admitLivePreviewImage(long generation, long timestamp, long revision, int sequence, long resultNs) {
+        if (mRenderer != null) mRenderer.admitLiveImage(generation, timestamp, revision, sequence, resultNs);
+    }
+
+    public void retireLivePreview() {
+        if (mRenderer != null) mRenderer.retireLivePreview();
+    }
+
+    public long getBlackPreviewDraws() {
+        return mRenderer == null ? 0 : mRenderer.getBlackPreviewDraws();
+    }
+
+    public interface LivePreviewListener {
+        void onDraw(long generation, long timestamp, boolean committed, boolean fresh,
+                    long revision, int sequence, long resultNs, long drawNs);
+    }
+
+    private volatile LivePreviewListener livePreviewListener;
+
+    public void setLivePreviewListener(LivePreviewListener listener) {
+        livePreviewListener = listener;
+    }
+
+    void livePreviewDrawn(long generation, long timestamp, boolean committed, boolean fresh,
+                          long revision, int sequence, long resultNs, long drawNs) {
+        LivePreviewListener listener = livePreviewListener;
+        if (listener != null) listener.onDraw(generation, timestamp, committed, fresh, revision, sequence, resultNs, drawNs);
+    }
+
     public void setTransform(Matrix matrix) {
 
     }
@@ -172,6 +245,14 @@ public class GLPreview extends GLSurfaceView {
 
     public void setOrientation(int or) {
         mRenderer.setOrientation(or);
+    }
+
+    public void setDisplayOrientation(int sensorOrientation, int rotation) {
+        if (mRenderer != null) mRenderer.setDisplayOrientation(sensorOrientation, rotation);
+    }
+
+    public void setPreviewGeometry(android.graphics.Rect sharp, android.graphics.Rect viewport) {
+        if (mRenderer != null) mRenderer.setPreviewGeometry(sharp, viewport);
     }
 
     public void setMirror(boolean mirror) {
@@ -191,6 +272,14 @@ public class GLPreview extends GLSurfaceView {
 
     public boolean isAvailable() {
         return surfaceAlive && mRenderer != null && mRenderer.getmSTexture() != null;
+    }
+
+    public void setSubjectMappingEnabled(boolean enabled) {
+        if (mRenderer != null) mRenderer.setSubjectMappingEnabled(enabled);
+    }
+
+    public com.particlesdevs.photoncamera.control.SubjectFrameMapping getSubjectFrameMapping() {
+        return isAvailable() ? mRenderer.getSubjectFrameMapping() : null;
     }
 
     public void setSurfaceTextureListener(TextureView.SurfaceTextureListener l) {
@@ -221,6 +310,22 @@ public class GLPreview extends GLSurfaceView {
         if (mRenderer != null) {
             mRenderer.setSharpRect(rect);
         }
+    }
+
+    public long beginPreviewImageChange() {
+        return beginPreviewImageChange(0, 0);
+    }
+
+    public long beginPreviewImageChange(int width, int height) {
+        return mRenderer == null ? 0 : mRenderer.beginImageChange(width, height);
+    }
+
+    public boolean isPreviewImageChangePending(long generation) {
+        return mRenderer != null && mRenderer.isImageChangePending(generation);
+    }
+
+    public void admitPreviewImageTimestamp(long generation, long timestamp) {
+        if (mRenderer != null) mRenderer.admitImageTimestamp(generation, timestamp);
     }
 
     /** Enables/disables the blurred backdrop around the sharp rect. */

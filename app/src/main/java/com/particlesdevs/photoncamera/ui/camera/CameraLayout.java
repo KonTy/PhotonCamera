@@ -1,22 +1,35 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
+import static androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET;
+
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
-/**
- * Root view of {@code camera_fragment.xml}.
- * <p>
- * The Android Studio layout editor cannot run fragments, viewmodels or the
- * data-binding pipeline, so the camera UI would be laid out with un-evaluated
- * bindings. On inflation for a preview this view asks {@link CameraFragment}
- * to apply its default configuration, reusing the exact binding adapters that
- * run at runtime (no duplicated layout code).
- */
+import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.ui.camera.binding.CustomBinding;
+import com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** Reflows the existing camera controls without replacing views or their camera/recording owners. */
 public class CameraLayout extends ConstraintLayout {
+    private final Map<View, LayoutParams> portraitParams = new LinkedHashMap<>();
+    private final Map<View, String> savedAspects = new LinkedHashMap<>();
+    private boolean landscapeLayout;
+    private Insets safeInsets = Insets.NONE;
+    private int portraitSideItems;
+    private Consumer<Boolean> orientationLayoutChanged;
 
     public CameraLayout(@NonNull Context context) {
         super(context);
@@ -30,11 +43,149 @@ public class CameraLayout extends ConstraintLayout {
         super(context, attrs, defStyleAttr);
     }
 
-    @Override
-    protected void onFinishInflate() {
+    public void rememberAspect(View view, String ratio) {
+        savedAspects.put(view, ratio);
+    }
+
+    public void setOrientationLayoutChanged(@Nullable Consumer<Boolean> listener) {
+        orientationLayoutChanged = listener;
+        if (listener != null) listener.accept(landscapeLayout);
+    }
+
+    public void rememberPortraitContainerAnchor(int topToTop, int topToBottom) {
+        LayoutParams portrait = portraitParams.get(findViewById(R.id.camera_container));
+        if (portrait != null) {
+            portrait.topToTop = topToTop;
+            portrait.topToBottom = topToBottom;
+        }
+    }
+
+    public boolean isLandscapeLayout() {
+        return landscapeLayout;
+    }
+
+    @Override protected void onFinishInflate() {
         super.onFinishInflate();
-        if (isInEditMode()) {
-            CameraFragment.preparePreviewLayout(this);
+        ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
+            safeInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            applySafeInsets();
+            return landscapeLayout ? new WindowInsetsCompat.Builder(insets)
+                    .setInsets(WindowInsetsCompat.Type.navigationBars()
+                            | WindowInsetsCompat.Type.displayCutout(), Insets.NONE).build() : insets;
+        });
+        if (isInEditMode()) CameraFragment.preparePreviewLayout(this);
+    }
+
+    private void applySafeInsets() {
+        setPadding(landscapeLayout ? safeInsets.left : 0, landscapeLayout ? safeInsets.top : 0,
+                landscapeLayout ? safeInsets.right : 0, landscapeLayout ? safeInsets.bottom : 0);
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        boolean landscape = MeasureSpec.getSize(widthSpec) > MeasureSpec.getSize(heightSpec);
+        if (landscape != landscapeLayout && findViewById(R.id.camera_container) != null) {
+            landscapeLayout = landscape;
+            if (landscape) arrangeLandscape();
+            else {
+                for (Map.Entry<View, LayoutParams> entry : portraitParams.entrySet()) {
+                    if (savedAspects.containsKey(entry.getKey())) {
+                        entry.getValue().dimensionRatio = savedAspects.get(entry.getKey());
+                    }
+                    entry.getKey().setLayoutParams(entry.getValue());
+                }
+                portraitParams.clear();
+                HorizontalPicker picker = findViewById(R.id.mode_picker_view);
+                picker.setSideItems(portraitSideItems);
+                CustomBinding.adjustTopBar(findViewById(R.id.layout_topbar),
+                        (float) Math.max(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
+                                / Math.min(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec)));
+            }
+            applySafeInsets();
+            if (orientationLayoutChanged != null) orientationLayoutChanged.accept(landscape);
+            ViewCompat.requestApplyInsets(this);
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private LayoutParams edit(View view) {
+        LayoutParams original = (LayoutParams) view.getLayoutParams();
+        portraitParams.put(view, new LayoutParams(original));
+        LayoutParams changed = new LayoutParams(original);
+        view.setLayoutParams(changed);
+        return changed;
+    }
+
+    private LayoutParams edit(int id) {
+        return edit(findViewById(id));
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void arrangeLandscape() {
+        HorizontalPicker picker = findViewById(R.id.mode_picker_view);
+        portraitSideItems = picker.getSideItems();
+        picker.setSideItems(0);
+        LayoutParams top = edit(R.id.layout_topbar);
+        top.topMargin = 0;
+        LayoutParams container = edit(R.id.camera_container);
+        container.topToTop = UNSET;
+        container.topToBottom = R.id.layout_topbar;
+        LayoutParams bar = edit(R.id.layout_bottombar);
+        bar.width = dp(112);
+        bar.height = 0;
+        bar.startToStart = UNSET;
+        bar.topToBottom = UNSET;
+        bar.topToTop = LayoutParams.PARENT_ID;
+        bar.setMarginStart(dp(8));
+
+        for (int id : new int[]{R.id.layout_viewfinder, R.id.dummy_reference_view}) {
+            LayoutParams frame = edit(id);
+            frame.dimensionRatio = null;
+            frame.width = frame.height = 0;
+            frame.endToEnd = UNSET;
+            frame.endToStart = R.id.layout_bottombar;
+            frame.bottomToBottom = LayoutParams.PARENT_ID;
+            frame.baselineToBottom = UNSET;
+        }
+        for (int id : new int[]{R.id.manual_mode, R.id.settings_bar, R.id.open_close_manual}) {
+            LayoutParams panel = edit(id);
+            panel.bottomToTop = UNSET;
+            panel.bottomToBottom = LayoutParams.PARENT_ID;
+            panel.endToEnd = UNSET;
+            panel.endToStart = R.id.layout_bottombar;
+        }
+        LayoutParams lens = edit(R.id.lens_zoom_bar);
+        lens.bottomToTop = UNSET;
+        lens.bottomToBottom = LayoutParams.PARENT_ID;
+        lens.endToEnd = UNSET;
+        lens.endToStart = R.id.layout_bottombar;
+
+        ViewGroup barRoot = findViewById(R.id.layout_bottombar);
+        ViewGroup stack = (ViewGroup) barRoot.getChildAt(0);
+        LayoutParams stackParams = edit(stack);
+        stackParams.width = stackParams.height = 0;
+        LayoutParams buttonParams = edit(R.id.bottom_buttons);
+        buttonParams.height = 0;
+        buttonParams.topMargin = 0;
+        LayoutParams modes = edit(R.id.mode_switcher);
+        modes.width = 0;
+        modes.height = dp(48);
+        modes.topMargin = modes.bottomMargin = 0;
+        int[] controls = {R.id.camera_switch_container, R.id.shutter_button_container, R.id.galery_button_container};
+        for (int index = 0; index < controls.length; index++) {
+            LayoutParams control = edit(controls[index]);
+            control.height = control.width;
+            control.dimensionRatio = null;
+            control.startToEnd = control.endToStart = UNSET;
+            control.startToStart = control.endToEnd = LayoutParams.PARENT_ID;
+            control.topToTop = index == 0 ? LayoutParams.PARENT_ID : UNSET;
+            control.topToBottom = index == 0 ? UNSET : controls[index - 1];
+            control.bottomToBottom = index == controls.length - 1 ? LayoutParams.PARENT_ID : UNSET;
+            control.bottomToTop = index == controls.length - 1 ? UNSET : controls[index + 1];
+            control.verticalChainStyle = LayoutParams.CHAIN_SPREAD;
         }
     }
 }

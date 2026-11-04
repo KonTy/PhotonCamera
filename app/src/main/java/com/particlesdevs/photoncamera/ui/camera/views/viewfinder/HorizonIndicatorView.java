@@ -139,22 +139,22 @@ public class HorizonIndicatorView extends View {
         /*if (isViewfinderMagnified && PhotonCamera.getSettings().useAlternateLoupe) {
             centerY -= offset;
         }*/
-            float lineHalf = LINE_LENGTH_PX / 2f;
-            float pitchDist = 2 * abs(pitchAngle);
+            float lineHalf = Math.min(LINE_LENGTH_PX / 2f, getWidth() * .4f);
+            float pitchDist = Math.min(2 * abs(pitchAngle), getHeight() * .45f);
 
             // rotating part
             canvas.save();
-            canvas.rotate(-rollAngle, centerX, centerY);
+            float displayRoll = (currentDisplayRotation * 90f - rollAngle + 540f) % 360f - 180f;
+            canvas.rotate(displayRoll, centerX, centerY);
             canvas.drawLine(centerX - lineHalf, centerY, centerX + lineHalf, centerY, linePaint);
             canvas.drawLine(centerX - lineHalf / 2, centerY + pitchDist, centerX + lineHalf / 2, centerY + pitchDist, targetPaint);
             canvas.drawLine(centerX - lineHalf / 2, centerY - pitchDist, centerX + lineHalf / 2, centerY - pitchDist, targetPaint);
             canvas.restore();
 
-            // not rotating but reframed with orientation changes
-            canvas.save();
-            canvas.rotate(currentDisplayRotation, centerX, centerY);
-            canvas.drawLine(centerX - 220, centerY, centerX - 180, centerY, targetPaint);
-            canvas.drawLine(centerX + 180, centerY, centerX + 220, centerY, targetPaint);
+            float markerOuter = Math.min(220f, getWidth() * .48f);
+            float markerInner = Math.min(180f, getWidth() * .4f);
+            canvas.drawLine(centerX - markerOuter, centerY, centerX - markerInner, centerY, targetPaint);
+            canvas.drawLine(centerX + markerInner, centerY, centerX + markerOuter, centerY, targetPaint);
         /*if (PhotonCamera.getSettings().useVirtualHorizonText) {
             String formattedPitch = String.format(Locale.US, "%.2f°", pitchAngle);
             String formattedRoll = String.format(Locale.US, "%.2f°", rollAngle);
@@ -163,8 +163,6 @@ public class HorizonIndicatorView extends View {
             canvas.drawText(formattedRoll, centerX - lineHalf - 150, centerY - 35, debugTextPaintYellow);
             //canvas.drawText(formattedYaw, centerX - lineHalf - 180, centerY - 70, debugTextPaintGreen);
         }*/
-            canvas.restore();
-
             canvas.drawLine(centerX - 20, centerY, centerX + 20, centerY, reticlePaint);
             canvas.drawLine(centerX, centerY - 20, centerX, centerY + 20, reticlePaint);
         }

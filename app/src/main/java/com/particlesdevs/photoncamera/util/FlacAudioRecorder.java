@@ -61,6 +61,13 @@ public class FlacAudioRecorder {
     private long nativeCtx = 0;
     private int actualChannels = 2;
     private volatile PcmSink pcmSink;
+    private final java.util.concurrent.atomic.AtomicReference<RuntimeException> workerFailure =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    private void recordingFailed(Throwable error) {
+        workerFailure.compareAndSet(null, new IllegalStateException("RAW audio recording failed", error));
+        Log.e(TAG, "RAW audio recording failed", error);
+    }
 
     public int getSampleRate() { return SAMPLE_RATE; }
     public int getChannels() { return actualChannels; }
@@ -71,7 +78,7 @@ public class FlacAudioRecorder {
      * MediaCinemaRAW container.
      */
     public synchronized boolean start(PcmSink sink) {
-        if (recording || sink == null) return false;
+        if (recording || recordThread != null || sink == null) return false;
         audioRecord = createAudioRecord();
         if (audioRecord == null || audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
             if (audioRecord != null) {
@@ -81,11 +88,7 @@ public class FlacAudioRecorder {
             return false;
         }
         pcmSink = sink;
-        recording = true;
-        recordThread = new Thread(this::recordLoop, "MediaCinemaRAW-Audio");
-        recordThread.setDaemon(true);
-        recordThread.start();
-        return true;
+        return startThread("MediaCinemaRAW-Audio");
     }
 
     /**
@@ -94,8 +97,8 @@ public class FlacAudioRecorder {
      * @param outputPath  Destination .flac file path
      * @return true if recording started successfully
      */
-    public boolean start(String outputPath) {
-        if (recording) {
+    public synchronized boolean start(String outputPath) {
+        if (recording || recordThread != null) {
             Log.w(TAG, "Already recording");
             return false;
         }
@@ -130,11 +133,8 @@ public class FlacAudioRecorder {
             return false;
         }
 
-        recording = true;
         String dirLabel = "MIC";
-        recordThread = new Thread(this::recordLoop, "FlacAudioRecorder-" + dirLabel);
-        recordThread.setDaemon(true);
-        recordThread.start();
+        if (!startThread("FlacAudioRecorder-" + dirLabel)) return false;
         Log.d(TAG, "Started [" + dirLabel + "]: " + outputPath
                 + " (" + actualChannels + "ch, " + SAMPLE_RATE + "Hz)");
         return true;
@@ -143,24 +143,43 @@ public class FlacAudioRecorder {
     /**
      * Stop recording and flush the FLAC file to disk.
      */
-    public void stop() {
-        if (!recording && nativeCtx == 0) return;
-
+    public synchronized void stop() {
         recording = false;
 
         // Stop AudioRecord to unblock any pending read()
         if (audioRecord != null) {
-            try { audioRecord.stop(); } catch (Exception ignored) {}
+            try {
+                audioRecord.stop();
+            } catch (IllegalStateException error) {
+                Log.w(TAG, "AudioRecord stop did not acknowledge; waiting for its reader", error);
+            }
         }
 
         if (recordThread != null) {
-            try { recordThread.join(3000); } catch (InterruptedException ignored) {}
+            if (recordThread == Thread.currentThread()) {
+                throw new IllegalStateException("Audio reader cannot retire itself");
+            }
+            boolean interrupted = false;
+            while (recordThread.isAlive()) {
+                try {
+                    recordThread.join(3000);
+                    if (recordThread.isAlive()) Log.w(TAG, "RAW audio drain pending; ownership retained");
+                } catch (InterruptedException error) {
+                    interrupted = true;
+                    Log.w(TAG, "RAW audio drain interrupted; ownership retained");
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
             recordThread = null;
         }
 
         if (nativeCtx != 0) {
-            nativeClose(nativeCtx);
-            nativeCtx = 0;
+            try {
+                nativeClose(nativeCtx);
+                nativeCtx = 0;
+            } catch (RuntimeException | LinkageError error) {
+                recordingFailed(error);
+            }
         }
 
         // Close the Java-side file handle AFTER native has flushed and closed its dup'd fd
@@ -172,6 +191,30 @@ public class FlacAudioRecorder {
         }
 
         Log.d(TAG, "Stopped");
+        RuntimeException failure = workerFailure.get();
+        if (failure != null) throw failure;
+    }
+
+    private boolean startThread(String name) {
+        try {
+            audioRecord.startRecording();
+        } catch (IllegalStateException error) {
+            Log.e(TAG, "AudioRecord start failed", error);
+            pcmSink = null;
+            if (nativeCtx != 0) {
+                nativeClose(nativeCtx);
+                nativeCtx = 0;
+            }
+            closeOutputFile();
+            audioRecord.release();
+            audioRecord = null;
+            return false;
+        }
+        recording = true;
+        recordThread = new Thread(this::recordLoop, name);
+        recordThread.setDaemon(true);
+        recordThread.start();
+        return true;
     }
 
     /**
@@ -203,7 +246,11 @@ public class FlacAudioRecorder {
 
     private void closeOutputFile() {
         if (outputFos != null) {
-            try { outputFos.close(); } catch (Exception ignored) {}
+            try {
+                outputFos.close();
+            } catch (java.io.IOException error) {
+                recordingFailed(error);
+            }
             outputFos = null;
         }
     }
@@ -211,25 +258,26 @@ public class FlacAudioRecorder {
     private void recordLoop() {
         short[] buffer = new short[BLOCK_SAMPLES * actualChannels];
         try {
-            audioRecord.startRecording();
-        } catch (Exception e) {
-            Log.e(TAG, "startRecording failed: " + e.getMessage());
-            return;
-        }
-
-        while (recording) {
-            int read = audioRecord.read(buffer, 0, buffer.length);
-            if (read <= 0) break;
-            if (nativeCtx != 0) {
-                nativeWriteFrame(nativeCtx, buffer, read / actualChannels, actualChannels);
-            } else if (pcmSink != null) {
-                long durationNs = (long) (read / actualChannels) * 1_000_000_000L / SAMPLE_RATE;
-                pcmSink.onPcm(System.nanoTime() - durationNs, java.util.Arrays.copyOf(buffer, read), actualChannels);
+            while (recording) {
+                int read = audioRecord.read(buffer, 0, buffer.length);
+                if (read <= 0) {
+                    if (recording) throw new IllegalStateException("RAW audio read failed: " + read);
+                    break;
+                }
+                if (nativeCtx != 0) {
+                    nativeWriteFrame(nativeCtx, buffer, read / actualChannels, actualChannels);
+                } else if (pcmSink != null) {
+                    long durationNs = (long) (read / actualChannels) * 1_000_000_000L / SAMPLE_RATE;
+                    pcmSink.onPcm(System.nanoTime() - durationNs, java.util.Arrays.copyOf(buffer, read), actualChannels);
+                }
             }
+        } catch (RuntimeException | LinkageError error) {
+            recordingFailed(error);
+        } finally {
+            recording = false;
+            Log.d(TAG, "Record loop ended");
+            pcmSink = null;
         }
-
-        Log.d(TAG, "Record loop ended");
-        pcmSink = null;
     }
 
     /**

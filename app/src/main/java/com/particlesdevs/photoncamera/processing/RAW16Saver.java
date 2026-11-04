@@ -38,7 +38,11 @@ public class RAW16Saver extends DefaultSaver{
     }
 
     public void addImage(Image image) {
-        switch (PhotonCamera.getSettings().selectedMode) {
+        if (continuousEnded()) {
+            image.close();
+            return;
+        }
+        switch (imageMode()) {
             case RAWVIDEO:
                 Log.d(TAG, "rawvideoaddImage: " + this + " " + mRawVideoProcessor);
                 mRawVideoProcessor.videoCycle(image);

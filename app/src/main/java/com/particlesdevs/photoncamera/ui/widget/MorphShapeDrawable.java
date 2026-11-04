@@ -25,6 +25,7 @@ import androidx.graphics.shapes.RoundedPolygon;
 
 import com.google.android.material.motion.MotionUtils;
 import com.google.android.material.shape.MaterialShapes;
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.R;
 
 import java.util.List;
@@ -61,13 +62,16 @@ public class MorphShapeDrawable extends Drawable {
     public MorphShapeDrawable(@NonNull RoundedPolygon restShape, @NonNull RoundedPolygon pressedShape,
                               float strokeWidthPx, @NonNull ColorStateList fillColors,
                               @NonNull ColorStateList strokeColors, @NonNull SpringForce springForce) {
+        this(restShape, pressedShape, null, strokeWidthPx, fillColors, strokeColors, springForce);
+    }
+
+    private MorphShapeDrawable(@NonNull RoundedPolygon restShape, @NonNull RoundedPolygon pressedShape,
+                               @Nullable Morph preparedMorph, float strokeWidthPx,
+                               @NonNull ColorStateList fillColors, @NonNull ColorStateList strokeColors,
+                               @NonNull SpringForce springForce) {
         this.fillColors = fillColors;
         this.strokeColors = strokeColors;
-        // Normalize both into one unit space with morph-aware bounds so the
-        // shapes (and their overshoot) share a coordinate system.
-        RoundedPolygon rest = MaterialShapes.normalize(restShape, true, UNIT_BOUNDS);
-        RoundedPolygon pressedShapeNormalized = MaterialShapes.normalize(pressedShape, true, UNIT_BOUNDS);
-        this.morph = new Morph(rest, pressedShapeNormalized);
+        this.morph = preparedMorph != null ? preparedMorph : createMorph(restShape, pressedShape);
         fillPaint.setStyle(Paint.Style.FILL);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(strokeWidthPx);
@@ -77,13 +81,34 @@ public class MorphShapeDrawable extends Drawable {
                 .addUpdateListener((animation, value, velocity) -> invalidateSelf());
     }
 
+    private static Morph createMorph(RoundedPolygon restShape, RoundedPolygon pressedShape) {
+        RoundedPolygon rest = MaterialShapes.normalize(restShape, true, UNIT_BOUNDS);
+        RoundedPolygon pressed = MaterialShapes.normalize(pressedShape, true, UNIT_BOUNDS);
+        return new Morph(rest, pressed);
+    }
+
+    private static final class ShutterGeometry {
+        // Morph's matched geometry is read-only; asCubics allocates each draw's output.
+        private static final Morph MORPH = createMorph(MaterialShapes.CIRCLE, MaterialShapes.COOKIE_9);
+    }
+
+    private static Morph shutterMorph() {
+        return ShutterGeometry.MORPH;
+    }
+
+    /** Prepares only context-free geometry; the class initializer safely joins concurrent readers. */
+    public static void prepareShutterGeometry() {
+        shutterMorph();
+    }
+
     /** Circle &harr; cookie shutter drawable painted with the camera palette. */
     @NonNull
     public static MorphShapeDrawable shutter(@NonNull Context context) {
         float strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 3f,
                 context.getResources().getDisplayMetrics());
         return new MorphShapeDrawable(
-                MaterialShapes.CIRCLE, MaterialShapes.COOKIE_9, strokeWidth,
+                MaterialShapes.CIRCLE, MaterialShapes.COOKIE_9,
+                BuildConfig.CAMERA_SHUTTER_GEOMETRY_CACHE ? shutterMorph() : null, strokeWidth,
                 ContextCompat.getColorStateList(context, R.color.shutter_morph_fill),
                 ContextCompat.getColorStateList(context, R.color.shutter_morph_stroke),
                 spatialSpring(context));

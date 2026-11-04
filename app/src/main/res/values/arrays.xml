@@ -1,5 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="video_lab_fps_entries">
+        <item>24 fps requested</item>
+        <item>30 fps requested</item>
+        <item>50 fps requested</item>
+        <item>60 fps requested</item>
+        <item>90 fps requested</item>
+        <item>120 fps requested</item>
+        <item>240 fps requested</item>
+        <item>500 fps requested</item>
+        <item>Custom (use editable FPS)</item>
+    </string-array>
+    <string-array name="video_lab_fps_values">
+        <item>24</item>
+        <item>30</item>
+        <item>50</item>
+        <item>60</item>
+        <item>90</item>
+        <item>120</item>
+        <item>240</item>
+        <item>500</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="video_lab_bitrate_entries">
+        <item>50 Mbit/s requested</item><item>100 Mbit/s requested</item>
+        <item>130 Mbit/s requested</item><item>160 Mbit/s requested</item>
+        <item>200 Mbit/s requested</item><item>250 Mbit/s requested</item>
+        <item>300 Mbit/s requested</item><item>400 Mbit/s requested</item>
+        <item>500 Mbit/s requested</item><item>600 Mbit/s requested</item>
+        <item>800 Mbit/s requested</item><item>Custom (use editable bitrate)</item>
+    </string-array>
+    <string-array name="video_lab_bitrate_values">
+        <item>50</item><item>100</item><item>130</item><item>160</item><item>200</item>
+        <item>250</item><item>300</item><item>400</item><item>500</item><item>600</item>
+        <item>800</item><item>custom</item>
+    </string-array>
+    <string-array name="video_lab_preset_entries">
+        <item>Custom / independently selected fields</item>
+        <item>Trial: 4K30 / 50M / SDR8</item>
+        <item>Trial: 4K60 / 100M / Main10 SDR (input precision unknown)</item>
+        <item>Trial: 4K30 / 50M / HLG10 + preview</item>
+        <item>Trial: 4K30 / 50M / HDR10 PQ + preview</item>
+        <item>Trial: 8K30 / 50M / SDR8</item>
+        <item>Trial: 8K60 / 200M / SDR8</item>
+        <item>Trial: 8K60 / 100M / Main10 SDR (input precision unknown)</item>
+        <item>Trial: 8K30 / 50M / HLG10 + preview</item>
+        <item>Trial: 8K30 / 50M / HDR10 PQ + preview</item>
+        <item>Trial: 8K30 / 50M / HLG10 recorder-only (preview freezes)</item>
+        <item>Trial: 8K30 / 50M / HDR10 PQ recorder-only (preview freezes)</item>
+        <item>FPS probe: 8K500 requested / 50M / SDR8</item>
+    </string-array>
+    <string-array name="video_lab_preset_values">
+        <item>custom</item>
+        <item>3840x2160|30|50|sdr8|false</item>
+        <item>3840x2160|60|100|sdr10|false</item>
+        <item>3840x2160|30|50|hlg10|false</item>
+        <item>3840x2160|30|50|hdr10|false</item>
+        <item>7680x4320|30|50|sdr8|false</item>
+        <item>7680x4320|60|200|sdr8|false</item>
+        <item>7680x4320|60|100|sdr10|false</item>
+        <item>7680x4320|30|50|hlg10|false</item>
+        <item>7680x4320|30|50|hdr10|false</item>
+        <item>7680x4320|30|50|hlg10|true</item>
+        <item>7680x4320|30|50|hdr10|true</item>
+        <item>7680x4320|500|50|sdr8|false</item>
+    </string-array>
+    <string-array name="video_lab_color_entries">
+        <item>8-bit SDR encoder / STANDARD input</item>
+        <item>Main10 SDR encoder / STANDARD input (precision unknown)</item>
+        <item>Main10 HDR / HLG10 input</item>
+        <item>Main10 HDR / HDR10 PQ input</item>
+    </string-array>
+    <string-array name="video_lab_color_values">
+        <item>sdr8</item>
+        <item>sdr10</item>
+        <item>hlg10</item>
+        <item>hdr10</item>
+    </string-array>
     <string-array name="cfapat_entries">
         <item>AUTO</item>
         <item>RGGB</item>
@@ -151,11 +228,15 @@
         <item>10</item>
     </integer-array>
     <string-array name="video_resolution_entries">
+        <item>@string/video_res_8k_output</item>
+        <item>@string/video_res_8k_forced_output</item>
         <item>@string/video_res_4k</item>
         <item>@string/video_res_fhd</item>
         <item>@string/video_res_hd</item>
     </string-array>
     <string-array name="video_resolution_entryvalues">
+        <item>7680x4320</item>
+        <item>7680x4320-forced-50</item>
         <item>3840x2160</item>
         <item>1920x1080</item>
         <item>1280x720</item>

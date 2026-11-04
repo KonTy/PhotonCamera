@@ -36,6 +36,7 @@ import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
+import android.hardware.camera2.CaptureFailure;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.TotalCaptureResult;
@@ -57,6 +58,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import com.particlesdevs.photoncamera.util.Allocator;
+import com.particlesdevs.photoncamera.util.CameraRequestTiming;
 import com.particlesdevs.photoncamera.util.Log;
 import android.util.Range;
 import android.util.Rational;
@@ -69,9 +71,11 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.api.Camera2ApiAutoFix;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
@@ -89,6 +93,8 @@ import com.particlesdevs.photoncamera.control.TouchFocus;
 import com.particlesdevs.photoncamera.debugclient.DebugSender;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import com.particlesdevs.photoncamera.processing.ImageSaver;
+import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
+import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
 import com.particlesdevs.photoncamera.processing.parameters.ExposureIndex;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
@@ -299,6 +305,474 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private ManualModeConsole manualModeConsole;
     private final ParamController paramController;
     public TouchFocus mTouchFocus;
+    private final SubjectAutoFocus mSubjectFocus = new SubjectAutoFocus();
+    private SubjectAutoFocus.Status mReportedSubjectStatus = SubjectAutoFocus.Status.OFF;
+    private long mSubjectNoticeEpoch = -1;
+    private boolean mSubjectEyeReported, mSubjectFaceReported;
+    private CameraCaptureSession mSubjectSession;
+    private CaptureRequest.Builder mSubjectSessionBuilder;
+    private int mSubjectSessionToken = -1;
+    private long mPreviewImageChangeGeneration;
+    private int mPreviewImageChangeToken = -1;
+    private int mPreviewImageChangeAfterToken = -1;
+    private boolean mPreviewImageTimestampErrorReported;
+    private Surface mIdlePhotoSurface, mIdleVideoSurface;
+    private Size mIdlePhotoSize, mIdleVideoSize;
+    private CameraCaptureSession mIdleDualSession;
+    private int mIdleDualToken = -1, mIdleDualRejectedToken = -1;
+    private boolean mBuildingIdleDual;
+    private boolean mIdleDualHasResult;
+    private boolean mIdleBaselineReady, mLiveModeCommitted;
+    private long mIdleBaselineGeneration, mPreviewRequestSerial;
+    private int mIdleBaselineTraceCount;
+    private volatile Size mConfiguredRawSize;
+    private long mLiveModeGeneration;
+    private int mLiveTraceRecords, mLiveTraceSwitches, mLiveDrawSamples, mLiveResultSamples,
+            mLivePendingDrawSamples, mLiveSessionAttempts, mLiveResizes, mLiveTeardowns;
+    private int mLiveStartSessionAttempts, mLiveStartResizes;
+    private int mLiveStartTeardowns;
+    private boolean mLiveTimestampErrorReported;
+    private long mLiveStartBlackDraws;
+    private long mLiveBeginNs;
+    private CameraDevice mLiveDevice;
+    private CameraCaptureSession mLiveSession;
+    private SurfaceTexture mLivePhotoConsumer, mLiveVideoConsumer;
+    private int mLiveOuterWidth, mLiveOuterHeight;
+    private final long[] mLiveTimestamps = new long[16], mLiveRevisions = new long[16];
+    private final long[] mLiveResultTimes = new long[16];
+    private final int[] mLiveSequences = new int[16];
+    private int mLiveTimestampNext;
+    private boolean mSubjectClosing;
+    private final PreviewRequestProvenance mPreviewProvenance = new PreviewRequestProvenance();
+    private long startupRun;
+    private int startupOpenToken;
+    private final CameraRequestTiming startupRequests = new CameraRequestTiming();
+    private final ThreadLocal<InitialVideoRequestBatch> initialVideoRequestBatch = new ThreadLocal<>();
+
+    private static final class InitialVideoRequestBatch {
+        final int token;
+        final CameraDevice device;
+        final CameraCaptureSession session;
+        final CaptureRequest.Builder builder;
+        final Surface preview;
+        final long targetRevision;
+        CaptureRequest pending;
+        boolean failed, ordinary;
+
+        InitialVideoRequestBatch(int token, CameraDevice device, CameraCaptureSession session,
+                                 CaptureRequest.Builder builder, Surface preview, long targetRevision) {
+            this.token = token;
+            this.device = device;
+            this.session = session;
+            this.builder = builder;
+            this.preview = preview;
+            this.targetRevision = targetRevision;
+        }
+    }
+
+    private boolean initialVideoBatchOwnerCurrent(InitialVideoRequestBatch batch) {
+        return isCameraResumed && !mSubjectClosing && batch.token == openToken.get()
+                && batch.device == mCameraDevice && batch.session == mCaptureSession
+                && batch.builder == mPreviewRequestBuilder && batch.session.getDevice() == batch.device
+                && batch.preview == surface && batch.targetRevision == mPreviewProvenance.targetRevision()
+                && isVideoMode() && !burst && !isProcessing && !mIsRecordingVideo
+                && videoStartSlotAvailable() && !cycleStartScheduled
+                && !mHighSpeedRecording && !DiagnosticWriteScope.readOnly()
+                && (mLogQualification == null || !mLogQualification.ledger.active())
+                && !mSubjectFocus.active() && (mTouchFocus == null || !mTouchFocus.isTouchFocus);
+    }
+
+    void dispatchCharacteristicsUpdated(CameraCharacteristics characteristics, int initialOpenToken) {
+        if (!BuildConfig.CAMERA_INITIAL_VIDEO_REQUEST_BATCH) {
+            cameraEventsListener.onCharacteristicsUpdated(characteristics);
+            return;
+        }
+        InitialVideoRequestBatch previous = initialVideoRequestBatch.get();
+        if (previous != null) {
+            previous.ordinary = true;
+            cameraEventsListener.onCharacteristicsUpdated(characteristics);
+            return;
+        }
+        InitialVideoRequestBatch batch = null;
+        synchronized (mVideoLock) {
+            if (initialOpenToken >= 0 && mCameraDevice != null && mCaptureSession != null
+                    && mPreviewRequestBuilder != null
+                    && !(mCaptureSession instanceof CameraConstrainedHighSpeedCaptureSession)) {
+                InitialVideoRequestBatch candidate = new InitialVideoRequestBatch(initialOpenToken,
+                        mCameraDevice, mCaptureSession, mPreviewRequestBuilder, surface,
+                        mPreviewProvenance.targetRevision());
+                if (initialVideoBatchOwnerCurrent(candidate) && subjectTargetsQualified()) batch = candidate;
+            }
+        }
+        if (batch == null) {
+            cameraEventsListener.onCharacteristicsUpdated(characteristics);
+            return;
+        }
+        initialVideoRequestBatch.set(batch);
+        try {
+            cameraEventsListener.onCharacteristicsUpdated(characteristics);
+        } finally {
+            initialVideoRequestBatch.remove();
+        }
+        synchronized (mVideoLock) {
+            if (batch.failed) {
+                Log.e(TAG, "Initial VIDEO preview update failed; partial repeating state not submitted");
+            } else if (batch.pending != null) {
+                if (initialVideoBatchOwnerCurrent(batch) && mPreviewInputRequest == batch.pending) {
+                    // Build after all synchronous UI/model restoration, never replay a partial snapshot.
+                    rebuildPreviewBuilder();
+                } else {
+                    Log.d(TAG, "Superseded or retired initial VIDEO preview update not submitted");
+                }
+            }
+        }
+    }
+
+    private boolean deferInitialVideoRepeating(CaptureRequest request) {
+        if (!BuildConfig.CAMERA_INITIAL_VIDEO_REQUEST_BATCH) return false;
+        InitialVideoRequestBatch batch = initialVideoRequestBatch.get();
+        if (batch == null || batch.ordinary) return false;
+        synchronized (mVideoLock) {
+            if (!initialVideoBatchOwnerCurrent(batch) || mPreviewInputRequest != request) return false;
+            batch.pending = request;
+            return true;
+        }
+    }
+
+    private void failInitialVideoBatch() {
+        if (!BuildConfig.CAMERA_INITIAL_VIDEO_REQUEST_BATCH) return;
+        InitialVideoRequestBatch batch = initialVideoRequestBatch.get();
+        if (batch != null) batch.failed = true;
+    }
+
+    private CameraRequestTiming.Scope startupRequestScope(int reason) {
+        if (!BuildConfig.CAMERA_STARTUP_TIMING) return CameraRequestTiming.Scope.NONE;
+        CameraRequestTiming.Origin origin = startupRequests.origin();
+        return startupRequests.scope(reason, origin == null ? startupRun : origin.run,
+                origin == null ? startupOpenToken : origin.open);
+    }
+
+    public CameraRequestTiming.Scope traceStartupInitialManualUi() {
+        CameraRequestTiming.Scope scope = startupRequestScope(CameraRequestTiming.INITIAL_MANUAL_UI);
+        recordStartupRequest(CameraRequestTiming.MANUAL_BEGIN, null, null, -1);
+        return scope;
+    }
+
+    public void traceStartupManualUiEnd() {
+        recordStartupRequest(CameraRequestTiming.MANUAL_END, null, null, -1);
+    }
+
+    public CameraRequestTiming.Scope traceStartupManualReset() {
+        CameraRequestTiming.Origin origin = startupRequests.origin();
+        int reason = origin != null && origin.reason == CameraRequestTiming.INITIAL_MANUAL_UI
+                ? CameraRequestTiming.INITIAL_MANUAL_UI : CameraRequestTiming.NON_INITIAL_MANUAL_RESET;
+        CameraRequestTiming.Scope scope = startupRequestScope(reason);
+        recordStartupRequest(CameraRequestTiming.MODEL_RESET, null, null, -1);
+        return scope;
+    }
+
+    private void recordStartupRequest(int event, CaptureRequest request,
+                                      CameraCaptureSession session, int sequence) {
+        if (!BuildConfig.CAMERA_STARTUP_TIMING || mTextureView == null) return;
+        synchronized (mVideoLock) {
+            if (request == null) request = mPreviewInputRequest;
+            if (session == null) session = mCaptureSession;
+            CameraRequestTiming.Origin origin = startupRequests.origin();
+            if (origin == null && event >= CameraRequestTiming.BUILT
+                    && event != CameraRequestTiming.ONE_SHOT) {
+                origin = startupRequests.originFor(request);
+            }
+            int gate = (isCameraResumed ? 1 : 0)
+                    | (startupOpenToken == openToken.get() ? 2 : 0)
+                    | (session != null && session == mCaptureSession ? 4 : 0)
+                    | (request != null && request == mPreviewInputRequest ? 8 : 0)
+                    | (session != null && mCameraDevice != null
+                    && session.getDevice() == mCameraDevice ? 16 : 0);
+            if (request != null && session != null && mCameraDevice != null
+                    && subjectTargetsQualified()) gate |= 32;
+            Integer latest = session == null ? null : mRepeatingSequenceIds.get(session);
+            mTextureView.getStartupTiming().recordRequest(startupRun, event,
+                    origin == null ? CameraRequestTiming.UNKNOWN : origin.reason,
+                    origin == null ? 0 : origin.run, origin == null ? -1 : origin.open,
+                    openToken.get(), startupRequests.revision(request),
+                    startupRequests.revision(mPreviewInputRequest), sequence,
+                    latest == null ? -1 : latest, gate, mState);
+        }
+    }
+
+    private void markStartup(int phase) {
+        if (BuildConfig.CAMERA_STARTUP_TIMING && mTextureView != null) {
+            mTextureView.getStartupTiming().mark(startupRun, phase);
+        }
+    }
+
+    private void replaceCaptureSession(@Nullable CameraCaptureSession session) {
+        CameraCaptureSession previous = mCaptureSession;
+        if (previous != null && previous != session) mRepeatingSequenceIds.remove(previous);
+        mCaptureSession = session;
+    }
+
+    private int startupPrerequisiteMask() {
+        return (mPreviewRequestBuilder != null ? 1 : 0)
+                | (!isProcessing ? 2 : 0)
+                | (!burst ? 4 : 0)
+                | (mState == STATE_PREVIEW ? 8 : 0)
+                | (mVideoAttempt == null ? 16 : 0)
+                | (activeNightSaver == null || !activeNightSaver.hasPendingNightCapture() ? 32 : 0);
+    }
+
+    private boolean subjectTargetsQualified() {
+        VideoAttempt attempt = mVideoAttempt;
+        if (attempt != null && (attempt.recorderSurface == null
+                || attempt.recorderSurface != mVideoRecorderSurface)) return false;
+        if (attempt == null && mIsRecordingVideo) return false;
+        if (attempt == null && mIdleDualSession == mCaptureSession && mIdleDualToken == openToken.get()) {
+            return mPreviewProvenance.qualifiesIdlePair(mCaptureSession, mPreviewRequestBuilder,
+                    mPreviewInputRequest, openToken.get(), mRepeatingSequenceIds.get(mCaptureSession),
+                    surface, mIdlePhotoSurface, mIdleVideoSurface);
+        }
+        return mPreviewProvenance.qualifies(mCaptureSession, mPreviewRequestBuilder, mPreviewInputRequest,
+                openToken.get(), mRepeatingSequenceIds.get(mCaptureSession), surface,
+                attempt == null ? null : attempt.recorderSurface, isVideoMode());
+    }
+
+    private void addPreviewTarget(Surface target) {
+        synchronized (mVideoLock) {
+            mPreviewProvenance.beforeSubmission();
+            boolean completed = false;
+            try {
+                mPreviewRequestBuilder.addTarget(target);
+                mPreviewProvenance.added(mPreviewRequestBuilder, target);
+                completed = true;
+            } finally {
+                if (!completed) mPreviewProvenance.invalidate();
+            }
+        }
+    }
+
+    private void removePreviewTarget(Surface target) {
+        synchronized (mVideoLock) {
+            mPreviewProvenance.beforeSubmission();
+            boolean completed = false;
+            try {
+                mPreviewRequestBuilder.removeTarget(target);
+                mPreviewProvenance.removed(mPreviewRequestBuilder, target);
+                completed = true;
+            } finally {
+                if (!completed) mPreviewProvenance.invalidate();
+            }
+        }
+    }
+
+    private CaptureRequest buildPreviewRequest() {
+        synchronized (mVideoLock) {
+            if (mTextureView != null) {
+                if (mLiveModeGeneration != 0 && !mLiveModeCommitted)
+                    mTextureView.invalidateLivePreviewAdmission(mLiveModeGeneration);
+                else if (mIdleBaselineGeneration != 0 && !mIdleBaselineReady)
+                    mTextureView.invalidateLivePreviewAdmission(mIdleBaselineGeneration);
+            }
+            CaptureRequest request = mPreviewRequestBuilder.build();
+            mPreviewProvenance.built(mPreviewRequestBuilder, request);
+            mPreviewRequestSerial++;
+            startupRequests.register(request);
+            recordStartupRequest(CameraRequestTiming.BUILT, request, null, -1);
+            return request;
+        }
+    }
+
+    private boolean subjectFocusAdmitted() {
+        if (mTextureView != null && mTextureView.isLivePreviewChangePending()) return false;
+        if (!isCameraResumed || mSubjectClosing || mCameraDevice == null || mCaptureSession == null
+                || mCaptureSession != mSubjectSession || mPreviewRequestBuilder != mSubjectSessionBuilder
+                || openToken.get() != mSubjectSessionToken
+                || mCameraCharacteristics == null
+                || mPreviewRequestBuilder == null || mCaptureSession.getDevice() != mCameraDevice
+                || !mRepeatingSequenceIds.containsKey(mCaptureSession) || !subjectTargetsQualified()
+                || mCameraOpening.get() || cycleStartScheduled || isProcessing
+                || mHighSpeedRecording || mCaptureSession instanceof CameraConstrainedHighSpeedCaptureSession
+                || PhotonCamera.getSettings() == null
+                || (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO
+                    && PhotonCamera.getSettings().selectedMode != CameraMode.VIDEO)) return false;
+        VideoAttempt attempt = mVideoAttempt;
+        return attempt == null || (ownsVideoLocked(attempt) && attempt.started && !attempt.closing
+                && !attempt.input.qualification && !attempt.input.lab && attempt.session == mCaptureSession);
+    }
+
+    private void subjectWrite(String operation, Runnable work) {
+        DiagnosticWriteScope.submit(Runnable::run, () -> {
+            if (!DiagnosticWriteScope.allowStatusWrite(operation)) return;
+            synchronized (mVideoLock) {
+                if (!subjectFocusAdmitted()) {
+                    if (mTextureView != null) mTextureView.setSubjectMappingEnabled(false);
+                    if (PreferenceKeys.isTappedSubjectFocus()) {
+                        mSubjectFocus.suspend(SubjectAutoFocus.Status.UNSUPPORTED);
+                        reportSubjectStatus();
+                    } else mSubjectFocus.suspend(SubjectAutoFocus.Status.OFF);
+                    return;
+                }
+                work.run();
+                reportSubjectStatus();
+            }
+        });
+    }
+
+    public boolean isSubjectFocusActive() {
+        synchronized (mVideoLock) { return mSubjectFocus.active(); }
+    }
+
+    /** Called before another focus/zoom owner writes; never restores over an external AF write. */
+    public void clearSubjectFocusOwnership() {
+        synchronized (mVideoLock) {
+            if (!mSubjectFocus.active()) return;
+        }
+        subjectWrite("subjectFocus.clear", () -> {
+            if (burst || mState != STATE_PREVIEW) {
+                mSubjectFocus.cancel(SubjectAutoFocus.Status.OWNER_CHANGED, false);
+                mSubjectFocus.clearHistory();
+                return;
+            }
+            boolean changed = mSubjectFocus.cancel(SubjectAutoFocus.Status.OFF, true);
+            mSubjectFocus.clearHistory();
+            if (changed) rebuildPreviewBuilder();
+        });
+    }
+
+    public boolean trySelectSubjectFocus(float x, float y, View frame, boolean ordinaryTapOwned) {
+        boolean[] selected = {false};
+        subjectWrite("subjectFocus.tap", () -> {
+            if (!PreferenceKeys.isTappedSubjectFocus()) return;
+            if (burst || mState != STATE_PREVIEW) return;
+            com.particlesdevs.photoncamera.control.SubjectFrameMapping mapping =
+                    mTextureView == null ? null : mTextureView.getSubjectFrameMapping();
+            if (mapping == null || !subjectViewMappingQualified(frame) || !subjectViewMappingQualified(mTextureView)
+                    || frame.getWindowToken() != mTextureView.getWindowToken()
+                    || mapping.surfaceWidth != mTextureView.getWidth()
+                    || mapping.surfaceHeight != mTextureView.getHeight()) {
+                if (mSubjectFocus.status() != SubjectAutoFocus.Status.UNSUPPORTED
+                        && mSubjectFocus.cancel(SubjectAutoFocus.Status.MAPPING_UNKNOWN, true)) rebuildPreviewBuilder();
+                return;
+            }
+            int[] frameLocation = new int[2], surfaceLocation = new int[2];
+            frame.getLocationInWindow(frameLocation);
+            mTextureView.getLocationInWindow(surfaceLocation);
+            selected[0] = mSubjectFocus.select(mapping, x + frameLocation[0] - surfaceLocation[0],
+                    y + frameLocation[1] - surfaceLocation[1], SystemClock.elapsedRealtimeNanos(),
+                    mBufferSize == null ? 0 : mBufferSize.getHeight(),
+                    mBufferSize == null ? 0 : mBufferSize.getWidth(), ordinaryTapOwned);
+            if (selected[0]) {
+                rebuildPreviewBuilder();
+                scheduleSubjectExpiry(mSubjectFocus.epoch(), mCaptureSession, mPreviewRequestBuilder);
+            } else if (mSubjectFocus.active()) {
+                if (mSubjectFocus.cancel(SubjectAutoFocus.Status.MAPPING_UNKNOWN, true)) rebuildPreviewBuilder();
+            }
+        });
+        return selected[0];
+    }
+
+    private static boolean subjectViewMappingQualified(View view) {
+        if (view == null || !view.isAttachedToWindow()) return false;
+        for (View current = view; current != null;) {
+            if (current.getRotation() != 0 || current.getRotationX() != 0 || current.getRotationY() != 0
+                    || current.getScaleX() != 1 || current.getScaleY() != 1) return false;
+            android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return true;
+    }
+
+    private void processSubjectResult(CameraCaptureSession session, CaptureRequest request,
+                                      TotalCaptureResult result) {
+        subjectWrite("subjectFocus.result", () -> {
+            if (burst || mState != STATE_PREVIEW) return;
+            if (session != mCaptureSession || request != mPreviewInputRequest || result.getRequest() != request)
+                return;
+            boolean enabled = PreferenceKeys.isTappedSubjectFocus();
+            boolean routeQualified = mCameraDevice.getId().equals(physicalID)
+                    && mCameraDevice.getId().equals(getSessionStreamPhysicalId())
+                    && !isVideoLogicalActive() && !useMaximumResolutionKey;
+            if (mTextureView != null) mTextureView.setSubjectMappingEnabled(enabled && routeQualified);
+            if (enabled && !routeQualified) {
+                boolean changed = mSubjectFocus.cancel(SubjectAutoFocus.Status.UNSUPPORTED, true);
+                mSubjectFocus.suspend(SubjectAutoFocus.Status.UNSUPPORTED);
+                if (changed) rebuildPreviewBuilder();
+                return;
+            }
+            if (mSubjectFocus.configure(session, mPreviewRequestBuilder, mCameraCharacteristics,
+                    enabled, isVideoMode())) {
+                rebuildPreviewBuilder();
+                return;
+            }
+            if (mSubjectFocus.observe(request, result, SystemClock.elapsedRealtimeNanos(), routeQualified,
+                    mBufferSize == null ? 0 : mBufferSize.getHeight(),
+                    mBufferSize == null ? 0 : mBufferSize.getWidth(),
+                    mTextureView == null ? null : mTextureView.getSubjectFrameMapping())) rebuildPreviewBuilder();
+        });
+    }
+
+    private void scheduleSubjectExpiry(long epoch, CameraCaptureSession session, CaptureRequest.Builder builder) {
+        long remaining = com.particlesdevs.photoncamera.control.TappedSubjectTracker.MAX_GAP_NS
+                - (SystemClock.elapsedRealtimeNanos() - mSubjectFocus.lastReceived());
+        long delayMs = Math.max(1L, (remaining + 999_999L) / 1_000_000L);
+        DiagnosticWriteScope.submit(task -> {
+            if (!mMainHandler.postDelayed(task, delayMs))
+                throw new IllegalStateException("UNKNOWN: subject expiry continuation not admitted");
+        }, () ->
+                subjectWrite("subjectFocus.expiry", () -> {
+                    if (session != mCaptureSession || builder != mPreviewRequestBuilder
+                            || epoch != mSubjectFocus.epoch() || !mSubjectFocus.active()) return;
+                    if (burst || mState != STATE_PREVIEW) {
+                        mSubjectFocus.suspend(SubjectAutoFocus.Status.LOST);
+                        return;
+                    }
+                    if (mSubjectFocus.expire(epoch, SystemClock.elapsedRealtimeNanos())) rebuildPreviewBuilder();
+                    else scheduleSubjectExpiry(epoch, session, builder);
+                }));
+    }
+
+    private void reportSubjectStatus() {
+        SubjectAutoFocus.Status status = mSubjectFocus.status();
+        if (mSubjectNoticeEpoch != mSubjectFocus.epoch()) {
+            mSubjectNoticeEpoch = mSubjectFocus.epoch();
+            mSubjectEyeReported = mSubjectFaceReported = false;
+            mReportedSubjectStatus = SubjectAutoFocus.Status.OFF;
+        }
+        if (status == mReportedSubjectStatus) return;
+        mReportedSubjectStatus = status;
+        if (status == SubjectAutoFocus.Status.EYE) {
+            if (mSubjectEyeReported) return;
+            mSubjectEyeReported = true;
+        }
+        if (status == SubjectAutoFocus.Status.FACE) {
+            if (mSubjectFaceReported) return;
+            mSubjectFaceReported = true;
+        }
+        int message = 0;
+        switch (status) {
+            case EYE: message = R.string.subject_focus_eye; break;
+            case FACE: message = R.string.subject_focus_face; break;
+            case LOST: message = R.string.subject_focus_lost; break;
+            case AMBIGUOUS: message = R.string.subject_focus_ambiguous; break;
+            case UNSUPPORTED: message = R.string.subject_focus_unsupported; break;
+            case MAPPING_UNKNOWN: message = R.string.subject_focus_mapping_unknown; break;
+            case OWNER_CHANGED: message = R.string.subject_focus_owner_changed; break;
+            case CONTINUOUS_REQUIRED: message = R.string.subject_focus_continuous_required; break;
+            default: break;
+        }
+        if (message != 0 && activity != null) {
+            final int resource = message;
+            final long epoch = mSubjectFocus.epoch();
+            final CameraCaptureSession session = mCaptureSession;
+            DiagnosticWriteScope.submit(activity::runOnUiThread, () -> {
+                if (!DiagnosticWriteScope.allowStatusWrite("subjectFocus.notice")) return;
+                synchronized (mVideoLock) {
+                    if (session != mCaptureSession || epoch != mSubjectFocus.epoch()
+                            || status != mSubjectFocus.status() || !isCameraResumed) return;
+                    Toast.makeText(activity, activity.getString(resource), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
 
     public final boolean mFlashEnabled = false;
     private CameraEventsListener cameraEventsListener;
@@ -379,7 +853,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public Handler mBackgroundHandler;
     /*An {@link ImageReader} that handles still image capture.*/
     public ImageReader mImageReaderPreview;
-    public ImageReader mImageReaderRaw;
+    public volatile ImageReader mImageReaderRaw;
 
     /**
      * Capacity (maxImages) of the raw ImageReader. Raw video recording uses
@@ -405,8 +879,32 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     public int mSensorOrientation;
     public int cameraRotation;
-    public boolean onUnlimited = false;
-    public boolean unlimitedStarted = false;
+    public volatile boolean onUnlimited = false;
+    public volatile boolean unlimitedStarted = false;
+    private volatile RawCaptureOwner mRawCaptureOwner;
+    private volatile RawStartOwnership mRawStartOwnership;
+
+    private static final class RawStartOwnership {
+        final RawCaptureOwner owner;
+        final CameraDevice device;
+        final CameraCaptureSession session;
+        final CaptureRequest.Builder builder;
+        final int token;
+        volatile CaptureRequest repeating, af, ae;
+
+        RawStartOwnership(RawCaptureOwner owner, CameraDevice device, CameraCaptureSession session,
+                          CaptureRequest.Builder builder, int token) {
+            this.owner = owner;
+            this.device = device;
+            this.session = session;
+            this.builder = builder;
+            this.token = token;
+        }
+
+        boolean accepts(CaptureRequest request) {
+            return request != null && (request == repeating || request == af || request == ae);
+        }
+    }
     public boolean mFlashed = false;
     public ArrayList<GyroBurst> BurstShakiness;
     /**
@@ -414,6 +912,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * still image is ready to be saved.
      */
     public ImageSaver mImageSaver;
+    private volatile ImageSaver activeNightSaver;
     public HashMap<Long, Double> mExposures = new HashMap<>();
 
     private final ArrayDeque<Image> mZslRingBuffer = new ArrayDeque<>();
@@ -443,6 +942,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
         @Override
         public void onImageAvailable(ImageReader reader) {
+            if (reader != mImageReaderRaw) return;
+            RawCaptureOwner rawOwner = mRawCaptureOwner;
+            if (rawOwner != null && rawOwner.ownsReader(reader)
+                    && (rawOwner.state() != RawCaptureOwner.State.RECORDING || !onUnlimited)) {
+                Image image = reader.acquireNextImage();
+                if (image != null) image.close();
+                return;
+            }
             RawFrameCallback cb = mPendingRawMeteringCallback;
             if (cb != null) {
                 mPendingRawMeteringCallback = null;
@@ -492,7 +999,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 //AsyncTask.execute(() -> mImageSaver.initProcess(reader));
             }
             else {
-                mBackgroundHandler.post(() -> mImageSaver.initProcess(reader));
+                final ImageSaver saver = mImageSaver;
+                mBackgroundHandler.post(() -> saver.initProcess(reader));
                 //mImageSaver.initProcess(reader);
                 //processExecutor.execute(() -> mImageSaver.initProcess(reader));
             }
@@ -505,7 +1013,178 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private int mPreviewHeight;
     private ArrayList<CaptureRequest> captures;
     private CameraCaptureSession.CaptureCallback CaptureCallback;
-    private File vid = null;
+
+    private abstract static class StillCaptureCallback extends CameraCaptureSession.CaptureCallback {
+        abstract void submissionFailed(Exception failure, boolean configuration);
+    }
+    private final Object mVideoLock = new Object();
+    private volatile VideoAttempt mVideoAttempt;
+    private final VideoRouteGuard videoRouteGuard = new VideoRouteGuard();
+    private final AtomicInteger mVideoGeneration = new AtomicInteger();
+    private volatile VideoLogQualification mLogQualification;
+    private final Map<CameraCaptureSession, VideoLogQualification> mRetiringLogSessions =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private final Map<CameraCaptureSession, Integer> mRepeatingSequenceIds =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
+    private static final class VideoInput {
+        final boolean qualification;
+        final boolean lab;
+        final String resolution;
+        final boolean forcedEightK;
+        final boolean eightK;
+        final boolean hevc;
+        final boolean hdr;
+        final String transfer;
+        final String colorRange;
+        final int bitrateMbps;
+        final int audioKbps;
+        final boolean stereo;
+        final int fpsMode;
+        final String sdrSession;
+        final String hdrSession;
+        final int sessionFallback;
+        final int audioSource;
+        final int orientation;
+        final CamcorderProfile profile;
+        final Size size;
+        final Range<Integer> autoFps;
+        final VideoCodecSupport.SurfaceEncoder encoder;
+        final VideoLab.Request labRequest;
+        final VideoLab.Candidate labCandidate;
+
+        boolean exact() {
+            return qualification || eightK || lab;
+        }
+
+        VideoInput(CaptureController owner) {
+            this(owner, false);
+        }
+
+        VideoInput(CaptureController owner, boolean qualification) {
+            this.qualification = qualification;
+            lab = !qualification && PreferenceKeys.isVideoLab();
+            resolution = qualification ? "1920x1080" : PreferenceKeys.getVideoResolution();
+            forcedEightK = VideoCodecSupport.FORCED_EIGHT_K_OUTPUT.equals(resolution);
+            eightK = VideoCodecSupport.isEightKOutput(resolution);
+            hevc = !qualification && PreferenceKeys.isVideoHevc();
+            hdr = !qualification && PreferenceKeys.isVideoHdr();
+            transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
+            colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
+            bitrateMbps = qualification ? 20 : PreferenceKeys.getVideoBitrateMbps();
+            audioKbps = PreferenceKeys.getAudioBitrateKbps();
+            stereo = PreferenceKeys.isAudioStereo();
+            fpsMode = qualification ? 2 : PhotonCamera.getSettings().fpsMode;
+            sdrSession = qualification ? "0" : PreferenceKeys.getVideoSdrSessionType();
+            hdrSession = PreferenceKeys.getVideoHdrSessionType();
+            sessionFallback = owner.sessionType;
+            String source = PreferenceKeys.getAudioSource();
+            if (exact() && !"camcorder".equalsIgnoreCase(source)
+                    && !"mic".equalsIgnoreCase(source) && !"unprocessed".equalsIgnoreCase(source)) {
+                throw new IllegalArgumentException("Exact video audio source is invalid");
+            }
+            audioSource = exact()
+                    ? ("mic".equalsIgnoreCase(source) ? MediaRecorder.AudioSource.MIC
+                            : "unprocessed".equalsIgnoreCase(source)
+                                    ? MediaRecorder.AudioSource.UNPROCESSED
+                                    : MediaRecorder.AudioSource.CAMCORDER)
+                    : owner.resolveAudioSource();
+            orientation = PhotonCamera.getGravity().getCameraRotation(owner.mSensorOrientation);
+            autoFps = owner.FpsRangeAuto;
+            if (lab) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    throw new IllegalArgumentException("Video Lab requires Android 10 or later");
+                }
+                labRequest = new VideoLab.Request(resolution, PreferenceKeys.getVideoLabFps(),
+                        PreferenceKeys.getVideoLabBitrate(), PreferenceKeys.getVideoLabColor(), hevc,
+                        PreferenceKeys.isVideoLabRecordOnlyHdr());
+                if (labRequest.hdr() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    throw new IllegalArgumentException("Video Lab HDR input requires Android 13 or later");
+                }
+                String rawSession = labRequest.hdr() ? hdrSession : sdrSession;
+                int selectedSession = rawSession == null || rawSession.isEmpty()
+                        ? sessionFallback : Integer.parseInt(rawSession);
+                if (selectedSession != 0) {
+                    throw new IllegalArgumentException("Video Lab requires explicitly selected regular session 0");
+                }
+                labCandidate = VideoLab.inspect(labRequest);
+                encoder = null;
+            } else if (eightK) {
+                labRequest = null;
+                labCandidate = null;
+                VideoCodecSupport.requireEightKSettings(hevc, hdr, fpsMode,
+                        sdrSession == null || sdrSession.isEmpty()
+                                ? sessionFallback : Integer.parseInt(sdrSession), bitrateMbps);
+                if (forcedEightK) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        throw new IllegalArgumentException("Forced 8K requires Android 10 or later");
+                    }
+                    encoder = VideoCodecSupport.requireForcedEightKSurfaceEncoder(
+                            7680, 4320, 30, bitrateMbps * 1_000_000);
+                } else {
+                    encoder = VideoCodecSupport.requireHevcMainSurfaceEncoder(
+                            7680, 4320, 30, bitrateMbps * 1_000_000);
+                }
+            } else {
+                labRequest = null;
+                labCandidate = null;
+                encoder = null;
+            }
+            if (qualification) {
+                if (!CamcorderProfile.hasProfile(owner.parseVideoCameraId(), CamcorderProfile.QUALITY_1080P)) {
+                    throw new IllegalStateException("UNKNOWN: ordinary 1080p profile absent");
+                }
+                profile = CamcorderProfile.get(owner.parseVideoCameraId(), CamcorderProfile.QUALITY_1080P);
+                size = new Size(1920, 1080);
+                android.hardware.camera2.params.StreamConfigurationMap map = owner.mCameraCharacteristics.get(
+                        CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                Size[] outputs = map == null ? null : map.getOutputSizes(MediaRecorder.class);
+                Range<Integer>[] fps = owner.mCameraCharacteristics.get(
+                        CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+                if (outputs == null || !Arrays.asList(outputs).contains(size)
+                        || fps == null || !Arrays.asList(fps).contains(new Range<>(30, 30))
+                        || profile.videoFrameWidth != 1920 || profile.videoFrameHeight != 1080
+                        || profile.videoFrameRate != 30) {
+                    throw new IllegalStateException("UNKNOWN: conservative ordinary 1080p30 input not advertised");
+                }
+            } else {
+                profile = lab ? CamcorderProfile.get(owner.parseVideoCameraId(), CamcorderProfile.QUALITY_HIGH)
+                        : owner.resolveVideoProfile(owner.parseVideoCameraId(), resolution);
+                size = lab ? labRequest.size : owner.resolveVideoSize(resolution, profile);
+            }
+        }
+    }
+
+    private static final class VideoAttempt {
+        final int generation;
+        final int openToken;
+        final CameraDevice device;
+        final VideoInput input;
+        final MediaRecorder recorder;
+        VideoRouteGuard.Key routeKey;
+        File output;
+        Surface recorderSurface;
+        CameraCaptureSession session;
+        boolean configurationPending;
+        boolean closing;
+        boolean prepared;
+        boolean started;
+        boolean stopAttempted;
+        boolean cleanupFailed;
+        boolean hdrActive;
+        boolean successful;
+        boolean deviceClosed;
+        boolean rebuildPreview = true;
+
+        VideoAttempt(int generation, int openToken, CameraDevice device,
+                     VideoInput input, MediaRecorder recorder) {
+            this.generation = generation;
+            this.openToken = openToken;
+            this.device = device;
+            this.input = input;
+            this.recorder = recorder;
+        }
+    }
     public int mMeasuredFrameCnt;
     public static boolean isProcessing;
     /**
@@ -519,7 +1198,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /**
      * MediaRecorder
      */
-    private MediaRecorder mMediaRecorder;
     /**
      * Whether the app is recording video now
      */
@@ -531,7 +1209,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private int mAudioBitrateBps = 0;
     /** Audio source used by the current setup + one-shot MIC retry override. */
     private int mAudioSourceUsed = MediaRecorder.AudioSource.CAMCORDER;
-    private int mAudioSourceRetry = -1;
     private int mVideoFrameRate = 30;
     /** Actual size passed to setVideoSize() for the current recording setup. */
     private android.util.Size mVideoSize;
@@ -558,6 +1235,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public Size mBufferSize;
     /*An additional thread for running tasks that shouldn't block the UI.*/
     private HandlerThread mBackgroundThread;
+    private volatile HandlerThread mRawCallbackOwner;
     /**
      * Timer to use with pre-capture sequence to ensure a timely capture if 3A convergence is
      * taking too long.
@@ -577,7 +1255,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public ProcessCallbacks debugCallback = new ProcessCallbacks();
     private final CameraCaptureSession.CaptureCallback mCaptureCallback = new CameraCaptureSession.CaptureCallback() {
 
-        private void process(CaptureResult result) {
+        private void process(CameraCaptureSession session, CaptureRequest request, CaptureResult result) {
+            synchronized (mVideoLock) {
+                RawStartOwnership raw = mRawStartOwnership;
+                if (raw != null && (!ownsRawStart(raw) || session != raw.session || !raw.accepts(request))) return;
+                if (mRawCaptureOwner != null && (!isCameraResumed || mSubjectClosing || session != mCaptureSession)) return;
+                processState(result);
+            }
+        }
+
+        private void processState(CaptureResult result) {
             debugCallback.process();
             switch (mState) {
                 case STATE_PREVIEW:
@@ -629,6 +1316,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
         private void waitingPrecaptureProcess(CaptureResult result) {
             Log.v(TAG, "WAITING_PRECAPTURE");
+            RawStartOwnership raw = mRawStartOwnership;
+            if (raw != null && hitTimeoutLocked()) {
+                failRawStartSubmission(raw, new IllegalStateException("RAW AE precapture did not acknowledge"));
+                return;
+            }
             // CONTROL_AE_STATE can be null on some devices
             Integer aeState = result.get(CaptureResult.CONTROL_AE_STATE);
             if (aeState == null ||
@@ -653,17 +1345,41 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         public void onCaptureProgressed(@NonNull CameraCaptureSession session,
                                         @NonNull CaptureRequest request,
                                         @NonNull CaptureResult partialResult) {
-
-            process(partialResult);
-            if (mTouchFocus != null) {
-                mTouchFocus.onCaptureResult(partialResult);
-            }
+            if (diagnosticForSession(session) != null && session != mCaptureSession) return;
+            DiagnosticWriteScope.submit(Runnable::run, () -> {
+                process(session, request, partialResult);
+                processTouchFocusResult(session, partialResult);
+            });
         }
 
         @Override
         public void onCaptureCompleted(@NonNull CameraCaptureSession session,
                                        @NonNull CaptureRequest request,
                                        @NonNull TotalCaptureResult result) {
+            if (diagnosticForSession(session) != null && session != mCaptureSession) return;
+            DiagnosticWriteScope.submit(Runnable::run, () -> processCompleted(session, request, result));
+        }
+
+        private void processCompleted(CameraCaptureSession session, CaptureRequest request,
+                                      TotalCaptureResult result) {
+            if (BuildConfig.CAMERA_STARTUP_TIMING) {
+                recordStartupRequest(CameraRequestTiming.RESULT_ENTER,
+                        request, session, result.getSequenceId());
+            }
+            VideoAttempt recording = mVideoAttempt;
+            if (recording != null && recording.input.qualification && recording.session == session) {
+                try {
+                    mLogQualification.frameObserved(mLogQualification.requestedValue(request),
+                            result.getFrameNumber(), result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                            result.get(CaptureResult.SENSOR_SENSITIVITY));
+                } catch (IllegalStateException error) {
+                    Log.e(TAG, "UNKNOWN: delivered diagnostic request shape", error);
+                    synchronized (mVideoLock) {
+                        finishVideoLocked(recording, false, "UNKNOWN delivered request shape");
+                    }
+                    return;
+                }
+            }
             Object exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
             Object iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
             Object focus = result.get(CaptureResult.LENS_FOCUS_DISTANCE);
@@ -708,18 +1424,65 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             */
 
             VendorTagUtils.resultSessionApply(result, getTunablePhysicalId());
-            process(result);
-            if (mTouchFocus != null) {
-                mTouchFocus.onCaptureResult(result);
+            process(session, request, result);
+            processTouchFocusResult(session, result);
+            if (BuildConfig.CAMERA_STARTUP_TIMING) {
+                recordStartupRequest(CameraRequestTiming.RESULT_BEFORE_SUBJECT,
+                        request, session, result.getSequenceId());
+            }
+            try (var trace = startupRequestScope(CameraRequestTiming.SUBJECT_RESULT)) {
+                processSubjectResult(session, request, result);
+            }
+            admitPreviewImageResult(session, request, result);
+            if (BuildConfig.CAMERA_STARTUP_TIMING) {
+                recordStartupRequest(CameraRequestTiming.RESULT_AFTER_SUBJECT,
+                        request, session, result.getSequenceId());
+                synchronized (mVideoLock) {
+                    if (isCameraResumed && startupOpenToken == openToken.get()
+                            && session == mCaptureSession && request == mPreviewInputRequest
+                            && mCameraDevice != null && session.getDevice() == mCameraDevice
+                            && subjectTargetsQualified()) {
+                        markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.REPEATING_RESULT);
+                        int mask = startupPrerequisiteMask();
+                        CameraMode mode = PhotonCamera.getSettings().selectedMode;
+                        mTextureView.getStartupTiming().recordGuard(startupRun, mask, mState,
+                                mode.ordinal());
+                        if (mask == 63) {
+                            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.SHUTTER_PREREQUISITES);
+                        }
+                        if (mode == CameraMode.VIDEO && !DiagnosticWriteScope.blocksSetup()
+                                && (mLogQualification == null || !mLogQualification.ledger.active())
+                                && videoStartSlotAvailable()) {
+                            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.VIDEO_START_PREREQUISITES);
+                        }
+                    }
+                }
             }
             cameraEventsListener.onPreviewCaptureCompleted(result);
-            if(PreferenceKeys.getAfMode() == CaptureRequest.CONTROL_AF_MODE_AUTO && !burst && (mTouchFocus == null || !mTouchFocus.isTouchFocus)
-                    && PhotonCamera.getSettings().selectedMode != CameraMode.VIDEO) {
-                mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
-                rebuildPreviewBuilderOneShot();
+            VideoLogQualification qualification = mLogQualification;
+            if (qualification != null && qualification.ledger.active()
+                    && qualification.restorationOpening && session == mCaptureSession
+                    && session.getDevice() == qualification.restorationDevice
+                    && openToken.get() == qualification.restorationToken
+                    && !qualification.restorationFrameSeen) {
+                qualification.restorationFrameSeen = true;
+                runOnDiagnosticUi(() -> completeDiagnosticRestoration(
+                        qualification, "ACTUAL_MATCHING_ORDINARY_PREVIEW_FRAME_AND_UI_CONTINUATION"));
             }
         }
 
+        @Override public void onCaptureSequenceCompleted(@NonNull CameraCaptureSession session,
+                                                         int sequenceId, long frameNumber) {
+            VideoLogQualification qualification = diagnosticForSession(session);
+            if (qualification != null) qualification.ledger.callback(
+                    () -> qualification.sequenceEnded(session, sequenceId, false));
+        }
+
+        @Override public void onCaptureSequenceAborted(@NonNull CameraCaptureSession session, int sequenceId) {
+            VideoLogQualification qualification = diagnosticForSession(session);
+            if (qualification != null) qualification.ledger.callback(
+                    () -> qualification.sequenceEnded(session, sequenceId, true));
+        }
     };
     /**
      * Creates a {@link CameraDevice.StateCallback} bound to the {@link #openToken}
@@ -728,21 +1491,67 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * clobber the state of a newer one.
      */
     private CameraDevice.StateCallback makeStateCallback(final int token) {
+        return makeStateCallback(token, null, null, null);
+    }
+
+    private CameraDevice.StateCallback makeStateCallback(final int token,
+            VideoLogQualification qualification, DiagnosticDrainOwner.Obligation opening, Object identity) {
         return new CameraDevice.StateCallback() {
+            private boolean openTerminal;
+            private void openingCompleted(CameraDevice device) {
+                if (qualification == null || openTerminal) return;
+                qualification.restorationDevice = device;
+                qualification.ledger.completed(opening, DiagnosticDrainOwner.Kind.OPEN_CALLBACK, identity);
+                openTerminal = true;
+            }
 
             @Override
             public void onOpened(@NonNull CameraDevice cameraDevice) {
+                openingCompleted(cameraDevice);
                 handleCameraOpened(cameraDevice, token);
             }
 
             @Override
             public void onDisconnected(@NonNull CameraDevice cameraDevice) {
+                openingCompleted(cameraDevice);
                 handleCameraDisconnected(cameraDevice, token);
             }
 
             @Override
             public void onError(@NonNull CameraDevice cameraDevice, int error) {
+                openingCompleted(cameraDevice);
                 handleCameraError(cameraDevice, token, error);
+            }
+
+            @Override
+            public void onClosed(@NonNull CameraDevice cameraDevice) {
+                synchronized (mVideoLock) {
+                    DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(CaptureController.this);
+                    if (diagnostic != null && diagnostic.active() && diagnostic.pending(cameraDevice) != null) {
+                        diagnostic.deviceClosed(cameraDevice);
+                    }
+                    VideoAttempt attempt = mVideoAttempt;
+                    if (attempt != null && attempt.device == cameraDevice) {
+                        attempt.deviceClosed = true;
+                        attempt.configurationPending = false;
+                        attempt.session = null;
+                        finishVideoLocked(attempt, attempt.input.qualification
+                                && attempt.closing && attempt.successful, "camera closed");
+                    }
+                    VideoLogQualification qualification = mLogQualification;
+                    if (qualification != null && qualification.ledger.active()) {
+                        if (mCameraDevice == cameraDevice) mCameraDevice = null;
+                        if (mCaptureSession != null && mCaptureSession.getDevice() == cameraDevice) {
+                            replaceCaptureSession(null);
+                        }
+                        if (cameraDevice == qualification.device) diagnosticDeviceDrained(qualification);
+                        else if (!isCameraResumed || qualification.ledger.retired()) {
+                            completeDiagnosticRestoration(qualification, "ACTUAL_PAUSED_RESTORATION_DEVICE_DRAIN");
+                        } else {
+                            Log.e(TAG, "UNKNOWN: restoring device closed without successful preview handoff");
+                        }
+                    }
+                }
             }
         };
     }
@@ -753,6 +1562,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             // The app was backgrounded (or the open was superseded) while this
             // open was in flight; a hidden/stale open must not hold the device.
             Log.d(TAG, "onOpened(): stale or backgrounded open, closing device");
+            registerDiagnosticDeviceClose(cameraDevice);
             cameraDevice.close();
             return;
         }
@@ -768,14 +1578,30 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         disconnectRecoveries.set(0);
         mCameraDevice = cameraDevice;
+        if (token == startupOpenToken) {
+            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OPENED);
+        }
         mImageSaver = new ImageSaver(cameraEventsListener);
         createCameraPreviewSession(false);
     }
 
     private void handleCameraDisconnected(@NonNull CameraDevice cameraDevice, int token) {
         mCameraOpenCloseLock.release();
+        registerDiagnosticDeviceClose(cameraDevice);
         cameraDevice.close();
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic != null && diagnostic.active()) {
+            diagnostic.beginRestoration(VideoQualificationContext.Reason.ABORT);
+            unwindVideoRecording("UNKNOWN diagnostic camera disconnected");
+            mCameraOpening.set(false);
+            if (mCameraDevice == cameraDevice) mCameraDevice = null;
+            showToast("Diagnostic camera disconnected; waiting for actual cleanup");
+            return;
+        }
         if (token != openToken.get()) return;
+        retireRawCapture();
+        unwindVideoRecording("camera disconnected");
+        abortPendingNightCapture("Night camera disconnected");
         mCameraOpening.set(false);
         if (mCameraDevice == cameraDevice) mCameraDevice = null;
         if (!isCameraResumed) return;
@@ -793,8 +1619,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void handleCameraError(@NonNull CameraDevice cameraDevice, int token, int error) {
         mCameraOpenCloseLock.release();
+        registerDiagnosticDeviceClose(cameraDevice);
         cameraDevice.close();
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic != null && diagnostic.active()) {
+            diagnostic.beginRestoration(VideoQualificationContext.Reason.ABORT);
+            unwindVideoRecording("UNKNOWN diagnostic camera error " + error);
+            mCameraOpening.set(false);
+            if (mCameraDevice == cameraDevice) mCameraDevice = null;
+            showToast("Diagnostic camera error; waiting for actual cleanup");
+            return;
+        }
         if (token != openToken.get()) return;
+        retireRawCapture();
+        abortPendingNightCapture("Night camera error: " + error);
         mCameraOpening.set(false);
         if (mCameraDevice == cameraDevice) mCameraDevice = null;
         Log.e(TAG, "onError(): cameraDevice = [" + cameraDevice + "], error = [" + error + "]");
@@ -811,33 +1649,615 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
-    /**
-     * Resets recorder state after the camera or session died mid-recording:
-     * stops the UI ticker, drops the partial file and returns to a
-     * non-recording state so recovery can rebuild an idle preview.
-     */
     private void unwindVideoRecording(String reason) {
-        if (!mIsRecordingVideo) return;
-        Log.w(TAG, "unwinding video recording: " + reason);
-        mIsRecordingVideo = false;
-        mHighSpeedRecording = false;
-        mHighSpeedFpsRange = null;
-        stopVideoRecTicker();
-        try {
-            cameraEventsListener.onVideoRecordingStopped();
-        } catch (Exception ignored) {
-        }
-        try {
-            if (mMediaRecorder != null) mMediaRecorder.reset();
-        } catch (Exception ignored) {
-        }
-        try {
-            if (vid != null && vid.exists()) {
-                vid.delete();
-            }
-        } catch (Exception ignored) {
+        synchronized (mVideoLock) {
+            if (mVideoAttempt != null) finishVideoLocked(mVideoAttempt, false, reason);
         }
     }
+
+    public boolean hasOwnedVideoAttempt() {
+        synchronized (mVideoLock) {
+            return mVideoAttempt != null || DiagnosticWriteScope.blocksSetup();
+        }
+    }
+
+    public boolean deferDiagnosticTeardown(Runnable teardown) {
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic == null || !diagnostic.active()) return false;
+        diagnostic.retire(done -> {
+            if (!mMainHandler.post(() -> {
+                try {
+                    diagnostic.callback(teardown);
+                    done.run();
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "UNKNOWN: retiring cleanup failed; diagnostic owner retained", error);
+                    showToast("Diagnostic cleanup is still pending");
+                }
+            })) {
+                throw new IllegalStateException("UNKNOWN: retiring teardown task was not accepted");
+            }
+        });
+        return true;
+    }
+
+    public long diagnosticRemainingNanos() {
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        return diagnostic == null ? 0L : diagnostic.remainingNanos();
+    }
+
+    private void runOnDiagnosticUi(Runnable task) {
+        DiagnosticWriteScope.submit(activity::runOnUiThread, task);
+    }
+
+    private VideoLogQualification diagnosticForSession(CameraCaptureSession session) {
+        synchronized (mVideoLock) { return mRetiringLogSessions.get(session); }
+    }
+
+    private static java.util.concurrent.Executor handlerExecutor(Handler handler) {
+        return task -> {
+            if (handler == null || !handler.post(task)) {
+                throw new IllegalStateException("UNKNOWN: callback handler rejected submission");
+            }
+        };
+    }
+
+    public boolean isDiagnosticActivityOwner(android.app.Activity owner) {
+        return activity == owner;
+    }
+
+    public void dumpLogQualification(java.io.PrintWriter writer, String command) {
+        if (!com.particlesdevs.photoncamera.BuildConfig.DEBUG
+                || !"manualPhoto".equals(com.particlesdevs.photoncamera.BuildConfig.BUILD_TYPE)) {
+            writer.println("UNKNOWN: diagnostic requires DEBUG/manualPhoto");
+            return;
+        }
+        if ("inspect-descriptor".equals(command)) {
+            inspectLogDescriptor(writer);
+            return;
+        }
+        if ("status".equals(command)) {
+            VideoLogQualification current = mLogQualification;
+            writer.println(current == null ? "UNARMED effect=UNKNOWN"
+                    : "phase=" + current.ledger.context().phase()
+                            + " pending=" + current.ledger.pendingCount() + " effect=UNKNOWN");
+            if (current != null && current.ledger.active() && current.ledger.remainingNanos() == 0) {
+                writer.println("UNKNOWN: diagnostic deadline exhausted; no drain or release inferred");
+            }
+            return;
+        }
+        if ("stop".equals(command)) {
+            if (mLogQualification == null || !mLogQualification.ledger.active()) {
+                writer.println("UNKNOWN: no diagnostic owner");
+            } else {
+                VideoEnd();
+                writer.println("STOP_REQUESTED effect=UNKNOWN");
+            }
+            return;
+        }
+        if (!"arm-next-video2".equals(command)) {
+            writer.println("UNKNOWN: unsupported diagnostic command");
+            return;
+        }
+        synchronized (mVideoLock) {
+            try {
+                Integer sequence = requireQuietOrdinaryVideo2(false);
+                VideoQualificationContext.OriginalState staged = diagnosticMemoryState();
+                VideoLogQualification qualification = new VideoLogQualification(this, mCameraDevice,
+                        openToken.get(), staged, mCameraManager.getCameraCharacteristics(mCameraDevice.getId()),
+                        message -> Log.w(TAG, "VIDEO_LOG_QUALIFICATION " + message));
+                mLogQualification = qualification;
+                final int originalVideoBitrate = mVideoBitrateBps, originalAudioBitrate = mAudioBitrateBps,
+                        originalAudioSource = mAudioSourceUsed, originalFrameRate = mVideoFrameRate;
+                final Size originalVideoSize = mVideoSize;
+                final boolean originalHighSpeed = mHighSpeedRecording;
+                final Range<Integer> originalHighSpeedRange = mHighSpeedFpsRange;
+                qualification.restoreInputMemory = () -> {
+                    mVideoBitrateBps = originalVideoBitrate;
+                    mAudioBitrateBps = originalAudioBitrate;
+                    mAudioSourceUsed = originalAudioSource;
+                    mVideoFrameRate = originalFrameRate;
+                    mVideoSize = originalVideoSize;
+                    mHighSpeedRecording = originalHighSpeed;
+                    mHighSpeedFpsRange = originalHighSpeedRange;
+                };
+                if (surface != null) qualification.ledger.expect(
+                        DiagnosticDrainOwner.Kind.SURFACE_RELEASE, surface, null);
+                qualification.ledger.expect(DiagnosticDrainOwner.Kind.SESSION_CLOSE,
+                        mCaptureSession, mCameraDevice);
+                VideoLogQualification.Sequence oldSequence =
+                        qualification.beforeSequence(mCaptureSession, mCameraDevice);
+                qualification.sequenceReturned(oldSequence, sequence);
+                mRetiringLogSessions.put(mCaptureSession, qualification);
+                mLogQualification = qualification;
+                writer.println("ARMED one_next_ordinary_VIDEO2_attempt supplied_count=1 requested=2"
+                        + " cardinality=UNKNOWN_ABSENT_DEFAULT effect=UNKNOWN");
+            } catch (CameraAccessException | IllegalStateException error) {
+                Log.e(TAG, "UNKNOWN: diagnostic arm rejected", error);
+                writer.println("UNKNOWN: arm rejected: " + error.getMessage());
+            }
+        }
+    }
+
+    private Integer requireQuietOrdinaryVideo2(boolean readOnlyInspection) {
+        if (diagnosticApiLevel() < Build.VERSION_CODES.P || mLogQualification != null
+                || !isVideoMode() || !isCameraResumed || mVideoAttempt != null
+                || mCameraDevice == null || mCaptureSession == null
+                || mCameraOpening.get() || lensSwitchScheduler.isActive()
+                || mState != STATE_PREVIEW || isProcessing
+                || !"2".equals(mCameraDevice.getId()) || !"2".equals(logicalID)
+                || !"2".equals(physicalID) || !"2".equals(PreferenceKeys.getCameraID())
+                || (readOnlyInspection ? !hasReadOnlyRegularVideoPreferences() : resolveVideoSessionType() != 0)) {
+            throw new IllegalStateException("UNKNOWN: quiet parent-staged ordinary regular VIDEO2 required");
+        }
+        Integer sequence = mRepeatingSequenceIds.get(mCaptureSession);
+        if (sequence == null) throw new IllegalStateException("UNKNOWN: actual preview sequence id absent");
+        for (Future<?> task : taskResults) {
+            if (!task.isDone()) throw new IllegalStateException("UNKNOWN: pre-existing producer not drained");
+        }
+        return sequence;
+    }
+
+    private boolean hasReadOnlyRegularVideoPreferences() {
+        com.particlesdevs.photoncamera.settings.SettingsManager manager =
+                PhotonCamera.getSettingsManagerStatic();
+        if (manager == null || manager.getDefaultPreferences() == null) return false;
+        Map<String, ?> values = manager.getDefaultPreferences().getAll();
+        String hdr = diagnosticPreferenceName(PreferenceKeys.Key.KEY_VIDEO_HDR);
+        String lab = diagnosticPreferenceName(PreferenceKeys.Key.KEY_VIDEO_LAB);
+        String sdr = diagnosticPreferenceName(PreferenceKeys.Key.KEY_VIDEO_SDR_SESSION_TYPE);
+        if (hdr == null || lab == null || sdr == null || hdr.isEmpty() || lab.isEmpty() || sdr.isEmpty()
+                || hdr.equals(lab) || hdr.equals(sdr) || lab.equals(sdr)) return false;
+        return values != null && VideoLogQualification.permitsReadOnlyRegularContext(
+                values.get(hdr), values.get(lab), values.get(sdr));
+    }
+
+    int diagnosticApiLevel() {
+        return Build.VERSION.SDK_INT;
+    }
+
+    String diagnosticPreferenceName(PreferenceKeys.Key key) {
+        return key.mValue;
+    }
+
+    private void inspectLogDescriptor(java.io.PrintWriter writer) {
+        synchronized (mVideoLock) {
+            final CameraDevice device;
+            final CameraCaptureSession session;
+            final int token;
+            try {
+                requireQuietOrdinaryVideo2(true);
+                if (PhotonCamera.getCaptureController() != this || !DiagnosticWriteScope.isOrdinaryIdle()
+                        || mIsRecordingVideo || mVideoRecorderSurface != null
+                        || mCaptureSession.getDevice() != mCameraDevice) {
+                    writer.println("DESCRIPTOR_INSPECTION_REJECTED reason=QUIET_VIDEO2_REQUIRED effect=UNKNOWN");
+                    return;
+                }
+                device = mCameraDevice;
+                session = mCaptureSession;
+                token = openToken.get();
+            } catch (RuntimeException error) {
+                writer.println("DESCRIPTOR_INSPECTION_REJECTED reason=QUIET_VIDEO2_REQUIRED effect=UNKNOWN");
+                return;
+            }
+            try {
+                CameraCharacteristics current = mCameraManager.getCameraCharacteristics(device.getId());
+                VideoLogQualification.inspectReturnedKey(current);
+            } catch (CameraAccessException error) {
+                writer.println("DESCRIPTOR_INSPECTION_UNKNOWN reason=CHARACTERISTICS_ACCESS effect=UNKNOWN");
+                return;
+            } catch (VideoLogQualification.DescriptorFailure error) {
+                writer.println("DESCRIPTOR_INSPECTION_UNKNOWN reason=" + error.boundary.name()
+                        + "_" + error.step.name() + " effect=UNKNOWN");
+                return;
+            } catch (RuntimeException | LinkageError error) {
+                writer.println("DESCRIPTOR_INSPECTION_UNKNOWN reason=DESCRIPTOR_ACCESS_OR_SHAPE effect=UNKNOWN");
+                return;
+            }
+            try {
+                requireQuietOrdinaryVideo2(true);
+                if (device != mCameraDevice || session != mCaptureSession || token != openToken.get()
+                        || PhotonCamera.getCaptureController() != this || !DiagnosticWriteScope.isOrdinaryIdle()
+                        || mIsRecordingVideo || mVideoRecorderSurface != null || session.getDevice() != device) {
+                    writer.println("DESCRIPTOR_INSPECTION_REJECTED reason=LIFECYCLE_CHANGED effect=UNKNOWN");
+                    return;
+                }
+            } catch (RuntimeException error) {
+                writer.println("DESCRIPTOR_INSPECTION_REJECTED reason=LIFECYCLE_CHANGED effect=UNKNOWN");
+                return;
+            }
+            writer.println("DESCRIPTOR_INSPECTION_PASS declared=[I vendor_id=-7904541554371515455"
+                    + " tag_unsigned=2165899749 native=TYPE_INT32 request_member=true session_member=true"
+                    + " cardinality=UNKNOWN effect=UNKNOWN");
+        }
+    }
+
+    private VideoQualificationContext.OriginalState diagnosticMemoryState() {
+        return new VideoQualificationContext.OriginalState(PhotonCamera.getSettings().selectedMode,
+                PreferenceKeys.getCameraID(), logicalID, physicalID, sessionType);
+    }
+
+    private void diagnosticDeviceDrained(VideoLogQualification qualification) {
+        if (!qualification.ledger.deviceWasClosed(qualification.device) || mVideoAttempt != null
+                || qualification.restorationScheduled) return;
+        qualification.restorationScheduled = true;
+        runOnDiagnosticUi(() -> {
+            if (surface != null) {
+                DiagnosticDrainOwner.Obligation ticket = qualification.ledger.pending(surface);
+                if (ticket != null && ticket.kind == DiagnosticDrainOwner.Kind.SURFACE_RELEASE) {
+                    surface.release();
+                    releaseIdlePreviewExtras(surface);
+                    qualification.ledger.completed(ticket, ticket.kind, surface);
+                    surface = null;
+                }
+            }
+            qualification.restoreInputMemory.run();
+            if (!isCameraResumed || qualification.ledger.retired()) {
+                completeDiagnosticRestoration(qualification, "ACTUAL_PAUSED_DEVICE_DRAIN");
+                return;
+            }
+            if (!"2".equals(PreferenceKeys.getCameraID()) || !isVideoMode()) {
+                Log.e(TAG, "UNKNOWN: staged memory changed during diagnostic ownership");
+                return;
+            }
+            qualification.restorationOpening = true;
+            qualification.restorationToken = openToken.incrementAndGet();
+            openCameraDevice(qualification.restorationToken, PreferenceKeys.getCameraID(), false);
+        });
+    }
+
+    private void completeDiagnosticRestoration(VideoLogQualification qualification, String witness) {
+        if (!qualification.ledger.active() || qualification.ledger.submissionsSealed()) return;
+        if (mVideoAttempt != null || !qualification.ledger.deviceWasClosed(qualification.device)) {
+            Log.e(TAG, "UNKNOWN: restoration requested before owning recording/device cleanup");
+            return;
+        }
+        if (isCameraResumed && !qualification.ledger.retired() && (!qualification.restorationFrameSeen
+                || mCameraDevice != qualification.restorationDevice || mCaptureSession == null
+                || mCaptureSession.getDevice() != qualification.restorationDevice)) {
+            Log.e(TAG, "UNKNOWN: matching ordinary restoration preview witness absent");
+            return;
+        }
+        qualification.restoreInputMemory.run();
+        if (surface != null) {
+            DiagnosticDrainOwner.Obligation handoff = qualification.ledger.pending(surface);
+            if (handoff != null && handoff.kind == DiagnosticDrainOwner.Kind.ORDINARY_SURFACE_HANDOFF) {
+                qualification.ledger.completed(handoff, handoff.kind, surface);
+            }
+        }
+        qualification.ledger.beginRestoration(VideoQualificationContext.Reason.STOP);
+        qualification.ledger.restorationComplete(diagnosticMemoryState());
+        qualification.ledger.completed(qualification.restoration,
+                DiagnosticDrainOwner.Kind.RESTORATION, qualification.restorationIdentity);
+        qualification.ledger.sealProducers();
+        Log.w(TAG, "VIDEO_LOG_QUALIFICATION RESTORE witness=" + witness + " effect=UNKNOWN");
+    }
+
+    public boolean allowCameraChange(String cameraId) {
+        synchronized (mVideoLock) {
+            if (RawCaptureOwner.busy()) {
+                showToast(PhotonCamera.getStringStatic(R.string.continuous_capture_busy));
+                return false;
+            }
+            if (DiagnosticWriteScope.blocksSetup()) {
+                Log.w(TAG, "UNKNOWN: competing camera setup rejected while diagnostic owner drains");
+                showToast("Diagnostic cleanup is still pending; camera retained");
+                return false;
+            }
+            if (mVideoAttempt != null) {
+                showToast("Stop recording and wait for cleanup before changing lens or camera");
+                return false;
+            }
+            if (cameraId == null || cameraId.isEmpty()) {
+                showToast("Camera target is unavailable; current lens retained");
+                return false;
+            }
+            if (!isVideoMode()) return true;
+            try {
+                VideoRouteGuard.Key key = targetVideoRoute(cameraId);
+                String reason = videoRouteGuard.rejection(key);
+                if (reason != null) {
+                    showToast("This exact video request was rejected on lens " + cameraId
+                            + " in this session (" + reason + "). Change video settings before switching; current lens retained");
+                    return false;
+                }
+                return true;
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                Log.e(TAG, "Cannot validate video lens route; keeping current lens", e);
+                showToast("Video lens route cannot be checked; current lens retained");
+                return false;
+            }
+        }
+    }
+
+    private Map<String, ?> videoRouteSettings() {
+        com.particlesdevs.photoncamera.settings.SettingsManager manager =
+                PhotonCamera.getSettingsManagerStatic();
+        if (manager == null) throw new IllegalStateException("Video settings unavailable");
+        if (manager.getDefaultPreferences() == null) {
+            throw new IllegalStateException("Video preference snapshot unavailable");
+        }
+        Map<String, Object> settings = new java.util.HashMap<>(manager.getDefaultPreferences().getAll());
+        settings.remove(PreferenceKeys.Key.CAMERA_ID.mValue);
+        return settings;
+    }
+
+    private VideoRouteGuard.Key targetVideoRoute(String selection) {
+        String device = selection, output = selection;
+        if (isVideoLogicalActive()) {
+            String[] member = LogicalCameraResolver.splitMemberId(selection);
+            device = member == null ? PreferenceKeys.getVideoLogicalId() : member[0];
+            output = member != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R ? member[1] : device;
+        } else if (selection.contains("-")) {
+            String[] ids = selection.split("-", 2);
+            device = ids[0];
+            output = ids[1];
+        }
+        return new VideoRouteGuard.Key(device, output, selection, videoRouteSettings());
+    }
+
+    private VideoRouteGuard.Key actualVideoRoute(CameraDevice device) {
+        String selection = isVideoLogicalActive() && mActiveLogicalMemberId != null
+                ? mActiveLogicalMemberId : PreferenceKeys.getCameraID();
+        String output = getSessionStreamPhysicalId();
+        return new VideoRouteGuard.Key(device.getId(), output == null ? device.getId() : output,
+                selection, videoRouteSettings());
+    }
+
+    private void recordVideoRejection(VideoAttempt attempt, String reason) {
+        if (DiagnosticWriteScope.ownedBy(this)) {
+            Log.w(TAG, "UNKNOWN diagnostic rejection: " + reason + "; ordinary route cache unchanged");
+            return;
+        }
+        if (attempt.routeKey == null) {
+            Log.e(TAG, "Video rejection has no captured route/settings; not caching it");
+            return;
+        }
+        videoRouteGuard.recordRejected(attempt.routeKey, reason);
+        Log.w(TAG, "VIDEO_ROUTE_REJECTED device=" + attempt.routeKey.device
+                + ";output=" + attempt.routeKey.output + ";selection=" + attempt.routeKey.selection
+                + ";reason=" + reason + ";decoded_support=UNKNOWN;scope=current_controller_backend");
+    }
+
+    private boolean ownsVideoLocked(VideoAttempt attempt) {
+        return mVideoAttempt == attempt && !attempt.closing
+                && mVideoGeneration.get() == attempt.generation
+                && attempt.openToken == openToken.get() && mCameraDevice == attempt.device
+                && isVideoMode();
+    }
+
+    private void onVideoSessionClosed(VideoAttempt attempt, CameraCaptureSession closed) {
+        synchronized (mVideoLock) {
+            if (mVideoAttempt == attempt && attempt.session == closed) {
+                Log.d(TAG, "owned video session.onClosed received");
+                attempt.session = null;
+                if (mCaptureSession == closed) replaceCaptureSession(null);
+                finishVideoLocked(attempt, attempt.closing && attempt.successful,
+                        "owned session closed");
+            }
+        }
+        acknowledgeDiagnosticSessionClosed(closed);
+    }
+
+    private void onVideoConfigureFailed(VideoAttempt attempt, CameraCaptureSession failed) {
+        synchronized (mVideoLock) {
+            DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+            if (diagnostic != null && diagnostic.active()
+                    && mVideoAttempt == attempt && failed.getDevice() == attempt.device) {
+                diagnostic.beginRestoration(VideoQualificationContext.Reason.ABORT);
+                registerDiagnosticSessionClose(failed);
+                diagnostic.failedConfigurationSession(failed);
+                attempt.session = failed;
+                attempt.configurationPending = false;
+                registerDiagnosticDeviceClose(attempt.device);
+                // AOSP failed configurations need not emit session.onClosed.
+                // Only the real owning-device acknowledgement may retire that lease.
+                attempt.device.close();
+                finishVideoLocked(attempt, false, "UNKNOWN diagnostic configuration failure");
+                showToast("Diagnostic configuration failed; awaiting actual device cleanup");
+                return;
+            }
+            if (mVideoAttempt != attempt || failed.getDevice() != attempt.device) {
+                try {
+                    failed.close();
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "Stale failed video session could not close", e);
+                    showToast("Stale video session cleanup failed");
+                }
+                return;
+            }
+            attempt.session = failed;
+            attempt.configurationPending = false;
+            if (attempt.closing) {
+                try {
+                    failed.close();
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "Cancelled video configuration close failed; retaining ownership", e);
+                    showToast("Video cleanup is still pending");
+                }
+                return;
+            }
+            recordVideoRejection(attempt, "record session rejected");
+            finishVideoLocked(attempt, false, "record session rejected");
+            showToast("Video output with current preview/settings was rejected; output retained");
+        }
+    }
+
+    private void finishVideoLocked(VideoAttempt attempt, boolean success, String reason) {
+        if (mVideoAttempt != attempt || attempt.cleanupFailed) return;
+        if (!attempt.closing) {
+            Log.w(TAG, "Finishing video attempt " + attempt.generation + ": " + reason);
+            attempt.closing = true;
+            attempt.successful = success;
+            mVideoGeneration.incrementAndGet();
+            mIsRecordingVideo = false;
+            mHighSpeedRecording = false;
+            mHighSpeedFpsRange = null;
+            stopVideoRecTicker();
+            runOnDiagnosticUi(() -> {
+                if (mVideoAttempt == attempt || mVideoAttempt == null) {
+                    cameraEventsListener.onVideoRecordingStopped();
+                }
+            });
+            if (attempt.session != null) {
+                registerDiagnosticSessionClose(attempt.session);
+                try {
+                    attempt.session.stopRepeating();
+                    Log.d(TAG, "video stopRepeating returned");
+                } catch (CameraAccessException | IllegalStateException e) {
+                    Log.w(TAG, "Video stopRepeating failed; closing owned session", e);
+                }
+                try {
+                    attempt.session.close();
+                    Log.d(TAG, "video session.close returned; awaiting actual close callback");
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "Owned video session close failed; awaiting device closure", e);
+                    showToast("Video session cleanup failed");
+                }
+            }
+        } else if (!success) {
+            attempt.successful = false;
+        }
+        if (attempt.input.qualification && !attempt.deviceClosed) {
+            registerDiagnosticDeviceClose(attempt.device);
+            attempt.device.close();
+            return;
+        }
+        if (attempt.session != null || attempt.configurationPending) return;
+        VideoLogQualification qualification = attempt.input.qualification ? mLogQualification : null;
+        if (qualification != null && qualification.sequencesPending()
+                && !qualification.ledger.deviceWasClosed(attempt.device)) {
+            registerDiagnosticDeviceClose(attempt.device);
+            attempt.device.close();
+            return;
+        }
+        boolean finalized = false;
+        try {
+            if (attempt.started && !attempt.stopAttempted) {
+                attempt.stopAttempted = true;
+                attempt.recorder.stop();
+                finalized = attempt.successful;
+                Log.d(TAG, "video recorder.stop returned");
+                if (qualification != null) Log.w(TAG, "VIDEO_LOG_QUALIFICATION STOP returned=true"
+                        + " accepted_frame_count=" + qualification.observedFrames()
+                        + " finalized_request=" + finalized + " decodable_clip=UNKNOWN effect=UNKNOWN");
+            }
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Video finalization failed; retaining partial media", e);
+            if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
+            showToast("Video finalization failed; partial media retained");
+        }
+        try {
+            DiagnosticDrainOwner.Obligation recorderRelease = registerDiagnosticRelease(
+                    DiagnosticDrainOwner.Kind.RECORDER_RELEASE, attempt.recorder);
+            attempt.recorder.release();
+            acknowledgeDiagnosticRelease(recorderRelease, attempt.recorder);
+            Log.d(TAG, "owned video recorder.release returned");
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Owned video recorder release failed", e);
+            attempt.cleanupFailed = true;
+            showToast("Video recorder cleanup failed");
+            return;
+        }
+        if (attempt.recorderSurface != null) {
+            try {
+                DiagnosticDrainOwner.Obligation surfaceRelease = registerDiagnosticRelease(
+                        DiagnosticDrainOwner.Kind.SURFACE_RELEASE, attempt.recorderSurface);
+                attempt.recorderSurface.release();
+                acknowledgeDiagnosticRelease(surfaceRelease, attempt.recorderSurface);
+            } catch (RuntimeException e) {
+                attempt.cleanupFailed = true;
+                Log.e(TAG, "Owned video Surface release failed", e);
+                showToast("Video Surface cleanup failed");
+                return;
+            }
+
+            attempt.recorderSurface = null;
+        }
+        if (finalized && !attempt.input.lab && attempt.hdrActive && "full".equalsIgnoreCase(attempt.input.colorRange)
+                && attempt.output != null && attempt.output.length() > 0) {
+            try {
+                Log.d(TAG, "video color range: "
+                        + com.particlesdevs.photoncamera.processing.encoder.Mp4ColorRange
+                                .applyFullRange(attempt.output,
+                                        "pq".equalsIgnoreCase(attempt.input.transfer)));
+            } catch (RuntimeException e) {
+                Log.e(TAG, "video HDR color range patch failed", e);
+                showToast("Video saved; HDR color range correction failed");
+            }
+        }
+        mVideoAttempt = null;
+        mVideoRecorderSurface = null;
+        mVideoHdrActive = false;
+        final boolean scan = finalized;
+        runOnDiagnosticUi(() -> {
+            if (scan && attempt.output != null) {
+                cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(attempt.output));
+            }
+            if (qualification == null && attempt.rebuildPreview && !attempt.deviceClosed && isCameraResumed
+                    && mVideoAttempt == null && mCameraDevice == attempt.device
+                    && openToken.get() == attempt.openToken) {
+                createCameraPreviewSession(false);
+            }
+        });
+        if (qualification != null) {
+            if (surface != null) {
+                DiagnosticDrainOwner.Obligation previewRelease = registerDiagnosticRelease(
+                        DiagnosticDrainOwner.Kind.SURFACE_RELEASE, surface);
+                surface.release();
+                releaseIdlePreviewExtras(surface);
+                acknowledgeDiagnosticRelease(previewRelease, surface);
+                surface = null;
+            }
+            if (!qualification.ledger.deviceWasClosed(attempt.device)) {
+                registerDiagnosticDeviceClose(attempt.device);
+                attempt.device.close();
+            } else diagnosticDeviceDrained(qualification);
+        }
+    }
+    private void registerDiagnosticDeviceClose(CameraDevice device) {
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic != null && diagnostic.active() && !diagnostic.deviceWasClosed(device)
+                && diagnostic.pending(device) == null) {
+            diagnostic.expectRetiringClose(DiagnosticDrainOwner.Kind.DEVICE_CLOSE, device, device);
+        }
+    }
+
+    private void registerDiagnosticSessionClose(CameraCaptureSession session) {
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic != null && diagnostic.active()
+                && !diagnostic.deviceWasClosed(session.getDevice())
+                && diagnostic.pending(session) == null) {
+            diagnostic.expectRetiringClose(DiagnosticDrainOwner.Kind.SESSION_CLOSE, session, session.getDevice());
+        }
+    }
+
+    private void acknowledgeDiagnosticSessionClosed(CameraCaptureSession session) {
+        mRepeatingSequenceIds.remove(session);
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic == null || !diagnostic.active()) return;
+        DiagnosticDrainOwner.Obligation ticket = diagnostic.pending(session);
+        if (ticket != null) diagnostic.completed(ticket, DiagnosticDrainOwner.Kind.SESSION_CLOSE, session);
+    }
+
+    private DiagnosticDrainOwner.Obligation registerDiagnosticRelease(
+            DiagnosticDrainOwner.Kind kind, Object resource) {
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic == null || !diagnostic.active()) return null;
+        DiagnosticDrainOwner.Obligation existing = diagnostic.pending(resource);
+        if (existing != null) {
+            if (existing.kind != kind) throw new IllegalStateException("UNKNOWN: resource release kind mismatch");
+            return existing;
+        }
+        return diagnostic.expect(kind, resource, null);
+    }
+
+    private void acknowledgeDiagnosticRelease(DiagnosticDrainOwner.Obligation ticket, Object resource) {
+        if (ticket == null) return;
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic == null) throw new IllegalStateException("UNKNOWN: retiring release lost its owner");
+        diagnostic.completed(ticket, ticket.kind, resource);
+    }
+
     /**
      * {@link TextureView.SurfaceTextureListener} handles several lifecycle events on a
      * {@link TextureView}.
@@ -1141,14 +2561,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * @param width  The width of available size for camera preview
      * @param height The height of available size for camera preview
      */
-    private void setUpCameraOutputs(int width, int height) {
+    private void setUpCameraOutputs(int width, int height, int initialOpenToken) {
+        setUpCameraOutputs(width, height, initialOpenToken, initialOpenToken);
+    }
+
+    private void setUpCameraOutputs(int width, int height, int initialOpenToken, int previewOpenToken) {
         try {
             mPreviewWidth = width;
             mPreviewHeight = height;
             String curID = PhotonCamera.getSettings().mCameraID;
             parseCameraIds(curID);
 
-            UpdateCameraCharacteristics(physicalID);
+            updateCameraCharacteristics(physicalID, initialOpenToken, previewOpenToken);
             //Thread thr = new Thread(mImageSaver);
             //thr.start();
         } catch (Exception e) {
@@ -1164,6 +2588,26 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Closes the current {@link CameraDevice}.
      */
     public void closeCamera() {
+        retireRawCapture();
+        retireIdlePreview();
+        synchronized (mVideoLock) {
+            mSubjectClosing = true;
+            mSubjectSession = null;
+            mSubjectSessionBuilder = null;
+            mSubjectFocus.invalidate();
+            mPreviewProvenance.invalidate();
+        }
+        DiagnosticDrainOwner diagnostic = DiagnosticWriteScope.ledgerFor(this);
+        if (diagnostic != null && diagnostic.active()) {
+            diagnostic.beginRestoration(VideoQualificationContext.Reason.PAUSE);
+        }
+        abortPendingNightCapture("Night camera closed");
+        synchronized (mVideoLock) {
+            if (mVideoAttempt != null) {
+                mVideoAttempt.rebuildPreview = false;
+                finishVideoLocked(mVideoAttempt, false, "camera paused");
+            }
+        }
         mCameraOpening.set(false);
         isCameraResumed = false;
         cancelLogicalZoom();
@@ -1175,13 +2619,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         cycleStartRequestedMs = 0L;
         disconnectRecoveries.set(0);
         openToken.incrementAndGet();
+        final boolean diagnosticClose = diagnostic != null && diagnostic.active();
+        boolean diagnosticLockAcquired = false;
         try {
-            mCameraOpenCloseLock.acquire();
+            if (diagnosticClose) {
+                diagnosticLockAcquired = mCameraOpenCloseLock.tryAcquire(
+                        diagnostic.remainingNanos(), TimeUnit.NANOSECONDS);
+                if (!diagnosticLockAcquired) {
+                    Log.e(TAG, "UNKNOWN: diagnostic close lock budget exhausted; ownership retained");
+                    return;
+                }
+            } else mCameraOpenCloseLock.acquire();
             if (null != mCaptureSession) {
+                registerDiagnosticSessionClose(mCaptureSession);
                 mCaptureSession.close();
-                mCaptureSession = null;
+                replaceCaptureSession(null);
             }
             if (null != mCameraDevice) {
+                registerDiagnosticDeviceClose(mCameraDevice);
                 mCameraDevice.close();
                 mCameraDevice = null;
             }
@@ -1193,24 +2648,26 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             if (null != mImageReaderRaw) {
                 if (!isProcessing) {
-                    mImageReaderRaw.close();
-                    mImageReaderRaw = null;
+                    closeRawReader();
                 }
             }
-            if (null != mMediaRecorder) {
-                mMediaRecorder.release();
-                mMediaRecorder = null;
-            }
             if (surface != null) {
+                DiagnosticDrainOwner.Obligation surfaceEnd = diagnostic == null ? null : diagnostic.pending(surface);
+                if (diagnostic != null && diagnostic.active() && surfaceEnd == null) {
+                    surfaceEnd = diagnostic.expectRetiringClose(
+                            DiagnosticDrainOwner.Kind.SURFACE_RELEASE, surface, null);
+                }
                 surface.release();
+                releaseIdlePreviewExtras(surface);
+                if (surfaceEnd != null) diagnostic.completed(surfaceEnd, surfaceEnd.kind, surface);
                 surface = null;
-            }
+            } else releaseIdlePreviewExtras(null);
             mState = STATE_CLOSED;
         } catch (InterruptedException e) {
             Log.e(TAG, Log.getStackTraceString(e));
             Thread.currentThread().interrupt();
         } finally {
-            mCameraOpenCloseLock.release();
+            if (!diagnosticClose || diagnosticLockAcquired) mCameraOpenCloseLock.release();
         }
     }
 
@@ -1231,8 +2688,30 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Stops the background thread and its {@link Handler}.
      */
     public void stopBackgroundThread() {
+        if (deferDiagnosticTeardown(this::stopBackgroundThreadAfterDiagnosticDrain)) return;
         if (mBackgroundThread == null)
             return;
+        if (mRawCallbackOwner == mBackgroundThread || RawCaptureOwner.busy()) {
+            HandlerThread retiring = mBackgroundThread;
+            mBackgroundThread = null;
+            mBackgroundHandler = null;
+            if (mRawCallbackOwner == retiring) mRawCallbackOwner = null;
+            retiring.quitSafely();
+            new Thread(() -> {
+                boolean interrupted = false;
+                while (retiring.isAlive()) {
+                    try {
+                        retiring.join(5000);
+                        if (retiring.isAlive()) Log.w(TAG, "RAW camera callbacks still retiring");
+                    } catch (InterruptedException error) {
+                        interrupted = true;
+                        Log.w(TAG, "RAW callback retirement interrupted; still awaiting completion");
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }, "RawCameraCallbacks").start();
+            return;
+        }
         mBackgroundThread.quitSafely();
         try {
             mBackgroundThread.join();
@@ -1241,6 +2720,29 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.d(TAG, "stopBackgroundThread() called from \"" + Thread.currentThread().getName() + "\" Thread");
         } catch (InterruptedException e) {
             Log.e(TAG, Log.getStackTraceString(e));
+        }
+    }
+
+    private void stopBackgroundThreadAfterDiagnosticDrain() {
+        HandlerThread retiring = mBackgroundThread;
+        if (retiring == null) return;
+        if (Thread.currentThread() == retiring) {
+            throw new IllegalStateException("UNKNOWN: cannot join the retiring callback thread from itself");
+        }
+        retiring.quitSafely();
+        try {
+            long remaining = diagnosticRemainingNanos();
+            if (remaining > 0L) {
+                retiring.join(Math.max(1L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(remaining)));
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("UNKNOWN: callback thread teardown interrupted", error);
+        }
+        if (retiring.isAlive()) throw new IllegalStateException("UNKNOWN: callback thread is still alive");
+        if (mBackgroundThread == retiring) {
+            mBackgroundThread = null;
+            mBackgroundHandler = null;
         }
     }
 
@@ -1264,11 +2766,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mHighSpeedRecording && mIsRecordingVideo && mHighSpeedFpsRange != null) {
             return mHighSpeedFpsRange;
         }
-        switch (PhotonCamera.getSettings().fpsMode) {
+        VideoAttempt attempt = mVideoAttempt;
+        if (mIsRecordingVideo && attempt != null && attempt.input.lab) {
+            int fps = attempt.input.labRequest.fps;
+            return new Range<>(fps, fps);
+        }
+        int fpsMode = mIsRecordingVideo && attempt != null
+                ? attempt.input.fpsMode : PhotonCamera.getSettings().fpsMode;
+        Range<Integer> autoRange = mIsRecordingVideo && attempt != null
+                ? attempt.input.autoFps : FpsRangeAuto;
+        switch (fpsMode) {
             case 1: return new Range<>(24, 24);
             case 2: return new Range<>(30, 30);
             case 3: return new Range<>(60, 60);
-            default: return FpsRangeAuto != null ? FpsRangeAuto : new Range<>(14, 30);
+            default: return autoRange != null ? autoRange : new Range<>(14, 30);
         }
     }
 
@@ -1362,18 +2873,42 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Tap sequences and preview-owner replacement share this single reentrant monitor. */
+    public Object getPreviewRequestLock() {
+        return mVideoLock;
+    }
+
+    private void processTouchFocusResult(CameraCaptureSession session, CaptureResult result) {
+        synchronized (mVideoLock) {
+            if (isCameraResumed && !mSubjectClosing && session == mCaptureSession && mTouchFocus != null)
+                mTouchFocus.onCaptureResult(result);
+        }
+    }
+
     public void rebuildPreviewBuilder() {
         if(burst) return;
         if (mPreviewRequestBuilder == null || mCaptureSession == null) {
             return;
         }
+        RawStartOwnership raw = mRawStartOwnership;
         try {
 //            mCaptureSession.stopRepeating();
-            mPreviewInputRequest = mPreviewRequestBuilder.build();
-            submitVideoRepeating();
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                    CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+            if ((mTouchFocus == null || !mTouchFocus.isTouchFocus) && !isSubjectFocusActive())
+                applyAfRegionPolicy(mPreviewRequestBuilder, false);
+            CaptureRequest next = buildPreviewRequest();
+            mPreviewInputRequest = next;
+            if (raw != null && ownsRawStart(raw)) raw.repeating = next;
+            recordStartupRequest(CameraRequestTiming.PUBLISHED, next, null, -1);
+            if (!deferInitialVideoRepeating(next)) submitVideoRepeating();
         } catch (IllegalStateException | IllegalArgumentException | NullPointerException e) {
+            failInitialVideoBatch();
+            failRawStartSubmission(raw, e);
             Logger.warnShort(TAG, "Cannot rebuildPreviewBuilder()!", e);
         } catch (CameraAccessException e) {
+            failInitialVideoBatch();
+            failRawStartSubmission(raw, e);
             Log.e(TAG, Log.getStackTraceString(e));
         }
     }
@@ -1384,37 +2919,89 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * the request list must be generated from the builder and burst instead.
      */
     private void submitVideoRepeating() throws CameraAccessException {
+        synchronized (mVideoLock) { submitVideoRepeatingLocked(); }
+    }
+
+    private void submitVideoRepeatingLocked() throws CameraAccessException {
+        mPreviewProvenance.beforeSubmission();
+        VideoLogQualification qualification = diagnosticForSession(mCaptureSession);
+        VideoLogQualification.Sequence sequence = qualification == null ? null
+                : qualification.beforeSequence(mCaptureSession, mCaptureSession.getDevice());
+        int sequenceId;
         if (mHighSpeedRecording && mIsRecordingVideo
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 && mCaptureSession instanceof CameraConstrainedHighSpeedCaptureSession) {
             List<CaptureRequest> hsList =
                     ((CameraConstrainedHighSpeedCaptureSession) mCaptureSession)
                             .createHighSpeedRequestList(mPreviewInputRequest);
-            mCaptureSession.setRepeatingBurst(hsList, mCaptureCallback, mBackgroundHandler);
-            return;
+            sequenceId = mCaptureSession.setRepeatingBurst(hsList, mCaptureCallback, mBackgroundHandler);
+        } else if (qualification != null) {
+            sequenceId = mCaptureSession.setSingleRepeatingRequest(mPreviewInputRequest,
+                    qualification.callbackExecutor(handlerExecutor(mBackgroundHandler), false), mCaptureCallback);
+        } else {
+            sequenceId = mCaptureSession.setRepeatingRequest(mPreviewInputRequest, mCaptureCallback, mBackgroundHandler);
         }
-        mCaptureSession.setRepeatingRequest(mPreviewInputRequest, mCaptureCallback, mBackgroundHandler);
+        synchronized (mVideoLock) {
+            mRepeatingSequenceIds.put(mCaptureSession, sequenceId);
+            if (qualification == null && !mHighSpeedRecording)
+                mPreviewProvenance.submitted(mCaptureSession, mPreviewRequestBuilder, mPreviewInputRequest,
+                        openToken.get(), sequenceId);
+            if (qualification != null) qualification.sequenceReturned(sequence, sequenceId);
+            recordStartupRequest(CameraRequestTiming.SUBMITTED, mPreviewInputRequest,
+                    mCaptureSession, sequenceId);
+        }
     }
 
-     public void rebuildPreviewBuilderOneShot() {
-        if(burst) return;
-        if (mPreviewRequestBuilder == null || mCaptureSession == null) {
-            return;
-        }
-        if (mHighSpeedRecording && mIsRecordingVideo) {
-            // Single-shot captures are illegal in constrained high-speed
-            // sessions; the repeating stream already carries any builder edits.
-            Log.w(TAG, "rebuildPreviewBuilderOneShot: skipped during high-speed recording");
-            return;
-        }
+    public void rebuildPreviewBuilderOneShot() {
+        CaptureRequest.Builder builder = mPreviewRequestBuilder;
+        if (builder == null) return;
+        RawStartOwnership raw = mRawStartOwnership;
         try {
+            if (burst || mCaptureSession == null || !previewAfCanTrigger()) return;
+            if (mHighSpeedRecording && mIsRecordingVideo) {
+                // Single-shot captures are illegal in constrained high-speed sessions.
+                Log.w(TAG, "rebuildPreviewBuilderOneShot: skipped during high-speed recording");
+                return;
+            }
             Log.d(TAG, "rebuildPreviewBuilderOneShot: " + mCaptureSession + " " + mPreviewRequestBuilder + " " + mCaptureCallback + " " + mBackgroundHandler);
-            mCaptureSession.capture(mPreviewRequestBuilder.build(), mCaptureCallback, mBackgroundHandler);
+            CaptureRequest request = builder.build();
+            if (raw != null && ownsRawStart(raw)) raw.af = request;
+            int sequenceId = mCaptureSession.capture(request, mCaptureCallback, mBackgroundHandler);
+            recordStartupRequest(CameraRequestTiming.ONE_SHOT, null, mCaptureSession, sequenceId);
         } catch (IllegalStateException | IllegalArgumentException | NullPointerException e) {
+            failRawStartSubmission(raw, e);
             Logger.warnShort(TAG, "Cannot rebuildPreviewBuilderOneShot()!", e);
         } catch (CameraAccessException e) {
+            failRawStartSubmission(raw, e);
             Log.e(TAG, Log.getStackTraceString(e));
+        } finally {
+            // A trigger is an event, never persistent builder state, even on failure/skip.
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
         }
+    }
+
+    private boolean previewAfCanTrigger() {
+        if (mPreviewRequestBuilder == null || mCameraAfModes == null) return false;
+        Integer mode = mPreviewRequestBuilder.get(CONTROL_AF_MODE);
+        if (mode == null || mode == CaptureRequest.CONTROL_AF_MODE_OFF
+                || mode == CaptureRequest.CONTROL_AF_MODE_EDOF) return false;
+        Float minimum = mCameraCharacteristics == null ? null
+                : mCameraCharacteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+        if (minimum != null && minimum <= 0f) return false;
+        for (int supported : mCameraAfModes) if (supported == mode) return true;
+        return false;
+    }
+
+    /** Acquire once on entry/re-entry to single-sweep AUTO; taps own their own protocol. */
+    public void startPreviewAutoFocus() {
+        if (burst || mCaptureSession == null || mIsRecordingVideo || mHighSpeedRecording
+                || isVideoMode() || (mTouchFocus != null && mTouchFocus.isTouchFocus)
+                || !previewAfCanTrigger()
+                || !Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_AUTO).equals(
+                        mPreviewRequestBuilder.get(CONTROL_AF_MODE))) return;
+        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                CaptureRequest.CONTROL_AF_TRIGGER_START);
+        rebuildPreviewBuilderOneShot();
     }
 
     /**
@@ -1522,12 +3109,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      *               Stickiness is always bypassed in video mode.
      */
     public void setZoom(float ratio, float focusX, float focusY, boolean sticky) {
+        if (isVideoLogicalActive() && !allowCameraChange(zoomController.getActiveLensId())) return;
+        float previousRatio = zoomController.getZoomRatio();
         cancelLogicalZoom();
-        String switchTo = zoomController.setTargetZoom(ratio, focusX, focusY, sticky && !isVideoMode());
+        String switchTo = zoomController.setTargetZoom(ratio, focusX, focusY, sticky && !isVideoMode(),
+                this::allowCameraChange);
         if (switchTo != null) {
             requestLensSwitch(switchTo);
             return;
         }
+        if (previousRatio != zoomController.getZoomRatio()) clearSubjectFocusOwnership();
         if (mPreviewRequestBuilder != null) {
             applyZoom(mPreviewRequestBuilder);
             rebuildPreviewBuilder();
@@ -1581,6 +3172,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public void resetZoom() {
+        clearSubjectFocusOwnership();
         cancelLogicalZoom();
         zoomController.resetToActiveLensNative();
         if (mPreviewRequestBuilder != null) {
@@ -1659,6 +3251,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Handles a physical lens switch requested by the zoom controller. */
     private void requestLensSwitch(String cameraId) {
+        if (!allowCameraChange(cameraId)) return;
+        clearSubjectFocusOwnership();
         cancelLogicalZoom();
         if (cameraId != null && LogicalCameraResolver.isMemberId(cameraId) && isVideoLogicalActive()) {
             applyLogicalMemberSwitch(cameraId);
@@ -1709,27 +3303,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (null == mTextureView || null == mPreviewSize) {
             return;
         }
-        int rotation = PhotonCamera.getGravity().getRotation();//activity.getWindowManager().getDefaultDisplay().getRotation();
-        Matrix matrix = new Matrix();
-        RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
-        RectF bufferRect = new RectF(0, 0, mPreviewSize.getHeight(), mPreviewSize.getWidth());
-        float centerX = viewRect.centerX();
-        float centerY = viewRect.centerY();
-        /*
-        if (Surface.ROTATION_90 == rotation || Surface.ROTATION_270 == rotation) {
-            bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
-            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL);
-            float scale = Math.max(
-                    (float) viewHeight / mPreviewSize.getHeight(),
-                    (float) viewWidth / mPreviewSize.getWidth());
-            matrix.postScale(scale, scale, centerX, centerY);
-            matrix.postRotate(90 * (rotation - 2), centerX, centerY);
-        } else if (Surface.ROTATION_180 == rotation) {
-            matrix.postRotate(180, centerX, centerY);
-        }*/
-        //mTextureView.setTransform(matrix);
-        mTextureView.setOrientation(mSensorOrientation+90);
+        onDisplayRotationChanged();
         updatePreviewMirror();
+    }
+
+    /** Presentation only: does not replace requests, consumers, recording or RAW owners. */
+    public void onDisplayRotationChanged() {
+        if (mTextureView == null) return;
+        int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
+        mTextureView.setDisplayOrientation(mSensorOrientation, rotation);
+        View frame = activity.findViewById(R.id.viewfinder_frame);
+        if (frame != null) frame.requestLayout();
     }
 
     private void updatePreviewMirror() {
@@ -1823,6 +3407,275 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         enqueueLensSwitch(PhotonCamera.getSettings().mCameraID, false);
     }
 
+    public void beginPreviewModeChange() {
+        synchronized (mVideoLock) {
+            if (mTextureView == null) return;
+            mPreviewImageChangeGeneration = mTextureView.beginPreviewImageChange();
+            mPreviewImageChangeToken = -1;
+            mPreviewImageChangeAfterToken = openToken.get();
+            mPreviewImageTimestampErrorReported = false;
+        }
+    }
+
+    public boolean isLivePreviewChangePending() {
+        return mTextureView != null && mTextureView.isLivePreviewChangePending();
+    }
+
+    public Rect previewMeteringCrop(Rect crop) {
+        synchronized (mVideoLock) {
+            if (crop == null || mBufferSize == null || isLivePreviewChangePending()) return null;
+            return centeredPreviewCrop(crop, mBufferSize.getHeight(), mBufferSize.getWidth());
+        }
+    }
+
+    static Rect centeredPreviewCrop(Rect crop, int width, int height) {
+        if (crop == null || crop.isEmpty() || width <= 0 || height <= 0) return null;
+        int fittedWidth = (int) Math.min(crop.width(), (long) crop.height() * width / height);
+        int fittedHeight = (int) Math.min(crop.height(), (long) crop.width() * height / width);
+        int left = crop.left + (crop.width() - fittedWidth) / 2;
+        int top = crop.top + (crop.height() - fittedHeight) / 2;
+        return new Rect(left, top, left + fittedWidth, top + fittedHeight);
+    }
+
+    public boolean trySwitchIdlePreview(CameraMode previous, CameraMode targetMode) {
+        if (!ordinaryIdleMode(previous) || !ordinaryIdleMode(targetMode) || previous == targetMode) return false;
+        synchronized (mVideoLock) {
+            if (!isCameraResumed || mSubjectClosing || mCameraDevice == null
+                    || mCaptureSession == null || mCaptureSession != mIdleDualSession
+                    || !mIdleDualHasResult || !mIdleBaselineReady
+                    || mTextureView == null || !mTextureView.canSwitchLivePreview()
+                    || mIdleDualToken != openToken.get() || mVideoAttempt != null
+                    || mCameraOpening.get() || lensSwitchScheduler.isActive()
+                    || (mPreviewImageChangeGeneration != 0
+                    && mTextureView.isPreviewImageChangePending(mPreviewImageChangeGeneration))
+                    || isProcessing || burst || onUnlimited || RawCaptureOwner.busy()
+                    || (activeNightSaver != null && activeNightSaver.hasPendingNightCapture())) {
+                Log.w(TAG, "LIVE_MODE fallback reason=1");
+                return false;
+            }
+            try {
+                if (mLiveModeGeneration != 0 && isLivePreviewChangePending())
+                    traceLiveMode(7, 0, 0, -1, false);
+                mLiveBeginNs = SystemClock.elapsedRealtimeNanos();
+                PhotonCamera.getSettings().selectedMode = targetMode;
+                CameraFragment.mSelectedMode = targetMode;
+                boolean video = targetMode == CameraMode.VIDEO;
+                mBufferSize = video ? mIdleVideoSize : mIdlePhotoSize;
+                surface = video ? mIdleVideoSurface : mIdlePhotoSurface;
+                mPreviewSize = getTextureOutputSize(getSafeDisplay(), targetMode);
+                mLiveModeGeneration = mTextureView.beginLivePreviewChange(video ? 1 : 0,
+                        mPreviewSize.getHeight(), mPreviewSize.getWidth());
+                if (mLiveModeGeneration == 0) throw new IllegalStateException("Live renderer is unavailable");
+                mLiveModeCommitted = false;
+                mPreviewImageChangeGeneration = 0;
+                rememberLiveOwners();
+                mLiveTraceSwitches++;
+                mLiveTraceRecords = mLiveDrawSamples = mLiveTimestampNext = mLiveResultSamples
+                        = mLivePendingDrawSamples = 0;
+                mLiveTimestampErrorReported = false;
+                java.util.Arrays.fill(mLiveTimestamps, 0);
+                traceLiveMode(1, 0, 0, -1, false);
+                View frame = activity.findViewById(R.id.viewfinder_frame);
+                if (frame instanceof ViewfinderFrameView) {
+                    // Hide only scene annotations while the old feed stays live in its old fit.
+                    frame.setAlpha(0f);
+                    ((ViewfinderFrameView) frame).setAspectRatio(
+                            mPreviewSize.getHeight(), mPreviewSize.getWidth());
+                }
+                if (mTouchFocus != null) mTouchFocus.onPreviewModeChanged();
+                setCaptureRequestBuilder();
+                mSubjectSession = mCaptureSession;
+                mSubjectSessionBuilder = mPreviewRequestBuilder;
+                mSubjectSessionToken = openToken.get();
+                configureRepeatingPreviewBuilder(false);
+                mPreviewInputRequest = buildPreviewRequest();
+                submitVideoRepeating();
+                if (!video) unlockFocus();
+                if (paramController != null) paramController.setupPreview();
+                return true;
+            } catch (CameraAccessException | IllegalStateException | IllegalArgumentException error) {
+                Log.e(TAG, "LIVE_MODE fallback reason=2", error);
+                retireIdlePreview();
+                return false;
+            }
+        }
+    }
+
+    private static boolean ordinaryIdleMode(CameraMode mode) {
+        return mode == CameraMode.PHOTO || mode == CameraMode.VIDEO;
+    }
+
+    private void rememberLiveOwners() {
+        mLiveDevice = mCameraDevice;
+        mLiveSession = mCaptureSession;
+        mLivePhotoConsumer = mTextureView.getSurfaceTexture();
+        mLiveVideoConsumer = mTextureView.getSecondarySurfaceTexture();
+        mLiveOuterWidth = mTextureView.getWidth();
+        mLiveOuterHeight = mTextureView.getHeight();
+        mLiveStartSessionAttempts = mLiveSessionAttempts;
+        mLiveStartResizes = mLiveResizes;
+        mLiveStartTeardowns = mLiveTeardowns;
+        mLiveStartBlackDraws = mTextureView.getBlackPreviewDraws();
+    }
+
+    private void configureRepeatingPreviewBuilder(boolean strict) {
+        resetPreviewAEMode();
+        applyAeMeteringRegions(mPreviewRequestBuilder);
+        Camera2ApiAutoFix.applyPrev(mPreviewRequestBuilder);
+        VendorTagUtils.builderSessionApply(mPreviewRequestBuilder, false,
+                useMaximumResolutionKey, getTunablePhysicalId());
+        try {
+            if (isVideoMode()) com.particlesdevs.photoncamera.settings.TunableKeyManager
+                    .applyVideoTunableKeys(mPreviewRequestBuilder, getTunablePhysicalId(),
+                            mVideoHdrActive && mIsRecordingVideo);
+        } catch (Exception error) {
+            if (strict) throw DiagnosticWriteScope.unsupportedRead("configured.videoTunables", error);
+            Log.w(TAG, "video tunable keys failed", error);
+        }
+        applyIszIfActive(mPreviewRequestBuilder, physicalID);
+        if (!mIsRecordingVideo) {
+            try {
+                mPreviewRequestBuilder.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,
+                        CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON);
+            } catch (Exception error) {
+                Log.d(TAG, "Failed to set LENS_SHADING_MAP_MODE_ON for ZSL mode:" + Log.getStackTraceString(error));
+            }
+        }
+        applyOisMode(mPreviewRequestBuilder, false);
+        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
+        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+    }
+
+    private void onLivePreviewDraw(long generation, long timestamp, boolean committed, boolean fresh,
+                                   long revision, int sequence, long resultNs, long drawNs) {
+        synchronized (mVideoLock) {
+            boolean baseline = mLiveModeGeneration == 0 && generation == mIdleBaselineGeneration
+                    && !mIdleBaselineReady;
+            if (generation == 0 || (!baseline && generation != mLiveModeGeneration) || !isCameraResumed
+                    || mSubjectClosing || mIdleDualSession != mCaptureSession
+                    || mIdleDualToken != openToken.get()) return;
+            if (!committed) {
+                for (int i = 0; i < mLiveTimestamps.length; i++) {
+                    if (mLiveTimestamps[i] == timestamp) {
+                        revision = mLiveRevisions[i];
+                        sequence = mLiveSequences[i];
+                        resultNs = mLiveResultTimes[i];
+                        break;
+                    }
+                }
+            }
+            boolean current = revision > 0 && revision == mPreviewRequestSerial && resultNs > 0
+                    && resultNs <= drawNs && Objects.equals(sequence, mRepeatingSequenceIds.get(mCaptureSession))
+                    && subjectTargetsQualified();
+            if (baseline) {
+                if (!current || isLivePreviewChangePending()) return;
+                mIdleBaselineReady = true;
+                if (mIdleBaselineTraceCount++ < 16) {
+                    traceLiveMode(2, timestamp, revision, sequence, false, resultNs, drawNs);
+                    traceLiveMode(0, timestamp, revision, sequence, fresh, resultNs, drawNs);
+                }
+                return;
+            }
+            if (committed) {
+                if (!current || isLivePreviewChangePending()) return;
+                mLiveModeCommitted = true;
+                final int token = openToken.get();
+                runOnMain(() -> {
+                    synchronized (mVideoLock) {
+                        if (!isCameraResumed || token != openToken.get()
+                                || generation != mLiveModeGeneration || isLivePreviewChangePending()) return;
+                        View frame = activity.findViewById(R.id.viewfinder_frame);
+                        if (frame != null) frame.setAlpha(1f);
+                    }
+                });
+            }
+            if (committed) {
+                mLiveDrawSamples = 1;
+                traceLiveMode(2, timestamp, revision, sequence, false, resultNs, drawNs);
+                traceLiveMode(3, timestamp, revision, sequence, fresh, resultNs, drawNs);
+            } else if (fresh && isLivePreviewChangePending()) {
+                if (mLivePendingDrawSamples++ < 2)
+                    traceLiveMode(6, timestamp, revision, sequence, true, resultNs, drawNs);
+            } else if (fresh && current && mLiveDrawSamples++ < 4) {
+                traceLiveMode(4, timestamp, revision, sequence, true, resultNs, drawNs);
+            }
+        }
+    }
+
+    private void traceLiveMode(int event, long timestamp, long revision, int sequence, boolean fresh) {
+        traceLiveMode(event, timestamp, revision, sequence, fresh, 0, 0);
+    }
+
+    private void traceLiveMode(int event, long timestamp, long revision, int sequence, boolean fresh,
+                               long resultNs, long drawNs) {
+        if (!BuildConfig.CAMERA_STARTUP_TIMING || mLiveTraceSwitches > 16 || mLiveTraceRecords++ >= 12) return;
+        android.util.Log.i("PhotonSwitch", "g=" + (mLiveModeGeneration == 0
+                ? mIdleBaselineGeneration : mLiveModeGeneration) + " e=" + event
+                + " run=" + startupRun
+                + " mode=" + PhotonCamera.getSettings().selectedMode.ordinal()
+                + " open=" + openToken.get() + " same_device=" + (mLiveDevice == mCameraDevice ? 1 : 0)
+                + " same_session=" + (mLiveSession == mCaptureSession ? 1 : 0)
+                + " same_consumer=" + (mLivePhotoConsumer == mTextureView.getSurfaceTexture()
+                && mLiveVideoConsumer == mTextureView.getSecondarySurfaceTexture() ? 1 : 0)
+                + " same_outer=" + (mLiveOuterWidth == mTextureView.getWidth()
+                && mLiveOuterHeight == mTextureView.getHeight() ? 1 : 0)
+                + " sessions=" + (mLiveSessionAttempts - mLiveStartSessionAttempts)
+                + " resizes=" + (mLiveResizes - mLiveStartResizes)
+                + " teardown=" + (mLiveTeardowns - mLiveStartTeardowns)
+                + " black=" + (mTextureView.getBlackPreviewDraws() - mLiveStartBlackDraws)
+                + " ts=" + timestamp + " rev=" + revision + " seq=" + sequence
+                + " fresh=" + (fresh ? 1 : 0) + " start_ns=" + mLiveBeginNs
+                + " result_ns=" + resultNs + " draw_ns=" + drawNs
+                + " ns=" + SystemClock.elapsedRealtimeNanos());
+    }
+
+    private void retireIdlePreview() {
+        synchronized (mVideoLock) {
+            if (mIdleDualSession != null) mLiveTeardowns++;
+            if (mLiveModeGeneration != 0 && mTextureView != null) traceLiveMode(5, 0, 0, -1, false);
+            mLiveModeGeneration = 0;
+            mIdleDualSession = null;
+            mIdleDualHasResult = false;
+            mIdleBaselineGeneration = 0;
+            mIdleBaselineReady = mLiveModeCommitted = false;
+            mLiveBeginNs = 0;
+            mIdleDualToken = -1;
+            if (mTextureView != null) {
+                mTextureView.retireLivePreview();
+                mTextureView.setLivePreviewListener(null);
+            }
+            runOnMain(() -> {
+                synchronized (mVideoLock) {
+                    if (mLiveModeGeneration != 0) return;
+                    View frame = activity.findViewById(R.id.viewfinder_frame);
+                    if (frame != null) frame.setAlpha(1f);
+                }
+            });
+            mLiveDevice = null;
+            mLiveSession = null;
+            mLivePhotoConsumer = mLiveVideoConsumer = null;
+        }
+    }
+
+    private void releaseIdlePreviewExtras(Surface released) {
+        retireIdlePreview();
+        if (mIdlePhotoSurface != null && mIdlePhotoSurface != released) mIdlePhotoSurface.release();
+        if (mIdleVideoSurface != null && mIdleVideoSurface != released) mIdleVideoSurface.release();
+        mIdlePhotoSurface = mIdleVideoSurface = null;
+        mBuildingIdleDual = false;
+    }
+
+    private void fallbackIdleDual(int token, int reason) {
+        Log.w(TAG, "LIVE_MODE fallback reason=" + reason);
+        mIdleDualRejectedToken = token;
+        Surface retiring = surface;
+        if (retiring != null) retiring.release();
+        releaseIdlePreviewExtras(retiring);
+        surface = null;
+        mTextureView.activateDualPreview(false, 0);
+        createCameraPreviewSessionLocked(false);
+    }
+
     /**
      * Queues a camera (re)start. Only one close/open cycle runs at a time;
      * requests arriving mid-cycle update a pending target (last request wins).
@@ -1833,16 +3686,22 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      *                   the lens id is unchanged)
      */
     private void enqueueLensSwitch(String cameraId, boolean zoomDriven) {
-        if (cameraId == null) return;
-        cancelLogicalZoom();
-        if (lensSwitchScheduler.request(cameraId, zoomDriven)) {
+        boolean start;
+        synchronized (mVideoLock) {
+            if (!allowCameraChange(cameraId)) return;
+            cancelLogicalZoom();
+            start = lensSwitchScheduler.request(cameraId, zoomDriven);
+        }
+        if (start) {
             scheduleCycleStart();
         }
     }
 
     private void runOnMain(Runnable r) {
-        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
-        else mMainHandler.post(r);
+        DiagnosticWriteScope.submit(task -> {
+            if (Looper.myLooper() == Looper.getMainLooper()) task.run();
+            else handlerExecutor(mMainHandler).execute(task);
+        }, r);
     }
 
     /**
@@ -1900,6 +3759,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             lensSwitchScheduler.cancel();
             return;
         }
+        if (!allowCameraChange(req.cameraId)) {
+            lensSwitchScheduler.cancel();
+            return;
+        }
         PreferenceKeys.setCameraID(req.cameraId);
         zoomDrivenLensSwitch = req.zoomDriven;
         armOrCancelIszTransition();
@@ -1943,12 +3806,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Closes the session, device, readers and surfaces. Caller holds the lock. */
     private void closeCameraResourcesLocked() {
-        if (mIsRecordingVideo) {
-            this.VideoEnd();
+        retireRawCapture();
+        abortPendingNightCapture("Night camera resources replaced");
+        synchronized (mVideoLock) {
+            mSubjectFocus.invalidate();
+            mPreviewProvenance.invalidate();
+            mSubjectSession = null;
+            mSubjectSessionBuilder = null;
+            if (mVideoAttempt != null) {
+                mVideoAttempt.rebuildPreview = false;
+                finishVideoLocked(mVideoAttempt, false, "camera resources replaced");
+            }
         }
         if (mCaptureSession != null) {
             mCaptureSession.close();
-            mCaptureSession = null;
+            replaceCaptureSession(null);
         }
         if (null != mCameraDevice) {
             mCameraDevice.close();
@@ -1962,21 +3834,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (null != mImageReaderRaw) {
             if (!isProcessing) {
-                mImageReaderRaw.close();
-                mImageReaderRaw = null;
+                closeRawReader();
             }
-        }
-        if (null != mMediaRecorder) {
-            mMediaRecorder.release();
-            mMediaRecorder = null;
         }
         if (null != mPreviewRequestBuilder) {
             mPreviewRequestBuilder = null;
         }
         if (surface != null) {
             surface.release();
+            releaseIdlePreviewExtras(surface);
             surface = null;
-        }
+        } else releaseIdlePreviewExtras(null);
     }
 
     /**
@@ -2012,8 +3880,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     @SuppressLint("MissingPermission")
     private void openCameraDevice(final int token, String cameraId, boolean zoomDriven) {
+        if (DiagnosticWriteScope.blocksSetup()) {
+            VideoLogQualification qualification = mLogQualification;
+            if (qualification == null || !qualification.restorationOpening
+                    || qualification.restorationToken != token
+                    || !qualification.ledger.deviceWasClosed(qualification.device)) {
+                Log.w(TAG, "UNKNOWN: diagnostic owner has not handed off camera-open ownership");
+                showToast("Diagnostic camera cleanup is still pending");
+                return;
+            }
+        }
         if (token != openToken.get() || !isCameraResumed) return;
-        PreferenceKeys.setCameraID(cameraId);
+        final VideoLogQualification restoring = mLogQualification != null
+                && mLogQualification.ledger.active() && mLogQualification.restorationOpening
+                && mLogQualification.restorationToken == token ? mLogQualification : null;
+        if (hasOwnedVideoAttempt() && restoring == null) {
+            allowCameraChange(cameraId);
+            return;
+        }
+        if (restoring == null) PreferenceKeys.setCameraID(cameraId);
+        else if (!Objects.equals(cameraId, PreferenceKeys.getCameraID())) {
+            throw new IllegalStateException("UNKNOWN: restoring ordinary selection mismatch");
+        }
         zoomDrivenLensSwitch = zoomDriven;
         armOrCancelIszTransition();
         parseCameraIds(cameraId);
@@ -2022,7 +3910,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         // the preview session from them, so doing this after openCamera()
         // races the callback and can hand it null readers, which used to abort
         // session creation and strand the whole switch pipeline.
-        setUpOutputsAfterOpen();
+        setUpOutputsAfterOpen(token);
         boolean acquired = false;
         boolean issued = false;
         try {
@@ -2031,7 +3919,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             } else {
                 acquired = true;
                 mCameraOpening.set(true);
-                this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
+                if (restoring == null) {
+                    this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
+                } else {
+                    Object openingIdentity = new Object();
+                    DiagnosticDrainOwner.Obligation opening = restoring.ledger.expect(
+                            DiagnosticDrainOwner.Kind.OPEN_CALLBACK, openingIdentity, null);
+                    this.mCameraManager.openCamera(logicalID,
+                            restoring.callbackExecutor(handlerExecutor(mBackgroundHandler), true),
+                            makeStateCallback(token, restoring, opening, openingIdentity));
+                }
                 issued = true;
             }
         } catch (CameraAccessException e) {
@@ -2194,7 +4091,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     /** Post-open characteristic/output setup (mirrors the old restart tail). */
-    private void setUpOutputsAfterOpen() {
+    private void setUpOutputsAfterOpen(int token) {
         try {
             if (mCameraCharacteristics == null) {
                 if (mCameraCharacteristicsMap == null || mCameraCharacteristicsMap.isEmpty()) {
@@ -2203,7 +4100,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mCameraCharacteristics = mCameraCharacteristicsMap.get(physicalID);
             }
             Size optimal = getPreviewOutputSize(getSafeDisplay(), mCameraCharacteristics, CameraFragment.mSelectedMode);
-            setUpCameraOutputs(optimal.getWidth(), optimal.getHeight());
+            // Warm ownership must not make this an initial request-batching scope.
+            setUpCameraOutputs(optimal.getWidth(), optimal.getHeight(), -1, token);
             configureTransform(optimal.getWidth(), optimal.getHeight());
         } catch (Exception e) {
             Log.e(TAG, Log.getStackTraceString(e));
@@ -2265,7 +4163,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Called when the preview session configured for the current open. */
     public void onPreviewConfigured(int token) {
-        mMainHandler.post(() -> {
+        DiagnosticWriteScope.submit(handlerExecutor(mMainHandler), () -> {
             if (token != openToken.get()) return;
             disconnectRecoveries.set(0);
             LensSwitchScheduler.Request next = lensSwitchScheduler.onSettled();
@@ -2474,18 +4372,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         startTimerLocked();
-        // This is how to tell the camera to lock focus.
-        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                CameraMetadata.CONTROL_AF_TRIGGER_START);
-        // Tell #mCaptureCallback to wait for the lock.
-        mState = STATE_WAITING_LOCK;
-        try {
-            mCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), mCaptureCallback,
-                    mBackgroundHandler);
-        } catch (CameraAccessException e) {
-            Log.e(TAG, "Failed to start camera preview because it couldn't access camera", e);
-        } catch (IllegalStateException e) {
-            Log.e(TAG, "Failed to start camera preview.", e);
+        boolean canTrigger = previewAfCanTrigger();
+        mState = canTrigger ? STATE_WAITING_LOCK : STATE_WAITING_NON_PRECAPTURE;
+        RawStartOwnership raw = mRawStartOwnership;
+        rebuildPreviewBuilder();
+        if (raw != null && !ownsRawStart(raw)) return;
+        if (canTrigger && (mTouchFocus == null || !mTouchFocus.isTouchFocus)) {
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                    CameraMetadata.CONTROL_AF_TRIGGER_START);
+            rebuildPreviewBuilderOneShot();
         }
     }
 
@@ -2498,16 +4393,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mPreviewRequestBuilder == null || mCaptureSession == null) {
             return;
         }
+        CaptureRequest.Builder builder = mPreviewRequestBuilder;
+        RawStartOwnership raw = mRawStartOwnership;
         try {
             // This is how to tell the camera to trigger.
-            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,
+            builder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,
                     CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_START);
             // Tell #mCaptureCallback to wait for the precapture sequence to be set.
             mState = STATE_WAITING_PRECAPTURE;
-            mCaptureSession.capture(mPreviewRequestBuilder.build(), mCaptureCallback,
-                    mBackgroundHandler);
-        } catch (CameraAccessException | IllegalStateException e) {
+            CaptureRequest request = builder.build();
+            if (raw != null && ownsRawStart(raw)) raw.ae = request;
+            mCaptureSession.capture(request, mCaptureCallback, mBackgroundHandler);
+        } catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
+            failRawStartSubmission(raw, e);
             Log.e(TAG, Log.getStackTraceString(e));
+        } finally {
+            builder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,
+                    CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE);
         }
     }
 
@@ -2518,72 +4420,82 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Opens the camera specified by {@link Settings#mCameraID}.
      */
     public void openCamera(int width, int height) {
-        // Both the SurfaceTexture listener and resumeCamera() can request an
-        // open for the same surface lifecycle event; a second open while one is
-        // in flight fails with CAMERA_IN_USE and kills the preview.
-        if (!mCameraOpening.compareAndSet(false, true)) {
-            Log.d(TAG, "openCamera(): an open is already in flight, skipping");
-            return;
+        final int token;
+        final long traceRun;
+        synchronized (mVideoLock) {
+            if (!isCameraResumed) {
+                Log.d(TAG, "openCamera(): paused owner, skipping");
+                return;
+            }
+            if (mVideoAttempt != null) {
+                showToast("Wait for owned video cleanup before reopening the camera");
+                return;
+            }
+            // Both the SurfaceTexture listener and resumeCamera() can request an
+            // open for the same surface lifecycle event; a second open while one is
+            // in flight fails with CAMERA_IN_USE and kills the preview.
+            if (!mCameraOpening.compareAndSet(false, true)) {
+                Log.d(TAG, "openCamera(): an open is already in flight, skipping");
+                return;
+            }
+            // A cold open owns the device slot; drop any queued lens switch that
+            // would otherwise race with it. A pinch made during the open is queued
+            // again and picked up by handleCameraOpened().
+            lensSwitchScheduler.cancel();
+            token = openToken.incrementAndGet();
+            if (BuildConfig.CAMERA_STARTUP_TIMING && mTextureView != null) {
+                startupRun = mTextureView.getStartupTiming().currentRun();
+                startupOpenToken = token;
+            }
+            traceRun = startupRun;
         }
-        // A cold open owns the device slot; drop any queued lens switch that
-        // would otherwise race with it. A pinch made during the open is queued
-        // again and picked up by handleCameraOpened().
-        lensSwitchScheduler.cancel();
-        final int token = openToken.incrementAndGet();
         //Open camera in non ui thread
         processExecutor.execute(()->{
+            if (abandonStaleOpen(token)) return;
             CameraFragment.mSelectedMode = PhotonCamera.getSettings().selectedMode;
             if (ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA)
                     != PackageManager.PERMISSION_GRANTED) {
                 //requestCameraPermission();
-                mCameraOpening.set(false);
+                synchronized (mVideoLock) {
+                    if (token == openToken.get()) mCameraOpening.set(false);
+                }
                 return;
             }
-            if (!isCameraResumed) {
-                // The app was backgrounded before this task ran.
-                mCameraOpening.set(false);
-                Log.d(TAG, "openCamera(): app already backgrounded, skipping");
-                return;
-            }
-            processExecutor.execute(()-> {
-                mMediaRecorder = new MediaRecorder();
-            });
+            if (abandonStaleOpen(token)) return;
+            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.CAMERA_ENUMERATION_BEGIN);
             cameraEventsListener.onOpenCamera(this.mCameraManager);
-            setUpCameraOutputs(width, height);
-            configureTransform(width, height);
-            if (!isCameraResumed) {
-                // The app was backgrounded while outputs were being set up.
-                mCameraOpening.set(false);
-                Log.d(TAG, "openCamera(): app backgrounded during setup, skipping");
-                return;
+            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OUTPUTS_BEGIN);
+            try (var trace = startupRequests.scope(CameraRequestTiming.OUTPUT_SETUP, traceRun, token)) {
+                setUpCameraOutputs(width, height, token);
             }
+            configureTransform(width, height);
+            markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OUTPUTS_READY);
+            if (abandonStaleOpen(token)) return;
             boolean acquired = false;
             boolean issued = false;
             try {
                 if (!mCameraOpenCloseLock.tryAcquire(1000, TimeUnit.MILLISECONDS)) {
-                    mCameraOpening.set(false);
                     Log.e(TAG, "openCamera(): lock timeout");
-                    scheduleCameraRecovery();
+                    recoverCurrentOpen(token);
                     return;
                 }
                 acquired = true;
+                if (abandonStaleOpen(token)) return;
                 // Split x-y, x - logical, y - physical
                 parseCameraIds(PhotonCamera.getSettings().mCameraID);
                 this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
+                markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OPEN_ISSUED);
                 issued = true;
             } catch (CameraAccessException e) {
-                mCameraOpening.set(false);
                 Log.e(TAG, Log.getStackTraceString(e));
-                scheduleCameraRecovery();
+                recoverCurrentOpen(token);
             } catch (InterruptedException e) {
-                mCameraOpening.set(false);
                 Log.e(TAG, Log.getStackTraceString(e));
                 Thread.currentThread().interrupt();
-                scheduleCameraRecovery();
+                recoverCurrentOpen(token);
             } catch (Exception e) {
-                mCameraOpening.set(false);
                 Log.e(TAG, Log.getStackTraceString(e));
-                scheduleCameraRecovery();
+                recoverCurrentOpen(token);
             } finally {
                 // On success the open callback owns the permit; a failed
                 // issuance must return it here or it leaks and blocks the next
@@ -2594,7 +4506,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
     });
     }
+
+    private boolean abandonStaleOpen(int token) {
+        synchronized (mVideoLock) {
+            if (token == openToken.get() && isCameraResumed) return false;
+            if (token == openToken.get()) mCameraOpening.set(false);
+            Log.d(TAG, "openCamera(): retired open request, skipping");
+            return true;
+        }
+    }
+
+    private void recoverCurrentOpen(int token) {
+        synchronized (mVideoLock) {
+            if (token != openToken.get()) return;
+            mCameraOpening.set(false);
+            scheduleCameraRecovery();
+        }
+    }
     public void UpdateCameraCharacteristics(String cameraId) {
+        updateCameraCharacteristics(cameraId, -1, openToken.get());
+    }
+
+    private void updateCameraCharacteristics(String cameraId, int initialOpenToken, int previewOpenToken) {
         if (isVideoLogicalActive() && mLogicalMemberPhysical != null
                 && !mLogicalMemberPhysical.isEmpty()) {
             // Sensor specifics follow the active member stream; the logical
@@ -2642,6 +4575,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (isZslMode())
             maxjpg = Math.min(PhotonCamera.getSettings().frameCount + 3, 40);
         Size target = getCameraOutputSize(allTargets.toArray(new Size[0]), preview);
+        CameraMode outputMode = PhotonCamera.getSettings().selectedMode;
+        if (outputMode != CameraMode.RAWVIDEO && outputMode != CameraMode.UNLIMITED) {
+            target = selectedPhotoOutputSize(target, map.getOutputSizes(mTargetFormat));
+        }
         Size aspect = getAspect(PhotonCamera.getSettings().selectedMode);
         if(preview.getWidth() > preview.getHeight())
             preview = new Size(preview.getWidth(),preview.getWidth()*aspect.getWidth()/aspect.getHeight());
@@ -2655,8 +4592,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mImageReaderPreview.setOnImageAvailableListener(mOnYuvImageAvailableListener, mBackgroundHandler);
             mBufferSize = getPreviewOutputSize(getSafeDisplay(),characteristics,PhotonCamera.getSettings().selectedMode);
 
-        if(mImageReaderRaw != null)
-            mImageReaderRaw.close();
+        if(mImageReaderRaw != null) closeRawReader();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (PhotonCamera.getSettings().QuadBayer
                 || !(Build.BRAND.equalsIgnoreCase("oppo")
                 || Build.BRAND.equalsIgnoreCase("vivo")
@@ -2672,6 +4608,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mImageReaderRaw = ImageReader.newInstance(target.getWidth(), target.getHeight(), mTargetFormat, maxjpg);
         }
         mImageReaderRaw.setOnImageAvailableListener(mOnRawImageAvailableListener, mBackgroundHandler);
+        mConfiguredRawSize = target;
         // Find out if we need to swap dimension to get the preview size relative to sensor
         // coordinate.
         int displayRotation = PhotonCamera.getGravity().getRotation();
@@ -2740,18 +4677,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Boolean available = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
         mFlashSupported = available != null && available;
         Camera2ApiAutoFix.Init();
-        if (mMediaRecorder == null) {
-            mMediaRecorder = new MediaRecorder();
-//            setUpMediaRecorder();
-        }
-        activity.runOnUiThread(() -> {
-            //Preview drawing size changing
-            mPreviewSize = getTextureOutputSize(getSafeDisplay(), PhotonCamera.getSettings().selectedMode);
-            applyPreviewAspect();
-            updatePreviewMirror();
-            cameraEventsListener.onCharacteristicsUpdated(characteristics);
-            if (PhotonCamera.getSettings().DebugData)
-                showToast("preview:" + new Point(mPreviewWidth, mPreviewHeight));
+        CameraRequestTiming.Origin traceOrigin = startupRequests.origin();
+        final long traceRun = traceOrigin == null ? 0 : traceOrigin.run;
+        final int traceOpen = traceOrigin == null ? -1 : traceOrigin.open;
+        runOnDiagnosticUi(() -> {
+            try (var trace = startupRequests.scope(CameraRequestTiming.CHARACTERISTICS_UI, traceRun, traceOpen)) {
+                recordStartupRequest(CameraRequestTiming.UI_BEGIN, null, null, -1);
+                try {
+                    //Preview drawing size changing
+                    mPreviewSize = getTextureOutputSize(getSafeDisplay(), PhotonCamera.getSettings().selectedMode);
+                    applyPreviewAspect(previewOpenToken);
+                    updatePreviewMirror();
+                    dispatchCharacteristicsUpdated(characteristics, initialOpenToken);
+                    if (PhotonCamera.getSettings().DebugData)
+                        showToast("preview:" + new Point(mPreviewWidth, mPreviewHeight));
+                } finally {
+                    recordStartupRequest(CameraRequestTiming.UI_END, null, null, -1);
+                }
+            }
         });
         //activity.runOnUiThread(() -> cameraEventsListener.onCharacteristicsUpdated(characteristics));
     }
@@ -2759,16 +4702,88 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /**
      * Sizes the viewfinder frame to the preview aspect. The frame anchors the HUD
      * and defines the sharp rect the renderer letterboxes into; the preview
-     * surface itself (ViewfinderEdgeBlurController) fills the layout or the frame.
+     * surface itself (ViewfinderEdgeBlurController) fills the layout or outer viewport.
      */
-    private void applyPreviewAspect() {
+    private void applyPreviewAspect(int token) {
         if (mPreviewSize == null) {
             return;
         }
         View frame = activity.findViewById(R.id.viewfinder_frame);
         if (frame instanceof ViewfinderFrameView) {
-            ((ViewfinderFrameView) frame).setAspectRatio(
-                    mPreviewSize.getHeight(), mPreviewSize.getWidth());
+            synchronized (mVideoLock) {
+                if (!isCameraResumed || token != openToken.get()
+                        || token == mPreviewImageChangeAfterToken) return;
+                ViewfinderFrameView finder = (ViewfinderFrameView) frame;
+                if (finder.getRatioWidth() != mPreviewSize.getHeight()
+                        || finder.getRatioHeight() != mPreviewSize.getWidth()
+                        || (mPreviewImageChangeGeneration != 0 && mPreviewImageChangeToken != token)) {
+                    mPreviewImageChangeGeneration = mTextureView.beginPreviewImageChange(
+                            mPreviewSize.getHeight(), mPreviewSize.getWidth());
+                    mPreviewImageChangeToken = token;
+                    mPreviewImageChangeAfterToken = -1;
+                    mPreviewImageTimestampErrorReported = false;
+                }
+                finder.setAspectRatio(mPreviewSize.getHeight(), mPreviewSize.getWidth());
+            }
+        }
+    }
+
+    private void admitPreviewImageResult(CameraCaptureSession session, CaptureRequest request,
+                                         TotalCaptureResult result) {
+        synchronized (mVideoLock) {
+            boolean live = mLiveModeGeneration != 0 && mIdleDualSession == mCaptureSession
+                    && mIdleDualToken == openToken.get();
+            boolean initial = mPreviewImageChangeGeneration != 0
+                    && mPreviewImageChangeToken == openToken.get();
+            if ((!live && !initial && mIdleDualSession != session)
+                    || !isCameraResumed || mSubjectClosing
+                    || mSubjectSessionToken != openToken.get()
+                    || session == null || session != mCaptureSession || session != mSubjectSession
+                    || request != mPreviewInputRequest || mCameraDevice == null
+                    || session.getDevice() != mCameraDevice || !subjectTargetsQualified()) return;
+            if (mIdleDualSession == session
+                    && !Objects.equals(result.getSequenceId(), mRepeatingSequenceIds.get(session))) return;
+            if (mIdleDualSession == session) mIdleDualHasResult = true;
+            boolean baseline = mIdleDualSession == session && !mIdleBaselineReady
+                    && mIdleBaselineGeneration != 0;
+            if (!live && !initial && !baseline) return;
+            if (live || baseline) {
+                if (!mTextureView.isLivePreviewChangePending()
+                        && !baseline && (!BuildConfig.CAMERA_STARTUP_TIMING || mLiveDrawSamples >= 4)) return;
+                Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+                if (timestamp == null || timestamp <= 0) {
+                    if (!mLiveTimestampErrorReported) {
+                        mLiveTimestampErrorReported = true;
+                        Log.e(TAG, "LIVE_MODE current result has no timestamp");
+                    }
+                    return;
+                }
+                int index = mLiveTimestampNext;
+                mLiveTimestamps[index] = timestamp;
+                mLiveRevisions[index] = mPreviewRequestSerial;
+                mLiveSequences[index] = result.getSequenceId();
+                mLiveResultTimes[index] = SystemClock.elapsedRealtimeNanos();
+                mLiveTimestampNext = (index + 1) % mLiveTimestamps.length;
+                mTextureView.admitLivePreviewImage(live ? mLiveModeGeneration : mIdleBaselineGeneration,
+                        timestamp, mLiveRevisions[index], result.getSequenceId(), mLiveResultTimes[index]);
+                if (live && mLiveResultSamples++ < 3)
+                    traceLiveMode(2, timestamp, mLiveRevisions[index], result.getSequenceId(), false,
+                            mLiveResultTimes[index], 0);
+                if (live || !initial) return;
+            }
+            if (!mTextureView.isPreviewImageChangePending(mPreviewImageChangeGeneration)) {
+                mPreviewImageChangeGeneration = 0;
+                return;
+            }
+            Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+            if (timestamp == null || timestamp <= 0) {
+                if (!mPreviewImageTimestampErrorReported) {
+                    mPreviewImageTimestampErrorReported = true;
+                    Log.e(TAG, "Preview aspect change is waiting for a valid current-frame timestamp");
+                }
+                return;
+            }
+            mTextureView.admitPreviewImageTimestamp(mPreviewImageChangeGeneration, timestamp);
         }
     }
 
@@ -2812,23 +4827,161 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private boolean idleDualCandidate(boolean isBurstSession) {
+        if (isBurstSession || mIsRecordingVideo || mVideoAttempt != null
+                || Build.VERSION.SDK_INT < 29 || mTextureView == null
+                || mTextureView.getSecondarySurfaceTexture() == null
+                || mIdleDualRejectedToken == openToken.get()) return false;
+        Settings settings = PhotonCamera.getSettings();
+        if (settings == null || !ordinaryIdleMode(settings.selectedMode)) return false;
+        if (settings.previewFormat != 0 || settings.QuadBayer || isDualSession
+                || isVideoLogicalActive() || useMaximumResolutionKey
+                || !Objects.equals(logicalID, physicalID) || mLogQualification != null
+                || resolveVideoSessionType() != SessionConfiguration.SESSION_REGULAR) {
+            Log.w(TAG, "LIVE_MODE fallback reason=3");
+            return false;
+        }
+        try {
+            android.content.SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic()
+                    .getDefaultPreferences();
+            for (String id : new String[]{getTunablePhysicalId(), "video"}) {
+                String json = prefs.getString("pref_sensorconfig_" + id + "_tunablekeys", "[]");
+                com.google.gson.JsonElement value = com.google.gson.JsonParser.parseString(json);
+                if (!value.isJsonArray() || value.getAsJsonArray().size() != 0) {
+                    Log.w(TAG, "LIVE_MODE fallback reason=5");
+                    return false;
+                }
+            }
+        } catch (com.google.gson.JsonParseException | IllegalStateException
+                 | ClassCastException error) {
+            Log.w(TAG, "LIVE_MODE unsupported tuning profile", error);
+            return false;
+        }
+        return true;
+    }
+
+    private void prepareIdleDualPreview() {
+        mIdlePhotoSize = getPreviewOutputSize(getSafeDisplay(), mCameraCharacteristics, CameraMode.PHOTO);
+        mIdleVideoSize = getPreviewOutputSize(getSafeDisplay(), mCameraCharacteristics, CameraMode.VIDEO);
+        if (mIdlePhotoSurface == null || mIdleVideoSurface == null) {
+            SurfaceTexture photo = mTextureView.getSurfaceTexture();
+            SurfaceTexture video = mTextureView.getSecondarySurfaceTexture();
+            if (photo == null || video == null) throw new IllegalStateException("Native preview consumers unavailable");
+            photo.setDefaultBufferSize(mIdlePhotoSize.getHeight(), mIdlePhotoSize.getWidth());
+            video.setDefaultBufferSize(mIdleVideoSize.getHeight(), mIdleVideoSize.getWidth());
+            mLiveResizes += 2;
+            if (surface != null) {
+                surface.release();
+                surface = null;
+            }
+            mIdlePhotoSurface = new Surface(photo);
+            mIdleVideoSurface = new Surface(video);
+        }
+        boolean videoMode = isVideoMode();
+        surface = videoMode ? mIdleVideoSurface : mIdlePhotoSurface;
+        mBufferSize = videoMode ? mIdleVideoSize : mIdlePhotoSize;
+        mTextureView.activateDualPreview(true, videoMode ? 1 : 0);
+        mIdleBaselineGeneration = mTextureView.beginLivePreviewChange(videoMode ? 1 : 0,
+                mPreviewSize.getHeight(), mPreviewSize.getWidth());
+        mIdleBaselineReady = false;
+        mLiveTimestampNext = 0;
+        java.util.Arrays.fill(mLiveTimestamps, 0);
+        mBuildingIdleDual = true;
+    }
+
+    private boolean idleDualSupported(SessionConfiguration actual,
+                                      List<OutputConfiguration> outputs,
+                                      CameraCaptureSession.StateCallback callback) {
+        try {
+            android.hardware.camera2.CameraDevice.CameraDeviceSetup setup = null;
+            if (Build.VERSION.SDK_INT >= 35 && mCameraManager.isCameraDeviceSetupSupported(logicalID))
+                setup = mCameraManager.getCameraDeviceSetup(logicalID);
+            if (!(setup == null ? mCameraDevice.isSessionConfigurationSupported(actual)
+                    : setup.isSessionConfigurationSupported(actual))) return false;
+            for (boolean video : new boolean[]{false, true}) {
+                SessionConfiguration desired = new SessionConfiguration(
+                        SessionConfiguration.SESSION_REGULAR, outputs, processExecutor, callback);
+                CaptureRequest.Builder request = mCameraDevice.createCaptureRequest(
+                        video ? CameraDevice.TEMPLATE_RECORD : CameraDevice.TEMPLATE_PREVIEW);
+                request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
+                if (video) request.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        PreferenceKeys.isEisPhotoOn() ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                                : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                desired.setSessionParameters(request.build());
+                if (!(setup == null ? mCameraDevice.isSessionConfigurationSupported(desired)
+                        : setup.isSessionConfigurationSupported(desired))) return false;
+            }
+            Log.d(TAG, "LIVE_MODE tuple_supported actual=1 photo_request=1 video_request=1");
+            return true;
+        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException
+                 | UnsupportedOperationException error) {
+            Log.w(TAG, "LIVE_MODE exact tuple query unavailable", error);
+            return false;
+        }
+    }
+
     public void createCameraPreviewSession(boolean isBurstSession) {
+        synchronized (mVideoLock) {
+            createCameraPreviewSessionLocked(isBurstSession);
+        }
+    }
+
+    private void createCameraPreviewSessionLocked(boolean isBurstSession) {
+        mLiveSessionAttempts++;
+        final int videoGeneration = mVideoGeneration.get();
+        final VideoAttempt recordingAttempt = mIsRecordingVideo ? mVideoAttempt : null;
+        final VideoLogQualification qualification = mLogQualification != null
+                && mLogQualification.ledger.active() ? mLogQualification : null;
+        if (qualification != null && recordingAttempt == null && !qualification.restorationOpening) {
+            Log.e(TAG, "UNKNOWN: competing preview setup held by diagnostic owner");
+            return;
+        }
+        if (recordingAttempt != null && (recordingAttempt.prepared
+                || recordingAttempt.configurationPending || recordingAttempt.session != null)) {
+            Log.w(TAG, "Keeping the owned recording configuration/settings");
+            return;
+        }
+        final StillCaptureCallback burstCallback = isBurstSession && isDualSession
+                && CaptureCallback instanceof StillCaptureCallback
+                ? (StillCaptureCallback) CaptureCallback : null;
+        final ImageSaver burstSaver = activeNightSaver;
+        final boolean nightBurst = burstCallback != null && burstSaver != null
+                && burstSaver.hasPendingNightCapture();
+        final RawCaptureOwner rawBurstOwner = isBurstSession
+                && PhotonCamera.getSettings().selectedMode == CameraMode.RAWVIDEO ? mRawCaptureOwner : null;
+        final List<CaptureRequest> burstRequests = nightBurst || rawBurstOwner != null
+                ? new ArrayList<>(captures) : null;
+        final CameraDevice burstDevice = mCameraDevice;
         if (mCameraDevice == null) {
             // The device is gone (error or disconnect). Recovery reopens it and
             // rebuilds the session; continuing here would only NPE.
             Log.w(TAG, "createCameraPreviewSession: no camera device, skipping");
+            if (recordingAttempt != null) {
+                if (mVideoAttempt != recordingAttempt) return;
+                finishVideoLocked(recordingAttempt, false, "camera unavailable");
+                return;
+            }
             return;
         }
         final int sessionToken = openToken.get();
         cancelLogicalZoom();
+        boolean submittingVideoSession = false;
         try {
             SensorConfigInjector.applyToSensor(getTunablePhysicalId(), this);
-            SurfaceTexture texture = mTextureView.getSurfaceTexture();
+            mBuildingIdleDual = false;
+            if (mIdleDualSession != null || recordingAttempt != null || isBurstSession) retireIdlePreview();
+            if (idleDualCandidate(isBurstSession)) prepareIdleDualPreview();
+            SurfaceTexture texture = mTextureView.getActiveSurfaceTexture();
+            if (texture == null) texture = mTextureView.getSurfaceTexture();
             if (texture == null) {
+                if (recordingAttempt != null) {
+                    throw new IllegalStateException("Video preview SurfaceTexture is not ready");
+                }
                 Log.w(TAG, "createCameraPreviewSession(): SurfaceTexture not ready, waiting for surface");
                 mTextureView.setSurfaceTextureListener(mSurfaceTextureListener);
                 // Report the missing session so a lens-switch cycle cannot stay
                 // active forever with no preview.
+                if (burstCallback != null) burstCallback.submissionFailed(null, true);
                 onPreviewSessionFailed(sessionToken);
                 return;
             }
@@ -2840,11 +4993,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.d(TAG, "ID:" + PhotonCamera.getSettings().mCameraID + " deviceID:" + mCameraDevice.getId() + " logicalID:" + logicalID + " physicalID:" + physicalID);
 
             //Camera output
-            texture.setDefaultBufferSize(mBufferSize.getHeight(), mBufferSize.getWidth());
+            if (!mBuildingIdleDual) {
+                texture.setDefaultBufferSize(mBufferSize.getHeight(), mBufferSize.getWidth());
+                mLiveResizes++;
+            }
 
             // This is the output Surface we need to start preview.
-            if(surface == null)
+            if(surface == null) {
+                DiagnosticDrainOwner.Obligation previewSurface = qualification == null ? null
+                        : qualification.ledger.expect(recordingAttempt == null
+                                ? DiagnosticDrainOwner.Kind.ORDINARY_SURFACE_HANDOFF
+                                : DiagnosticDrainOwner.Kind.SURFACE_RELEASE,
+                                new Object(), null);
                 surface = new Surface(texture);
+                if (qualification != null) qualification.ledger.bindResource(previewSurface, surface);
+            }
             // We set up a CaptureRequest.Builder with the output Surface.
             setCaptureRequestBuilder();
 
@@ -2879,7 +5042,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         if (mVideoRecorderSurface != null && surfacei == mVideoRecorderSurface) {
                             config.setDynamicRangeProfile(videoDynamicRange);
                             Log.d(TAG, "video HDR dynamic range profile=" + videoDynamicRange
-                                    + " transfer=" + PreferenceKeys.getVideoHdrTransfer());
+                                    + " transfer=" + (recordingAttempt != null && recordingAttempt.input.lab
+                                            ? recordingAttempt.input.labRequest.color
+                                            : PreferenceKeys.getVideoHdrTransfer()));
                         }
                     } catch (Exception e) {
                         Log.w(TAG, "HDR dynamic range profile not applied", e);
@@ -2890,6 +5055,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 outputConfigurations.add(config);
             }
             if (hdrApplyFailed && mVideoHdrActive && mIsRecordingVideo) {
+                if (recordingAttempt != null && recordingAttempt.input.lab) {
+                    throw new IllegalStateException("Video Lab exact HDR output profile rejected");
+                }
                 // The HAL rejected the 10-bit output: re-prepare a consistent
                 // SDR encoder instead of writing Main10 with SDR transfer.
                 Log.w(TAG, "HDR output rejected, re-preparing SDR encoder");
@@ -2898,11 +5066,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     mVideoHdrActive = false;
                     mPendingVideoDynamicRange =
                             android.hardware.camera2.params.DynamicRangeProfiles.STANDARD;
+                    if (mVideoRecorderSurface != null) {
+                        removePreviewTarget(mVideoRecorderSurface);
+                        mRecorderTargetAdded = false;
+                    }
                     setUpMediaRecorder(false);
-                    mVideoRecorderSurface = mMediaRecorder.getSurface();
+                    mVideoRecorderSurface = recordingAttempt.recorder.getSurface();
+                    recordingAttempt.recorderSurface = mVideoRecorderSurface;
                     surfaces = Arrays.asList(surface, mVideoRecorderSurface);
                     if (!mRecorderTargetAdded) {
-                        mPreviewRequestBuilder.addTarget(mVideoRecorderSurface);
+                        addPreviewTarget(mVideoRecorderSurface);
                         mRecorderTargetAdded = true;
                     }
                     outputConfigurations.clear();
@@ -2918,107 +5091,192 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "SDR fallback re-prepare failed: " + Log.getStackTraceString(e));
+                    throw new IllegalStateException("SDR re-prepare failed", e);
                 }
             }
 
             CaptureRequest sessionParams = buildSessionParams();
+            int exactFps = recordingAttempt != null && recordingAttempt.input.lab
+                    ? recordingAttempt.input.labRequest.fps : 30;
+            if (recordingAttempt != null && recordingAttempt.input.exact()
+                    && (sessionParams == null || !new Range<>(exactFps, exactFps).equals(
+                            sessionParams.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE)))) {
+                throw new IllegalStateException("Exact fixed " + exactFps + " fps session parameters are unavailable");
+            }
+            if (recordingAttempt != null && !ownsVideoLocked(recordingAttempt)) {
+                throw new IllegalStateException("Recording camera was superseded");
+            }
 
+            final Object configurationIdentity = new Object();
+            final CaptureRequest.Builder configurationBuilder = mPreviewRequestBuilder;
+            final boolean configuringIdleDual = mBuildingIdleDual;
+            final Surface configuringPhotoSurface = mIdlePhotoSurface;
+            final Surface configuringVideoSurface = mIdleVideoSurface;
+            final DiagnosticDrainOwner.Obligation configurationTicket = qualification == null ? null
+                    : qualification.ledger.expect(DiagnosticDrainOwner.Kind.CONFIGURATION,
+                            configurationIdentity, burstDevice);
+            final DiagnosticDrainOwner.Obligation sessionCloseTicket =
+                    qualification == null || recordingAttempt == null ? null
+                            : qualification.ledger.expect(DiagnosticDrainOwner.Kind.SESSION_CLOSE,
+                                    new Object(), burstDevice);
             CameraCaptureSession.StateCallback stateCallback =
                     new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession cameraCaptureSession) {
+                    synchronized (mVideoLock) {
+                        configuredLocked(cameraCaptureSession);
+                    }
+                }
+
+                private void configuredLocked(CameraCaptureSession cameraCaptureSession) {
+                    if (qualification != null) {
+                        qualification.ledger.completedCallback(configurationTicket,
+                                DiagnosticDrainOwner.Kind.CONFIGURATION, configurationIdentity);
+                        if (qualification.ledger.deviceWasClosed(burstDevice)) {
+                            cameraCaptureSession.close();
+                            return;
+                        }
+                        if (sessionCloseTicket != null) {
+                            qualification.ledger.bindResource(sessionCloseTicket, cameraCaptureSession);
+                            mRetiringLogSessions.put(cameraCaptureSession, qualification);
+                            Log.w(TAG, "VIDEO_LOG_QUALIFICATION CONFIGURE actual_onConfigured=true"
+                                    + " requested=2 effect=UNKNOWN");
+                        }
+                    }
                     Log.d(TAG, "CameraCaptureSession onConfigured():" + cameraCaptureSession);
+                    if (recordingAttempt != null) {
+                        if (cameraCaptureSession.getDevice() != recordingAttempt.device) {
+                            cameraCaptureSession.close();
+                            return;
+                        }
+                        recordingAttempt.configurationPending = false;
+                        if (mVideoAttempt != recordingAttempt) {
+                            cameraCaptureSession.close();
+                            return;
+                        }
+                        recordingAttempt.session = cameraCaptureSession;
+                        if (!ownsVideoLocked(recordingAttempt)) {
+                            if (recordingAttempt.closing) cameraCaptureSession.close();
+                            else finishVideoLocked(recordingAttempt, false, "stale session configured");
+                            return;
+                        }
+                    } else if (videoGeneration != mVideoGeneration.get()
+                            || openToken.get() != sessionToken || mCameraDevice != burstDevice
+                            || cameraCaptureSession.getDevice() != burstDevice
+                            || mPreviewRequestBuilder != configurationBuilder
+                            || (configuringIdleDual && (mIdlePhotoSurface != configuringPhotoSurface
+                            || mIdleVideoSurface != configuringVideoSurface))) {
+                        cameraCaptureSession.close();
+                        return;
+                    }
+                    if (nightBurst && (CaptureCallback != burstCallback || activeNightSaver != burstSaver
+                            || !burstSaver.hasPendingNightCapture() || mCameraDevice != burstDevice
+                            || openToken.get() != sessionToken || cameraCaptureSession.getDevice() != burstDevice)) {
+                        cameraCaptureSession.close();
+                        return;
+                    }
+                    if (rawBurstOwner != null && (mRawCaptureOwner != rawBurstOwner || !onUnlimited
+                            || rawBurstOwner.state() != RawCaptureOwner.State.ARMED
+                            || !isCameraResumed || mSubjectClosing || CaptureCallback != burstCallback)) {
+                        cameraCaptureSession.close();
+                        return;
+                    }
                     // The camera is already closed
                     if (null == mCameraDevice) {
                         return;
                     }
                     // When the session is ready, we start displaying the preview.
-                    mCaptureSession = cameraCaptureSession;
+                    replaceCaptureSession(cameraCaptureSession);
+                    if (configuringIdleDual && configuringPhotoSurface != null && configuringVideoSurface != null
+                            && !mIsRecordingVideo && sessionToken == openToken.get()) {
+                        mIdleDualSession = cameraCaptureSession;
+                        mIdleDualHasResult = false;
+                        mIdleDualToken = sessionToken;
+                        mLiveTraceRecords = 0;
+                        rememberLiveOwners();
+                        mTextureView.setLivePreviewListener(CaptureController.this::onLivePreviewDraw);
+                        Log.d(TAG, "LIVE_MODE configured native_dual=1");
+                    }
+                    if (recordingAttempt == null && qualification == null && !isBurstSession
+                            && isCameraResumed && sessionToken == startupOpenToken) {
+                        markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.SESSION_CONFIGURED);
+                    }
+                    mSubjectSession = cameraCaptureSession;
+                    mSubjectSessionBuilder = mPreviewRequestBuilder;
+                    mSubjectSessionToken = sessionToken;
                     try {
-                        // Auto focus should be continuous for camera preview.
-                        //mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                        // Flash is automatically enabled when necessary.
-                        resetPreviewAEMode();
-                        applyAeMeteringRegions(mPreviewRequestBuilder);
-                        Camera2ApiAutoFix.applyPrev(mPreviewRequestBuilder);
-                        VendorTagUtils.builderSessionApply(mPreviewRequestBuilder, false, useMaximumResolutionKey, getTunablePhysicalId());
-                        // Video-only tunable keys: global list, applied in VIDEO mode only
-                        // (preview + recording share this repeating builder).
-                        // HDR recordings get the HDR list, everything else the
-                        // SDR list; mVideoHdrActive is fresh here (set during
-                        // configureSurfaces for recordings, stale-false for
-                        // idle preview) so fallbacks stay consistent.
-                        try {
-                            if (PhotonCamera.getSettings() != null
-                                    && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
-                                com.particlesdevs.photoncamera.settings.TunableKeyManager
-                                        .applyVideoTunableKeys(mPreviewRequestBuilder, getTunablePhysicalId(),
-                                                mVideoHdrActive && mIsRecordingVideo);
-                            }
-                        } catch (Exception e) {
-                            Log.w(TAG, "video tunable keys failed", e);
-                        }
-                        applyIszIfActive(mPreviewRequestBuilder, physicalID);
-                        // Lens-shading stats cost DMA/CPU per frame and nothing
-                        // consumes the map on the repeating video path: keep it
-                        // for still/photo sessions, skip it while recording.
-                        //if(isZslMode()){
-                        if (!mIsRecordingVideo) {
-                            try {
-                                mPreviewRequestBuilder.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE, CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON);
-                            } catch (Exception e) {
-                                Log.d(TAG, "Failed to set LENS_SHADING_MAP_MODE_ON for ZSL mode:" + Log.getStackTraceString(e));
-                            }
-                        }
-                        //}
-
-                        // Apply dynamic OIS for preview stream
-                        applyOisMode(mPreviewRequestBuilder, false);
-
-                        // Finally, we start displaying the camera preview.
-                        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                                getSelectedFpsRange());
-                        mPreviewInputRequest = mPreviewRequestBuilder.build();
-                        if (isBurstSession && isDualSession) {
-                            switch (CameraFragment.mSelectedMode) {
-                                case NIGHT:
-                                case PHOTO:
-                                case MOTION:
-                                    mCaptureSession.captureBurst(captures, CaptureCallback, mBackgroundHandler);
-                                    break;
-                                case VIDEO:
-                                    // VIDEO never bursts: fall through to repeating preview.
-                                    submitVideoRepeating();
-                                    break;
-                                case UNLIMITED:
-                                case RAWVIDEO:
-                                    mCaptureSession.setRepeatingBurst(captures, CaptureCallback, mBackgroundHandler);
-                                    break;
-                            }
-                        } else {
-                            //if(mSelectedMode != CameraMode.VIDEO)
-                            submitVideoRepeating();
-                            if (!isVideoMode()) {
-                                // Photo-mode AF trigger dance; in VIDEO it would
-                                // clobber CONTINUOUS_VIDEO back to the photo pref.
-                                unlockFocus();
+                        configureRepeatingPreviewBuilder(qualification != null);
+                        try (var trace = startupRequests.scope(CameraRequestTiming.CONFIGURED_PREVIEW,
+                                startupRun, sessionToken)) {
+                            CaptureRequest next = buildPreviewRequest();
+                            mPreviewInputRequest = next;
+                            recordStartupRequest(CameraRequestTiming.PUBLISHED, next, null, -1);
+                            if (isBurstSession && isDualSession) {
+                                if (rawBurstOwner != null) {
+                                    mCaptureSession.setRepeatingRequest(burstRequests.get(0), burstCallback, mBackgroundHandler);
+                                } else if (nightBurst) {
+                                    mCaptureSession.captureBurst(burstRequests, burstCallback, mBackgroundHandler);
+                                } else switch (CameraFragment.mSelectedMode) {
+                                    case NIGHT:
+                                    case PHOTO:
+                                    case MOTION:
+                                        mCaptureSession.captureBurst(captures, CaptureCallback, mBackgroundHandler);
+                                        break;
+                                    case VIDEO:
+                                        // VIDEO never bursts: fall through to repeating preview.
+                                        submitVideoRepeating();
+                                        break;
+                                    case UNLIMITED:
+                                    case RAWVIDEO:
+                                        mCaptureSession.setRepeatingBurst(captures, CaptureCallback, mBackgroundHandler);
+                                        break;
+                                }
+                            } else {
+                                //if(mSelectedMode != CameraMode.VIDEO)
+                                submitVideoRepeating();
+                                if (!isVideoMode()) {
+                                    // Photo-mode AF trigger dance; in VIDEO it would
+                                    // clobber CONTINUOUS_VIDEO back to the photo pref.
+                                    unlockFocus();
+                                }
                             }
                         }
                     } catch (Exception e) {
+                        if (burstCallback != null) burstCallback.submissionFailed(e, false);
                         Log.e(TAG, Log.getStackTraceString(e));
+                        if (recordingAttempt != null) {
+                            if (!recordingAttempt.closing
+                                    && (e instanceof CameraAccessException || e instanceof IllegalArgumentException)) {
+                                recordVideoRejection(recordingAttempt, "capture request rejected");
+                            }
+                            finishVideoLocked(recordingAttempt, false, "record request failed");
+                            showToast("Video recording request failed");
+                            return;
+                        }
                     }
                     // A configured session completes the current switch cycle;
                     // a newer pending target (if any) starts from here.
                     onPreviewConfigured(sessionToken);
-                    if (mIsRecordingVideo)
-                        activity.runOnUiThread(() -> {
-                            // Start recording
-                            try {
-                                mMediaRecorder.start();
-                                startVideoRecTicker();
-                            } catch (Exception e) {
-                                Log.e(TAG, "video record start failed: " + Log.getStackTraceString(e));
-                                stopRecordingVideo();
+                    if (recordingAttempt != null)
+                        runOnDiagnosticUi(() -> {
+                            synchronized (mVideoLock) {
+                                if (!ownsVideoLocked(recordingAttempt)
+                                        || recordingAttempt.session != cameraCaptureSession
+                                        || !recordingAttempt.prepared || recordingAttempt.started) return;
+                                try {
+                                    recordingAttempt.recorder.start();
+                                    recordingAttempt.started = true;
+                                    requireEightKRecorderMetrics(recordingAttempt);
+                                    if (!recordingAttempt.input.qualification) startVideoRecTicker();
+                                    else {
+                                        cameraEventsListener.onVideoRecordingStarted();
+                                        Log.w(TAG, "VIDEO_LOG_QUALIFICATION CAPTURE recorder_started effect=UNKNOWN");
+                                    }
+                                } catch (Exception e) {
+                                    Log.e(TAG, "video record start failed: " + Log.getStackTraceString(e));
+                                    finishVideoLocked(recordingAttempt, false, "recorder start failed");
+                                    showToast("Video recording start failed; output retained");
+                                }
                             }
                         });
                 }
@@ -3027,30 +5285,103 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 public void onConfigureFailed(
                         @NonNull CameraCaptureSession cameraCaptureSession) {
                     Log.d(TAG, "CameraCaptureSession onConfigureFailed()");
+                    synchronized (mVideoLock) {
+                        if (qualification != null) {
+                            qualification.ledger.completedCallback(configurationTicket,
+                                    DiagnosticDrainOwner.Kind.CONFIGURATION, configurationIdentity);
+                            if (qualification.ledger.deviceWasClosed(burstDevice)) return;
+                            if (sessionCloseTicket != null) {
+                                qualification.ledger.bindResource(sessionCloseTicket, cameraCaptureSession);
+                                mRetiringLogSessions.put(cameraCaptureSession, qualification);
+                            } else {
+                                qualification.ledger.beginRestoration(VideoQualificationContext.Reason.ABORT);
+                                registerDiagnosticSessionClose(cameraCaptureSession);
+                                qualification.ledger.failedConfigurationSession(cameraCaptureSession);
+                                registerDiagnosticDeviceClose(burstDevice);
+                                burstDevice.close();
+                                Log.e(TAG, "UNKNOWN: ordinary diagnostic restoration configuration failed");
+                                return;
+                            }
+                        }
+                        if (recordingAttempt != null) {
+                            onVideoConfigureFailed(recordingAttempt, cameraCaptureSession);
+                            return;
+                        }
+                        if (videoGeneration != mVideoGeneration.get()) return;
+                        if (configuringIdleDual && isCameraResumed && !mSubjectClosing
+                                && sessionToken == openToken.get() && mCameraDevice == burstDevice
+                                && mPreviewRequestBuilder == configurationBuilder
+                                && mIdlePhotoSurface == configuringPhotoSurface
+                                && mIdleVideoSurface == configuringVideoSurface) {
+                            cameraCaptureSession.close();
+                            fallbackIdleDual(sessionToken, 7);
+                            return;
+                        }
+                    }
+                    if (burstCallback != null) burstCallback.submissionFailed(null, true);
                     onPreviewConfigureFailed(sessionToken);
                 }
+
+                @Override
+                public void onClosed(@NonNull CameraCaptureSession closed) {
+                    if (recordingAttempt != null) onVideoSessionClosed(recordingAttempt, closed);
+                    else acknowledgeDiagnosticSessionClosed(closed);
+                }
             };
+            if (recordingAttempt == null && qualification == null && !isBurstSession
+                    && isCameraResumed && sessionToken == startupOpenToken) {
+                markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.SESSION_REQUEST_BEGIN);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 SessionConfiguration configuration = new SessionConfiguration(
                         resolveVideoSessionType(),
                         outputConfigurations,
-                        processExecutor,
+                        qualification == null ? processExecutor
+                                : qualification.callbackExecutor(processExecutor, recordingAttempt == null),
                         stateCallback
                 );
                 if (sessionParams != null) {
                     try {
                         configuration.setSessionParameters(sessionParams);
                     } catch (Exception e) {
+                        if (recordingAttempt != null && recordingAttempt.input.exact()) {
+                            throw new IllegalStateException("Exact video session parameters rejected", e);
+                        }
                         Log.w(TAG, "setSessionParameters failed, continuing without", e);
                     }
                 }
+                if (configuringIdleDual && !idleDualSupported(configuration, outputConfigurations, stateCallback)) {
+                    fallbackIdleDual(sessionToken, 4);
+                    return;
+                }
+                if (recordingAttempt != null) recordingAttempt.configurationPending = true;
+                submittingVideoSession = recordingAttempt != null;
                 mCameraDevice.createCaptureSession(configuration);
             } else {
+                if (recordingAttempt != null) recordingAttempt.configurationPending = true;
+                submittingVideoSession = recordingAttempt != null;
                 mCameraDevice.createCaptureSession(surfaces, stateCallback, mBackgroundHandler);
             }
         } catch (Exception e) {
+            if (burstCallback != null) burstCallback.submissionFailed(e, true);
             Log.e(TAG, Log.getStackTraceString(e));
-            onPreviewSessionFailed(sessionToken);
+            if (mBuildingIdleDual && recordingAttempt == null && !isBurstSession
+                    && isCameraResumed && !mSubjectClosing && sessionToken == openToken.get()
+                    && mCameraDevice == burstDevice) {
+                fallbackIdleDual(sessionToken, 8);
+                return;
+            }
+            if (recordingAttempt != null) {
+                if (submittingVideoSession
+                        && (e instanceof CameraAccessException || e instanceof IllegalArgumentException)) {
+                    recordVideoRejection(recordingAttempt, "session creation rejected");
+                }
+                recordingAttempt.configurationPending = false;
+                finishVideoLocked(recordingAttempt, false, "record setup failed");
+                showToast("Video recording unsupported: " + e.getMessage());
+            } else {
+                onPreviewSessionFailed(sessionToken);
+            }
         }
     }
 
@@ -3091,6 +5422,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 videoKeys = com.particlesdevs.photoncamera.settings.TunableKeyManager.sessionSubset(videoFull);
             }
         } catch (Exception e) {
+            if (DiagnosticWriteScope.readOnly()) throw DiagnosticWriteScope.unsupportedRead("session.videoList", e);
             Log.w(TAG, "buildSessionParams: video list load failed", e);
         }
         if (sensorKeys.isEmpty() && videoKeys.isEmpty() && videoFpsRange == null) return null;
@@ -3101,6 +5433,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             ? CameraDevice.TEMPLATE_RECORD
                             : CameraDevice.TEMPLATE_PREVIEW);
         } catch (Exception e) {
+            if (DiagnosticWriteScope.readOnly()) throw DiagnosticWriteScope.unsupportedRead("session.builder", e);
             Log.w(TAG, "buildSessionParams: request creation failed", e);
             return null;
         }
@@ -3113,8 +5446,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 applied++;
                 Log.d(TAG, "buildSessionParams: fps range=" + videoFpsRange);
             } catch (Exception e) {
+                if (DiagnosticWriteScope.readOnly()) throw DiagnosticWriteScope.unsupportedRead("session.fps", e);
                 Log.w(TAG, "buildSessionParams: fps range rejected", e);
             }
+        }
+        VideoAttempt qualificationAttempt = mVideoAttempt;
+        if (qualificationAttempt != null && mIsRecordingVideo && qualificationAttempt.input.qualification) {
+            mLogQualification.apply(builder, mCameraDevice);
+            applied++;
         }
         if (applied == 0) return null;
         try {
@@ -3136,6 +5475,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.d(TAG, "buildSessionParams: applied " + applied + " session params");
             return builder.build();
         } catch (Exception e) {
+            if (DiagnosticWriteScope.readOnly()) throw DiagnosticWriteScope.unsupportedRead("session.build", e);
             Log.w(TAG, "buildSessionParams: build failed", e);
             return null;
         }
@@ -3156,6 +5496,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         int applied = 0;
         if (builder == null || keys == null) return 0;
         for (VendorTagUtils.TunableKey tunableKey : keys) {
+            VendorTagUtils.validateDiagnosticTunable(tunableKey);
             if (tunableKey == null) continue;
             tunableKey.tested = true;
             if (!"CaptureRequest".equals(tunableKey.type)
@@ -3171,6 +5512,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 applied++;
                 Log.d(TAG, "Applied session key " + tunableKey.name + " = " + tunableKey.value);
             } catch (Exception e) {
+                if (DiagnosticWriteScope.readOnly()) throw DiagnosticWriteScope.unsupportedRead("session.tunable", e);
                 tunableKey.supported = false;
                 Log.w(TAG, "session key rejected, not applied: " + tunableKey.name, e);
             }
@@ -3179,11 +5521,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     @NotNull
-    private List<Surface> configureSurfaces(boolean isBurstSession) {
+    private List<Surface> configureSurfaces(boolean isBurstSession) throws IOException {
         if (mImageReaderPreview == null || mImageReaderRaw == null) {
             throw new IllegalStateException("Preview/RAW ImageReader not ready (preview="
                     + mImageReaderPreview + ", raw=" + mImageReaderRaw + ")");
         }
+        if (mBuildingIdleDual) return Arrays.asList(
+                mIdlePhotoSurface, mIdleVideoSurface, mImageReaderRaw.getSurface());
         List<Surface> surfaces = Arrays.asList(surface, mImageReaderPreview.getSurface());
         if (isDualSession) {
             if (isBurstSession) {
@@ -3209,7 +5553,33 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             // transfer: BT.2020 primaries + BT.709 transfer).
             mPendingVideoDynamicRange = 0L;
             boolean allowHdr = true;
-            if (isVideoHdrRequested()
+            VideoAttempt ownedAttempt = mVideoAttempt;
+            if (ownedAttempt != null && ownedAttempt.input.lab) {
+                VideoLab.Request request = ownedAttempt.input.labRequest;
+                if (request.hdr()) {
+                    VideoRouteGuard.Key route = ownedAttempt.routeKey;
+                    if (route == null || mCameraDevice != ownedAttempt.device
+                            || !Objects.equals(route.output, getSessionStreamPhysicalId())) {
+                        throw new IllegalStateException("Video Lab actual routed camera changed after admission");
+                    }
+                    String characteristicsId = route.output;
+                    CameraCharacteristics chars = mCameraCharacteristicsMap == null ? null
+                            : mCameraCharacteristicsMap.get(characteristicsId);
+                    if (chars == null) {
+                        throw new IllegalArgumentException("Video Lab routed camera characteristics unavailable");
+                    }
+                    mPendingVideoDynamicRange = VideoLab.requireDynamicRange(request,
+                            hasTenBitCapability(chars), chars.get(
+                                    CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES));
+                    Log.w(TAG, "EXPERIMENTAL_VIDEO_LAB exact HDR input="
+                            + mPendingVideoDynamicRange + ";routed_camera=" + characteristicsId
+                            + ";record_only_hdr=" + request.recordOnlyHdr
+                            + ";preview_during_record=" + !request.recordOnlyHdr);
+                    if (request.recordOnlyHdr) {
+                        showToast("Experimental HDR recorder-only: preview pauses until stop; no retry");
+                    }
+                }
+            } else if (isVideoHdrRequested()
                     && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 try {
                     mPendingVideoDynamicRange = resolveVideoDynamicRangeProfile();
@@ -3225,10 +5595,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             }
             setUpMediaRecorder(allowHdr);
-            mVideoRecorderSurface = mMediaRecorder.getSurface();
-            surfaces = Arrays.asList(surface, mVideoRecorderSurface);
+            VideoAttempt attempt = mVideoAttempt;
+            VideoLogQualification qualification = attempt.input.qualification ? mLogQualification : null;
+            DiagnosticDrainOwner.Obligation surfaceCreation = qualification == null ? null
+                    : qualification.ledger.expect(DiagnosticDrainOwner.Kind.SURFACE_RELEASE, new Object(), null);
+            mVideoRecorderSurface = attempt.recorder.getSurface();
+            if (qualification != null) qualification.ledger.bindResource(surfaceCreation, mVideoRecorderSurface);
+            attempt.recorderSurface = mVideoRecorderSurface;
+            surfaces = attempt.input.lab
+                    ? VideoLab.recordingOutputs(attempt.input.labRequest, surface, mVideoRecorderSurface)
+                    : Arrays.asList(surface, mVideoRecorderSurface);
             if (!mRecorderTargetAdded) {
-                mPreviewRequestBuilder.addTarget(mVideoRecorderSurface);
+                if (attempt.input.lab) {
+                    synchronized (mVideoLock) { mPreviewProvenance.invalidate(); }
+                    VideoLab.addRecordingTargets(attempt.input.labRequest,
+                            mPreviewRequestBuilder, surface, mVideoRecorderSurface);
+                } else {
+                    addPreviewTarget(mVideoRecorderSurface);
+                }
                 mRecorderTargetAdded = true;
             }
         } else if (isVideoMode()) {
@@ -3367,6 +5751,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * zoom-ratio API to animate through).
      */
     public void zoomToLogicalMember(@NonNull String memberId) {
+        if (!allowCameraChange(memberId)) return;
         try {
             if (!isVideoLogicalActive()) return;
             List<LogicalCameraResolver.Member> members = getEffectiveLogicalMembers();
@@ -3401,6 +5786,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * tap, gesture, mode/lens change or lifecycle event cancels first.
      */
     private void startLogicalZoom(@NonNull final String memberId, final float to) {
+        if (!allowCameraChange(memberId)) return;
         try {
             cancelLogicalZoom();
             float from = mLogicalRenderRatio > 0f ? mLogicalRenderRatio : zoomController.getZoomRatio();
@@ -3427,6 +5813,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             mLogicalZoomAnimator.addUpdateListener(animation -> {
                 try {
+                    if (mVideoAttempt != null) return;
                     float value = (float) animation.getAnimatedValue();
                     if (mPreviewRequestBuilder != null) {
                         applyZoomLogical(mPreviewRequestBuilder, value);
@@ -3441,9 +5828,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             });
             mLogicalZoomAnimator.addListener(new AnimatorListenerAdapter() {
+                private boolean cancelled;
+
+                @Override public void onAnimationCancel(Animator animation) {
+                    cancelled = true;
+                }
+
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     mLogicalZoomAnimator = null;
+                    if (cancelled || !allowCameraChange(memberId)) return;
                     try {
                         String switchTo = zoomController.setTargetZoom(to, 0.5f, 0.5f, false);
                         if (switchTo != null) {
@@ -3485,6 +5879,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Seamless member switch on the open logical device (no reopen). */
     private void applyLogicalMemberSwitch(@NonNull String memberId) {
+        if (!allowCameraChange(memberId)) return;
         try {
             List<LogicalCameraResolver.Member> members = getEffectiveLogicalMembers();
             LogicalCameraResolver.Member target =
@@ -3564,19 +5959,33 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void setCaptureRequestBuilder() throws CameraAccessException {
+        mSubjectFocus.invalidate();
+        synchronized (mVideoLock) { mPreviewProvenance.invalidate(); }
+        if (mTouchFocus != null) mTouchFocus.clearFocusOwnership();
         mPreviewRequestBuilder = null;
         mVideoRecorderSurface = null;
         mRecorderTargetAdded = false;
-        // VIDEO mode idles record-ready: TEMPLATE_RECORD both while previewing
-        // and while recording, so entering video never needs a session rebuild.
+        // Idle VIDEO and recording both use RECORD requests; encoder outputs
+        // are still acquired/configured only when recording is actually started.
         boolean recordTemplate = mIsRecordingVideo || isVideoMode();
         if (recordTemplate) {
             mPreviewRequestBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
         } else {
             mPreviewRequestBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
         }
+        synchronized (mVideoLock) { mPreviewProvenance.begin(mPreviewRequestBuilder); }
 
-        mPreviewRequestBuilder.addTarget(surface);
+        VideoAttempt attempt = mVideoAttempt;
+        boolean recordOnlyHdr = mIsRecordingVideo && attempt != null && attempt.input.lab
+                && attempt.input.labRequest.recordOnlyHdr;
+        if (attempt != null && mIsRecordingVideo && attempt.input.qualification) {
+            mLogQualification.apply(mPreviewRequestBuilder, mCameraDevice);
+        }
+        if (!mIsRecordingVideo || attempt == null || !attempt.input.lab) {
+            addPreviewTarget(surface);
+        }
+        mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
         synchronized (mZslBufferLock) {
             while (!mZslRingBuffer.isEmpty()) {
                 Image img = mZslRingBuffer.pollFirst();
@@ -3591,15 +6000,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 while ((stale = mImageReaderRaw.acquireNextImage()) != null) stale.close();
             } catch (Exception ignored) {}
         }
-        if (isZslMode()) {
-            mPreviewRequestBuilder.addTarget(mImageReaderRaw.getSurface());
+        if (isZslMode() && !recordOnlyHdr) {
+            addPreviewTarget(mImageReaderRaw.getSurface());
         }
         mInitialMeteringAF = mPreviewRequestBuilder.get(CONTROL_AF_REGIONS);
         mPreviewMeteringAF = mInitialMeteringAF;
-        mPreviewAFMode = PreferenceKeys.getAfMode();
+        mPreviewAFMode = getPreferredAfMode();
         if (recordTemplate) {
-            mPreviewRequestBuilder.set(CONTROL_AF_MODE, CONTROL_AF_MODE_CONTINUOUS_VIDEO);
-            mPreviewAFMode = CONTROL_AF_MODE_CONTINUOUS_VIDEO;
+            mPreviewRequestBuilder.set(CONTROL_AF_MODE, mPreviewAFMode);
             // Explicit ON/OFF: leaving the key unset would inherit whatever the
             // previous session left behind.
             mPreviewRequestBuilder.set(CONTROL_VIDEO_STABILIZATION_MODE,
@@ -3611,6 +6019,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mPreviewMeteringAE = mInitialMeteringAE;
         mPreviewAEMode = mPreviewRequestBuilder.get(CONTROL_AE_MODE);
         applyZoom(mPreviewRequestBuilder);
+        applyAfRegionPolicy(mPreviewRequestBuilder, true);
     }
 
     private void showToast(String msg) {
@@ -3623,6 +6032,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Initiate a still image capture.
      */
     public void takePicture() {
+        if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
+            Log.w(TAG, "Night burst is still capturing/processing; shutter ignored");
+            return;
+        }
         if (mPreviewRequestBuilder == null || mCaptureSession == null) {
             Log.w(TAG, "takePicture(): camera not ready, ignoring shutter press");
             return;
@@ -3631,18 +6044,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             captureStillPicture();
             return;
         }
-        if (mCameraAfModes.length > 1) lockFocus();
-        else {
-            try {
-                mState = STATE_WAITING_NON_PRECAPTURE;
-                mCaptureSession.setRepeatingRequest(mPreviewRequestBuilder.build(), mCaptureCallback,
-                        mBackgroundHandler);
-            } catch (CameraAccessException e) {
-                Log.e(TAG, "Failed to start camera preview because it couldn't access camera", e);
-            } catch (IllegalStateException e) {
-                Log.e(TAG, "Failed to start camera preview.", e);
-            }
-        }
+        lockFocus();
     }
 
     /**
@@ -3650,44 +6052,42 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * finished.
      */
     public void unlockFocus() {
+        recordStartupRequest(CameraRequestTiming.UNLOCK_ENTER, null, null, -1);
         if (mPreviewRequestBuilder == null || mCaptureSession == null) {
             Log.d(TAG, "unlockFocus(): camera not ready (builder=" + mPreviewRequestBuilder + ", session=" + mCaptureSession + ")");
             return;
         }
-        try {
-            // Reset the auto-focus trigger
-            //mCaptureSession.stopRepeating();
-            //mCaptureSession.abortCaptures();
-            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                    CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
-            rebuildPreviewBuilderOneShot();
-            //mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-            //        CameraMetadata.CONTROL_AF_TRIGGER_START);
-            //rebuildPreviewBuilderOneShot();
-            reset3Aparams();
-            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                    CameraMetadata.CONTROL_AF_TRIGGER_START);
-            rebuildPreviewBuilderOneShot();
-            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                    CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
-            rebuildPreviewBuilderOneShot();
-            paramController.setupPreview();
-            /*mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                    CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
-            mCaptureSession.capture(mPreviewRequestBuilder.build(), mCaptureCallback,
-                    mBackgroundHandler);
-            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
-                    CameraMetadata.CONTROL_AF_TRIGGER_START);
-            mCaptureSession.capture(mPreviewRequestBuilder.build(), mCaptureCallback,
-                    mBackgroundHandler);*/
-            // After this, the camera will go back to the normal state of preview.
-            mState = STATE_PREVIEW;
-            rebuildPreviewBuilder();
-            //mCaptureSession.setRepeatingRequest(mPreviewRequest, mCaptureCallback,
-            //        mBackgroundHandler);
-        }catch(Exception e){
-            Log.d(TAG, "unlockFocus:"+e);
+        if (burst) return;
+        mState = STATE_PREVIEW;
+        recordStartupRequest(CameraRequestTiming.UNLOCK_APPLIED, null, null, -1);
+        if (isSubjectFocusActive()) {
+            final CameraCaptureSession session = mCaptureSession;
+            final CaptureRequest.Builder builder = mPreviewRequestBuilder;
+            subjectWrite("subjectFocus.stillReturn", () -> {
+                if (session != mCaptureSession || builder != mPreviewRequestBuilder || !mSubjectFocus.active()) return;
+                if (previewAfCanTrigger()) {
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
+                    rebuildPreviewBuilderOneShot();
+                }
+                rebuildPreviewBuilder();
+            });
+            return;
         }
+        if (mTouchFocus != null && mTouchFocus.isTouchFocus) {
+            // The preview already carries the tap's regions/mode; do not cancel its lock/watchers.
+            rebuildPreviewBuilder();
+            return;
+        }
+        if (previewAfCanTrigger()) {
+            mPreviewRequestBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                    CameraMetadata.CONTROL_AF_TRIGGER_CANCEL);
+            rebuildPreviewBuilderOneShot();
+        }
+        reset3AModes();
+        // Restore manual AF_OFF before any AUTO acquisition is considered.
+        paramController.setupPreview();
+        rebuildPreviewBuilder();
+        startPreviewAutoFocus();
     }
     public CaptureRequest.Builder getDebugCaptureRequestBuilder(){
         final CaptureRequest.Builder captureBuilder;
@@ -3950,7 +6350,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mImageSaver = new ImageSaver(cameraEventsListener);
         mImageSaver.setFrameCount(actualCount);
         mImageSaver.setImageFormat(CaptureController.RAW_FORMAT);
-        mImageSaver.implementation = ImageSaverSelector.getImageSaver(CaptureController.RAW_FORMAT, mImageSaver.implementation);
+        mImageSaver.selectImplementation(CaptureController.RAW_FORMAT);
         mImageSaver.implementation.frameCount = actualCount;
 
         SaverImplementation.IMAGE_BUFFER.clear();
@@ -4006,6 +6406,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void captureStillPicture() {
+        final RawCaptureOwner shotRawOwner = PhotonCamera.getSettings().selectedMode == CameraMode.RAWVIDEO
+                ? mRawCaptureOwner : null;
+        if (PhotonCamera.getSettings().selectedMode == CameraMode.RAWVIDEO
+                && (shotRawOwner == null || shotRawOwner.state() != RawCaptureOwner.State.ARMED)) {
+            Log.w(TAG, "RAW submission no longer owns an armed capture");
+            return;
+        }
+        if (shotRawOwner != null) {
+            synchronized (mVideoLock) {
+                if (mRawStartOwnership != null && mRawStartOwnership.owner == shotRawOwner)
+                    mRawStartOwnership = null;
+            }
+        }
+        if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
+            Log.w(TAG, "Night burst is still capturing/processing; duplicate still request ignored");
+            return;
+        }
+        ManualPhotoCaptureLog submissionLog = null;
+        ImageSaver nightSubmissionSaver = null;
         try {
             if (null == mCameraDevice) {
                 return;
@@ -4091,7 +6510,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             //int rotation = Interface.getGravity().getCameraRotation();//activity.getWindowManager().getDefaultDisplay().getRotation();
             captureBuilder.set(CaptureRequest.JPEG_ORIENTATION, PhotonCamera.getGravity().getCameraRotation(mSensorOrientation));
             applyZoom(captureBuilder, false);
-            if (mTouchFocus != null && mTouchFocus.isTouchFocus) {
+            if (isSubjectFocusActive() || (mTouchFocus != null && mTouchFocus.isTouchFocus)) {
                 captureBuilder.set(CaptureRequest.CONTROL_AE_REGIONS, mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AE_REGIONS));
                 captureBuilder.set(CaptureRequest.CONTROL_AF_REGIONS, mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS));
             } else {
@@ -4120,7 +6539,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Object mode = mPreviewRequestBuilder.get(CONTROL_AF_MODE);
             if(mode != null && (int) mode != CaptureRequest.CONTROL_AF_MODE_AUTO || PreferenceKeys.getAfMode() == CaptureRequest.CONTROL_AF_MODE_AUTO && !PhotonCamera.getSettings().selectedMode.equals(CameraMode.RAWVIDEO)) {
                 captureBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO);
-                captureBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+                captureBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
             }
             //captureBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_EDOF);
             //if ((!(focus == 0.0 && Build.BRAND.equalsIgnoreCase("samsung")))) {
@@ -4155,6 +6574,42 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             rebuildPreviewBuilder();*/
 
             IsoExpoSelector.useTripod = PhotonCamera.getGyro().getTripod();
+            final boolean handheldNight = handheldNightEligible(
+                    PhotonCamera.getSettings().selectedMode, frameCount, IsoExpoSelector.useTripod,
+                    mImageReaderRaw.getImageFormat(), PhotonCamera.getSettings().QuadBayer,
+                    PhotonCamera.getSettings().binning, paramController.SHUTTER, paramController.ISO,
+                    mCameraCharacteristics.get(CameraCharacteristics.LENS_FACING));
+            final com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
+            try {
+                if (handheldNight && frameCount > 32) {
+                    throw new IllegalArgumentException("Handheld Night supports at most 32 frames");
+                }
+                nightPolicy = com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy.snapshot(
+                        handheldNight, PhotonCamera.getSettings().aspect169,
+                        handheldNight ? PreferenceKeys.getPref(PreferenceKeys.Key.KEY_NIGHT_RETAINED_AREA) : null);
+                if (handheldNight) captureBuilder.setTag(nightPolicy);
+            } catch (IllegalArgumentException | ClassCastException e) {
+                Log.e(TAG, "Night capture settings rejected", e);
+                burst = false;
+                cameraEventsListener.onProcessingError(e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                return;
+            }
+            if (PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
+                    || PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
+                try {
+                    com.particlesdevs.photoncamera.manual.FocusDistance.applyToStill(captureBuilder,
+                            paramController.FOCUS, mCameraCharacteristics.get(
+                                    CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),
+                            Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_OFF).equals(mode));
+                } catch (IllegalArgumentException e) {
+                    Log.e(TAG, "Still focus rejected", e);
+                    burst = false;
+                    cameraEventsListener.onProcessingError(e.getMessage());
+                    cameraEventsListener.onCaptureSequenceCompleted(null);
+                    return;
+                }
+            }
             if (frameCount == -1) {
                 for (int i = 0; i < 1; i++) {
                     if(!PhotonCamera.getSettings().selectedMode.equals(CameraMode.RAWVIDEO))
@@ -4178,8 +6633,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
             //img
             Log.d(TAG, "FrameCount:" + frameCount);
-            mImageSaver = new ImageSaver(cameraEventsListener);
-            mImageSaver.setFrameCount(frameCount);
+            final ImageSaver shotSaver = new ImageSaver(cameraEventsListener);
+            shotSaver.setNightPolicy(nightPolicy);
+            shotSaver.setFrameCount(frameCount);
+            if (shotRawOwner != null) {
+                shotSaver.prepareContinuous(CameraMode.RAWVIDEO);
+                shotSaver.setContinuousFailureHandler(error -> failRawCapture(shotRawOwner, error));
+                if (!shotRawOwner.bind(mImageReaderRaw, shotSaver::processEnd)) return;
+            }
+            mImageSaver = shotSaver;
+            if (handheldNight) {
+                activeNightSaver = mImageSaver;
+                nightSubmissionSaver = mImageSaver;
+            }
 //            final int[] burstcount = {0, 0, frameCount};
             /*if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 mImageReaderRaw.discardFreeBuffers();
@@ -4188,12 +6654,81 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
             final long[] baseFrameNumber = {0};
             final int[] maxFrameCount = {frameCount};
+            submissionLog = ManualPhotoCaptureLog.create(
+                    PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO,
+                    paramController.SHUTTER, paramController.ISO, paramController.FOCUS);
+            final ManualPhotoCaptureLog manualLog = submissionLog;
+            final CameraDevice shotDevice = mCameraDevice;
+            final int shotOpenToken = openToken.get();
+            final List<CaptureRequest> shotRequests = new ArrayList<>(captures);
+            final CameraCharacteristics shotCharacteristics = mCameraCharacteristics;
+            final CaptureRequest shotRequest = shotRequests.get(0);
+            final ArrayList<GyroBurst> shotShakiness = BurstShakiness;
+            final HashMap<Long, Double> shotExposures = mExposures;
+            final int shotRotation = cameraRotation;
 
             cameraEventsListener.onCaptureStillPictureStarted("CaptureStarted!");
             mMeasuredFrameCnt = 0;
 
             cameraEventsListener.onBurstPrepared(null);
-            this.CaptureCallback = new CameraCaptureSession.CaptureCallback() {
+            this.CaptureCallback = new StillCaptureCallback() {
+                private TotalCaptureResult lastNightResult;
+                private volatile boolean nightFailed;
+
+                private boolean ownsRawCapture(CameraCaptureSession session, CaptureRequest request) {
+                    return shotRawOwner != null && mRawCaptureOwner == shotRawOwner && onUnlimited
+                            && isCameraResumed && !mSubjectClosing && CaptureCallback == this
+                            && mImageSaver == shotSaver && mCameraDevice == shotDevice
+                            && openToken.get() == shotOpenToken && session == mCaptureSession
+                            && shotRequests.contains(request);
+                }
+
+                private boolean ownsNightCapture() {
+                    return handheldNight && !nightFailed && CaptureCallback == this
+                            && mImageSaver == shotSaver && activeNightSaver == shotSaver
+                            && mCameraDevice == shotDevice && openToken.get() == shotOpenToken;
+                }
+
+                private boolean ownsNightCapture(CameraCaptureSession session) {
+                    return ownsNightCapture() && session == mCaptureSession
+                            && session.getDevice() == shotDevice;
+                }
+
+                private void failNightCapture(String reason) {
+                    if (!ownsNightCapture()) return;
+                    nightFailed = true;
+                    shotSaver.abortNightCapture();
+                    burst = false;
+                    Log.e(TAG, reason);
+                    cameraEventsListener.onProcessingError(reason);
+                    cameraEventsListener.onCaptureSequenceCompleted(null);
+                    unlockFocus();
+                }
+
+                private boolean ownsManualCapture() {
+                    return manualLog != null && CaptureCallback == this
+                            && mCameraDevice == shotDevice && openToken.get() == shotOpenToken;
+                }
+
+                private boolean ownsManualCapture(CameraCaptureSession session) {
+                    return ownsManualCapture() && session == mCaptureSession
+                            && session.getDevice() == shotDevice;
+                }
+
+                @Override
+                void submissionFailed(Exception failure, boolean configuration) {
+                    if (shotRawOwner != null) {
+                        failRawCapture(shotRawOwner, failure);
+                        return;
+                    }
+                    if (handheldNight) {
+                        failNightCapture("Night " + (configuration ? "configuration" : "submission")
+                                + " failed: " + (failure == null ? "UNKNOWN" : failure.getMessage()));
+                    }
+                    if (!ownsManualCapture()) return;
+                    manualLog.submissionFailed(failure instanceof CameraAccessException
+                            ? ((CameraAccessException) failure).getReason() : null, configuration);
+                }
 
                 @Override
                 public void onCaptureStarted(@NonNull CameraCaptureSession session,
@@ -4201,6 +6736,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                              long timestamp,
                                              long frameNumber) {
 
+                    if (shotRawOwner != null && !ownsRawCapture(session, request)) return;
+                    if (handheldNight && (!ownsNightCapture(session) || !shotRequests.contains(request))) return;
                     if (baseFrameNumber[0] == 0) {
                         baseFrameNumber[0] = frameNumber;
                         if (maxFrameCount[0] != -1) PhotonCamera.getGyro().CaptureGyroBurst();
@@ -4215,6 +6752,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 @Override
                 public void onCaptureProgressed(@NonNull CameraCaptureSession session, @NonNull CaptureRequest request,
                                                 @NonNull CaptureResult partialResult) {
+                    if (shotRawOwner != null && !ownsRawCapture(session, request)) return;
+                    if (handheldNight && (!ownsNightCapture(session) || !shotRequests.contains(request))) return;
                     int frameCount = (int) (partialResult.getFrameNumber() - baseFrameNumber[0]);
                     Log.v("BurstCounter", "CaptureProgressed! FrameCount:" + frameCount);
                     if (mCaptureResult == null) {
@@ -4227,6 +6766,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                @NonNull CaptureRequest request,
                                                @NonNull TotalCaptureResult result) {
 
+                    if (shotRawOwner != null && !ownsRawCapture(session, request)) return;
+                    if (handheldNight) {
+                        if (!ownsNightCapture(session) || !shotRequests.contains(request)) return;
+                        try {
+                            shotSaver.nightCaptureResult(request, result);
+                            lastNightResult = result;
+                        } catch (IllegalArgumentException | IllegalStateException e) {
+                            failNightCapture("Night metadata rejected: " + e.getMessage());
+                            return;
+                        }
+                    }
+                    if (ownsManualCapture(session) && shotRequests.contains(request)) {
+                        manualLog.completed(request, result);
+                    }
                     int frameCount = (int) (result.getFrameNumber() - baseFrameNumber[0]);
                     Log.v("BurstCounter", "CaptureCompleted! FrameCount:" + frameCount);
                     Object time = result.get(CaptureResult.SENSOR_TIMESTAMP);
@@ -4251,17 +6804,27 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         }
                         Object timeKey = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                         double exposureTime = ExposureIndex.time2sec((long) timeKey);
-                        mExposures.put((long) time, exposureTime * iso);
+                        shotExposures.put((long) time, exposureTime * iso);
                     }
                     cameraEventsListener.onFrameCaptureCompleted(
                             new TimerFrameCountViewModel.FrameCntTime(frameCount, maxFrameCount[0], frametime));
 
                     if (onUnlimited && !unlimitedStarted) {
-                        mImageSaver.processStart(mCameraCharacteristics, result, request, cameraRotation);
-                        unlimitedStarted = true;
+                        if (shotRawOwner != null) {
+                            shotRawOwner.startAsync(() -> shotSaver.processStart(
+                                    shotCharacteristics, result, request, shotRotation), () -> {
+                                synchronized (mVideoLock) {
+                                    if (ownsRawCapture(session, request)) unlimitedStarted = true;
+                                }
+                            }, error -> failRawCapture(shotRawOwner, error));
+                            return;
+                        } else {
+                            shotSaver.processStart(shotCharacteristics, result, request, shotRotation);
+                            unlimitedStarted = true;
+                        }
                     }
                     // Per-frame results feed the RAW video frame metadata.
-                    if (onUnlimited) mImageSaver.videoCaptureResult(result);
+                    if (onUnlimited) shotSaver.videoCaptureResult(result);
                     //if(frameCount == 0)
                         mCaptureResult = result;
                     if (maxFrameCount[0] != -1) PhotonCamera.getGyro().CaptureGyroBurst();
@@ -4272,6 +6835,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                        int sequenceId,
                                                        long lastFrameNumber) {
 
+                    if (shotRawOwner != null) {
+                        if (onUnlimited && mRawCaptureOwner == shotRawOwner) {
+                            failRawCapture(shotRawOwner, new IllegalStateException("RAW producer ended unexpectedly"));
+                        }
+                        return;
+                    }
+                    if (handheldNight && !ownsNightCapture(session)) return;
+                    if (ownsManualCapture(session)) {
+                        manualLog.sequenceCompleted(sequenceId, lastFrameNumber);
+                    }
                     int finalFrameCount = (int) (lastFrameNumber - baseFrameNumber[0]) + 1;
                     Log.v("BurstCounter", "CaptureSequenceCompleted! FrameCount:" + finalFrameCount);
                     Log.d("DefaultSaver", "CaptureSequenceCompleted! FrameCount:" + finalFrameCount);
@@ -4283,7 +6856,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     //unlockFocus();
                     //Surface texture related
                     //activity.runOnUiThread(() -> UpdateCameraCharacteristics(PhotonCamera.getSettings().mCameraID));
-                    if (PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
+                    if (handheldNight || (PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO)) {
                         //processExecutor.submit(() -> mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, new ArrayList<>(BurstShakiness), cameraRotation));
                         /*taskResults.removeIf(Future::isDone); //remove already completed results
                         Future<?> result =processExecutor.submit(() -> {
@@ -4301,7 +6874,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         processExecutor.execute(() -> {
                             int cnt = 0;
                             //int captureNumber = PhotonCamera.getGyro().capturingNumber;
-                            while (PhotonCamera.getGyro().capturingNumber < finalFrameCount || mImageSaver.bufferSize() < finalFrameCount){
+                            while (PhotonCamera.getGyro().capturingNumber < finalFrameCount || shotSaver.bufferSize() < finalFrameCount){
+                                if (handheldNight && !shotSaver.hasPendingNightCapture()) return;
                                 if(cnt > 1000) {
                                     Log.d(TAG, "GyroBurstTimeout");
                                     break;
@@ -4317,19 +6891,32 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             }
                             PhotonCamera.getGyro().CompleteSequence();
                             mBackgroundHandler.post(() -> {
+                                if (handheldNight && !ownsNightCapture(session)) return;
                                 if (!isDualSession)
                                     unlockFocus();
                                 else
                                     createCameraPreviewSession(false);
                             });
                             try{
-                            if(mImageSaver.bufferSize() == 0){
+                            if(shotSaver.bufferSize() == 0){
+                                if (handheldNight) {
+                                    shotSaver.abortNightCapture();
+                                    cameraEventsListener.onProcessingError("Night capture completed without RAW images");
+                                }
                                 return;
                             }
-                            mImageSaver.updateFrameCount(mImageSaver.bufferSize());
-                            if (mImageSaver.bufferSize() != 0)
-                                mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, mCaptureRequest, new ArrayList<>(BurstShakiness), cameraRotation, mExposures);
+                            if (handheldNight && !ownsNightCapture()) {
+                                shotSaver.abortNightCapture();
+                                return;
+                            }
+                            shotSaver.updateFrameCount(shotSaver.bufferSize());
+                            if (shotSaver.bufferSize() != 0)
+                                shotSaver.runRaw(shotCharacteristics,
+                                        handheldNight ? lastNightResult : mCaptureResult,
+                                        handheldNight ? shotRequest : mCaptureRequest,
+                                        new ArrayList<>(shotShakiness), shotRotation, shotExposures);
                             } catch (Exception e){
+                                if (handheldNight) shotSaver.abortNightCapture();
                                 Log.e(TAG, "runRaw:"+Log.getStackTraceString(e));
                                 cameraEventsListener.onProcessingError(e.getLocalizedMessage());
                             }
@@ -4347,6 +6934,38 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         //mBackgroundHandler.post(() -> {mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, new ArrayList<>(BurstShakiness), cameraRotation);});
                     }
                 }
+
+                @Override
+                public void onCaptureFailed(@NonNull CameraCaptureSession session,
+                                            @NonNull CaptureRequest request,
+                                            @NonNull CaptureFailure failure) {
+                    if (shotRawOwner != null && ownsRawCapture(session, request)) {
+                        failRawCapture(shotRawOwner, new IllegalStateException("RAW frame failed: " + failure.getReason()));
+                        return;
+                    }
+                    if (handheldNight && ownsNightCapture(session) && shotRequests.contains(request)) {
+                        failNightCapture("Night frame failed: " + failure.getReason());
+                    }
+                    if (ownsManualCapture(session) && shotRequests.contains(request)) {
+                        manualLog.failed(failure.getReason());
+                    }
+                }
+
+                @Override
+                public void onCaptureSequenceAborted(@NonNull CameraCaptureSession session, int sequenceId) {
+                    if (shotRawOwner != null) {
+                        if (onUnlimited && mRawCaptureOwner == shotRawOwner && session == mCaptureSession) {
+                            failRawCapture(shotRawOwner, new IllegalStateException("RAW producer aborted"));
+                        }
+                        return;
+                    }
+                    if (handheldNight && ownsNightCapture(session)) {
+                        failNightCapture("Night sequence aborted: " + sequenceId);
+                    }
+                    if (ownsManualCapture(session)) {
+                        manualLog.aborted(sequenceId);
+                    }
+                }
             };
             //mCaptureSession.setRepeatingBurst(captures, CaptureCallback, null);
             burst = true;
@@ -4354,6 +6973,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (isDualSession)
                 createCameraPreviewSession(true);
             else {
+            synchronized (mVideoLock) {
+            if (shotRawOwner != null && (!onUnlimited || mRawCaptureOwner != shotRawOwner
+                    || shotRawOwner.state() != RawCaptureOwner.State.ARMED
+                    || !isCameraResumed || mSubjectClosing)) return;
             mCaptureSession.stopRepeating();
             mCaptureSession.abortCaptures();
                 switch (PhotonCamera.getSettings().selectedMode) {
@@ -4370,8 +6993,53 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         break;
                 }
             }
+            }
         } catch (CameraAccessException e) {
+            if (nightSubmissionSaver != null) {
+                nightSubmissionSaver.abortNightCapture();
+                burst = false;
+                cameraEventsListener.onProcessingError("Night submission failed: " + e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+            }
+            if (submissionLog != null) submissionLog.failed(e.getReason());
             Log.e(TAG, Log.getStackTraceString(e));
+            failContinuousCaptureStart(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            if (nightSubmissionSaver != null) {
+                nightSubmissionSaver.abortNightCapture();
+                burst = false;
+                Log.e(TAG, "Night submission failed", e);
+                cameraEventsListener.onProcessingError(e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                return;
+            }
+            if (failContinuousCaptureStart(e)) return;
+            if (submissionLog == null) throw e;
+            submissionLog.submissionFailed(null, false);
+            Log.e(TAG, "Manual PHOTO submission failed", e);
+            burst = false;
+            cameraEventsListener.onProcessingError(e.getMessage());
+            cameraEventsListener.onCaptureSequenceCompleted(null);
+        }
+    }
+
+    static boolean handheldNightEligible(CameraMode mode, int frames, boolean tripod, int format,
+                                         boolean quad, boolean binning, long shutter, int iso,
+                                         Integer facing) {
+        return mode == CameraMode.NIGHT && frames > 1 && !tripod && format == ImageFormat.RAW_SENSOR
+                && !quad && !binning && shutter == -1 && iso == -1
+                && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(facing);
+    }
+
+    private void abortPendingNightCapture(String reason) {
+        ImageSaver saver = activeNightSaver;
+        if (saver == null || !saver.hasPendingNightCapture()) return;
+        saver.abortNightCapture();
+        if (!saver.hasPendingNightCapture()) {
+            burst = false;
+            Log.e(TAG, reason);
+            cameraEventsListener.onProcessingError(reason);
+            cameraEventsListener.onCaptureSequenceCompleted(null);
         }
     }
 
@@ -4387,16 +7055,138 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public void reset3Aparams() {
-        setAEMode(mPreviewRequestBuilder, PreferenceKeys.getAeMode());
-        if (isVideoMode()) {
-            // VIDEO owns AF: re-assert continuous video instead of restoring
-            // the photo-mode pref.
-            setAFMode(mPreviewRequestBuilder, CONTROL_AF_MODE_CONTINUOUS_VIDEO);
-            mPreviewAFMode = CONTROL_AF_MODE_CONTINUOUS_VIDEO;
-        } else {
-            setAFMode(mPreviewRequestBuilder, PreferenceKeys.getAfMode());
-        }
+        clearSubjectFocusOwnership();
+        reset3AModes();
         rebuildPreviewBuilder();
+        startPreviewAutoFocus();
+    }
+
+    private void reset3AModes() {
+        setAEMode(mPreviewRequestBuilder, PreferenceKeys.getAeMode());
+        mPreviewAFMode = getPreferredAfMode();
+        setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
+    }
+
+    public int getPreferredAfMode() {
+        int requested = isVideoMode() ? PreferenceKeys.getVideoAfMode() : PreferenceKeys.getAfMode();
+        int[] supported = mCameraCharacteristics == null ? null
+                : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+        if (supported == null || supported.length == 0) return requested;
+        for (int mode : supported) if (mode == requested) return requested;
+        Log.w(TAG, "Requested AF mode unavailable on current lens; using advertised mode");
+        for (int fallback : new int[]{isVideoMode() ? 3 : 4, isVideoMode() ? 4 : 3, 1, 0})
+            for (int mode : supported) if (mode == fallback) return fallback;
+        return supported[0];
+    }
+
+    public Size getConfiguredRawSize() {
+        return mConfiguredRawSize;
+    }
+
+    public int getCaptureFormat() {
+        return mTargetFormat;
+    }
+
+    public boolean canEditCaptureConfiguration() {
+        synchronized (mVideoLock) {
+            return isCameraResumed && !mSubjectClosing && mCameraDevice != null
+                    && mCaptureSession != null && mPreviewRequestBuilder != null
+                    && !mCameraOpening.get() && !lensSwitchScheduler.isActive()
+                    && !isProcessing && !burst && !onUnlimited && mVideoAttempt == null
+                    && !isLivePreviewChangePending() && !DiagnosticWriteScope.blocksSetup()
+                    && !RawCaptureOwner.busy();
+        }
+    }
+
+    public boolean isCurrentPreviewObservation(CaptureResult result) {
+        synchronized (mVideoLock) {
+            return result != null && isCameraResumed && !mSubjectClosing
+                    && mCaptureSession != null && mCaptureSession == mSubjectSession
+                    && mSubjectSessionToken == openToken.get() && mCameraDevice != null
+                    && mCaptureSession.getDevice() == mCameraDevice
+                    && mPreviewInputRequest != null && result.getRequest() == mPreviewInputRequest
+                    && Objects.equals(result.getSequenceId(), mRepeatingSequenceIds.get(mCaptureSession))
+                    && !isLivePreviewChangePending() && mPreviewImageChangeGeneration == 0
+                    && subjectTargetsQualified();
+        }
+    }
+
+    public void applyFocusConfiguration(boolean selectAuto) {
+        synchronized (mVideoLock) {
+            if (!canEditCaptureConfiguration())
+                throw new IllegalStateException("Capture configuration has no current idle owner");
+            if (mTouchFocus != null) mTouchFocus.clearFocusOwnership();
+            clearSubjectFocusOwnership();
+            if (selectAuto) {
+                if (paramController != null) paramController.selectAutoFocusMode();
+                mPreviewAFMode = getPreferredAfMode();
+                setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
+            }
+            if ("legacy".equals(PreferenceKeys.getAfRegionPolicy())) {
+                Integer maximum = mCameraCharacteristics == null ? null
+                        : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+                if (maximum != null && maximum > 0) mPreviewRequestBuilder.set(CONTROL_AF_REGIONS, mInitialMeteringAF);
+                mPreviewMeteringAF = mInitialMeteringAF;
+            }
+            applyAfRegionPolicy(mPreviewRequestBuilder, true);
+            rebuildPreviewBuilder();
+            if (selectAuto) startPreviewAutoFocus();
+        }
+    }
+
+    private void applyAfRegionPolicy(CaptureRequest.Builder builder, boolean reportUnsupported) {
+        String policy = PreferenceKeys.getAfRegionPolicy();
+        if (policy == null || "legacy".equals(policy)) return;
+        Integer maximum = mCameraCharacteristics == null ? null
+                : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        if ("auto".equals(policy)) {
+            if (maximum != null && maximum > 0) builder.set(CONTROL_AF_REGIONS, null);
+            mPreviewMeteringAF = null;
+            return;
+        }
+        Rect crop = builder.get(CaptureRequest.SCALER_CROP_REGION);
+        if (crop == null && mCameraCharacteristics != null)
+            crop = mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        if (crop != null && mBufferSize != null)
+            crop = centeredPreviewCrop(crop, mBufferSize.getHeight(), mBufferSize.getWidth());
+        int required = "center".equals(policy) ? 1 : "regions".equals(policy) ? 3 : 0;
+        if (required == 0 || maximum == null || maximum < required || crop == null || crop.isEmpty()) {
+            if (maximum != null && maximum > 0) builder.set(CONTROL_AF_REGIONS, null);
+            mPreviewMeteringAF = null;
+            if (reportUnsupported) {
+                Log.w(TAG, "Saved AF area unavailable on current lens; using automatic area without changing preference");
+                showToast(PhotonCamera.getStringStatic(R.string.quick_area_fallback));
+            }
+            return;
+        }
+        MeteringRectangle[] regions = focusRegions(policy, crop, maximum == null ? 0 : maximum);
+        builder.set(CONTROL_AF_REGIONS, regions);
+        mPreviewMeteringAF = regions;
+    }
+
+    static MeteringRectangle[] focusRegions(String policy, Rect crop, int maximum) {
+        int count = "center".equals(policy) ? 1 : "regions".equals(policy) ? 3 : 0;
+        if (count == 0 || maximum < count || crop == null || crop.isEmpty())
+            throw new IllegalArgumentException("AF region policy is not supported on the current crop");
+        int width = Math.max(1, crop.width() / 5), height = Math.max(1, crop.height() / 5);
+        MeteringRectangle[] regions = new MeteringRectangle[count];
+        for (int i = 0; i < count; i++) {
+            int centerX = count == 1 ? crop.centerX() : crop.left + crop.width() * (i + 1) / 4;
+            regions[i] = new MeteringRectangle(centerX - width / 2, crop.centerY() - height / 2,
+                    width, height, MeteringRectangle.METERING_WEIGHT_MAX);
+        }
+        return regions;
+    }
+
+    private Size selectedPhotoOutputSize(Size automatic, Size[] supported) {
+        String saved = PreferenceKeys.getPhotoResolution();
+        if (saved == null || "native".equals(saved)) return automatic;
+        if (supported != null) {
+            for (Size size : supported) if (size.toString().equals(saved)) return size;
+        }
+        Log.w(TAG, "Requested photo resolution unavailable; retaining native automatic output");
+        showToast(PhotonCamera.getStringStatic(R.string.quick_resolution_fallback));
+        return automatic;
     }
 
     public void setPreviewAEModeRebuild(int aeMode) {
@@ -4564,32 +7354,214 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public void callUnlimitedEnd() {
-        onUnlimited = false;
-        //mImageSaver.unlimitedEnd();
-        mBackgroundHandler.post(() -> mImageSaver.processEnd());
-        abortCaptures();
-        createCameraPreviewSession(false);
-        unlimitedStarted = false;
+        synchronized (mVideoLock) {
+            RawCaptureOwner owner = mRawCaptureOwner;
+            if (owner != null && owner.state() != RawCaptureOwner.State.RETIRED) {
+                retireRawCapture();
+                showToast(PhotonCamera.getStringStatic(R.string.raw_capture_saving));
+            } else {
+                onUnlimited = false;
+                final ImageSaver saver = mImageSaver;
+                mBackgroundHandler.post(saver::processEnd);
+                unlimitedStarted = false;
+            }
+            if (mCaptureSession != null) {
+                try {
+                    mCaptureSession.stopRepeating();
+                } catch (CameraAccessException | IllegalStateException error) {
+                    Log.e(TAG, "Continuous producer stop failed", error);
+                }
+            }
+            abortCaptures();
+            if (isCameraResumed && !mSubjectClosing) createCameraPreviewSession(false);
+        }
     }
 
-    public void callUnlimitedStart() {
-        onUnlimited = true;
-        takePicture();
+    private void retireRawCapture() {
+        synchronized (mVideoLock) {
+            mRawStartOwnership = null;
+            RawCaptureOwner owner = mRawCaptureOwner;
+            if (owner == null || owner.state() == RawCaptureOwner.State.RETIRED) return;
+            onUnlimited = false;
+            unlimitedStarted = false;
+            burst = false;
+            owner.retire();
+        }
+    }
+
+    private void closeRawReader() {
+        ImageReader reader = mImageReaderRaw;
+        if (reader == null) return;
+        mImageReaderRaw = null;
+        reader.setOnImageAvailableListener(null, null);
+        RawCaptureOwner owner = mRawCaptureOwner;
+        if (owner != null && owner.deferReaderClose(reader, reader::close)) {
+            retireRawCapture();
+        } else reader.close();
+    }
+
+    private void failRawCapture(RawCaptureOwner owner, Exception error) {
+        synchronized (mVideoLock) {
+            if (mRawCaptureOwner != owner || !onUnlimited) return;
+            Log.e(TAG, "RAW capture failed; queued frames still retiring", error);
+            retireRawCapture();
+            abortCaptures();
+            runOnMain(() -> cameraEventsListener.onContinuousCaptureStartFailed(
+                    PhotonCamera.getStringStatic(R.string.raw_capture_failed)));
+            if (isCameraResumed && !mSubjectClosing && mCaptureSession != null)
+                createCameraPreviewSession(false);
+        }
+    }
+
+    public boolean callUnlimitedStart() {
+        synchronized (mVideoLock) {
+            if (DiagnosticWriteScope.blocksSetup() || mSubjectClosing || !isCameraResumed
+                    || mCameraDevice == null || mCaptureSession == null || mPreviewRequestBuilder == null
+                    || mImageReaderRaw == null || mBackgroundHandler == null
+                    || mCameraOpening.get() || lensSwitchScheduler.isActive()) {
+                Log.w(TAG, "CONTINUOUS_CAPTURE rejected reason=1");
+                showToast(PhotonCamera.getStringStatic(R.string.continuous_capture_not_ready));
+                return false;
+            }
+            if (onUnlimited || burst || isProcessing || mVideoAttempt != null || RawCaptureOwner.busy()
+                    || mState != STATE_PREVIEW
+                    || (activeNightSaver != null && activeNightSaver.hasPendingNightCapture())) {
+                Log.w(TAG, "CONTINUOUS_CAPTURE rejected reason=2");
+                showToast(PhotonCamera.getStringStatic(R.string.continuous_capture_busy));
+                return false;
+            }
+            if (PhotonCamera.getSettings().selectedMode == CameraMode.RAWVIDEO) {
+                mRawCaptureOwner = RawCaptureOwner.acquire(error -> {
+                    Log.e(TAG, "RAW drain unresolved; new recording remains blocked", error);
+                    PhotonCamera.showToast(R.string.raw_capture_drain_unresolved);
+                });
+                if (mRawCaptureOwner == null) {
+                    showToast(PhotonCamera.getStringStatic(R.string.continuous_capture_busy));
+                    return false;
+                }
+                mRawCallbackOwner = mBackgroundThread;
+                mRawStartOwnership = new RawStartOwnership(mRawCaptureOwner, mCameraDevice,
+                        mCaptureSession, mPreviewRequestBuilder, openToken.get());
+            }
+            onUnlimited = true;
+            try {
+                takePicture();
+                return onUnlimited;
+            } catch (IllegalStateException | IllegalArgumentException error) {
+                onUnlimited = false;
+                retireRawCapture();
+                Log.e(TAG, "CONTINUOUS_CAPTURE failed before submission", error);
+                showToast(PhotonCamera.getStringStatic(R.string.continuous_capture_start_failed));
+                return false;
+            }
+        }
+    }
+
+    private boolean ownsRawStart(RawStartOwnership expected) {
+        synchronized (mVideoLock) {
+            return expected != null && mRawStartOwnership == expected && mRawCaptureOwner == expected.owner
+                    && onUnlimited && isCameraResumed && !mSubjectClosing
+                    && expected.device == mCameraDevice && expected.session == mCaptureSession
+                    && expected.builder == mPreviewRequestBuilder && expected.token == openToken.get()
+                    && expected.owner.state() == RawCaptureOwner.State.ARMED;
+        }
+    }
+
+    private void failRawStartSubmission(RawStartOwnership expected, Exception error) {
+        synchronized (mVideoLock) {
+            if (ownsRawStart(expected)) failContinuousCaptureStart(error);
+        }
+    }
+
+    private boolean failContinuousCaptureStart(Exception error) {
+        synchronized (mVideoLock) {
+            if (!onUnlimited || unlimitedStarted) return false;
+            onUnlimited = false;
+            retireRawCapture();
+            burst = false;
+            mState = STATE_PREVIEW;
+            Log.e(TAG, "CONTINUOUS_CAPTURE failed before saver start", error);
+            runOnMain(() -> cameraEventsListener.onContinuousCaptureStartFailed(
+                    PhotonCamera.getStringStatic(R.string.continuous_capture_start_failed)));
+            if (isCameraResumed && !mSubjectClosing && mCaptureSession != null
+                    && mPreviewRequestBuilder != null) rebuildPreviewBuilder();
+            return true;
+        }
     }
 
     public void VideoEnd() {
         cancelLogicalZoom();
-        mIsRecordingVideo = false;
+        VideoLogQualification qualification = mLogQualification;
+        if (qualification != null && qualification.ledger.active() && mVideoAttempt == null
+                && qualification.ledger.context().phase() == VideoQualificationContext.Phase.SETUP) {
+            qualification.ledger.beginRestoration(VideoQualificationContext.Reason.ABORT);
+            registerDiagnosticDeviceClose(qualification.device);
+            qualification.device.close();
+            return;
+        }
         stopRecordingVideo();
     }
 
-    public void VideoStart() {
-        cancelLogicalZoom();
-        mIsRecordingVideo = true;
-        createCameraPreviewSession(false);
+    public boolean VideoStart() {
+        synchronized (mVideoLock) {
+            VideoLogQualification qualification = mLogQualification;
+            if (qualification != null && !qualification.ledger.active()) qualification = null;
+            if (DiagnosticWriteScope.blocksSetup() && (qualification == null
+                    || qualification.ledger.context().phase() != VideoQualificationContext.Phase.SETUP
+                    || mCameraDevice != qualification.device || openToken.get() != qualification.openToken)) {
+                Log.e(TAG, "UNKNOWN: competing or stale diagnostic video admission rejected");
+                showToast("Diagnostic owner is not ready; no recording fallback");
+                return false;
+            }
+            if (!videoStartSlotAvailable()) {
+                showToast("Camera or previous recording is not ready");
+                return false;
+            }
+            try {
+                VideoInput input = new VideoInput(this, qualification != null);
+                VideoRouteGuard.Key routeKey = actualVideoRoute(mCameraDevice);
+                DiagnosticDrainOwner.Obligation recorderCreation = qualification == null ? null
+                        : qualification.ledger.expect(DiagnosticDrainOwner.Kind.RECORDER_RELEASE,
+                                new Object(), null);
+                MediaRecorder recorder = new MediaRecorder();
+                if (qualification != null) qualification.ledger.bindResource(recorderCreation, recorder);
+                VideoAttempt attempt = new VideoAttempt(mVideoGeneration.incrementAndGet(),
+                        openToken.get(), mCameraDevice, input, recorder);
+                mVideoAttempt = attempt;
+                if (qualification != null) qualification.bindAttempt(this, attempt, mCameraDevice,
+                        attempt.generation, attempt.openToken, PhotonCamera.getSettings().selectedMode);
+                attempt.routeKey = routeKey;
+                mVideoAttempt = attempt;
+                mIsRecordingVideo = true;
+                mVideoHdrActive = false;
+                cancelLogicalZoom();
+                createCameraPreviewSession(false);
+                return mVideoAttempt == attempt && !attempt.closing;
+            } catch (Exception e) {
+                Log.e(TAG, "Video recording admission failed", e);
+                unwindVideoRecording("recording admission failed");
+                if (qualification != null && mVideoAttempt == null) {
+                    qualification.ledger.beginRestoration(VideoQualificationContext.Reason.ABORT);
+                    registerDiagnosticDeviceClose(qualification.device);
+                    qualification.device.close();
+                }
+                showToast("Video recording unsupported: " + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    private boolean videoStartSlotAvailable() {
+        return mVideoAttempt == null && mCameraDevice != null && !mCameraOpening.get()
+                && !lensSwitchScheduler.isActive() && !isLivePreviewChangePending()
+                && !RawCaptureOwner.busy();
     }
 
     private CamcorderProfile resolveVideoProfile(int cameraId, String resolution) {
+        if (VideoCodecSupport.isEightKOutput(resolution)) {
+            // Audio defaults only; exact 8K video is independently validated and set.
+            return CamcorderProfile.get(cameraId, CamcorderProfile.QUALITY_HIGH);
+        }
         int[] qualities;
         switch (resolution) {
             case "3840x2160": qualities = new int[]{CamcorderProfile.QUALITY_2160P, CamcorderProfile.QUALITY_1080P, CamcorderProfile.QUALITY_720P}; break;
@@ -4615,6 +7587,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private int resolveVideoSessionType() {
         int fallback = sessionType;
         try {
+            VideoAttempt labAttempt = mVideoAttempt;
+            if (mIsRecordingVideo && labAttempt != null && labAttempt.input.lab) return 0;
             if (mIsRecordingVideo && mHighSpeedRecording
                     && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 Log.d(TAG, "video session type=HIGH_SPEED for 60fps recording");
@@ -4626,9 +7600,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             // preview session already uses the HDR vendor type like the
             // record session will.
             boolean hdr = mIsRecordingVideo ? mVideoHdrActive : isVideoHdrRequested();
-            String raw = hdr
-                    ? PreferenceKeys.getVideoHdrSessionType()
-                    : PreferenceKeys.getVideoSdrSessionType();
+            VideoAttempt attempt = mVideoAttempt;
+            String raw = attempt != null && mIsRecordingVideo
+                    ? (hdr ? attempt.input.hdrSession : attempt.input.sdrSession)
+                    : (hdr ? PreferenceKeys.getVideoHdrSessionType()
+                            : PreferenceKeys.getVideoSdrSessionType());
+            if (attempt != null && mIsRecordingVideo) fallback = attempt.input.sessionFallback;
             if (raw == null || raw.isEmpty()) return fallback;
             int value = Integer.parseInt(raw);
             if (value < 0 || value > 65535) {
@@ -4675,6 +7652,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      *                 silent callers such as preview-size matching.
      */
     private android.util.Size resolveVideoSize(String resolution, CamcorderProfile profile, boolean announce) {
+        if (VideoCodecSupport.isEightKOutput(resolution)) {
+            return new Size(7680, 4320);
+        }
         int reqW = profile.videoFrameWidth;
         int reqH = profile.videoFrameHeight;
         try {
@@ -4811,7 +7791,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             java.util.Set<Long> supported = profiles.getSupportedProfiles();
             Log.d(TAG, "video HDR supported profiles=" + supported);
-            boolean wantPq = "pq".equalsIgnoreCase(PreferenceKeys.getVideoHdrTransfer());
+            VideoAttempt attempt = mVideoAttempt;
+            boolean wantPq = "pq".equalsIgnoreCase(attempt != null && mIsRecordingVideo
+                    ? attempt.input.transfer : PreferenceKeys.getVideoHdrTransfer());
             long hlg10 = android.hardware.camera2.params.DynamicRangeProfiles.HLG10;
             long hdr10 = android.hardware.camera2.params.DynamicRangeProfiles.HDR10;
             long picked = android.hardware.camera2.params.DynamicRangeProfiles.STANDARD;
@@ -4851,8 +7833,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private boolean isVideoHdrRequested() {
         try {
-            return PreferenceKeys.isVideoHevc()
-                    && PreferenceKeys.isVideoHdr()
+            VideoAttempt attempt = mVideoAttempt;
+            return (attempt != null && mIsRecordingVideo
+                            ? attempt.input.hevc && attempt.input.hdr
+                            : PreferenceKeys.isVideoHevc() && PreferenceKeys.isVideoHdr())
                     && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.hasHevcEncoder()
                     && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isHdrVideoSupported();
         } catch (Exception e) {
@@ -4861,27 +7845,47 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
-    private void setUpMediaRecorder(boolean allowHdr) {
+    private void setUpMediaRecorder(boolean allowHdr) throws IOException {
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            if (attempt == null || !ownsVideoLocked(attempt)) {
+                throw new IllegalStateException("Recording attempt is no longer current");
+            }
+            prepareMediaRecorder(attempt, allowHdr, false);
+        }
+    }
+
+    private void prepareMediaRecorder(VideoAttempt attempt, boolean allowHdr,
+                                      boolean retryMic) throws IOException {
+        if (attempt.session != null || attempt.configurationPending || attempt.started) {
+            throw new IllegalStateException("Recorder already belongs to a capture session");
+        }
+        VideoInput input = attempt.input;
+        MediaRecorder mMediaRecorder = attempt.recorder;
         mMediaRecorder.reset();
-        int audioSource = mAudioSourceRetry >= 0 ? mAudioSourceRetry : resolveAudioSource();
-        mAudioSourceRetry = -1;
+        attempt.prepared = false;
+        if (attempt.recorderSurface != null) {
+            attempt.recorderSurface.release();
+            attempt.recorderSurface = null;
+        }
+        int audioSource = retryMic ? MediaRecorder.AudioSource.MIC : input.audioSource;
         mAudioSourceUsed = audioSource;
         mMediaRecorder.setAudioSource(audioSource);
         mMediaRecorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);
         mMediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
-        int cameraIdInt = parseVideoCameraId();
-        String resolution = PreferenceKeys.getVideoResolution();
-        CamcorderProfile profile = resolveVideoProfile(cameraIdInt, resolution);
-        android.util.Size videoSize = resolveVideoSize(resolution, profile);
+        String resolution = input.resolution;
+        CamcorderProfile profile = input.profile;
+        android.util.Size videoSize = input.size;
         Log.d(TAG, "video record " + resolution + " -> " + videoSize.getWidth()
-                + "x" + videoSize.getHeight() + " (camera " + cameraIdInt + ")");
-        int videoFrameRate = profile.videoFrameRate;
+                + "x" + videoSize.getHeight() + " (attempt " + attempt.generation + ")");
+        int videoFrameRate = input.lab ? input.labRequest.fps
+                : input.eightK ? 30 : profile.videoFrameRate;
         mHighSpeedRecording = false;
         mHighSpeedFpsRange = null;
-        try {
+        if (!input.lab) try {
             // Align the container frame rate with the AE range configured on
             // the session.
-            int fpsModeWanted = PhotonCamera.getSettings().fpsMode;
+            int fpsModeWanted = input.fpsMode;
             if (fpsModeWanted == 3) {
                 // A fixed [60,60] high-speed entry is the sanctioned route when
                 // the HAL advertises one. Otherwise record 60 on a regular
@@ -4915,10 +7919,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mVideoSize = videoSize;
         boolean useHevc = false;
         boolean wantHdr = false;
-        try {
-            useHevc = PreferenceKeys.isVideoHevc()
+        if (input.lab) {
+            useHevc = true;
+            wantHdr = input.labRequest.hdr();
+            if (wantHdr && (!allowHdr || mPendingVideoDynamicRange != input.labRequest.dynamicRange())) {
+                throw new IllegalArgumentException("Video Lab exact HDR input was not configured");
+            }
+        } else if (input.eightK) {
+            useHevc = true;
+        } else try {
+            useHevc = input.hevc
                     && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.hasHevcEncoder();
-            wantHdr = allowHdr && useHevc && PreferenceKeys.isVideoHdr()
+            wantHdr = allowHdr && useHevc && input.hdr
                     && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isHdrVideoSupported();
         } catch (Exception e) {
             Log.w(TAG, "video codec pref check failed, using AVC/SDR", e);
@@ -4926,9 +7938,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         String mime = useHevc ? android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
                 : android.media.MediaFormat.MIMETYPE_VIDEO_AVC;
         int requestedBps = profile.videoBitRate;
-        try {
-            int mbps = PreferenceKeys.getVideoBitrateMbps();
-            if (mbps < 30) mbps = 30;
+        if (!input.lab) try {
+            int mbps = input.bitrateMbps;
+            if (!input.qualification && mbps < 30) mbps = 30;
             if (mbps > 130) mbps = 130;
             requestedBps = mbps * 1_000_000;
         } catch (Exception e) {
@@ -4936,9 +7948,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         int bitrateBps;
         try {
-            bitrateBps = com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
-                    .clampVideoBitrate(mime, requestedBps);
+            bitrateBps = input.qualification ? requestedBps : input.lab ? input.labRequest.bitrate : input.eightK ? requestedBps
+                    : VideoCodecSupport.clampVideoBitrate(mime, requestedBps);
         } catch (Exception e) {
+            if (input.lab) throw new IllegalStateException("Video Lab bitrate request failed", e);
             bitrateBps = requestedBps;
         }
         mMediaRecorder.setVideoEncodingBitRate(bitrateBps);
@@ -4948,7 +7961,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } else {
             mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
         }
-        if (wantHdr) {
+        if (input.lab) {
+            mMediaRecorder.setVideoEncodingProfileLevel(input.labRequest.profile, input.labCandidate.level);
+            Log.w(TAG, "EXPERIMENTAL_VIDEO_LAB recorder request profile=" + input.labRequest.profile
+                    + ";level=" + input.labCandidate.level + ";fps=" + videoFrameRate
+                    + ";bitrate=" + bitrateBps + ";color=" + input.labRequest.color
+                    + ";actual_encoder=UNKNOWN;camera_input_precision=UNKNOWN");
+        } else if (input.eightK) {
+            mMediaRecorder.setVideoEncodingProfileLevel(
+                    android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
+                    input.encoder.level);
+            Log.d(TAG, "8K output encoder candidate=" + input.encoder.name
+                    + " Main level=" + input.encoder.level
+                    + "; experimental=" + input.forcedEightK
+                    + "; advertised_size_override=" + input.encoder.sizeOverrideUsed
+                    + "; native sensor input UNKNOWN");
+        }
+        if (wantHdr && !input.lab) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 // 10-bit capture needs the API 33 dynamic-range session API.
                 Log.w(TAG, "HDR video needs API 33+, recording SDR HEVC");
@@ -4965,7 +7994,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                     mMediaRecorder.setVideoEncodingProfileLevel(
                             android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10, level);
-                    Log.d(TAG, "video HDR10-bit Main10 requested, transfer=" + PreferenceKeys.getVideoHdrTransfer());
+                    Log.d(TAG, "video HDR10-bit Main10 requested, transfer=" + input.transfer);
                 } catch (Exception e) {
                     Log.w(TAG, "HDR Main10 profile level not accepted, falling back to SDR HEVC", e);
                     wantHdr = false;
@@ -4973,12 +8002,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
         }
         mVideoHdrActive = wantHdr;
+        attempt.hdrActive = wantHdr;
         mMediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
         int audioChannels = 2;
         try {
-            audioChannels = PreferenceKeys.isAudioStereo() ? 2 : 1;
+            audioChannels = input.stereo ? 2 : 1;
             mMediaRecorder.setAudioChannels(audioChannels);
         } catch (Exception e) {
+            if (input.exact()) throw new IllegalStateException("Exact video audio channels rejected", e);
             Log.w(TAG, "stereo audio channels not accepted, falling back to mono", e);
             audioChannels = 1;
             try {
@@ -4988,16 +8019,22 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         int audioBitrateBps = profile.audioBitRate;
         try {
-            int kbps = PreferenceKeys.getAudioBitrateKbps();
+            int kbps = input.audioKbps;
+            if (input.exact() && (kbps < 32 || kbps > 512)) {
+                throw new IllegalArgumentException("Exact video audio bitrate must be 32-512 kbit/s");
+            }
             if (kbps < 32) kbps = 32;
             if (kbps > 512) kbps = 512;
             audioBitrateBps = kbps * 1000;
         } catch (Exception e) {
+            if (input.exact()) throw new IllegalStateException("Exact video audio bitrate rejected", e);
             Log.w(TAG, "audio bitrate pref invalid, using profile bitrate", e);
         }
         try {
-            audioBitrateBps = com.particlesdevs.photoncamera.processing.encoder.AudioCodecSupport
-                    .clampAudioBitrate(audioBitrateBps);
+            if (!input.exact()) {
+                audioBitrateBps = com.particlesdevs.photoncamera.processing.encoder.AudioCodecSupport
+                        .clampAudioBitrate(audioBitrateBps);
+            }
         } catch (Exception e) {
             Log.w(TAG, "audio bitrate clamp failed", e);
         }
@@ -5007,43 +8044,72 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Log.d(TAG, "video audio source=" + audioSourceName(mAudioSourceUsed)
                 + " channels=" + audioChannels + " bitrate=" + audioBitrateBps
                 + " rate=" + profile.audioSampleRate);
-        mMediaRecorder.setOnInfoListener(this);
-        mMediaRecorder.setOrientationHint(PhotonCamera.getGravity().getCameraRotation(mSensorOrientation));
+        if (input.qualification) {
+            VideoLogQualification qualification = mLogQualification;
+            mMediaRecorder.setOnInfoListener((recorder, what, extra) ->
+                    qualification.ledger.callback(() -> {
+                        synchronized (mVideoLock) {
+                            if (mVideoAttempt == attempt && recorder == attempt.recorder) {
+                                onInfo(recorder, what, extra);
+                            }
+                        }
+                    }));
+            mMediaRecorder.setMaxDuration(5000);
+        } else mMediaRecorder.setOnInfoListener(this);
+        if (input.exact()) mMediaRecorder.setOnErrorListener((recorder, what, extra) -> {
+            synchronized (mVideoLock) {
+                if (mVideoAttempt == attempt && recorder == attempt.recorder) {
+                    Log.e(TAG, "Owned MediaRecorder error " + what + "/" + extra);
+                    finishVideoLocked(attempt, false, "recorder error");
+                    showToast("Video recorder failed; partial media retained");
+                }
+            }
+        });
+        mMediaRecorder.setOrientationHint(input.orientation);
         Date currentDate = new Date();
         DateFormat dateFormat = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
         String dateText = dateFormat.format(currentDate);
         File dir = new File(Environment.getExternalStorageDirectory() + "//DCIM//Camera//");
-        vid = new File(dir.getAbsolutePath(), "VID_" + dateText + ".mp4");
-        try {
-            vid.createNewFile();
-        } catch (IOException e) {
-            Log.e(TAG, Log.getStackTraceString(e));
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("Cannot create video output directory");
         }
-        mMediaRecorder.setOutputFile(vid.getAbsolutePath());
+        attempt.output = File.createTempFile("VID_" + dateText + "_", ".mp4", dir);
+        mMediaRecorder.setOutputFile(attempt.output.getAbsolutePath());
         try {
             mMediaRecorder.prepare();
+            if (input.exact()) {
+                requireEightKRecorderMetrics(attempt);
+                Log.d(TAG, "Exact recorder configuration metrics match requested video/audio;"
+                        + " decoded output and native sensor input remain unverified");
+            }
+            attempt.prepared = true;
             Log.d(TAG, "video record start");
 
         } catch (Exception e) {
             Log.w(TAG, "video record prepare failed: " + Log.getStackTraceString(e));
-            try {
-                if (vid != null && vid.exists()) vid.delete();
-            } catch (Exception ignored) {
-            }
-            if (mAudioSourceUsed != MediaRecorder.AudioSource.MIC) {
+            if (!input.exact() && !retryMic && mAudioSourceUsed != MediaRecorder.AudioSource.MIC) {
                 // Retry once with MIC before giving up (e.g. Unprocessed
                 // unsupported on this HAL).
                 Log.w(TAG, "retrying video setup with MIC audio source");
                 showToast("Audio source unsupported, retrying with MIC");
-                mAudioSourceRetry = MediaRecorder.AudioSource.MIC;
-                setUpMediaRecorder(allowHdr);
+                prepareMediaRecorder(attempt, allowHdr, true);
                 return;
             }
-            showToast("Video recording failed");
-            try {
-                mMediaRecorder.reset();
-            } catch (Exception ignored) {
-            }
+            throw new IOException("Recorder prepare failed; output retained", e);
+        }
+    }
+
+    private void requireEightKRecorderMetrics(VideoAttempt attempt) {
+        VideoInput input = attempt.input;
+        if (!input.exact()) return;
+        android.os.PersistableBundle metrics = attempt.recorder.getMetrics();
+        VideoCodecSupport.requirePreparedMetrics(metrics,
+                input.size.getWidth(), input.size.getHeight(),
+                input.lab ? input.labRequest.fps : 30,
+                input.lab ? input.labRequest.bitrate : input.bitrateMbps * 1_000_000,
+                input.audioKbps * 1000, input.stereo ? 2 : 1, input.profile.audioSampleRate);
+        if (input.lab) {
+            VideoLab.requireProfileMetrics(metrics, input.labRequest.profile, input.labCandidate.level);
         }
     }
 
@@ -5067,50 +8133,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void stopRecordingVideo() {
-        mIsRecordingVideo = false;
-        mHighSpeedRecording = false;
-        mHighSpeedFpsRange = null;
-        stopVideoRecTicker();
-        try {
-            cameraEventsListener.onVideoRecordingStopped();
-        } catch (Exception ignored) {
-        }
-
-        try {
-            mMediaRecorder.stop();
-        } catch (Exception stopFailure) {
-            Log.d(TAG, "Failed to stop recording " + Log.getStackTraceString(stopFailure));
-            Toast.makeText(activity.getApplicationContext(), "Failed to stop recording", Toast.LENGTH_SHORT).show();
-            if (vid.delete()) {
-                Toast.makeText(activity.getApplicationContext(), "Video file has been removed", Toast.LENGTH_SHORT).show();
+        synchronized (mVideoLock) {
+            if (mVideoAttempt != null) {
+                finishVideoLocked(mVideoAttempt, true, "user stop");
             }
         }
-        if (mVideoHdrActive
-                && "full".equalsIgnoreCase(PreferenceKeys.getVideoColorRange())
-                && vid != null && vid.exists() && vid.length() > 0) {
-            // MediaRecorder cannot tag color range, so the finished HDR file is
-            // corrected to full range (colr box + HEVC VUI) after the muxer
-            // closed it.
-            try {
-                com.particlesdevs.photoncamera.processing.encoder.Mp4ColorRange.Result colorRange =
-                        com.particlesdevs.photoncamera.processing.encoder.Mp4ColorRange
-                                .applyFullRange(vid,
-                                        "pq".equalsIgnoreCase(PreferenceKeys.getVideoHdrTransfer()));
-                Log.d(TAG, "video color range: " + colorRange);
-            } catch (Exception e) {
-                Log.w(TAG, "video color range patch failed", e);
-            }
-        }
-        mMediaRecorder.reset();
-        cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(vid));
-        createCameraPreviewSession(false);
     }
 
     @Override
     public void onInfo(MediaRecorder mr, int what, int extra) {
-        if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-            Log.v(TAG, "Maximum Duration Reached, Call stopRecordingVideo()");
-            stopRecordingVideo();
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            if (attempt != null && mr == attempt.recorder
+                    && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                finishVideoLocked(attempt, true, "maximum duration reached");
+            }
         }
     }
 
@@ -5210,6 +8247,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         super.finalize();
     }
     public void resumeCamera() {
+        synchronized (mVideoLock) {
+            mSubjectClosing = false;
+            mLiveTraceSwitches = 0;
+            mIdleBaselineTraceCount = 0;
+        }
         isCameraResumed = true;
         // Fresh start after backgrounding: drop any switch queued before pause.
         lensSwitchScheduler.cancel();

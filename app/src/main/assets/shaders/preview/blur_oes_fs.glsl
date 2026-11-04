@@ -11,7 +11,7 @@ uniform vec2 uSharpSize;
 uniform vec2 uOffsetPx;
 uniform float uCos;
 uniform float uSin;
-uniform bool mirror;
+uniform int mirror;
 out vec4 Output;
 void main() {
     vec2 scale = uViewSize / uFboSize;
@@ -24,8 +24,10 @@ void main() {
         vec2 ndc = rel / max(uSharpSize, vec2(1.0)) * 2.0 - 1.0;
         vec2 q = vec2(ndc.x * uCos + ndc.y * uSin, -ndc.x * uSin + ndc.y * uCos);
         vec2 uv = vec2((1.0 + q.y) * 0.5, (q.x + 1.0) * 0.5);
-        if (mirror)
+        if (mirror == 1)
             uv.y = 1.0 - uv.y;
+        else if (mirror == 2)
+            uv.x = 1.0 - uv.x;
         float w = exp(-0.5 * float(i * i) / 18.0);
         sum += texture(sTexture, clamp(uv, vec2(0.0), vec2(1.0))).rgb * w;
         wsum += w;

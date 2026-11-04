@@ -28,10 +28,16 @@ ContainerWriter::ContainerWriter(int fd, const std::string& metadata)
     start(metadata);
 }
 void ContainerWriter::start(const std::string& metadata) {
-    staging_.reserve(kFlushThreshold + 4096);
-    const char h[8] = {'M','O','T','I','O','N',' ',3};
-    stage(h,8); item(3,ck(metadata.size())); stage(metadata.data(),metadata.size());
-    flushStaging();
+    try {
+        staging_.reserve(kFlushThreshold + 4096);
+        const char h[8] = {'M','O','T','I','O','N',' ',3};
+        stage(h,8); item(3,ck(metadata.size())); stage(metadata.data(),metadata.size());
+        flushStaging();
+    } catch (...) {
+        ::close(fd_);
+        fd_ = -1;
+        throw;
+    }
 }
 ContainerWriter::~ContainerWriter() { try { close(); } catch (...) {} }
 

@@ -7,6 +7,7 @@ import android.hardware.camera2.CaptureResult;
 import com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.api.ParseExif;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.control.GyroBurst;
 import com.particlesdevs.photoncamera.processing.processor.HdrxProcessor;
@@ -21,6 +22,23 @@ public class DefaultSaver extends SaverImplementation {
     final UnlimitedProcessor mUnlimitedProcessor;
     final RawVideoProcessor mRawVideoProcessor;
     final HdrxProcessor hdrxProcessor;
+    private CameraMode continuousMode;
+    private boolean continuousEnded;
+
+    void prepareContinuous(CameraMode mode) {
+        if (continuousMode != null) throw new IllegalStateException("Continuous saver already assigned");
+        continuousMode = mode;
+    }
+
+    void continuousFailureHandler(java.util.function.Consumer<RuntimeException> handler) {
+        mRawVideoProcessor.setFailureHandler(handler);
+    }
+
+    CameraMode imageMode() {
+        return continuousMode != null ? continuousMode : PhotonCamera.getSettings().selectedMode;
+    }
+
+    boolean continuousEnded() { return continuousEnded; }
 
     public DefaultSaver(ProcessingEventsListener processingEventsListener) {
         super(processingEventsListener);
@@ -127,7 +145,9 @@ public class DefaultSaver extends SaverImplementation {
         super.processStart(imageFormat, characteristics, captureResult, captureRequest, cameraRotation);
         Path dngFile = ImagePath.newDNGFilePath();
         Path jpgFile = ImagePath.newImageFilePath();
-        switch (PhotonCamera.getSettings().selectedMode) {
+        if (continuousMode == null) continuousMode = PhotonCamera.getSettings().selectedMode;
+        if (continuousEnded) throw new IllegalStateException("Continuous saver is retiring");
+        switch (continuousMode) {
             case UNLIMITED:
                 mUnlimitedProcessor.configure(PhotonCamera.getSettings().rawSaver);
                 mUnlimitedProcessor.unlimitedStart(
@@ -160,7 +180,9 @@ public class DefaultSaver extends SaverImplementation {
     }
 
     public void processEnd() {
-        switch (PhotonCamera.getSettings().selectedMode){
+        continuousEnded = true;
+        if (continuousMode == null) return;
+        switch (continuousMode){
             case UNLIMITED:
                 mUnlimitedProcessor.unlimitedEnd();
                 break;

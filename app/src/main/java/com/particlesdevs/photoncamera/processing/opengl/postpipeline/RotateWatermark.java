@@ -122,6 +122,7 @@ public class RotateWatermark extends Node {
         Log.d(Name,"selected rotation:"+rot);
         tileRot = rot;
         glProg.setVar("rotate",rot);
+        glProg.setVar("nativeCrop", basePipeline.mParameters.registrationCrop != null ? 1 : 0);
         if(basePipeline.mParameters.mirror) {
             glProg.setVar("mirror", 1);
         } else {

@@ -20,6 +20,7 @@ import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.os.HandlerCompat;
 
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.control.Gravity;
@@ -37,7 +38,9 @@ import com.particlesdevs.photoncamera.settings.MigrationManager;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.SettingsManager;
 import com.particlesdevs.photoncamera.ui.SplashActivity;
+import com.particlesdevs.photoncamera.ui.widget.MorphShapeDrawable;
 import com.particlesdevs.photoncamera.util.AssetLoader;
+import com.particlesdevs.photoncamera.util.CameraBootTiming;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.util.SimpleStorageHelper;
 import com.particlesdevs.photoncamera.util.ObjectLoader;
@@ -215,16 +218,23 @@ public class PhotonCamera extends Application {
 
     @Override
     public void onCreate() {
+        CameraBootTiming.mark(CameraBootTiming.APPLICATION_BEGIN);
         registerActivityLifecycleCallbacks(new ActivityLifecycleMonitor());
         androidx.fragment.app.FragmentManager.enablePredictiveBack(true);
         sPhotonCamera = this;
         Log.d("PhotonCamera", "Initializing PhotonCamera Modules");
         initModules();
         super.onCreate();
+        CameraBootTiming.mark(CameraBootTiming.APPLICATION_READY);
     }
     private void initModules() {
 
         SimpleStorageHelper.init(this);
+        CameraBootTiming.mark(CameraBootTiming.STORAGE_READY);
+
+        if (BuildConfig.CAMERA_SHUTTER_GEOMETRY_CACHE) {
+            new Thread(MorphShapeDrawable::prepareShutterGeometry, "shutter-geometry").start();
+        }
 
         // Load the FlowNet optical-flow model + warm its shaders on a background
         // thread right now, so the first HDR/ESD4D session is already warm.
@@ -232,6 +242,7 @@ public class PhotonCamera extends Application {
 
         // Same for the KernelNet parameter model (per-shot loads removed).
         KernelNetNcnnProcessor.start(this);
+        CameraBootTiming.mark(CameraBootTiming.MODELS_STARTED);
 
         SensorManager sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -240,6 +251,7 @@ public class PhotonCamera extends Application {
         mGyro = new Gyro(sensorManager);
 
         mVibration = new Vibration(this);
+        CameraBootTiming.mark(CameraBootTiming.SENSORS_READY);
 
         mSettingsManager = new SettingsManager(this);
         mSupportedDevice = new SupportedDevice(mSettingsManager, this);
@@ -249,6 +261,7 @@ public class PhotonCamera extends Application {
         PreferenceKeys.initialise(mSettingsManager);
 
         mSettings = new Settings();
+        CameraBootTiming.mark(CameraBootTiming.SETTINGS_READY);
 
         //mParameters = new Parameters();
         mPreviewParameters = new PreviewParameters();
@@ -256,7 +269,9 @@ public class PhotonCamera extends Application {
         mDebugger = new Debugger();
         
         // Initialize gallery icon visibility based on preference
+        CameraBootTiming.mark(CameraBootTiming.GALLERY_VISIBILITY_BEGIN);
         applyGalleryIconVisibility();
+        CameraBootTiming.mark(CameraBootTiming.GALLERY_VISIBILITY_END);
         //test();
     }
     

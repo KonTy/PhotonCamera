@@ -18,6 +18,7 @@ package com.particlesdevs.photoncamera.manual;
  */
 
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.params.ColorSpaceTransform;
 import android.hardware.camera2.params.RggbChannelVector;
@@ -98,18 +99,37 @@ public class ParamController implements Observer {
     }
 
     public void setFocus(float focusDist) {
+        if (focusDist != ManualParamModel.FOCUS_AUTO
+                && !FocusDistance.isValid(focusDist, CaptureController.mCameraCharacteristics == null
+                ? null : CaptureController.mCameraCharacteristics.get(
+                        CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE))) {
+            Log.e(TAG, "Rejected invalid manual focus distance: " + focusDist);
+            return;
+        }
         CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
         if (builder == null) {
             Log.w(TAG, "setFocus(): mPreviewRequestBuilder is null");
             return;
         }
+        Integer previousMode = builder.get(CaptureRequest.CONTROL_AF_MODE);
+        boolean hadTouchFocus = captureController.mTouchFocus != null
+                && captureController.mTouchFocus.isTouchFocus;
+        if (captureController.mTouchFocus != null) {
+            captureController.mTouchFocus.clearFocusOwnership();
+        }
         if (focusDist == ManualParamModel.FOCUS_AUTO) {
-            builder.set(CaptureRequest.CONTROL_AF_MODE, PreferenceKeys.getAfMode());
+            builder.set(CaptureRequest.CONTROL_AF_MODE, captureController.getPreferredAfMode());
         } else {
             builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
             builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, focusDist);
         }
+        FOCUS = focusDist;
         captureController.rebuildPreviewBuilder();
+        if (focusDist == ManualParamModel.FOCUS_AUTO
+                && (hadTouchFocus
+                || !Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_AUTO).equals(previousMode))) {
+            captureController.startPreviewAutoFocus();
+        }
     }
 
     public void setEV(int ev) {
@@ -118,8 +138,14 @@ public class ParamController implements Observer {
             Log.w(TAG, "setEV(): mPreviewRequestBuilder is null");
             return;
         }
+
         builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, ev);
         captureController.rebuildPreviewBuilder();
+    }
+
+    public void selectAutoFocusMode() {
+        if (manualParamModel != null) manualParamModel.setCurrentFocusValue(ManualParamModel.FOCUS_AUTO);
+        else setFocus((float) ManualParamModel.FOCUS_AUTO);
     }
 
     public void setWB(int wbVal) {
@@ -232,23 +258,24 @@ public class ParamController implements Observer {
                 setShutter((long) model.getCurrentExposureValue(), (int) model.getCurrentISOValue());
             }
             if (object.equals(ManualParamModel.ID_FOCUS)) {
-                FOCUS = (float) model.getCurrentFocusValue();
                 setFocus((float) model.getCurrentFocusValue());
             }
             if (object.equals(ManualParamModel.ID_WB)) {
                 setWB((int) model.getCurrentWbValue());
             }
             if (object.equals(ManualParamModel.PANEL_INVISIBILITY)) {
-                Log.d(TAG, "update: " + model.isManualMode());
-                ISO = -1;
-                EV = 0;
-                SHUTTER = -1;
-                FOCUS = -1;
-                if (model.getCurrentWbValue() == ManualParamModel.WB_AUTO) {
-                    WB = 0;
-                    setWB(0);
+                try (var trace = captureController.traceStartupManualReset()) {
+                    Log.d(TAG, "update: " + model.isManualMode());
+                    ISO = -1;
+                    EV = 0;
+                    SHUTTER = -1;
+                    FOCUS = -1;
+                    if (model.getCurrentWbValue() == ManualParamModel.WB_AUTO) {
+                        WB = 0;
+                        setWB(0);
+                    }
+                    captureController.unlockFocus();
                 }
-                captureController.unlockFocus();
             }
         }
     }

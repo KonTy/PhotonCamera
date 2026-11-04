@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +25,7 @@ import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
 
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.base.BaseActivity;
 import com.particlesdevs.photoncamera.settings.MigrationManager;
@@ -80,6 +83,48 @@ public class CameraActivity extends BaseActivity {
      */
     private boolean secureSession = false;
     private BroadcastReceiver unlockReceiver;
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) { }
+        @Override public void onDisplayRemoved(int displayId) { }
+        @Override public void onDisplayChanged(int displayId) {
+            if (getWindowManager().getDefaultDisplay().getDisplayId() == displayId) {
+                updateCameraDisplay();
+            }
+        }
+    };
+
+    private void updateCameraDisplay() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (fragment instanceof CameraFragment) {
+            ((CameraFragment) fragment).onDisplayRotationChanged();
+        }
+    }
+
+    @Override public void onConfigurationChanged(@NonNull Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        hideSystemUI();
+        updateCameraDisplay();
+    }
+
+    @Override
+    public void dump(String prefix, java.io.FileDescriptor fd, java.io.PrintWriter writer, String[] args) {
+        if (args == null || args.length == 0 || !"--video-log-qualification".equals(args[0])) {
+            super.dump(prefix, fd, writer, args);
+            return;
+        }
+        // Only the framework's DUMP-gated activity path dispatches this; there is no Intent entry.
+        if (!BuildConfig.DEBUG || !"manualPhoto".equals(BuildConfig.BUILD_TYPE)
+                || secureSession || args.length != 2) {
+            writer.println("UNKNOWN: explicit DEBUG/manualPhoto non-secure qualification dump required");
+            return;
+        }
+        com.particlesdevs.photoncamera.capture.CaptureController controller = PhotonCamera.getCaptureController();
+        if (controller == null || !controller.isDiagnosticActivityOwner(this)) {
+            writer.println("UNKNOWN: current activity-owned controller absent");
+            return;
+        }
+        controller.dumpLogQualification(writer, args[1]);
+    }
 
     /** Whether this activity is currently in a lockscreen secure-camera session. */
     public boolean isSecureSession() {
@@ -88,6 +133,8 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_BEGIN);
         super.onCreate(savedInstanceState);
         Log.d("CameraActivity", "Called onCreate()");
         // Must be visible over the keyguard for lockscreen launches.
@@ -97,13 +144,17 @@ public class CameraActivity extends BaseActivity {
                 + " action=" + (getIntent() != null ? getIntent().getAction() : null));
         // Hide system UI immediately to prevent flickering (like gallery view)
         hideSystemUI();
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         setContentView(R.layout.activity_camera);
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_LAYOUT_READY);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         PreferenceManager.setDefaultValues(this, R.xml.preferences, MigrationManager.readAgain);
         PreferenceKeys.setDefaults(this);
         PhotonCamera.getSettings().loadCache();
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_SETTINGS_READY);
 
         storageAccessLauncher = registerForActivityResult(
                 new RequestStorageAccessContract(this, StorageType.EXTERNAL, SimpleStorageHelper.DCIM_BASE_PATH),
@@ -176,11 +227,10 @@ public class CameraActivity extends BaseActivity {
             }
             return;
         }
-        if (secureSession) {
-            // Lockscreen secure session is capture-only: the SAF folder picker and the
-            // media-library permission UI cannot be completed over the keyguard, and
-            // pre-lock library content must stay hidden. Capture via MediaStore works
-            // without them; full access is requested after unlock (see onResume).
+        if (!requiresLibraryAccessForStartup(BuildConfig.BUILD_TYPE, secureSession, SDK_INT)) {
+            // manualPhoto on Android 11+ writes its own new image media through the
+            // existing file path saver; gallery reads and a SAF tree are not prerequisites.
+            // Secure sessions retain their existing library isolation.
             tryLoad();
             return;
         }
@@ -278,11 +328,15 @@ public class CameraActivity extends BaseActivity {
         return true;
     }
 
+    static boolean requiresLibraryAccessForStartup(String buildType, boolean secureSession, int sdkInt) {
+        return !secureSession
+                && !(sdkInt >= Build.VERSION_CODES.R && "manualPhoto".equals(buildType));
+    }
+
     private boolean hasAllPermissions() {
         boolean basicPermissions = Arrays.stream(PERMISSIONS).allMatch(permission -> checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED);
 
-        if (secureSession) {
-            // Capture-only over the keyguard: don't gate on gallery/SAF access.
+        if (!requiresLibraryAccessForStartup(BuildConfig.BUILD_TYPE, secureSession, SDK_INT)) {
             return basicPermissions;
         }
         if (SDK_INT >= Build.VERSION_CODES.R) {
@@ -298,15 +352,21 @@ public class CameraActivity extends BaseActivity {
     }
 
     private void tryLoad() {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_TRY_LOAD_BEGIN);
         if (SDK_INT >= Build.VERSION_CODES.R) {
             SimpleStorageHelper.updateFileManagerPaths(this);
         }
         FileManager.CreateFolders();
         Log.setLogFolder(getApplicationContext());
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_STORAGE_READY);
         PhotonCamera photonCamera = PhotonCamera.getInstance(this);
         if (photonCamera != null) {
             photonCamera.getSupportedDevice().loadCheck();
         }
+        com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_DEVICE_SETTINGS_READY);
         if (getSupportFragmentManager().findFragmentById(R.id.container) == null) {
             getSupportFragmentManager().beginTransaction()
                     .replace(R.id.container, CameraFragment.newInstance())
@@ -353,14 +413,19 @@ public class CameraActivity extends BaseActivity {
         super.onResume();
         // Apply hideSystemUI in onResume to prevent flickering when returning to the camera
         hideSystemUI();
-        // Ensure portrait orientation is enforced every time activity resumes
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);
+        updateCameraDisplay();
         // If the user unlocked while we were paused, leave the secure session so the
         // gallery thumbnail and settings become available without a restart.
         if (secureSession && !SecureCameraHelper.isDeviceLocked(this)) {
             Log.d("CameraActivity", "Device unlocked, leaving secure session (onResume)");
             setSecureSession(false);
         }
+    }
+
+    @Override protected void onPause() {
+        getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
+        super.onPause();
     }
 
     @Override
@@ -412,4 +477,3 @@ public class CameraActivity extends BaseActivity {
     }
 
 }
-

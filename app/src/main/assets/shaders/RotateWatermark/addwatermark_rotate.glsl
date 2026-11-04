@@ -13,6 +13,7 @@ out vec4 Output;
 #define watersizek (15.0)
 #define OFFSET 0,0
 #import interpolation
+#import native_rotation
 
 // Triangular remapping: maps [0,1] blue noise to [-0.5, 0.5] with triangular distribution.
 // This eliminates the DC bias of simple centered remapping and produces
@@ -34,7 +35,11 @@ void main() {
     vec4 water;
     vec2 cr;
     xy+=ivec2(0,yOffset)+ivec2(OFFSET);
-    switch(rotate){
+    if (nativeCrop) {
+        Output = texelFetch(InputBuffer, nativeSource(xy, texSize, rotate, mirror), 0);
+        ivec2 outputSize = (rotate == 1 || rotate == 3) ? texSize.yx : texSize;
+        cr = vec2(xy + ivec2(0, -outputSize.y)) / vec2(outputSize);
+    } else switch(rotate){
         case 0:
         xy += ivec2(0,(rawSize.y-cropSize.y));
         cr = (vec2(xy+ivec2(0,-texSize.y))/(texS));

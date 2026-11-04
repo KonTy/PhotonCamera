@@ -30,17 +30,36 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class RawVideoProcessor extends ProcessorBase {
     private static final String TAG = "RawVideoProcessor";
     public static int videoCounter = 1;
 
-    private final FlacAudioRecorder rawAudioRecorder = new FlacAudioRecorder();
+    private FlacAudioRecorder rawAudioRecorder;
+    private boolean recordingPrepared;
+    private boolean gyroStarted;
+    private final AtomicReference<RuntimeException> finalizationFailure = new AtomicReference<>();
+    private java.util.function.Consumer<RuntimeException> failureHandler;
+
+    public void setFailureHandler(java.util.function.Consumer<RuntimeException> handler) {
+        failureHandler = handler;
+    }
+
+    private void recordingFailed(String reason, Throwable error) {
+        RuntimeException failure = new IllegalStateException(reason, error);
+        Log.e(TAG, reason, error);
+        if (finalizationFailure.compareAndSet(null, failure)) {
+            if (failureHandler != null) failureHandler.accept(failure);
+            else processingEventsListener.onProcessingError(reason);
+        }
+    }
 
     private volatile boolean fillParams = false;
     private Path outputFolder;
@@ -88,7 +107,6 @@ public class RawVideoProcessor extends ProcessorBase {
     private final java.util.concurrent.ConcurrentLinkedQueue<Integer> mcrawFreeSlots =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
     private String containerMode = PreferenceKeys.CONTAINER_DNG;
-    private String mcrawPath;
     private McrawWriter mcrawWriter;                 // owned by the writer thread
     private ExecutorService mcrawEncodeExecutor;
     private ByteBuffer[] mcrawSlots;                 // lazily allocated worst-case buffers
@@ -100,6 +118,7 @@ public class RawVideoProcessor extends ProcessorBase {
     // Per-frame capture results keyed by SENSOR_TIMESTAMP, matched at write
     // time to embed exposure/ISO/white balance metadata in each frame.
     private final java.util.TreeMap<Long, CaptureResult> mcrawResults = new java.util.TreeMap<>();
+    private boolean mcrawAcceptingResults;
     // Embedded audio: PCM chunks queue here (nanoTime-based timestamps) and
     // are appended to the container on the single writer thread.
     private static final int MCRAW_MAX_AUDIO_CHUNKS = 1024;
@@ -148,12 +167,16 @@ public class RawVideoProcessor extends ProcessorBase {
     }
 
     @SuppressLint("DefaultLocale")
-    public void videoStart(Path outputFolder, ParseExif.ExifData exifData,
+    public synchronized void videoStart(Path outputFolder, ParseExif.ExifData exifData,
                            CameraCharacteristics characteristics,
                            CaptureResult captureResult,
                            CaptureRequest captureRequest,
                            int cameraRotation,
                            ProcessingCallback callback) {
+        if (recordingPrepared || writeExecutor != null || mcrawEncodeExecutor != null) {
+            throw new IllegalStateException("Previous RAW recording has not retired");
+        }
+        recordingPrepared = true;
         this.outputFolder = outputFolder;
         this.exifData = exifData;
         this.characteristics = characteristics;
@@ -173,27 +196,18 @@ public class RawVideoProcessor extends ProcessorBase {
         } catch (Exception ignored) {}
         this.callback = callback;
         if (!isMcrawMode()) {
-            // Create output folder if not exists
             try {
-                Files.createDirectories(outputFolder);
+                outputFolder = createRecordingDirectory(outputFolder);
+                this.outputFolder = outputFolder;
                 if (PreferenceKeys.CONTAINER_DNG.equals(containerMode))
-                    Files.createDirectories(outputFolder.resolve(".dng"));
+                    Files.createDirectory(outputFolder.resolve(".dng"));
             } catch (IOException e) {
-                Log.d(TAG, "Failed to create output directory: " + outputFolder + ", error: " + Log.getStackTraceString(e));
+                throw new IllegalStateException("Cannot prepare RAW output directory", e);
             }
         }
+        if (rawAudioRecorder == null) rawAudioRecorder = new FlacAudioRecorder();
         dngBuffers = new ByteBuffer[writeBufferSize];
         writeBufferCounter = 0;
-        if (writeExecutor != null) {
-            // Finish any stale tasks from an aborted session before the new
-            // one starts, so they cannot touch this session's state.
-            writeExecutor.shutdown();
-            try {
-                writeExecutor.awaitTermination(10, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
         writeExecutor = Executors.newSingleThreadExecutor();
         if (isMcrawMode()) {
             // Single self-contained file: audio and gyro are embedded into
@@ -211,30 +225,29 @@ public class RawVideoProcessor extends ProcessorBase {
             }
             initMcrawState(outputFolder);
         } else {
-            Thread th = new Thread(() -> {
-                // Always record the rear (away-from-user) microphone
-                rawAudioRecorder.start(
-                        outputFolder.resolve("RAW_MIC.flac").toString());
-            });
-            th.start();
+            if (!rawAudioRecorder.start(outputFolder.resolve("RAW_MIC.flac").toString())) {
+                Log.w(TAG, "RAW microphone unavailable; recording without audio");
+            }
         }
         parameters = new Parameters();
+        gyroStarted = true;
         PhotonCamera.getGyro().startVideoRecording(outputFolder, resolveFrameRate());
     }
 
-    private void initMcrawState(Path outputFolder) {
-        // The requested folder name becomes the single output file
-        // (.../VID_xxx -> .../VID_xxx.mcraw); a suffix disambiguates rapid
-        // restarts within the same second, because SAF recreates existing
-        // files, which would discard a previous recording.
-        Path destination = outputFolder;
-        try {
-            for (int suffix = 1; Files.exists(destination); suffix++) {
-                String name = outputFolder.getFileName().toString();
-                destination = outputFolder.resolveSibling(name + "_" + suffix);
+    static Path createRecordingDirectory(Path requested) throws IOException {
+        Files.createDirectories(requested.getParent());
+        for (int suffix = 0; ; suffix++) {
+            Path candidate = suffix == 0 ? requested
+                    : requested.resolveSibling(requested.getFileName() + "_" + suffix);
+            try {
+                return Files.createDirectory(candidate);
+            } catch (FileAlreadyExistsException occupied) {
+                // Only a proven collision permits trying another name.
             }
-        } catch (Exception ignored) {}
-        mcrawPath = destination.toString() + ".mcraw";
+        }
+    }
+
+    private void initMcrawState(Path outputFolder) {
         mcrawWriter = null;
         mcrawState.set(MCRAW_INITIALIZING);
         mcrawTotalEncodedBytes = 0;
@@ -244,14 +257,12 @@ public class RawVideoProcessor extends ProcessorBase {
         mcrawWriteNsTotal = 0;
         synchronized (mcrawResults) {
             mcrawResults.clear();
+            mcrawAcceptingResults = true;
         }
         mcrawSlots = new ByteBuffer[MCRAW_SLOT_COUNT];
         mcrawFreeSlots.clear();
         for (int i = 0; i < MCRAW_SLOT_COUNT; i++) {
             mcrawFreeSlots.add(i);
-        }
-        if (mcrawEncodeExecutor != null) {
-            mcrawEncodeExecutor.shutdown();
         }
         mcrawEncodeExecutor = Executors.newFixedThreadPool(MCRAW_ENCODER_THREADS);
         // Hold at most capacity - 2 camera Images open: each in-flight frame
@@ -283,13 +294,13 @@ public class RawVideoProcessor extends ProcessorBase {
                 mcrawParameters.FillDynamicParameters(captureResult, captureRequest, 100);
                 mcrawParameters.cameraRotation = cameraRotation;
                 long openStart = System.nanoTime();
-                mcrawWriter = McrawWriter.open(mcrawPath, buildMcrawContainerMetadata());
+                mcrawWriter = McrawWriter.openUnique(outputFolder, buildMcrawContainerMetadata());
                 Log.d(TAG, "mcraw container opened in " + (System.nanoTime() - openStart) / 1_000_000.0 + "ms");
                 mcrawState.compareAndSet(MCRAW_INITIALIZING, MCRAW_OPENED);
             } catch (Throwable t) {
-                Log.e(TAG, "mcraw open failed: " + Log.getStackTraceString(t));
                 closeMcrawWriter();
                 mcrawState.compareAndSet(MCRAW_INITIALIZING, MCRAW_FAILED);
+                recordingFailed("RAW container could not be opened", t);
             }
         });
     }
@@ -300,7 +311,11 @@ public class RawVideoProcessor extends ProcessorBase {
 
     int shift = 0;
     @SuppressLint("DefaultLocale")
-    public void videoCycle(Image image) {
+    public synchronized void videoCycle(Image image) {
+        if (!recordingPrepared) {
+            image.close();
+            return;
+        }
         if (isMcrawMode()) {
             videoCycleMcraw(image);
         } else {
@@ -418,6 +433,8 @@ public class RawVideoProcessor extends ProcessorBase {
                     if (fillParams && dngCreator != null) {
                         dngCreator.writeFile(dngBuffers[slot], rawBuffers[slot], selectedPath, shift);
                     }
+                } catch (RuntimeException | LinkageError error) {
+                    recordingFailed("RAW DNG frame write failed", error);
                 } finally {
                     pendingWrites.decrementAndGet();
                 }
@@ -463,9 +480,9 @@ public class RawVideoProcessor extends ProcessorBase {
                 mcrawCameraTimeOffsetNs = image.getTimestamp() - System.nanoTime();
                 mcrawFirstFrameCameraTs = image.getTimestamp();
             } catch (Throwable t) {
-                Log.e(TAG, "mcraw geometry failed: " + Log.getStackTraceString(t));
                 mcrawState.set(MCRAW_FAILED);
                 image.close();
+                recordingFailed("RAW frame geometry could not be initialized", t);
                 return;
             }
             state = MCRAW_READY;
@@ -535,7 +552,7 @@ public class RawVideoProcessor extends ProcessorBase {
                         ts = mcrawLastTimestamp + 1; // container requires strictly increasing
                     }
                     mcrawLastTimestamp = ts;
-                    String frameMetadata = buildMcrawFrameMetadata(ts, receivedMs);
+                    String frameMetadata = buildMcrawFrameMetadata(ts, receivedMs, frameTs);
                     drainMcrawAudio();
                     long writeStart = System.nanoTime();
                     mcrawWriter.writeFrame(mcrawSlots[slot], length, ts, frameMetadata);
@@ -551,11 +568,7 @@ public class RawVideoProcessor extends ProcessorBase {
                             + " avgWrite=" + mcrawWriteNsTotal / 1_000_000.0 / Math.max(1, mcrawEncodedFrames) + "ms"
                             + " total=" + mcrawTotalEncodedBytes + "B writerFrames=" + mcrawWriter.frameCount());
                 } catch (Throwable t) {
-                    // A transient frame failure must not silently end the
-                    // recording: keep the session alive and try the next
-                    // frame. Fatal conditions surface again on the following
-                    // frames and in close().
-                    Log.e(TAG, "mcraw write failed: " + Log.getStackTraceString(t));
+                    recordingFailed("RAW frame encode or write failed", t);
                 } finally {
                     mcrawFreeSlots.add(slot);
                     pendingWrites.decrementAndGet();
@@ -564,6 +577,7 @@ public class RawVideoProcessor extends ProcessorBase {
         } catch (java.util.concurrent.RejectedExecutionException e) {
             pendingWrites.decrementAndGet();
             mcrawFreeSlots.add(slot);
+            recordingFailed("RAW ordered frame write was rejected", e);
             // The encode task still runs and closes the Image.
         }
     }
@@ -683,8 +697,8 @@ public class RawVideoProcessor extends ProcessorBase {
     }
 
     /** Per-frame metadata in the MediaCinemaRAW reader schema. */
-    private String buildMcrawFrameMetadata(long timestampNs, long receivedTimestampMs) {
-        CaptureResult result = takeMcrawResult(timestampNs);
+    private String buildMcrawFrameMetadata(long timestampNs, long receivedTimestampMs, long sensorTimestampNs) {
+        CaptureResult result = takeMcrawResult(sensorTimestampNs);
         JSONObject meta = new JSONObject();
         try {
             meta.put("width", frameWidth);
@@ -728,6 +742,7 @@ public class RawVideoProcessor extends ProcessorBase {
         Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
         if (timestamp == null) return;
         synchronized (mcrawResults) {
+            if (!mcrawAcceptingResults) return;
             mcrawResults.put(timestamp, result);
             while (mcrawResults.size() > 128) {
                 mcrawResults.pollFirstEntry();
@@ -768,7 +783,7 @@ public class RawVideoProcessor extends ProcessorBase {
                 mcrawWriter.writeAudio(chunk.samples, cameraTs);
                 mcrawAudioWritten.incrementAndGet();
             } catch (Throwable t) {
-                Log.e(TAG, "mcraw audio write failed: " + Log.getStackTraceString(t));
+                recordingFailed("RAW container audio write failed", t);
             }
         }
     }
@@ -782,8 +797,8 @@ public class RawVideoProcessor extends ProcessorBase {
         if (mcrawWriter != null) {
             try {
                 mcrawWriter.close();
-            } catch (IOException e) {
-                Log.e(TAG, "mcraw finalize failed: " + Log.getStackTraceString(e));
+            } catch (IOException | RuntimeException | LinkageError e) {
+                recordingFailed("RAW container finalization failed", e);
             }
             mcrawWriter = null;
         }
@@ -809,61 +824,56 @@ public class RawVideoProcessor extends ProcessorBase {
 
     }
 
-    public void videoEnd() {
+    public synchronized void videoEnd() {
+        recordingPrepared = false;
         isRecording = false;
-
-        // Stop the sensors and microphone first so no samples arrive later.
-        if (isMcrawMode()) {
-            try {
-                // Gyro embedding is disabled: common readers (e.g. Unmcrawesome)
-                // abort the whole demux on gyro items, breaking audio playback
-                // even when the gyro block is valid per the official decoder.
-                PhotonCamera.getGyro().stopVideoRecordingForContainer();
-            } catch (Throwable t) {
-                Log.e(TAG, "mcraw gyro stop failed: " + Log.getStackTraceString(t));
-            }
-        } else {
-            PhotonCamera.getGyro().stopVideoRecording();
+        synchronized (mcrawResults) {
+            mcrawAcceptingResults = false;
         }
-        rawAudioRecorder.stop();
-        // Terminal state FIRST after the streams: late frames arriving after
-        // this point are closed instead of re-opening the file.
+        if (gyroStarted) {
+            try {
+                if (isMcrawMode()) PhotonCamera.getGyro().stopVideoRecordingForContainer();
+                else PhotonCamera.getGyro().stopVideoRecording();
+                gyroStarted = false;
+            } catch (RuntimeException | LinkageError error) {
+                recordingFailed("RAW gyro retirement failed", error);
+            }
+        }
+        if (rawAudioRecorder != null) {
+            try {
+                rawAudioRecorder.stop();
+            } catch (RuntimeException | LinkageError error) {
+                recordingFailed("RAW audio retirement failed", error);
+            }
+        }
         mcrawState.set(MCRAW_ENDED);
         ExecutorService encodeExecutor = mcrawEncodeExecutor;
+        if (encodeExecutor != null) awaitDrain(encodeExecutor);
         mcrawEncodeExecutor = null;
-        if (encodeExecutor != null) {
-            encodeExecutor.shutdown(); // queued encodes keep running; write tasks wait on them
-        }
         ExecutorService executor = writeExecutor;
-        writeExecutor = null;
         if (executor != null) {
             if (isMcrawMode()) {
-                try {
-                    // All container writes stay on the writer thread: drain
-                    // the remaining audio and finalize.
-                    executor.execute(() -> {
-                        try {
-                            drainMcrawAudio();
-                        } catch (Throwable t) {
-                            Log.e(TAG, "mcraw final stream write failed: " + Log.getStackTraceString(t));
-                        } finally {
-                            closeMcrawWriter();
-                        }
-                    });
-                } catch (java.util.concurrent.RejectedExecutionException e) {
-                    closeMcrawWriter();
-                }
+                executor.execute(() -> {
+                    try {
+                        drainMcrawAudio();
+                    } finally {
+                        closeMcrawWriter();
+                    }
+                });
             }
-            // Drain pending frames before finalizing the archive/container.
-            executor.shutdown();
-            try {
-                executor.awaitTermination(120, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            awaitDrain(executor);
         }
+        writeExecutor = null;
         if (dngCreator != null) {
             dngCreator.closeArchive();
+            if (dngBuffers != null) {
+                if (dngBuffers[0] != null) dngCreator.releaseDngBuffer(dngBuffers[0]);
+                for (int i = 1; i < dngBuffers.length; i++) {
+                    if (dngBuffers[i] != null) Allocator.free(dngBuffers[i]);
+                }
+            }
+            dngCreator.close();
+            dngCreator = null;
         }
         if (mcrawEncodedFrames > 0) {
             Log.d(TAG, "mcraw summary: frames=" + mcrawEncodedFrames
@@ -881,5 +891,31 @@ public class RawVideoProcessor extends ProcessorBase {
         }
         mcrawSlots = null;
         mcrawFreeSlots.clear();
+        dngBuffers = null;
+        rawBuffers = null;
+        synchronized (mcrawResults) {
+            mcrawResults.clear();
+        }
+        mcrawAudioChunks.clear();
+        RuntimeException failed = finalizationFailure.get();
+        if (failed != null) throw failed;
+    }
+
+    static void awaitDrain(ExecutorService executor) {
+        executor.shutdown();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    if (executor.awaitTermination(5, TimeUnit.SECONDS)) return;
+                    Log.w(TAG, "RAW drain pending; writer ownership retained");
+                } catch (InterruptedException error) {
+                    interrupted = true;
+                    Log.w(TAG, "RAW drain interrupted; queued work and ownership retained");
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 }

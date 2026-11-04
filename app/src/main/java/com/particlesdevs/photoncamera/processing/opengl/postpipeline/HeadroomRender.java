@@ -92,6 +92,7 @@ public class HeadroomRender extends Node {
         glProg.setVar("u_fullSize", (float) fullSize.x, (float) fullSize.y);
         if (pipeline.FusionMap != null) glProg.setTexture("FusionMap", pipeline.FusionMap);
         glProg.setTexture("GainMap", pipeline.GainMap != null ? pipeline.GainMap : fallbackGainMap);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         glProg.setVar("sensorToIntermediate", basePipeline.mParameters.sensorToProPhoto);
         glProg.setVar("intermediateToSRGB", headroomMatrix);
         glProg.setVar("displayGain", headroomDisplayGain);

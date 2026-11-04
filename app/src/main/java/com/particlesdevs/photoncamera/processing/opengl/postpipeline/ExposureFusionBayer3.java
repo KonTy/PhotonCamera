@@ -45,6 +45,7 @@ public class ExposureFusionBayer3 extends Node {
         glProg.setTexture("InterpolatedCurve",interpolatedCurve);
         glProg.setTexture("ShadowMap", shadowMap);
         glProg.setTexture("GainMap", ((PostPipeline)basePipeline).GainMap);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         glProg.setVar("neutral", basePipeline.mParameters.whitePoint);
         if (((PostPipeline)basePipeline).FusionMap != null) {
             glProg.setTexture("FusionMap", ((PostPipeline) basePipeline).FusionMap);
@@ -70,6 +71,7 @@ public class ExposureFusionBayer3 extends Node {
         glProg.useAssetProgram("ltm/exposebayer31",false);
         glProg.setTexture("InputBuffer",in);
         glProg.setTexture("GainMap", ((PostPipeline)basePipeline).GainMap);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         glProg.setVar("neutral", basePipeline.mParameters.whitePoint);
         //glProg.setVar("factor", str);
         GLTexture tex = basePipeline.getMain();

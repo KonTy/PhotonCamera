@@ -181,7 +181,7 @@ public class ViewfinderHudView extends View {
         if (mExpoText == null) return;
 
         float marginSide = 14f * mDensity;
-        float marginTop = 12f * mDensity;
+        float marginTop = 48f * mDensity;
         float lineSpacing = 16f * mDensity;
 
         int rowCount = 5 + (mIsTripod ? 1 : 0) + (mIsOisSupported ? 1 : 0);
@@ -248,7 +248,7 @@ public class ViewfinderHudView extends View {
         if (mHistColorsMap == null || mHistColorsMap.length < 3) return;
 
         float marginSide = 14f * mDensity;
-        float marginTop = 12f * mDensity;
+        float marginTop = 48f * mDensity;
         float w = 72f * mDensity;
         float h = 36f * mDensity;
 

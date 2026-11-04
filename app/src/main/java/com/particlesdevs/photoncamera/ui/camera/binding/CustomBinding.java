@@ -7,6 +7,7 @@ import android.animation.TimeInterpolator;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.CheckedTextView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
@@ -14,6 +15,7 @@ import androidx.databinding.BindingAdapter;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
+import com.particlesdevs.photoncamera.ui.camera.CameraLayout;
 import com.particlesdevs.photoncamera.ui.camera.model.AuxButtonsModel;
 import com.particlesdevs.photoncamera.ui.camera.model.CameraFragmentModel;
 import com.particlesdevs.photoncamera.ui.camera.views.AuxButtonsLayout;
@@ -133,15 +135,20 @@ public class CustomBinding {
 
     @BindingAdapter("adjustCameraContainer")
     public static void adjustCameraContainer(ConstraintLayout cameraContainer, float displayAspectRatio) {
+        if (isLandscape(cameraContainer)) return;
         if (displayAspectRatio <= 16f / 9) {
             ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) cameraContainer.getLayoutParams();
-            params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
-            params.topToBottom = ConstraintLayout.LayoutParams.UNSET;
+            params.topToTop = ConstraintLayout.LayoutParams.UNSET;
+            params.topToBottom = R.id.layout_topbar;
         }
     }
 
     @BindingAdapter("adjustTopBar")
     public static void adjustTopBar(View topbar, float displayAspectRatio) {
+        if (isLandscape(topbar)) {
+            ((ConstraintLayout.LayoutParams) topbar.getLayoutParams()).topMargin = 0;
+            return;
+        }
         if (displayAspectRatio > 16f / 9) {
             ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) topbar.getLayoutParams();
             DisplayMetrics displayMetrics = topbar.getResources().getDisplayMetrics();
@@ -158,10 +165,26 @@ public class CustomBinding {
             ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
             if (layoutParams instanceof ConstraintLayout.LayoutParams) {
                 ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) layoutParams;
-                params.dimensionRatio = ratio;
-                view.setLayoutParams(params);
+                ViewParent parent = view.getParent();
+                while (parent instanceof View && !(parent instanceof CameraLayout)) {
+                    parent = parent.getParent();
+                }
+                if (parent instanceof CameraLayout) {
+                    ((CameraLayout) parent).rememberAspect(view, ratio);
+                    if (isLandscape(view)) return;
+                }
+                if (!ratio.equals(params.dimensionRatio)) {
+                    params.dimensionRatio = ratio;
+                    view.setLayoutParams(params);
+                }
+
             }
         }
+    }
+
+    private static boolean isLandscape(View view) {
+        return view.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
     }
 
     /**

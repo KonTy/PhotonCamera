@@ -6,6 +6,7 @@ import android.graphics.Point;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.media.Image;
 import android.media.ImageReader;
 import com.particlesdevs.photoncamera.util.Log;
@@ -13,8 +14,10 @@ import com.particlesdevs.photoncamera.util.Log;
 import androidx.exifinterface.media.ExifInterface;
 
 import com.particlesdevs.photoncamera.api.ParseExif;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.control.GyroBurst;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
+import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -26,9 +29,6 @@ import java.util.HashMap;
 
 import com.particlesdevs.photoncamera.settings.TunableInjector;
 
-import static com.particlesdevs.photoncamera.processing.ImageSaverSelector.getImageSaver;
-import static com.particlesdevs.photoncamera.processing.ImageSaverSelector.init;
-
 public class ImageSaver {
     /**
      * Image frame buffer
@@ -39,10 +39,57 @@ public class ImageSaver {
     public static final ImageSaverSettings SETTINGS = new ImageSaverSettings();
 
     public SaverImplementation implementation;
+    private final ImageSaverSelector selector;
     private int imageFormat;
     private int frameCounter = 0;
     private int desiredFrameCount = 0;
     public boolean newBurst = false;
+    private final HashMap<Long, TotalCaptureResult> nightResults = new HashMap<>();
+    private NightStackPolicy nightPolicy;
+    private volatile boolean nightPending;
+    private boolean nightProcessing;
+    private boolean nightFailed;
+    private boolean continuousPrepared;
+    private java.util.function.Consumer<RuntimeException> continuousFailure;
+
+    public synchronized void setNightPolicy(NightStackPolicy policy) {
+        if (nightPolicy != null) throw new IllegalStateException("Night policy already assigned");
+        nightPolicy = policy;
+        nightPending = policy != null && policy.enabled();
+        implementation.nightPolicy = policy;
+    }
+
+    public boolean hasPendingNightCapture() {
+        return nightPending;
+    }
+
+    public synchronized void nightCaptureResult(CaptureRequest request, TotalCaptureResult result) {
+        if (!nightPending || nightFailed || nightProcessing || request.getTag() != nightPolicy
+                || result.getRequest() != request) {
+            throw new IllegalStateException("Night result does not belong to this pending shot");
+        }
+        Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+        Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+        if (timestamp == null || timestamp <= 0 || exposure == null || exposure <= 0 || iso == null || iso <= 0) {
+            throw new IllegalArgumentException("Night result lacks actual timestamp/exposure/ISO");
+        }
+        if (nightResults.containsKey(timestamp)) throw new IllegalArgumentException("Duplicate Night timestamp");
+        if (nightResults.size() >= 32) throw new IllegalStateException("Night metadata exceeds 32 frames");
+        nightResults.put(timestamp, result);
+    }
+
+    public synchronized void abortNightCapture() {
+        // A synchronous processor already owns transferred buffers; this is not cancellation.
+        if (!nightPending || nightProcessing) return;
+        nightFailed = true;
+        nightPending = false;
+        nightResults.clear();
+        for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+            if (frame != null) frame.close();
+        }
+        SaverImplementation.IMAGE_BUFFER.clear();
+    }
 
     public void setFrameCount(int desiredFrameCount){
         this.desiredFrameCount = desiredFrameCount;
@@ -57,18 +104,23 @@ public class ImageSaver {
         this.implementation.frameCount = desiredFrameCount;
     }
 
-    public int bufferSize(){
+    public synchronized int bufferSize(){
         return SaverImplementation.IMAGE_BUFFER.size();
     }
 
     public ImageSaver(ProcessingEventsListener processingEventsListener) {
         implementation = new DefaultSaver(processingEventsListener);
-        init(implementation);
+        selector = new ImageSaverSelector(processingEventsListener);
         TunableInjector.inject(SETTINGS);
     }
 
-    public void initProcess(ImageReader mReader) {
+    public synchronized void initProcess(ImageReader mReader) {
         Log.v(TAG, "initProcess()");
+        if (nightFailed || nightProcessing) {
+            Image image = mReader.acquireNextImage();
+            if (image != null) image.close();
+            return;
+        }
         if((frameCounter < desiredFrameCount) || desiredFrameCount == -1) {
             Log.v(TAG, "initProcess() : called from \"" + Thread.currentThread().getName() + "\" Thread");
             Image mImage;
@@ -81,11 +133,18 @@ public class ImageSaver {
                 return;
             int format = mImage.getFormat();
             imageFormat = mReader.getImageFormat();
-            implementation = getImageSaver(format, implementation);
+            if (!continuousPrepared) selectImplementation(format);
+            implementation.nightPolicy = nightPolicy;
             Log.d(TAG,"Implementation:" + implementation);
             implementation.frameCount = desiredFrameCount;
             implementation.newBurst = newBurst;
-            implementation.addImage(mImage);
+            try {
+                implementation.addImage(mImage);
+            } catch (RuntimeException error) {
+                if (continuousFailure == null) throw error;
+                mImage.close();
+                continuousFailure.accept(error);
+            }
         } else {
             Image mImage;
             try {
@@ -102,17 +161,65 @@ public class ImageSaver {
 
     public void runRaw(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
         TunableInjector.inject(SETTINGS);
-        implementation.runRaw(imageFormat,characteristics,captureResult, captureRequest,burstShakiness,cameraRotation, exposures);
+        boolean night = nightPolicy != null && nightPolicy.enabled();
+        synchronized (this) {
+            if (night) {
+                if (!nightPending || nightFailed || nightProcessing || captureRequest.getTag() != nightPolicy) {
+                    throw new IllegalStateException("Night processing no longer owns this shot");
+                }
+                nightProcessing = true;
+                for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+                    if (frame != null) frame.nightCaptureResult = nightResults.get(frame.timestamp);
+                }
+            }
+            nightResults.clear();
+        }
+        try {
+            implementation.runRaw(imageFormat,characteristics,captureResult, captureRequest,burstShakiness,cameraRotation, exposures);
+        } finally {
+            if (night) {
+                synchronized (this) {
+                    for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+                        if (frame != null) frame.close();
+                    }
+                    SaverImplementation.IMAGE_BUFFER.clear();
+                    nightPending = false;
+                }
+            }
+        }
     }
 
-    public void processStart(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, int cameraRotation) {
+    public synchronized void prepareContinuous(CameraMode mode) {
+        if (continuousPrepared) throw new IllegalStateException("Continuous shot already assigned");
+        selectImplementation(ImageFormat.RAW_SENSOR);
+        if (!(implementation instanceof DefaultSaver)) throw new IllegalStateException("RAW saver unavailable");
+        ((DefaultSaver) implementation).prepareContinuous(mode);
+        continuousPrepared = true;
+    }
+
+    public synchronized void setContinuousFailureHandler(java.util.function.Consumer<RuntimeException> handler) {
+        if (!continuousPrepared) throw new IllegalStateException("Continuous saver has not been assigned");
+        continuousFailure = handler;
+        ((DefaultSaver) implementation).continuousFailureHandler(handler);
+    }
+
+    public synchronized void processStart(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, int cameraRotation) {
         TunableInjector.inject(SETTINGS);
-        implementation = ImageSaverSelector.getImageSaver(ImageFormat.RAW_SENSOR, implementation);
+        if (!continuousPrepared) selectImplementation(ImageFormat.RAW_SENSOR);
         implementation.processStart(imageFormat,characteristics,captureResult, captureRequest,cameraRotation);
     }
 
-    public void processEnd() {
-        implementation.processEnd();
+    public synchronized void processEnd() {
+        try {
+            implementation.processEnd();
+        } finally {
+            continuousFailure = null;
+            if (continuousPrepared) ((DefaultSaver) implementation).continuousFailureHandler(null);
+        }
+    }
+
+    public synchronized void selectImplementation(int format) {
+        implementation = selector.getImageSaver(format, implementation);
     }
 
     /** Feeds per-frame capture results to the RAW video processor (metadata). */
@@ -209,13 +316,12 @@ public class ImageSaver {
         public static boolean saveSingleRaw(Path dngFilePath,
                                             ByteBuffer buffer, Parameters parameters) {
             DngCreator dngCreator = new DngCreator();
-            dngCreator.setParameters(parameters);
-            dngCreator.setCompression(false);
-            //dngCreator.setBinning(true);
             try {
-                OutputStream outputStream = Files.newOutputStream(dngFilePath);
-                dngCreator.writeBuffer(outputStream, buffer, parameters.rawSize.x, parameters.rawSize.y);
-                outputStream.close();
+                dngCreator.setParameters(parameters);
+                dngCreator.setCompression(false);
+                try (OutputStream outputStream = Files.newOutputStream(dngFilePath)) {
+                    dngCreator.writeBuffer(outputStream, buffer, parameters.rawSize.x, parameters.rawSize.y);
+                }
             } catch (IOException e) {
                 e.printStackTrace();
                 return false;

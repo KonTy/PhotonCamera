@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 
 public class SaverImplementation {
+    public com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
     private static final String TAG = "SaverImplementation";
     public volatile boolean bufferLock = true;
     public volatile boolean newBurst = false;
@@ -66,6 +67,22 @@ public class SaverImplementation {
                 frame.timestamp = image.getTimestamp();
                 return frame;
             }
+        }
+
+        if (nightPolicy != null && nightPolicy.enabled()) {
+            int logicalWidth = image.getWidth(), logicalHeight = image.getHeight();
+            ImageFrame frame = ImageFrame.fromCrop(image.getPlanes()[0].getBuffer(), image.getFormat(),
+                    logicalWidth, logicalHeight, rowStride, pixelStride,
+                    new Rect(0, 0, logicalWidth, logicalHeight), false);
+            if (frame == null) {
+                com.particlesdevs.photoncamera.util.Log.e(TAG, "Night RAW row staging failed");
+                processingEventsListener.onProcessingError("Night RAW row staging failed");
+                return null;
+            }
+            frame.fullWidth = logicalWidth;
+            frame.fullHeight = logicalHeight;
+            frame.timestamp = image.getTimestamp();
+            return frame;
         }
 
         if(PhotonCamera.getSettings().aspect169){

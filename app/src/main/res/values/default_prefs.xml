@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
            tools:ignore="MissingTranslation">
+    <string name="pref_night_retained_area_default" translatable="false">75</string>
+    <string name="pref_night_retained_area_key" translatable="false">pref_night_retained_area</string>
     <bool name="pref_enhanced_processing_default">false</bool>
     <bool name="pref_camera_sounds_default">true</bool>
     <bool name="pref_energy_safe_default">false</bool>
@@ -27,7 +29,7 @@
     <bool name="pref_fps_preview_default">false</bool>
     <bool name="pref_hdrx_mode_default">true</bool>
     <string name="pref_ae_mode_default" translatable="false">1</string>
-    <string name="pref_camera_mode_default" translatable="false">2</string>
+    <string name="pref_camera_mode_default" translatable="false">3</string>
 
     <string name="camera_id_default" translatable="false">0</string>
     <string name="tonemap_default" translatable="false">[0f, 0.0036874f, 0.00740041f, 0.0111387f, 0.0149021f, 0.0186902f, 0.0225028f,

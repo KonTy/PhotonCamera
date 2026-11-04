@@ -39,6 +39,7 @@ uniform int yOffset;
 #define HLRECON 0
 #define HLCLIP 0.987
 #import interpolation
+#import sensor_gain
 
 vec3 hue2rgb(float h) {
     h = fract(h);
@@ -125,7 +126,7 @@ void main() {
     // Sample the crop's sub-region of the full-frame lens-shading map.
     gains = texture(GainMap, vec2(xy)*vec2(GainFullInvSize) + vec2(GainOffset));
     #else
-    gains = texture(GainMap, vec2(xy)*vec2(RawInvSize));
+    gains = texture(GainMap, sensorGainCoords(vec2(xy)*vec2(RawInvSize)));
     #endif
     gains.rgb = vec3(gains.r,(gains.g+gains.b)/2.0,gains.a);
     // Prevent division by zero

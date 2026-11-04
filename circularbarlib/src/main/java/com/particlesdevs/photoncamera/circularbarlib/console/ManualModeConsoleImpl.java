@@ -202,6 +202,17 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
         manualModeModel.setWbTextClicked(v -> setListeners(v, wbModel));
     }
 
+    public boolean supportsAutoReset(int labelId) {
+        ManualModel<?> model;
+        if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.focus_option_tv) model = mfModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.exposure_option_tv) model = expoTimeModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.iso_option_tv) model = isoModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.ev_option_tv) model = evModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.wb_option_tv) model = wbModel;
+        else throw new IllegalArgumentException("Unknown manual parameter label");
+        return model != null && model.getKnobInfoList().size() > 1;
+    }
+
     private void setListeners(View view, ManualModel<?> model) {
         setModelToKnob(view.getId(), model);
         view.setOnLongClickListener(v -> {

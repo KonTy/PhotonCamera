@@ -165,13 +165,13 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
     }
 
     private void onAuxButtonClick(View view) {
-        if (auxButtonsModel.isEnabled()) {
-            for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                child.setSelected(view.equals(child));
-            }
-            if (auxButtonListener != null)
-                auxButtonListener.onAuxButtonClicked(auxButtonsMap.get(view.getId()));
+        if (auxButtonsModel == null || !auxButtonsModel.isEnabled()
+                || auxButtonListener == null) return;
+        String cameraId = auxButtonsMap.get(view.getId());
+        if (cameraId == null || !auxButtonListener.onAuxButtonClicked(cameraId)) return;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            child.setSelected(cameraId.equals(auxButtonsMap.get(child.getId())));
         }
     }
 
@@ -190,6 +190,7 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
     }
 
     public interface AuxButtonListener {
-        void onAuxButtonClicked(String cameraId);
+        /** Acceptance for dispatch, not proof that the HAL route changed. */
+        boolean onAuxButtonClicked(String cameraId);
     }
 }

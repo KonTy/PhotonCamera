@@ -57,6 +57,34 @@ public class Parameters {
     public Point fullRawSize;
     /** True when the raw buffer has been cropped by digital zoom. */
     public boolean isCropped;
+    public com.particlesdevs.photoncamera.processing.parameters.RawStackGeometry registrationCrop;
+    public String nightStackReport;
+
+    public Point renderSize() {
+        if (registrationCrop != null) {
+            return new Point(registrationCrop.outputWidth(), registrationCrop.outputHeight());
+        }
+        return fullRawSize != null && isCropped
+                ? new Point(fullRawSize.x & ~3, fullRawSize.y & ~3) : new Point(rawSize);
+    }
+
+    public void applyRegistrationCrop(com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop.Roi roi) {
+        int fullW = fullRawSize == null ? rawSize.x : fullRawSize.x;
+        int fullH = fullRawSize == null ? rawSize.y : fullRawSize.y;
+        int left = cropOrigin == null ? 0 : cropOrigin.x;
+        int top = cropOrigin == null ? 0 : cropOrigin.y;
+        registrationCrop = com.particlesdevs.photoncamera.processing.parameters.RawStackGeometry.create(
+                roi, rawSize.x, rawSize.y, left, top, fullW, fullH,
+                isCropped || fullW != rawSize.x || fullH != rawSize.y);
+        cameraIntrinsic[2] = fullW / 2.0 - registrationCrop.sensorLeft();
+        cameraIntrinsic[5] = fullH / 2.0 - registrationCrop.sensorTop();
+        cameraIntrinsicRev[2] = -cameraIntrinsic[2];
+        cameraIntrinsicRev[5] = -cameraIntrinsic[5];
+        XPerMm = fullW / sensorSize.getWidth();
+        YPerMm = fullH / sensorSize.getHeight();
+        rawSize = new Point(roi.width(), roi.height());
+        sensorPix = new Rect(0, 0, rawSize.x, rawSize.y);
+    }
     public float[] proPhotoToSRGB = new float[9];
     public float[] sensorToProPhoto = new float[9];
     public float tonemapStrength = 1.4f;
@@ -704,6 +732,7 @@ public class Parameters {
                 "\n Color=" + PhotonCamera.getSettings().colorMethod +
                 "\n PreviewFormat=" + PhotonCamera.getSettings().previewFormat +
                 "\n FocalL=" + FltFormat(focalLength) +
+                (nightStackReport == null ? "" : "\n NightStack=" + nightStackReport) +
                 "\n TotalProcessingTime=" + totalProcessingTimeMs + "ms" +
                 (PhotonCamera.DEBUG
                         ? "\n PeakVram=" + peakVramMB + "MB"

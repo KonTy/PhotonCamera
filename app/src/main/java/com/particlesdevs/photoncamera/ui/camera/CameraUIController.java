@@ -14,6 +14,7 @@ import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.control.CountdownTimer;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -42,6 +43,10 @@ final class CameraUIController implements CameraUIEventsListener,
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View view) {
+        if (DiagnosticWriteScope.blocksSetup() && view.getId() != R.id.shutter_button) {
+            Log.w(TAG, "UNKNOWN: competing diagnostic UI change rejected");
+            return;
+        }
         switch (view.getId()) {
             case R.id.shutter_button:
                 shutterButton = view;
@@ -55,9 +60,9 @@ final class CameraUIController implements CameraUIEventsListener,
                     case UNLIMITED:
                     case RAWVIDEO:
                         if (!cameraFragment.captureController.onUnlimited) {
-                            cameraFragment.captureController.callUnlimitedStart();
-                            view.setActivated(false);
-                            setShutterRecording(true);
+                            boolean accepted = cameraFragment.captureController.callUnlimitedStart();
+                            view.setActivated(!accepted);
+                            setShutterRecording(accepted);
                         } else {
                             cameraFragment.captureController.callUnlimitedEnd();
                             view.setActivated(true);
@@ -66,9 +71,9 @@ final class CameraUIController implements CameraUIEventsListener,
                         break;
                     case VIDEO:
                         if (!cameraFragment.captureController.mIsRecordingVideo) {
-                            cameraFragment.captureController.VideoStart();
-                            view.setActivated(false);
-                            setShutterRecording(true);
+                            boolean accepted = cameraFragment.captureController.VideoStart();
+                            view.setActivated(!accepted);
+                            setShutterRecording(accepted);
                         } else {
                             cameraFragment.captureController.VideoEnd();
                             view.setActivated(true);
@@ -105,6 +110,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 break;
 
             case R.id.fps_toggle_button:
+                if (rejectVideoLabFpsChange()) return;
                 PreferenceKeys.setFpsMode((PreferenceKeys.getFpsMode() + 1) % 4);
                 cameraFragment.captureController.applyFpsRange();
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
@@ -113,6 +119,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 break;
 
             case R.id.quad_res_toggle_button:
+                if (!cameraFragment.captureController.allowCameraChange(PreferenceKeys.getCameraID())) return;
                 PreferenceKeys.setQuadBayer(!PreferenceKeys.isQuadBayerOn());
                 cameraFragment.showSnackBar(cameraFragment.getString(R.string.quad_bayer_toggle_text) + ':' + onOff(PreferenceKeys.isQuadBayerOn()));
                 this.restartCamera();
@@ -120,11 +127,13 @@ final class CameraUIController implements CameraUIEventsListener,
                 break;
 
             case R.id.flip_camera_button:
+                String flipTarget = cameraFragment.cycler(PreferenceKeys.getCameraID());
+                if (!cameraFragment.captureController.allowCameraChange(flipTarget)) return;
                 view.animate().rotationBy(180).setDuration(Motion.durationLong1(view.getContext()))
                         .setInterpolator(Motion.emphasized(view.getContext())).start();
                 //cameraFragment.textureView.animate().rotationBy(360).setDuration(450).start();
                 //PreferenceKeys.setCameraID(cycler(PreferenceKeys.getCameraID()));
-                setID(cameraFragment.cycler(PreferenceKeys.getCameraID()));
+                setID(flipTarget);
                 this.restartCamera();
                 break;
             case R.id.grid_toggle_button:
@@ -170,19 +179,21 @@ final class CameraUIController implements CameraUIEventsListener,
     }
 
     @Override
-    public void onAuxButtonClicked(String id) {
+    public boolean onAuxButtonClicked(String id) {
         Log.d(TAG, "onAuxButtonClicked() called with: id = [" + id + "]");
+        if (cameraFragment.captureController == null
+                || !cameraFragment.captureController.allowCameraChange(id)) return false;
         if (id != null
                 && com.particlesdevs.photoncamera.api.LogicalCameraResolver.isMemberId(id)
                 && cameraFragment.captureController != null
                 && cameraFragment.captureController.isVideoLogicalActive()) {
             // Logical member tap: seamless zoom on the open device, no reopen.
             cameraFragment.captureController.zoomToLogicalMember(id);
-            return;
+            return true;
         }
         setID(id);
         this.restartCamera();
-
+        return true;
     }
 
     private void setID(String input) {
@@ -190,7 +201,13 @@ final class CameraUIController implements CameraUIEventsListener,
     }
 
     @Override
-    public void onCameraModeChanged(CameraMode cameraMode) {
+    public boolean onCameraModeChanged(CameraMode cameraMode) {
+        if (cameraFragment.captureController.hasOwnedVideoAttempt()) {
+            cameraFragment.captureController.allowCameraChange(PreferenceKeys.getCameraID());
+            return false;
+        }
+        int previousMode = PreferenceKeys.getCameraModeOrdinal();
+        if (previousMode == cameraMode.ordinal()) return true;
         PreferenceKeys.setCameraModeOrdinal(cameraMode.ordinal());
         Log.d(TAG, "onCameraModeChanged() called with: cameraMode = [" + cameraMode + "]");
         switch (cameraMode) {
@@ -205,7 +222,18 @@ final class CameraUIController implements CameraUIEventsListener,
                 PreferenceKeys.setCameraModeOrdinal(CameraMode.VIDEO.ordinal());
                 break;
         }
+        if (cameraFragment.captureController.trySwitchIdlePreview(
+                CameraMode.valueOf(previousMode), cameraMode)) {
+            resetTimer();
+            return PreferenceKeys.getCameraModeOrdinal() == cameraMode.ordinal();
+        }
+        if (previousMode == CameraMode.VIDEO.ordinal() || cameraMode == CameraMode.VIDEO) {
+            cameraFragment.captureController.beginPreviewModeChange();
+        }
         this.restartCamera();
+        boolean committed = PreferenceKeys.getCameraModeOrdinal() == cameraMode.ordinal();
+        if (!committed) Log.e(TAG, "Mode preference did not retain requested " + cameraMode.name());
+        return committed;
     }
 
     @Override
@@ -237,6 +265,10 @@ final class CameraUIController implements CameraUIEventsListener,
 
     @Override
     public void onChanged(TopBarSettingsData<?, ?> topBarSettingsData) {
+        if (DiagnosticWriteScope.readOnly()) {
+            Log.w(TAG, "UNKNOWN: diagnostic status/preference UI change rejected");
+            return;
+        }
         if (topBarSettingsData != null && topBarSettingsData.getType() != null && topBarSettingsData.getValue() != null) {
             if (topBarSettingsData.getType() instanceof SettingType) {
                 SettingType type = (SettingType) topBarSettingsData.getType();
@@ -264,6 +296,7 @@ final class CameraUIController implements CameraUIEventsListener,
                         cameraFragment.invalidateSurfaceView();
                         break;
                     case FPS_60:
+                        if (rejectVideoLabFpsChange()) return;
                         PreferenceKeys.setFpsMode((Integer) value);
                         cameraFragment.captureController.applyFpsRange();
                         cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
@@ -300,5 +333,14 @@ final class CameraUIController implements CameraUIEventsListener,
             }
         }
 
+    }
+
+    private boolean rejectVideoLabFpsChange() {
+        if (PreferenceKeys.getCameraModeOrdinal() != CameraMode.VIDEO.ordinal() || !PreferenceKeys.isVideoLab()) {
+            return false;
+        }
+        cameraFragment.showSnackBar(cameraFragment.getString(
+                R.string.video_lab_fps_settings_indicator, PreferenceKeys.getVideoLabFps()));
+        return true;
     }
 }

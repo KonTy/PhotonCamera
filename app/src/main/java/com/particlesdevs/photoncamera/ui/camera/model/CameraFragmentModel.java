@@ -17,6 +17,7 @@ public class CameraFragmentModel extends BaseObservable {
     private boolean settingsBarVisibility;
     private float screenAspectRatio = 9f / 16;
     private String dummyAspectRatio = "16:9";
+    private String viewfinderAspectRatio = "3:4";
     private float zoomRatio = 1.0f;
     private boolean zoomOffNative = false;
 
@@ -100,7 +101,19 @@ public class CameraFragmentModel extends BaseObservable {
     }
     
     public void setDummyAspectRatio(String dummyAspectRatio) {
+        if (this.dummyAspectRatio.equals(dummyAspectRatio)) return;
         this.dummyAspectRatio = dummyAspectRatio;
         notifyPropertyChanged(BR.dummyAspectRatio);
+    }
+
+    @Bindable
+    public String getViewfinderAspectRatio() {
+        return viewfinderAspectRatio;
+    }
+
+    public void setViewfinderAspectRatio(String ratio) {
+        if (viewfinderAspectRatio.equals(ratio)) return;
+        viewfinderAspectRatio = ratio;
+        notifyPropertyChanged(BR.viewfinderAspectRatio);
     }
 }

@@ -25,6 +25,8 @@ public class ImageFrame {
      */
     public int packedBits = 0;
     public long timestamp;
+    public android.hardware.camera2.CaptureResult nightCaptureResult;
+    public double nightExposureProduct;
     public int width, height;
     /** Offset of this frame's crop within the full sensor frame (0,0 when uncropped). */
     public int cropOriginX;

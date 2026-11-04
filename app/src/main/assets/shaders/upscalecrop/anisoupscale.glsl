@@ -2,6 +2,7 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D InputBuffer;
 uniform sampler2D KernelsMap;
+uniform vec4 kernelRegion;
 uniform ivec2 fullSize;
 // Tiled rendering origin (output coords of this tile's row 0). (0,0) on the
 // legacy path: identical.
@@ -37,7 +38,7 @@ out vec4 Output;
 // and det floored so near-extreme edge kernels cannot degenerate into
 // knife-thin ridges, and the sigma elongation is capped via maxElong.
 vec3 anisoCoeffs(vec2 uvPos, out vec2 sigmas) {
-    vec4 p = texture(KernelsMap, uvPos);
+    vec4 p = texture(KernelsMap, kernelRegion.xy + uvPos * kernelRegion.zw);
     float s1 = max(p.x, 1e-4);
     float s2 = max(p.y, 1e-4);
     // Denoise-trained map: rho clamped to +-0.8 (det = 0.36, still far
@@ -49,8 +50,8 @@ vec3 anisoCoeffs(vec2 uvPos, out vec2 sigmas) {
     // rescaling identical with windowed inputs; equal to textureSize on the
     // legacy path.
     vec2 cropSz = u_winFullSize;
-    s1 *= (cropSz.x / max(mapSize.x, 1.0)) * sigmaScale;
-    s2 *= (cropSz.y / max(mapSize.y, 1.0)) * sigmaScale;
+    s1 *= (cropSz.x / max(mapSize.x * kernelRegion.z, 1.0)) * sigmaScale;
+    s2 *= (cropSz.y / max(mapSize.y * kernelRegion.w, 1.0)) * sigmaScale;
     s1 = clamp(s1, sigmaMinPx.x, sigmaMaxPx);
     s2 = clamp(s2, sigmaMinPx.y, sigmaMaxPx);
     if (s1 > s2 * maxElong) {

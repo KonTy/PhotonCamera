@@ -72,5 +72,9 @@ public interface CameraUIView {
 
     void destroy();
 
+    default void closeQuickControls() {}
 
+    default boolean areQuickControlsVisible() { return false; }
+
+    default void updateConfigurationHud(android.hardware.camera2.CaptureResult result) {}
 }

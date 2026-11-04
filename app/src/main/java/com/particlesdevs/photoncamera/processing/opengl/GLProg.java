@@ -23,6 +23,10 @@ import static android.opengl.GLES31.*;
 import static com.particlesdevs.photoncamera.processing.opengl.GLCoreBlockProcessing.checkEglError;
 
 public class GLProg implements AutoCloseable {
+    public void setSensorGainMap(com.particlesdevs.photoncamera.processing.render.Parameters parameters) {
+        setVar("sensorGainRegion", parameters.registrationCrop == null
+                ? new float[]{0, 0, 0, 0} : parameters.registrationCrop.gainRegion());
+    }
     private static final String TAG = "GLProgram";
     private final ByteBuffer mFlushBuffer = ByteBuffer.allocateDirect(4 * 4 * 4096);
     private final List<Integer> mPrograms = new ArrayList<>();
