@@ -29,16 +29,46 @@ snapshot has no authored files missing from the canonical checkout; generated
 native-build headers and compiler-ID sources are not authored source and must
 not be restored as features.
 
-## Work still unresolved
+## Completed local history integration
 
-All 235 dirty reviewer source files and 61 dirty Night source files have exact
-private copies, tracked patches and hash-indexed merge candidates on the source
-disk at `/mnt/code/copilot-preserved/PhotonCamera/consolidation-20261107`.
-Thirty reviewer variants and six Night variants produced three-way conflicts.
-They were preserved, not applied over newer canonical code. The corresponding
-older release commits are not all ancestors of `dev`; this is not a claim that
-every branch has been merged. Deliberately reconcile those variants before
-calling consolidation complete or removing their worktrees.
+All 235 reviewer and 61 Night dirty source files were committed before their
+histories were integrated. The source worktrees became clean without overwriting
+their files or deleting untracked source.
+
+| Local commit | Purpose |
+|---|---|
+| `0c64282a65755a4fa8025c2c33463803b4570ce8` | Preserve the exact 235 reviewer source files |
+| `2cbaa3f8dd3b144e33e6a2f9c604187eec078199` | Preserve the exact 61 Night source files |
+| `dd93cf422442329be834e313cc04273ee3c948b7` | Actual two-parent reviewer integration |
+| `9208e0a18b35b0c8aa00a0304fde80079abf928a` | Actual two-parent Night/manual/AF integration |
+
+The second merge also makes `681766debc1748c511bbae16b1583a7c2fc82e32`
+(manual PHOTO) and `2188fa09136e5ad5b48edee8d34b59b2a93271ed` (AF lifecycle)
+reachable. The existing mode, performance and handheld-Night baseline
+`b2eff821a858033515eb2700e7292befecc95225` was already an ancestor.
+
+Actual merging exposed 31 reviewer conflict paths and 11 Night/release-parent
+conflict paths. Two identical tuning resolutions reused by Git were independently
+checked against canonical bytes; nine Night paths remained unresolved before
+explicit reconciliation. This corrects the earlier informal 30/6 count: the
+dirty-only inventory omitted release-parent overlaps and undercounted reviewer
+paths. All conflicts are now resolved, with 51 older text variants and per-file
+rationale in `tools/experimental/camera-history/{reviewer,night}-index.json`.
+No blanket strategy-ours merge or older-tree replacement was used.
+
+Inspection found no missing unique functional delta: existing infinity/manual
+focus, one-shot/tagged AF, Night saver/result ownership, registration and common
+crop already contain that work. The older alternatives would remove newer
+subject/interval controls, RAW/gyro ownership, guarded UI transforms and tuning
+repairs. Their exact bodies remain in inert `.source` history instead of
+replacing current behavior. All active `app/` implementation, resource and
+regression bytes remain identical to the newer pre-merge
+`1ec1a30d968714d3c528a1f5e8d8e22766b915a2` tree; no retracted Fn clipping patch
+was reapplied. This is source/history reconciliation, not new runtime acceptance.
+
+Exact original private copies, patches, merge candidates and capture records
+remain on the source disk at
+`/mnt/code/copilot-preserved/PhotonCamera/consolidation-20261107`.
 
 Another 646 original authored experimental text files, totaling 7,050,724 bytes,
 are preserved privately in `experimental-authored-source02` beneath that same
@@ -55,15 +85,16 @@ installed build, writer activity, permissions and phone state were not freshly
 inspected during consolidation and remain unknown.
 
 No build, test, install, device operation, push, reset, git-clean, worktree
-removal or session deletion was performed during consolidation. Build outputs
+removal or session deletion was performed by this consolidation session. Build outputs
 are disposable; media, settings, signing keys, data backups and unique source
 are not. Session/artifact deletion is coordinator-owned and requires verified
 preservation and the exact pending user confirmation.
 
-For the next coding session: inspect clean/dirty state, review the conflict
-inventory, reconcile actual unique camera deltas without reverting later
-interval/27225 fixes, then run the combined canonical build and focused
-regressions only after the disk-cleanup gate permits that workload. Handset
+For the next coding session: inspect current clean/dirty state and confirm the
+integrated ancestry before cleanup. The supplied local camera histories are now
+integrated; do not replay old alternatives over later interval/27225 fixes.
+Run the combined canonical build and focused regressions only after the
+disk-cleanup gate permits that workload. Handset
 qualification and any separate host-bootstrap execution need their own
 authorization. Do not fabricate a host qualification record, relax camera
 ownership/retirement gates, infer O-Log2 from Main10/HDR, or promote advertised

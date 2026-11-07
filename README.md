@@ -9,12 +9,18 @@ handheld Night processing, subject-AF controls and later foreground interval
 source work. Consolidation is source preservation, not a new APK, successful
 build, device qualification or permission to deploy.
 
-Unqualified host-tooling source is retained as inert text under
-`tools/experimental/host-watchdog`. Conflicting older camera variants are
-preserved privately on the source disk pending deliberate reconciliation; they
-have not replaced newer canonical implementations. No tests or build workload
-were run during disk consolidation. Existing media, settings and signing keys
-are not part of the source-preservation commit.
+Reviewer and Night dirty source now have local commits integrated through real
+merge commits, including the manual/AF release ancestry. Their functional work
+was already present in the newer combined implementation; individually reviewed
+overlaps retain its later fixes. Superseded alternatives and per-file rationale
+are inert text under `tools/experimental/camera-history`, not active source sets.
+The app implementation and existing regression sources were not downgraded.
+
+Unqualified host-tooling source remains inert text under
+`tools/experimental/host-watchdog`. No tests or build workload were run during
+disk consolidation. Existing media, settings and signing keys are not part of
+the consolidation commits. See [the coordinator handoff](docs/CAMERA_HANDOFF.md)
+for integration references and the remaining runtime/cleanup gates.
 
 ## Parallel test apps are temporary
 
