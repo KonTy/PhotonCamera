@@ -44,6 +44,11 @@ public abstract class CameraEventsListener implements CaptureEventsListener, Pro
     /** Fired when MediaRecorder video capture stops. */
     public void onVideoRecordingStopped() {}
 
+    /** A continuous RAW/unlimited attempt failed before its saver started. */
+    public void onContinuousCaptureStartFailed(String message) {
+        onProcessingError(message);
+    }
+
     /** Fired when a seamless logical-member switch is applied (no reopen). */
     public void onLogicalMemberChanged(String memberId) {}
 

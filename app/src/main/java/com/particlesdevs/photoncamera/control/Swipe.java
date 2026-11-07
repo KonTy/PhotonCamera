@@ -6,10 +6,7 @@ import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ScaleGestureDetector;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
-
-import androidx.constraintlayout.widget.ConstraintLayout;
 
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
@@ -58,6 +55,7 @@ public class Swipe {
                 .setInterpolator(Motion.emphasized(ocManual.getContext())).start();
         ocManual.setOnClickListener((v) -> {
             if (!manualModeConsole.isPanelVisible()) {
+                cameraFragmentViewModel.setSettingsBarVisible(false);
                 SwipeUp();
                 Log.d(TAG, "Arrow Clicked:SwipeUp");
             } else {
@@ -156,46 +154,38 @@ public class Swipe {
     }
 
     private RectF getViewfinderRect() {
-        //takes into consideration the top and bottom translation of camera_container(if it has been moved due to different display ratios)
-        // for calculation of size of viewfinder RectF.(for touch focus detection)
-        ConstraintLayout camera_container = cameraFragment.findViewById(R.id.camera_container);
-        FrameLayout layout_viewfinder = cameraFragment.findViewById(R.id.layout_viewfinder);
-        return new RectF(
-                layout_viewfinder.getLeft(),//left edge of viewfinder
-                camera_container.getY(), //y position of camera_container
-                layout_viewfinder.getRight(), //right edge of viewfinder
-                layout_viewfinder.getBottom() + camera_container.getY() //bottom edge of viewfinder + y position of camera_container
-        );
+        View frame = cameraFragment.findViewById(R.id.viewfinder_frame);
+        View holder = cameraFragment.findViewById(R.id.textureHolder);
+        if (frame == null || holder == null) return new RectF();
+        int[] frameLocation = new int[2], holderLocation = new int[2];
+        frame.getLocationInWindow(frameLocation);
+        holder.getLocationInWindow(holderLocation);
+        int left = frameLocation[0] - holderLocation[0];
+        int top = frameLocation[1] - holderLocation[1];
+        return new RectF(left, top, left + frame.getWidth(), top + frame.getHeight());
     }
 
     private void startTouchToFocus(MotionEvent event) {
-        ConstraintLayout camera_container = cameraFragment.findViewById(R.id.camera_container);
         RectF viewfinderRect = getViewfinderRect();
         // Interface.getCameraFragment().showToast(previewRect.toString()+"\nCurX"+event.getX()+"CurY"+event.getY());
         if (viewfinderRect.contains(event.getX(), event.getY())) {
-            float translateX = event.getX() - camera_container.getLeft();
-            float translateY = event.getY() - camera_container.getTop();
+            float translateX = event.getX() - viewfinderRect.left;
+            float translateY = event.getY() - viewfinderRect.top;
             if (manualModeConsole.getManualParamModel().getCurrentFocusValue() == ManualParamModel.FOCUS_AUTO)
-                cameraFragment.getTouchFocus().processTouchToFocus(translateX, translateY);
+                cameraFragment.getTouchFocus().processTouchToFocus(translateX, translateY,
+                        cameraFragment.findViewById(R.id.textureHolder), event.getX(), event.getY());
         }
     }
 
     private void startSpotWb(MotionEvent event) {
         // Dispatches long-press coordinates to TouchFocus for Spot WB measurement
-        ConstraintLayout camera_container = cameraFragment.findViewById(R.id.camera_container);
-        FrameLayout layout_viewfinder = cameraFragment.findViewById(R.id.layout_viewfinder);
-        if (camera_container == null || layout_viewfinder == null || cameraFragment.getTouchFocus() == null) {
+        if (cameraFragment.getTouchFocus() == null) {
             return;
         }
-        RectF viewfinderRect = new RectF(
-                layout_viewfinder.getLeft(),
-                camera_container.getY(),
-                layout_viewfinder.getRight(),
-                layout_viewfinder.getBottom() + camera_container.getY()
-        );
+        RectF viewfinderRect = getViewfinderRect();
         if (viewfinderRect.contains(event.getX(), event.getY())) {
-            float translateX = event.getX() - camera_container.getLeft();
-            float translateY = event.getY() - camera_container.getTop();
+            float translateX = event.getX() - viewfinderRect.left;
+            float translateY = event.getY() - viewfinderRect.top;
             cameraFragment.getTouchFocus().processSpotWb(translateX, translateY);
         }
     }

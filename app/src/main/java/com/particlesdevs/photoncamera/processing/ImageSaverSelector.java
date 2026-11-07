@@ -4,19 +4,19 @@ import android.graphics.ImageFormat;
 import com.particlesdevs.photoncamera.util.Log;
 
 public class ImageSaverSelector {
-    private static JPEGSaver JPEGSaver;
-    private static YUVSaver YUVSaver;
-    private static RAW16Saver RAW16Saver;
+    private final JPEGSaver JPEGSaver;
+    private final YUVSaver YUVSaver;
+    private final RAW16Saver RAW16Saver;
 
     private static final String TAG = "ImageSaverSelector";
 
-    public static void init(SaverImplementation saverImplementation) {
-        JPEGSaver = new JPEGSaver(saverImplementation.processingEventsListener);
-        YUVSaver = new YUVSaver(saverImplementation.processingEventsListener);
-        RAW16Saver = new RAW16Saver(saverImplementation.processingEventsListener);
+    ImageSaverSelector(ProcessingEventsListener listener) {
+        JPEGSaver = new JPEGSaver(listener);
+        YUVSaver = new YUVSaver(listener);
+        RAW16Saver = new RAW16Saver(listener);
     }
 
-    public static SaverImplementation getImageSaver(int format, SaverImplementation saverImplementation) {
+    public SaverImplementation getImageSaver(int format, SaverImplementation saverImplementation) {
         switch (format) {
             case ImageFormat.JPEG:
                 saverImplementation = JPEGSaver;

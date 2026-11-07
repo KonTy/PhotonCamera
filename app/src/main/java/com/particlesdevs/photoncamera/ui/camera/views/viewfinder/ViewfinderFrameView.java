@@ -2,18 +2,14 @@ package com.particlesdevs.photoncamera.ui.camera.views.viewfinder;
 
 import android.content.Context;
 import android.util.AttributeSet;
-import android.view.View;
+import androidx.constraintlayout.widget.ConstraintLayout;
 
 /**
- * Invisible anchor for the live viewfinder rectangle. It is measured to the
- * camera preview aspect (the same numbers the preview view used before the
- * preview surface became full-bleed) and every HUD overlay is constrained to
- * it, so the preview surface itself can extend across the whole screen and
- * paint the edge-blur bands around this frame.
+ * The complete, aspect-fitted image and its HUD inside the stable outer viewport.
  */
-public class ViewfinderFrameView extends View {
-    private int mRatioWidth;
-    private int mRatioHeight;
+public class ViewfinderFrameView extends ConstraintLayout {
+    private int mRatioWidth = 3;
+    private int mRatioHeight = 4;
 
     public ViewfinderFrameView(Context context) {
         this(context, null);
@@ -24,17 +20,16 @@ public class ViewfinderFrameView extends View {
     }
 
     /**
-     * Sets the viewfinder aspect from the camera preview's pixel dimensions.
-     * The measured size is those dimensions, exactly like the historical
-     * preview view, so the viewfinder geometry is unchanged.
+     * Camera dimensions supply an aspect, not permission to resize the viewport.
      */
     public void setAspectRatio(int width, int height) {
         if (width < 0 || height < 0) {
             throw new IllegalArgumentException("Size cannot be negative.");
         }
+        if (mRatioWidth == width && mRatioHeight == height) return;
         mRatioWidth = width;
         mRatioHeight = height;
-        post(this::requestLayout);
+        requestLayout();
     }
 
     public int getRatioWidth() {
@@ -47,18 +42,23 @@ public class ViewfinderFrameView extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getSize(heightMeasureSpec);
-        if (mRatioWidth == 0 || mRatioHeight == 0) {
-            setMeasuredDimension(width, height);
-        } else {
-            if (width > height * mRatioWidth / mRatioHeight) {
-                setMeasuredDimension(width, width * mRatioHeight / mRatioWidth);
+        android.view.Display display = getDisplay();
+        int rotation = display == null
+                ? (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                ? android.view.Surface.ROTATION_90 : android.view.Surface.ROTATION_0) : display.getRotation();
+        boolean sideways = rotation == android.view.Surface.ROTATION_90 || rotation == android.view.Surface.ROTATION_270;
+        int ratioWidth = sideways ? mRatioHeight : mRatioWidth;
+        int ratioHeight = sideways ? mRatioWidth : mRatioHeight;
+        if (ratioWidth > 0 && ratioHeight > 0) {
+            if ((long) width * ratioHeight > (long) height * ratioWidth) {
+                width = (int) ((long) height * ratioWidth / ratioHeight);
             } else {
-                setMeasuredDimension(height * mRatioWidth / mRatioHeight, height);
+                height = (int) ((long) width * ratioHeight / ratioWidth);
             }
-            setMeasuredDimension(mRatioWidth, mRatioHeight);
         }
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
     }
 }

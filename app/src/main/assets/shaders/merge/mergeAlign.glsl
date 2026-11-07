@@ -12,6 +12,10 @@ layout(rgba8, binding = 1) uniform highp readonly image2D hotPixTexture;
 layout(rgba16f, binding = 2) uniform highp readonly image2D baseTexture;
 layout(rgba16f, binding = 3) uniform highp writeonly image2D outTexture;
 layout(rgba16f, binding = 4) uniform highp readonly image2D alterTexture;
+#define STRICT_SUPPORT 0
+#if STRICT_SUPPORT == 1
+layout(rgba8, binding = 5) uniform highp writeonly image2D supportTexture;
+#endif
 
 uniform float minLevel;
 uniform float exposure;
@@ -25,6 +29,13 @@ uniform ivec2 alignmentSize;
 uniform ivec2 rawHalf;
 uniform vec4 analogBalance;
 uniform ivec2 cfaShift; // sensor red-site offset (cfa%2, cfa/2), 0..1 per axis
+#if STRICT_SUPPORT == 1
+bool quadSupported(ivec2 p) {
+    ivec2 origin = p * 2 - cfaShift;
+    return all(greaterThanEqual(origin, ivec2(0)))
+        && all(lessThan(origin + ivec2(1), textureSize(inTexture, 0)));
+}
+#endif
 #define TILE 2
 #define CONCAT 1
 #define M_PI 3.1415926535897932384626433832795
@@ -77,6 +88,7 @@ vec2 hash22(vec2 p)
 void main() {
     ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
     ivec2 outSize = imageSize(outTexture);
+    if (any(greaterThanEqual(xy, outSize))) return;
     vec2 uvScale = vec2(outSize-border);
     vec2 uv = vec2(xy)/uvScale + vec2(0.5)/uvScale;
     vec4 bayerBase = imageLoad(baseTexture,xy);
@@ -91,20 +103,47 @@ void main() {
     w[0] = windowxy4((TILE*xy)%TILE_AL + ivec2(TILE_AL));
     vec4 alignedSum = vec4(0.0);
     vec4 bayerNone = imageLoad(alterTexture, xy);
+#if STRICT_SUPPORT == 1
+    bool supported = quadSupported(xy);
+    bool badField = false;
+#endif
     for (int i = 0; i < 4; i++) {
         ivec2 xyT = clamp(ivec2((TILE*xy)/TILE_AL + ivec2(i % 2, i / 2)),ivec2(0),alignmentSize-1);
         vec4 alignLoad = texelFetch(alignmentTexture, xyT + shift, 0);
+#if STRICT_SUPPORT == 1
+        bool finiteField = !any(isnan(alignLoad)) && !any(isinf(alignLoad));
+        vec2 decoded = finiteField ? vec4ToAlignment(alignLoad) : vec2(0.0);
+        finiteField = finiteField && all(lessThanEqual(abs(decoded), vec2(outSize)));
+        badField = badField || !finiteField;
+        if (!finiteField) {
+            supported = false;
+            continue;
+        }
+#endif
         ivec2 align = ivec2(floor(vec4ToAlignment(alignLoad)));
+#if STRICT_SUPPORT == 1
+        bool windowUsed = any(greaterThan(w[i], vec4(0.0)));
+        if (windowUsed && !quadSupported(xy + align)) supported = false;
+#endif
         ivec2 aligned = clamp(xy + align, ivec2(0), outSize - ivec2(1));
         vec4 bayerAlter = imageLoad(alterTexture, aligned);
         vec4 w1 = (abs(bayerAlter*vec4(exposure) - bayerBase));
         vec4 w2 = (abs(bayerNone*vec4(exposure) - bayerBase));
-        bayerAlter = mix(bayerNone, bayerAlter, smoothstep(w2/(w1+w2),vec4(0.48),vec4(0.51)));
+#if STRICT_SUPPORT == 1
+        bayerAlter = mix(bayerNone, bayerAlter,
+            smoothstep(vec4(0.48), vec4(0.51), w2/max(w1+w2, vec4(1e-10))));
+#else
+        bayerAlter = mix(bayerNone, bayerAlter, smoothstep(w2/max(w1+w2, vec4(1e-10)),vec4(0.48),vec4(0.51)));
+#endif
         alignedSum += bayerAlter * w[i];
     }
 
     alignedSum = clamp(alignedSum, vec4(0.0), vec4(1.0));
     alignedSum *= vec4(exposure);
 
+#if STRICT_SUPPORT == 1
+    imageStore(supportTexture, xy, vec4(supported ? 1.0 : 0.0, badField ? 1.0 : 0.0, 0.0, 1.0));
+    if (!supported) alignedSum = bayerBase;
+#endif
     imageStore(outTexture, xy, clamp(alignedSum, vec4(0.0), vec4(1.0)));
 }

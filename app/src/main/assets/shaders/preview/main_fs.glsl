@@ -3,7 +3,7 @@ precision mediump float;
 uniform samplerExternalOES sTexture;
 uniform vec2 resolution;
 uniform bool enablePeak;
-uniform bool mirror;
+uniform int mirror;
 // Rounded viewfinder corners (px, 0 = square). Fragments outside the rounded
 // rect are dropped so the blurred backdrop beneath the preview shows through.
 uniform float uCornerRadius;
@@ -23,8 +23,10 @@ void main() {
             discard;
     }
     vec2 uv = texCoord.xy;
-    if(mirror)
+    if(mirror == 1)
         uv.y = 1.0 - uv.y;
+    else if (mirror == 2)
+        uv.x = 1.0 - uv.x;
     vec4 color = texture(sTexture, uv);
     vec2 size = resolution;
     // focus peaking

@@ -84,6 +84,7 @@ out vec3 Output;
 #define LTMMIX 0.0
 #import coords
 #import interpolation
+#import sensor_gain
 #import gaussian
 
 
@@ -695,7 +696,7 @@ void main() {
     //tonemapGain = max(tonemapGain, 0.5);
     #endif
     float br = (sRGB.r+sRGB.g+sRGB.b)/3.0;
-    vec4 gains = textureBicubicHardware(GainMap, (vec2(xy) + vec2(u_tileOrigin)) / u_fullSize);
+    vec4 gains = textureBicubicHardware(GainMap, sensorGainCoords((vec2(xy) + vec2(u_tileOrigin)) / u_fullSize));
     gains.rgb = vec3(gains.r,(gains.g+gains.b)/2.0,gains.a);
     float gainsVal = dot(gains.rgb,vec3(1.0/3.0));
     #if EXPOCURVE == 1

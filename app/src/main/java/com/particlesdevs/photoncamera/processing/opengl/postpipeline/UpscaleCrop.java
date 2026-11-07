@@ -194,8 +194,8 @@ public final class UpscaleCrop extends Node {
             basePipeline.main3 = null;
         }
 
-        if (basePipeline.mParameters.fullRawSize == null ||
-                !basePipeline.mParameters.isCropped) {
+        if (basePipeline.mParameters.registrationCrop == null
+                && (basePipeline.mParameters.fullRawSize == null || !basePipeline.mParameters.isCropped)) {
             // Non-cropped: KernelNet params have no consumer in this path, so
             // the ESD4D result ferry must not ride through the whole render
             // (and leak until process death if left to close()).
@@ -204,7 +204,7 @@ public final class UpscaleCrop extends Node {
             return;
         }
 
-        Point fullSize = basePipeline.mParameters.fullRawSize;
+        Point fullSize = basePipeline.mParameters.renderSize();
 
         if (fullSize.x <= 0 ||
                 fullSize.y <= 0 ||
@@ -377,6 +377,9 @@ public final class UpscaleCrop extends Node {
         glProg.setVar("debugMode", debugUpscale);
         glProg.setTexture("InputBuffer", input);
         glProg.setTexture("KernelsMap", kernelsMapTex);
+        glProg.setVar("kernelRegion", basePipeline.mParameters.registrationCrop == null
+                ? new float[]{0f, 0f, 1f, 1f}
+                : basePipeline.mParameters.registrationCrop.kernelRegion(kernelsMapTex.mSize.x, kernelsMapTex.mSize.y));
         glProg.setVar("u_tileOrigin", 0, o0);
         glProg.setVar("u_winOrigin", 0, wy0);
         glProg.setVar("u_winFullSize", (float) fullIn.mSize.x, (float) fullIn.mSize.y);

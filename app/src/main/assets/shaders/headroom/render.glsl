@@ -39,6 +39,7 @@ uniform vec2 u_fullSize;
 
 #import coords
 #import interpolation
+#import sensor_gain
 
 out vec4 Output;
 
@@ -183,7 +184,7 @@ void main() {
     tonemapGain=clamp(tonemapGain,0.0,3.0);
 
     /* Lens shading gain: same bicubic sampling as the previous Initial stage. */
-    vec4 gains=textureBicubicHardware(GainMap,(vec2(xy)+vec2(u_tileOrigin))/u_fullSize);
+    vec4 gains=textureBicubicHardware(GainMap,sensorGainCoords((vec2(xy)+vec2(u_tileOrigin))/u_fullSize));
     gains.rgb=vec3(gains.r,(gains.g+gains.b)/2.0,gains.a);
     float gainsVal=dot(gains.rgb,vec3(1.0/3.0));
 

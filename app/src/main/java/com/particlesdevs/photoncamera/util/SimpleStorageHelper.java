@@ -1,8 +1,10 @@
 package com.particlesdevs.photoncamera.util;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -196,6 +198,44 @@ public final class SimpleStorageHelper {
         } catch (Exception e) {
             Log.e(TAG, "openFdForWrite: " + e.getMessage());
             return -1;
+        }
+    }
+
+    /** Creates only a new document; lookup/creation errors must not become an overwrite fallback. */
+    public static int openFdForNewFile(String absolutePath) throws IOException {
+        if (sContext == null) return -1;
+        File target = new File(absolutePath);
+        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+        String parent = target.getParent();
+        if (parent == null || !parent.startsWith(root + File.separator)) return -1;
+        try {
+            DocumentFile directory = DocumentFileCompat.fromSimplePath(sContext, StorageId.PRIMARY,
+                    parent.substring(root.length()).replaceAll("^/+", ""), DocumentFileType.FOLDER, true);
+            if (directory == null || !directory.exists()) throw new IOException("RAW output directory unavailable");
+            android.net.Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    directory.getUri(), DocumentsContract.getDocumentId(directory.getUri()));
+            try (Cursor cursor = sContext.getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (cursor == null) throw new IOException("RAW output collision lookup unavailable");
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(0);
+                    if (name == null) throw new IOException("RAW output collision name unavailable");
+                    if (target.getName().equals(name))
+                        throw new java.nio.file.FileAlreadyExistsException(absolutePath);
+                }
+            }
+            DocumentFile created = directory.createFile(guessMime(target.getName()), target.getName());
+            if (created == null || !target.getName().equals(created.getName()))
+                throw new IOException("RAW output could not be exclusively named");
+            ParcelFileDescriptor fd = sContext.getContentResolver().openFileDescriptor(created.getUri(), "w");
+            if (fd == null) throw new IOException("New RAW output could not be opened");
+            try (ParcelFileDescriptor owned = fd) {
+                return owned.detachFd();
+            }
+        } catch (IOException error) {
+            throw error;
+        } catch (RuntimeException error) {
+            throw new IOException("RAW output reservation failed", error);
         }
     }
 

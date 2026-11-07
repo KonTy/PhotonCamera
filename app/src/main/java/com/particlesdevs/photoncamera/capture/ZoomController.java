@@ -185,6 +185,12 @@ public class ZoomController {
      * @return the camera id of the lens to switch to, or {@code null} if no switch is needed
      */
     public String setTargetZoom(float effectiveZoom, float focusX, float focusY, boolean sticky) {
+        return setTargetZoom(effectiveZoom, focusX, focusY, sticky, id -> true);
+    }
+
+    public String setTargetZoom(float effectiveZoom, float focusX, float focusY, boolean sticky,
+                                java.util.function.Predicate<String> allowSwitch) {
+        float previousZoom = targetZoom, previousX = this.focusX, previousY = this.focusY;
         this.focusX = clamp(focusX, 0.0f, 1.0f);
         this.focusY = clamp(focusY, 0.0f, 1.0f);
         if (lensSwitchLocked) {
@@ -216,6 +222,12 @@ public class ZoomController {
             }
         }
         if (newIndex != activeLensIndex) {
+            if (!lensesAsc.isEmpty() && !allowSwitch.test(lensesAsc.get(newIndex).cameraId)) {
+                targetZoom = previousZoom;
+                this.focusX = previousX;
+                this.focusY = previousY;
+                return null;
+            }
             activeLensIndex = newIndex;
             digitalZoom = MIN_ZOOM; // the new lens starts at native (no crop)
             if (lensSwitchListener != null && !lensesAsc.isEmpty()) {

@@ -102,7 +102,8 @@ public final class LogicalCameraResolver {
                     (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
             if (manager == null) return false;
             CameraCharacteristics chars = manager.getCameraCharacteristics(id.trim());
-            return chars != null && !chars.getPhysicalCameraIds().isEmpty();
+            return chars != null && !CameraManager2.isDepthOnly(chars)
+                    && !chars.getPhysicalCameraIds().isEmpty();
         } catch (Exception e) {
             return false;
         }
@@ -221,6 +222,10 @@ public final class LogicalCameraResolver {
                 if (manager != null) {
                     CameraCharacteristics chars = manager.getCameraCharacteristics(id);
                     if (chars != null) {
+                        if (CameraManager2.isDepthOnly(chars)) {
+                            Log.w(TAG, "Depth-only camera " + id + " cannot supply video lenses");
+                            return Collections.emptyList();
+                        }
                         Integer f = chars.get(CameraCharacteristics.LENS_FACING);
                         if (f != null) facing = f;
                     }
@@ -309,6 +314,10 @@ public final class LogicalCameraResolver {
                 return out;
             }
             if (logicalChars == null) return out;
+            if (CameraManager2.isDepthOnly(logicalChars)) {
+                Log.w(TAG, "Depth-only camera " + logicalId + " cannot supply video lenses");
+                return out;
+            }
             Set<String> physicalIds = logicalChars.getPhysicalCameraIds();
             if (physicalIds == null || physicalIds.isEmpty()) {
                 Log.w(TAG, "camera " + logicalId + " has no physical members");
@@ -321,6 +330,10 @@ public final class LogicalCameraResolver {
                 try {
                     CameraCharacteristics chars = manager.getCameraCharacteristics(pid);
                     if (chars == null) continue;
+                    if (CameraManager2.isDepthOnly(chars)) {
+                        Log.w(TAG, "Excluding depth-only physical member " + pid);
+                        continue;
+                    }
                     Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
                     if (logicalFacing != null && facing != null && !logicalFacing.equals(facing)) {
                         continue;

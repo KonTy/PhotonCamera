@@ -43,11 +43,15 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_SHOW_WATERMARK.mValue);
         COMMON_KEYS.add(Key.KEY_SHOW_ROUND_EDGE.mValue);
         COMMON_KEYS.add(Key.KEY_CAMERA_SOUNDS.mValue);
+        COMMON_KEYS.add(Key.KEY_NIGHT_RETAINED_AREA.mValue);
         COMMON_KEYS.add(Key.KEY_VIEWFINDER_BACKGROUND.mValue);
         COMMON_KEYS.add(Key.KEY_AF_MODE.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_AF_MODE.mValue);
+        COMMON_KEYS.add(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue);
         COMMON_KEYS.add(Key.KEY_FOCUS_PEAK.mValue);
         COMMON_KEYS.add(Key.KEY_AE_MODE.mValue);
         COMMON_KEYS.add(Key.CAMERA_MODE.mValue);
+        COMMON_KEYS.add(Key.KEY_QUICK_MODES.mValue);
         COMMON_KEYS.add(Key.KEY_SAVE_RAW.mValue);
         COMMON_KEYS.add(Key.KEY_SAVE_HEIC.mValue);
         COMMON_KEYS.add(Key.KEY_ZOOM_LOCK.mValue);
@@ -56,6 +60,11 @@ public class PreferenceKeys {
         // lens's resolution/bitrate/codec when switching lenses.
         COMMON_KEYS.add(Key.KEY_VIDEO_RESOLUTION.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_BITRATE.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_BITRATE.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_FPS.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_COLOR.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HEVC.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_TRANSFER.mValue);
@@ -84,8 +93,11 @@ public class PreferenceKeys {
     public static void setDefaults(Context context) {
         SettingsManager settingsManager = preferenceKeys.settingsManager;
         Resources resources = context.getResources();
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_TAPPED_SUBJECT_FOCUS, false);
 
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HDRX, resources.getBoolean(R.bool.pref_hdrx_mode_default));
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_NIGHT_RETAINED_AREA,
+                resources.getString(R.string.pref_night_retained_area_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_SAVE_HEIC, resources.getBoolean(R.bool.pref_save_heic_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO, resources.getBoolean(R.bool.pref_eis_photo_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_ZOOM_LOCK, resources.getBoolean(R.bool.pref_zoom_lock_default));
@@ -101,6 +113,11 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_AE_METERING_STD, -1); // Default to Off
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_RESOLUTION, resources.getString(R.string.pref_video_resolution_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, resources.getString(R.string.video_bitrate_default));
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_BITRATE, "50");
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, "sdr8");
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HEVC, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_TRANSFER, resources.getString(R.string.video_hdr_transfer_default));
@@ -152,7 +169,7 @@ public class PreferenceKeys {
         });
     }
     public static void addIds(String[] ids){
-        if(ids != null) {
+        if(ids != null && ids.length > 0) {
             SettingsManager settingsManager = preferenceKeys.settingsManager;
             Log.d(TAG, "Added IDS:" + Arrays.toString(ids));
             settingsManager.setDefaults(Key.CAMERA_ID, ids[0], ids);
@@ -551,6 +568,23 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_AF_MODE);
     }
 
+    public static int getVideoAfMode() {
+        return Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL,
+                Key.KEY_VIDEO_AF_MODE, "3"));
+    }
+
+    public static String getAfRegionPolicy() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_AF_REGION_POLICY, "legacy");
+    }
+
+    public static String getPhotoResolution() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native");
+    }
+
+    public static boolean isTappedSubjectFocus() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_TAPPED_SUBJECT_FOCUS, false);
+    }
+
     public static int getAeMode() {
         return preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_AE_MODE);
     }
@@ -565,6 +599,14 @@ public class PreferenceKeys {
 
     public static void setCameraModeOrdinal(int value) {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.CAMERA_MODE, value);
+    }
+
+    public static String getQuickModes() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_QUICK_MODES, null);
+    }
+
+    public static void setQuickModes(String value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_QUICK_MODES, value);
     }
 
     public static String getToneMap() {
@@ -601,6 +643,49 @@ public class PreferenceKeys {
         } catch (NumberFormatException e) {
             return 30;
         }
+    }
+
+    public static boolean isVideoLab() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false);
+    }
+
+    public static String getVideoLabBitrate() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_BITRATE, "50");
+    }
+
+    public static String getVideoLabFps() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+    }
+
+    public static String getVideoLabColor() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, "sdr8");
+    }
+
+    public static boolean isVideoLabRecordOnlyHdr() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, false);
+    }
+
+    public static void applyVideoLabPreset(String value) {
+        com.particlesdevs.photoncamera.processing.encoder.VideoLab.Preset preset =
+                com.particlesdevs.photoncamera.processing.encoder.VideoLab.requirePreset(value);
+        preferenceKeys.settingsManager.getDefaultPreferences().edit()
+                .putString(Key.KEY_VIDEO_LAB.mValue, "1")
+                .putString(Key.KEY_VIDEO_HEVC.mValue, "1")
+                .putString(Key.KEY_VIDEO_RESOLUTION.mValue, preset.resolution)
+                .putString(Key.KEY_VIDEO_LAB_FPS.mValue, preset.fps)
+                .putString(Key.KEY_VIDEO_LAB_BITRATE.mValue, preset.mbps)
+                .putString(Key.KEY_VIDEO_LAB_COLOR.mValue, preset.color)
+                .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, preset.recordOnlyHdr ? "1" : "0")
+                .putString(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue, "0")
+                .putString(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue, "0")
+                .apply();
+    }
+
+    public static String getVideoLabPresetValue() {
+        if (!isVideoLab() || !isVideoHevc() || !"0".equals(getVideoSdrSessionType())
+                || !"0".equals(getVideoHdrSessionType())) return "custom";
+        return getVideoResolution() + "|" + getVideoLabFps() + "|" + getVideoLabBitrate()
+                + "|" + getVideoLabColor() + "|" + isVideoLabRecordOnlyHdr();
     }
 
     public static void setVideoBitrateMbps(int mbps) {
@@ -775,6 +860,7 @@ public class PreferenceKeys {
         KEY_GAIN_SEEKBAR(R.string.pref_gain_seekbar_key),
         KEY_SHADOWS_SEEKBAR(R.string.pref_shadows_seekbar_key),
         KEY_FRAME_COUNT(R.string.pref_frame_count_key),
+        KEY_NIGHT_RETAINED_AREA(R.string.pref_night_retained_area_key),
         KEY_CONTRAST_SEEKBAR(R.string.pref_contrast_seekbar_key),
         KEY_SHARPNESS_SEEKBAR(R.string.pref_sharpness_seekbar_key),
         KEY_EXPOCOMPENSATE_SEEKBAR(R.string.pref_expocompensation_seekbar_key),
@@ -790,6 +876,10 @@ public class PreferenceKeys {
         KEY_VIEWFINDER_BACKGROUND(R.string.pref_viewfinder_background_key),
         KEY_HIDE_GALLERY_ICON(R.string.pref_hide_gallery_icon_key),
         KEY_AF_MODE(R.string.pref_af_mode_key),
+        KEY_VIDEO_AF_MODE(R.string.pref_video_af_mode_key),
+        KEY_AF_REGION_POLICY(R.string.pref_af_region_policy_key),
+        KEY_PHOTO_RESOLUTION(R.string.pref_photo_resolution_key),
+        KEY_TAPPED_SUBJECT_FOCUS(R.string.pref_tapped_subject_focus_key),
         KEY_AE_MODE(R.string.pref_ae_mode_key),
         KEY_AE_METERING_STD(R.string.pref_ae_metering_std_key),
         KEY_BRACKETING_MODE(R.string.pref_bracketing_key),
@@ -800,6 +890,11 @@ public class PreferenceKeys {
         KEY_PREVIEW_RESOLUTION(R.string.pref_preview_resolution_key),////TODO add preview resolution selector
         KEY_VIDEO_RESOLUTION(R.string.pref_video_resolution_key),
         KEY_VIDEO_BITRATE(R.string.pref_video_bitrate_key),
+        KEY_VIDEO_LAB(R.string.pref_video_lab_key),
+        KEY_VIDEO_LAB_BITRATE(R.string.pref_video_lab_bitrate_key),
+        KEY_VIDEO_LAB_FPS(R.string.pref_video_lab_fps_key),
+        KEY_VIDEO_LAB_COLOR(R.string.pref_video_lab_color_key),
+        KEY_VIDEO_LAB_RECORD_ONLY_HDR(R.string.pref_video_lab_record_only_hdr_key),
         KEY_VIDEO_HEVC(R.string.pref_video_hevc_key),
         KEY_VIDEO_HDR(R.string.pref_video_hdr_key),
         KEY_VIDEO_HDR_TRANSFER(R.string.pref_video_hdr_transfer_key),
@@ -838,6 +933,7 @@ public class PreferenceKeys {
         TONEMAP(R.string.tonemap_key),
         GAMMA(R.string.gamma_key),
         CAMERA_MODE(R.string.pref_camera_mode_key),
+        KEY_QUICK_MODES(R.string.pref_quick_modes_key),
 
         /* CameraManager 2 keys */
         CAMERAS_PREFERENCE_FILE_NAME(R.string._cameras),

@@ -87,6 +87,11 @@ public class FlowNetAlignment implements AutoCloseable {
     private boolean ready = false;
     private boolean initDone = false;
     private boolean zeroUploaded = false;
+    private int successfulFrame = -1;
+
+    public boolean succeededFor(int frame) {
+        return successfulFrame == frame;
+    }
 
     public FlowNetAlignment(Point size, ArrayList<ImageFrame> images, GLProg glProg,
                             GLUtils glUtils, GLOneScript origin, int minExpIdx) {
@@ -160,6 +165,7 @@ public class FlowNetAlignment implements AutoCloseable {
      * alignment), keeping the merge pipeline functional.
      */
     public GLTexture computeFlow(int ind) {
+        successfulFrame = -1;
         long startAll = System.currentTimeMillis();
         if (!ready) {
             ensureZeroUpload();
@@ -181,23 +187,38 @@ public class FlowNetAlignment implements AutoCloseable {
             return flowTex;
         }
 
-        // Re-layout the channel-last flow into interleaved rgba16f data with the
-        // full-frame stretch baked in (model-pixel flow -= rawHalf pixels).
-        int plane = FLOW_W * FLOW_H;
-        float[] rgba = new float[plane * 4];
-        FloatBuffer flow = res.asFloatBuffer();
-        for (int i = 0; i < plane; i++) {
-            int o = i * 4;
-            rgba[o] = flow.get(2 * i) * scaleX;
-            rgba[o + 1] = flow.get(2 * i + 1) * scaleY;
-            rgba[o + 3] = 1.0f;
-        }
-        flowTex.loadData(FloatBuffer.wrap(rgba));
+        if (!uploadFlow(res.asFloatBuffer(), ind)) return flowTex;
         long t4 = System.currentTimeMillis();
         if (PhotonCamera.DEBUG)
             log("flow frame " + ind + ": upload=" + (t1 - startAll) + "ms render=" + (t2 - t1)
                     + "ms inference=" + (t3 - t2) + "ms pack=" + (t4 - t3) + "ms total=" + (t4 - startAll) + "ms");
         return flowTex;
+    }
+
+    boolean uploadFlow(FloatBuffer flow, int ind) {
+        successfulFrame = -1;
+        int plane = FLOW_W * FLOW_H;
+        if (flow == null || flow.limit() < plane * 2) {
+            log("incomplete flow for frame " + ind);
+            ensureZeroUpload();
+            return false;
+        }
+        float[] rgba = new float[plane * 4];
+        for (int i = 0; i < plane; i++) {
+            int o = i * 4;
+            rgba[o] = flow.get(2 * i) * scaleX;
+            rgba[o + 1] = flow.get(2 * i + 1) * scaleY;
+            if (!Float.isFinite(rgba[o]) || !Float.isFinite(rgba[o + 1])) {
+                log("nonfinite flow for frame " + ind);
+                ensureZeroUpload();
+                return false;
+            }
+            rgba[o + 3] = 1.0f;
+        }
+        flowTex.loadData(FloatBuffer.wrap(rgba));
+        zeroUploaded = false;
+        successfulFrame = ind;
+        return true;
     }
 
     private void ensureZeroUpload() {

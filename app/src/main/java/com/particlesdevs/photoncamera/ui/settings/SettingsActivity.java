@@ -39,6 +39,7 @@ import com.google.android.material.transition.MaterialSharedAxis;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.app.CameraReadyMode;
 import com.particlesdevs.photoncamera.app.base.BaseActivity;
 import com.particlesdevs.photoncamera.pro.SupportedDevice;
 import com.particlesdevs.photoncamera.settings.BackupRestoreUtil;
@@ -196,6 +197,15 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         private ActivityResultLauncher<String[]> lutImportLauncher;
         /** Viewfinder background mode before the current settings change. */
         private String viewfinderBackgroundBefore;
+        private final SharedPreferences.OnSharedPreferenceChangeListener readyStateListener =
+                (preferences, key) -> {
+                    if (CameraReadyMode.KEY.equals(key) && isAdded()) refreshReadyMode();
+                };
+
+        private void refreshReadyMode() {
+            androidx.preference.SwitchPreferenceCompat ready = findPreference(CameraReadyMode.KEY);
+            if (ready != null) ready.setChecked(CameraReadyMode.selected(requireContext()));
+        }
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -264,6 +274,16 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             setVersionDetails();
             setHdrxTitle();
             viewfinderBackgroundBefore = PreferenceKeys.getViewfinderBackground();
+            androidx.preference.SwitchPreferenceCompat ready = findPreference(CameraReadyMode.KEY);
+            if (ready != null) {
+                ready.setChecked(CameraReadyMode.selected(mContext));
+                ready.setOnPreferenceChangeListener((preference, value) -> {
+                    if (Boolean.TRUE.equals(value)) CameraReadyMode.enable(requireActivity());
+                    else CameraReadyMode.disable(mContext);
+                    ready.setChecked(CameraReadyMode.selected(mContext));
+                    return false;
+                });
+            }
             setTelegramPref();
             setGithubPref();
             setBackupPref();
@@ -511,19 +531,160 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
          *       the switch is forced off when the id is not logical.</li>
          * </ul>
          */
+        private void bindLabChoice(String key, String current, boolean visible, boolean fps) {
+            androidx.preference.ListPreference field = findPreference(key);
+            if (field == null) return;
+            field.setVisible(visible);
+            field.setValue(field.findIndexOfValue(current) >= 0 ? current : "custom");
+            field.setSummary(current + (fps ? " fps requested" : " Mbit/s requested"));
+            field.setOnPreferenceChangeListener((preference, value) -> {
+                if ("custom".equals(value)) return false;
+                try {
+                    new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                            "1920x1080", fps ? value.toString() : "30",
+                            fps ? "50" : value.toString(), "sdr8", true);
+                    mSettingsManager.set(SettingsManager.SCOPE_GLOBAL, fps
+                            ? PreferenceKeys.Key.KEY_VIDEO_LAB_FPS
+                            : PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE, value.toString());
+                    return true;
+                } catch (IllegalArgumentException e) {
+                    PhotonCamera.showToast(e.getMessage());
+                    return false;
+                }
+            });
+        }
+
         private void applyVideoUi() {
             try {
+                boolean lab = PreferenceKeys.isVideoLab();
+                androidx.preference.SwitchPreferenceCompat labSwitch =
+                        findPreference(mContext.getString(R.string.pref_video_lab_key));
+                if (labSwitch != null) labSwitch.setChecked(lab);
+                androidx.preference.SwitchPreferenceCompat hevcSwitch =
+                        findPreference(mContext.getString(R.string.pref_video_hevc_key));
+                if (hevcSwitch != null) hevcSwitch.setChecked(PreferenceKeys.isVideoHevc());
+                androidx.preference.SwitchPreferenceCompat recordOnlySwitch =
+                        findPreference(mContext.getString(R.string.pref_video_lab_record_only_hdr_key));
+                if (recordOnlySwitch != null) {
+                    recordOnlySwitch.setVisible(lab);
+                    recordOnlySwitch.setChecked(PreferenceKeys.isVideoLabRecordOnlyHdr());
+                }
+                androidx.preference.ListPreference preset = findPreference("pref_video_lab_preset");
+                if (preset != null) {
+                    String current = PreferenceKeys.getVideoLabPresetValue();
+                    preset.setValue(preset.findIndexOfValue(current) >= 0 ? current : "custom");
+                    preset.setSummary(preset.getEntry() + "\n"
+                            + mContext.getString(R.string.video_lab_preset_summary));
+                    preset.setOnPreferenceChangeListener((preference, value) -> {
+                        if ("custom".equals(value)) return false;
+                        try {
+                            PreferenceKeys.applyVideoLabPreset(value.toString());
+                            applyVideoUi();
+                            return true;
+                        } catch (IllegalArgumentException e) {
+                            PhotonCamera.showToast(e.getMessage());
+                            return false;
+                        }
+                    });
+                }
+                bindLabChoice("pref_video_lab_fps_common", PreferenceKeys.getVideoLabFps(), lab, true);
+                bindLabChoice("pref_video_lab_bitrate_common", PreferenceKeys.getVideoLabBitrate(), lab, false);
+                for (int id : new int[]{R.string.pref_video_lab_bitrate_key,
+                        R.string.pref_video_lab_fps_key, R.string.pref_video_lab_color_key}) {
+                    Preference field = findPreference(mContext.getString(id));
+                    if (field != null) field.setVisible(lab);
+                }
+                Preference bitratePref = findPreference(mContext.getString(R.string.pref_video_bitrate_key));
+                if (bitratePref != null) bitratePref.setVisible(!lab);
+                androidx.preference.EditTextPreference labBitrate =
+                        findPreference(mContext.getString(R.string.pref_video_lab_bitrate_key));
+                if (labBitrate != null) {
+                    labBitrate.setText(PreferenceKeys.getVideoLabBitrate());
+                    labBitrate.setOnBindEditTextListener(edit -> edit.setInputType(
+                            android.text.InputType.TYPE_CLASS_NUMBER));
+                    labBitrate.setSummary(PreferenceKeys.getVideoLabBitrate() + " Mbit/s\n"
+                            + mContext.getString(R.string.video_lab_bitrate_summary));
+                    labBitrate.setOnPreferenceChangeListener((preference, value) -> {
+                        try {
+                            new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                                    "1920x1080", "30", value.toString(), "sdr8", true);
+                            return true;
+                        } catch (IllegalArgumentException e) {
+                            PhotonCamera.showToast(e.getMessage());
+                            return false;
+                        }
+                    });
+                }
+                androidx.preference.EditTextPreference labFps =
+                        findPreference(mContext.getString(R.string.pref_video_lab_fps_key));
+                if (labFps != null) {
+                    labFps.setText(PreferenceKeys.getVideoLabFps());
+                    labFps.setOnBindEditTextListener(edit -> edit.setInputType(
+                            android.text.InputType.TYPE_CLASS_NUMBER));
+                    labFps.setSummary(PreferenceKeys.getVideoLabFps() + " fps requested\n"
+                            + mContext.getString(R.string.video_lab_fps_summary));
+                    labFps.setOnPreferenceChangeListener((preference, value) -> {
+                        try {
+                            new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                                    "1920x1080", value.toString(), "50", "sdr8", true);
+                            return true;
+                        } catch (IllegalArgumentException e) {
+                            PhotonCamera.showToast(e.getMessage());
+                            return false;
+                        }
+                    });
+                }
+                androidx.preference.ListPreference labColor =
+                        findPreference(mContext.getString(R.string.pref_video_lab_color_key));
+                if (labColor != null) {
+                    labColor.setValue(PreferenceKeys.getVideoLabColor());
+                    labColor.setSummaryProvider(
+                            new Preference.SummaryProvider<androidx.preference.ListPreference>() {
+                        @Override public CharSequence provideSummary(androidx.preference.ListPreference field) {
+                            return field.getEntry() + "\n"
+                                    + mContext.getString(R.string.video_lab_color_summary);
+                        }
+                    });
+                }
+                androidx.preference.ListPreference resolution = findPreference(
+                        mContext.getString(R.string.pref_video_resolution_key));
+                if (resolution != null) {
+                    resolution.setValue(PreferenceKeys.getVideoResolution());
+                    resolution.setSummaryProvider(
+                            new Preference.SummaryProvider<androidx.preference.ListPreference>() {
+                        @Override
+                        public CharSequence provideSummary(androidx.preference.ListPreference preference) {
+                            if (lab) {
+                                return preference.getEntry() + "\n"
+                                        + mContext.getString(R.string.video_lab_resolution_summary);
+                            }
+                            if (com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
+                                    .FORCED_EIGHT_K_OUTPUT.equals(preference.getValue())) {
+                                return preference.getEntry() + "\n"
+                                        + mContext.getString(R.string.video_8k_forced_summary);
+                            }
+                            return com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
+                                    .EIGHT_K_OUTPUT.equals(preference.getValue())
+                                    ? preference.getEntry() + "\n"
+                                            + mContext.getString(R.string.video_8k_output_summary)
+                                    : preference.getEntry();
+                        }
+                    });
+                }
                 boolean hasHevc = com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.hasHevcEncoder();
                 boolean hasHdr = com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isHdrVideoSupported();
                 boolean hevcOn = hasHevc && PreferenceKeys.isVideoHevc();
                 boolean hdrOn = hevcOn && hasHdr && PreferenceKeys.isVideoHdr();
+                boolean eightK = lab || com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
+                        .isEightKOutput(PreferenceKeys.getVideoResolution());
 
                 Preference hevcPref = findPreference(mContext.getString(R.string.pref_video_hevc_key));
                 if (hevcPref != null) {
                     if (!hasHevc) {
                         hevcPref.setEnabled(false);
-                        hevcPref.setSummary(mContext.getString(R.string.video_hevc_unsupported));
-                        if (PreferenceKeys.isVideoHevc()) PreferenceKeys.setVideoHevc(false);
+                        hevcPref.setSummary(mContext.getString(eightK
+                                ? R.string.video_8k_hevc_unsupported : R.string.video_hevc_unsupported));
+                        if (!eightK && PreferenceKeys.isVideoHevc()) PreferenceKeys.setVideoHevc(false);
                         hevcOn = false;
                     } else {
                         hevcPref.setEnabled(true);
@@ -532,14 +693,14 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 }
                 Preference hdrPref = findPreference(mContext.getString(R.string.pref_video_hdr_key));
                 if (hdrPref != null) {
-                    hdrPref.setVisible(hevcOn);
+                    hdrPref.setVisible(hevcOn && !lab);
                     if (!hevcOn) {
-                        if (PreferenceKeys.isVideoHdr()) PreferenceKeys.setVideoHdr(false);
+                        if (!eightK && PreferenceKeys.isVideoHdr()) PreferenceKeys.setVideoHdr(false);
                         hdrOn = false;
                     } else if (!hasHdr) {
-                        hdrPref.setEnabled(false);
+                        hdrPref.setEnabled(eightK && PreferenceKeys.isVideoHdr());
                         hdrPref.setSummary(mContext.getString(R.string.video_hdr_unsupported));
-                        if (PreferenceKeys.isVideoHdr()) PreferenceKeys.setVideoHdr(false);
+                        if (!eightK && PreferenceKeys.isVideoHdr()) PreferenceKeys.setVideoHdr(false);
                         hdrOn = false;
                     } else {
                         hdrPref.setEnabled(true);
@@ -548,22 +709,34 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 }
                 Preference transferPref = findPreference(mContext.getString(R.string.pref_video_hdr_transfer_key));
                 if (transferPref != null) {
-                    transferPref.setVisible(hdrOn);
+                    transferPref.setVisible(hdrOn && !lab);
                 }
                 Preference colorRangePref = findPreference(mContext.getString(R.string.pref_video_color_range_key));
                 if (colorRangePref != null) {
-                    colorRangePref.setVisible(hdrOn);
+                    colorRangePref.setVisible(hdrOn && !lab);
                 }
                 Preference hdrTunablePref = findPreference("pref_video_hdr_tunable_submenu");
                 if (hdrTunablePref != null) {
-                    hdrTunablePref.setVisible(hdrOn);
+                    hdrTunablePref.setVisible(lab
+                            ? !"sdr8".equals(PreferenceKeys.getVideoLabColor())
+                                    && !"sdr10".equals(PreferenceKeys.getVideoLabColor())
+                            : hdrOn);
                 }
-                Preference hdrSessionPref = findPreference(mContext.getString(R.string.pref_video_hdr_session_type_key));
+                androidx.preference.ListPreference hdrSessionPref =
+                        findPreference(mContext.getString(R.string.pref_video_hdr_session_type_key));
                 if (hdrSessionPref != null) {
-                    hdrSessionPref.setVisible(hdrOn);
+                    hdrSessionPref.setValue(PreferenceKeys.getVideoHdrSessionType());
+                    hdrSessionPref.setVisible(lab
+                            ? "hlg10".equals(PreferenceKeys.getVideoLabColor())
+                                    || "hdr10".equals(PreferenceKeys.getVideoLabColor())
+                            : hdrOn);
                 }
+                androidx.preference.ListPreference sdrSessionPref =
+                        findPreference(mContext.getString(R.string.pref_video_sdr_session_type_key));
+                if (sdrSessionPref != null) sdrSessionPref.setValue(PreferenceKeys.getVideoSdrSessionType());
                 boolean useLogicalOn = PreferenceKeys.isVideoUseLogicalId();
-                if (useLogicalOn && !isLogicalCameraId(mContext, PreferenceKeys.getVideoLogicalId())) {
+                if (!eightK && useLogicalOn
+                        && !isLogicalCameraId(mContext, PreferenceKeys.getVideoLogicalId())) {
                     PreferenceKeys.setVideoUseLogicalId(false);
                     useLogicalOn = false;
                     PhotonCamera.showToast(mContext.getString(R.string.video_logical_id_unsupported));
@@ -632,8 +805,17 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         @Override
         public void onResume() {
             super.onResume();
+            CameraReadyMode.preferences(requireContext())
+                    .registerOnSharedPreferenceChangeListener(readyStateListener);
+            refreshReadyMode();
             // Update toolbar title when fragment resumes (e.g., after navigating back)
             setupToolbar();
+        }
+
+        @Override public void onPause() {
+            CameraReadyMode.preferences(requireContext())
+                    .unregisterOnSharedPreferenceChangeListener(readyStateListener);
+            super.onPause();
         }
 
 
@@ -792,6 +974,14 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 applySaveHeicUi();
             }
             if (key.equals(PreferenceKeys.Key.KEY_VIDEO_HEVC.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_FPS.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_COLOR.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_RESOLUTION.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_HDR.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_USE_LOGICAL_ID.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LOGICAL_ID.mValue)

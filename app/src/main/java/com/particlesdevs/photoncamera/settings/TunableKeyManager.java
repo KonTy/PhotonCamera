@@ -10,6 +10,7 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.particlesdevs.photoncamera.api.VendorTagUtils;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.util.Log;
 
 import java.lang.reflect.Type;
@@ -44,21 +45,41 @@ public class TunableKeyManager {
     }
 
     public static List<VendorTagUtils.TunableKey> loadKeys(Context context, String sensorId) {
-        if (context == null || sensorId == null) return new ArrayList<>();
+        if (context == null || sensorId == null) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("loadKeys", null);
+            }
+            return new ArrayList<>();
+        }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        String json = prefs.getString(prefKey(sensorId), null);
+        String json;
+        try {
+            json = prefs.getString(prefKey(sensorId), null);
+        } catch (ClassCastException error) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("loadKeys.preferenceType", error);
+            }
+            throw error;
+        }
         if (json == null || json.isEmpty()) return new ArrayList<>();
         try {
             Type listType = new TypeToken<List<VendorTagUtils.TunableKey>>() {}.getType();
             List<VendorTagUtils.TunableKey> keys = new Gson().fromJson(json, listType);
+            if (keys == null && DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("loadKeys.nullJson", null);
+            }
             return keys != null ? keys : new ArrayList<>();
         } catch (Exception e) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("loadKeys.invalidJson", e);
+            }
             Log.w(TAG, "Failed to parse tunable keys for sensor " + sensorId, e);
             return new ArrayList<>();
         }
     }
 
     public static void saveKeys(Context context, String sensorId, List<VendorTagUtils.TunableKey> keys) {
+        if (!DiagnosticWriteScope.allowStatusWrite("TunableKeyManager.saveKeys")) return;
         if (context == null || sensorId == null || keys == null) return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         prefs.edit().putString(prefKey(sensorId), new Gson().toJson(keys)).apply();
@@ -72,7 +93,12 @@ public class TunableKeyManager {
     public static void applyTunableKeys(CaptureRequest.Builder builder, String physicalId) {
         Context context = PhotonCamera.getSettingsManagerStatic() != null
                 ? PhotonCamera.getSettingsManagerStatic().getContext() : null;
-        if (context == null || builder == null || physicalId == null || physicalId.isEmpty()) return;
+        if (context == null || builder == null || physicalId == null || physicalId.isEmpty()) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("applyTunableKeys.input", null);
+            }
+            return;
+        }
         List<VendorTagUtils.TunableKey> keys = loadKeys(context, physicalId);
         if (keys.isEmpty()) return;
         VendorTagUtils.applyTunableKeys(builder, keys, physicalId);
@@ -112,7 +138,12 @@ public class TunableKeyManager {
             boolean hdrActive) {
         Context context = PhotonCamera.getSettingsManagerStatic() != null
                 ? PhotonCamera.getSettingsManagerStatic().getContext() : null;
-        if (context == null || builder == null) return;
+        if (context == null || builder == null) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("applyVideoTunableKeys.input", null);
+            }
+            return;
+        }
         List<VendorTagUtils.TunableKey> keys =
                 hdrActive ? loadVideoHdrKeys(context) : loadVideoKeys(context);
         if (keys.isEmpty()) return;
@@ -174,6 +205,7 @@ public class TunableKeyManager {
      * Isolated from user tunable keys.
      */
     public static void setSystemFlag(Context context, String sensorId, String flagName, boolean value) {
+        if (!DiagnosticWriteScope.allowStatusWrite("TunableKeyManager.setSystemFlag")) return;
         if (context == null || sensorId == null || flagName == null || flagName.isEmpty()) return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         prefs.edit().putBoolean(getSystemFlagKey(sensorId, flagName), value).apply();
@@ -185,12 +217,20 @@ public class TunableKeyManager {
      * by a legacy backup/restore routine.
      */
     public static boolean getSystemFlag(Context context, String sensorId, String flagName, boolean defaultValue) {
-        if (context == null || sensorId == null || flagName == null || flagName.isEmpty()) return defaultValue;
+        if (context == null || sensorId == null || flagName == null || flagName.isEmpty()) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("getSystemFlag.input", null);
+            }
+            return defaultValue;
+        }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String key = getSystemFlagKey(sensorId, flagName);
         try {
             return prefs.getBoolean(key, defaultValue);
         } catch (ClassCastException e) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("getSystemFlag.typeRepair", e);
+            }
             Object raw = prefs.getAll().get(key);
             String s = (raw == null) ? null : String.valueOf(raw).trim();
             boolean healed = "1".equals(s) || "true".equalsIgnoreCase(s);

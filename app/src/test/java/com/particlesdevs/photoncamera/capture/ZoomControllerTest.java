@@ -50,6 +50,25 @@ public class ZoomControllerTest {
         assertNull(switchedTo);
     }
 
+    @Test public void rejectedCrossLensZoomPreservesLensRatioCropAndFocus() {
+        zoom.setTargetZoom(1.5f, 0.2f, 0.3f, false);
+        float x = zoom.getFocusX(), y = zoom.getFocusY();
+        assertNull(zoom.setTargetZoom(0.6f, 0.8f, 0.9f, false, id -> false));
+        assertEquals("main", zoom.getActiveLensId());
+        assertEquals(1.5f, zoom.getZoomRatio(), 1e-4f);
+        assertEquals(1.5f, zoom.getDigitalZoom(), 1e-4f);
+        assertEquals(x, zoom.getFocusX(), 1e-4f);
+        assertEquals(y, zoom.getFocusY(), 1e-4f);
+        assertNull(switchedTo);
+    }
+
+    @Test public void sameLensDigitalZoomDoesNotRequireLensSwitchPermission() {
+        zoom.setTargetZoom(1.5f, 0.5f, 0.5f, false, id -> false);
+        assertEquals("main", zoom.getActiveLensId());
+        assertEquals(1.5f, zoom.getZoomRatio(), 1e-4f);
+        assertNull(switchedTo);
+    }
+
     @Test
     public void zoomingInPastTeleCrossesLens() {
         zoom.setTargetZoom(1.5f, 0.5f, 0.5f);

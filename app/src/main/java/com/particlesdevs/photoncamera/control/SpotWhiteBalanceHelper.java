@@ -180,6 +180,15 @@ public class SpotWhiteBalanceHelper {
             activeWidth = Math.min(rawW - activeLeft, activeArray.width());
             activeHeight = Math.min(rawH - activeTop, activeArray.height());
         }
+        if (captureController.mBufferSize != null) {
+            Rect previewCrop = captureController.previewMeteringCrop(new Rect(
+                    activeLeft, activeTop, activeLeft + activeWidth, activeTop + activeHeight));
+            if (previewCrop == null) throw new IllegalStateException("Preview geometry is unavailable");
+            activeLeft = previewCrop.left;
+            activeTop = previewCrop.top;
+            activeWidth = previewCrop.width();
+            activeHeight = previewCrop.height();
+        }
 
         int cx = Math.max(0, Math.min(rawW - 1, activeLeft + Math.round(rx * activeWidth)));
         int cy = Math.max(0, Math.min(rawH - 1, activeTop + Math.round(ry * activeHeight)));

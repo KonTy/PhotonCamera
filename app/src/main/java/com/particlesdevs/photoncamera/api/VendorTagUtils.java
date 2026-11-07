@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraMetadata;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.settings.TunableKeyManager;
+import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 
 import java.lang.reflect.Array;
 import java.util.List;
@@ -42,6 +43,9 @@ public class VendorTagUtils {
         try {
             builder.setPhysicalCameraKey(key, value, physicalId);
         } catch (Exception e) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("setPhysicalCameraKey", e);
+            }
             Log.w(TAG, "Error setting physical camera key: " + key.getName() + " for camera: " + physicalId, e);
         }
     }
@@ -124,6 +128,11 @@ public class VendorTagUtils {
         }
 
         public static Class<?> classForValueType(String valueType) {
+            if (DiagnosticWriteScope.readOnly() && (valueType == null
+                    || !java.util.Arrays.asList("Integer", "Long", "Float", "Double", "Byte",
+                    "Short", "int[]", "byte[]", "long[]", "float[]", "String").contains(valueType))) {
+                throw DiagnosticWriteScope.unsupportedRead("tunable.valueType", null);
+            }
             if (valueType == null) return Integer.class;
             switch (valueType) {
                 case "Long": return Long.class;
@@ -204,7 +213,18 @@ public class VendorTagUtils {
      * parameters (see CaptureController session setup).
      */
     public static void applyTunableKeys(CaptureRequest.Builder builder, List<TunableKey> keys, String physicalId) {
-        if (builder == null || keys == null) return;
+        if (builder == null || keys == null) {
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("vendorTunable.input", null);
+            }
+            return;
+        }
+        if (DiagnosticWriteScope.readOnly()) {
+            for (TunableKey key : keys) {
+                validateDiagnosticTunable(key);
+            }
+        }
+
         for (TunableKey tunableKey : keys) {
             if (tunableKey == null) continue;
             if (TunableKey.isSessionInit(tunableKey)) continue;
@@ -217,6 +237,9 @@ public class VendorTagUtils {
             try {
                 CaptureRequest.Key<?> key = tunableKey.toCaptureRequestKey();
                 boolean supported = isSupported(builder, key);
+                if (!supported && DiagnosticWriteScope.readOnly()) {
+                    throw DiagnosticWriteScope.unsupportedRead("vendorTunable.notAdvertised", null);
+                }
                 tunableKey.supported = supported;
                 if (supported) {
                     Object parsedValue = tunableKey.parseValue();
@@ -227,10 +250,24 @@ public class VendorTagUtils {
                     Log.d(TAG, "Applied tunable key " + tunableKey.name + " = " + tunableKey.value + " (" + tunableKey.valueType + ")");
                 }
             } catch (Exception e) {
+                if (DiagnosticWriteScope.readOnly()) {
+                    throw DiagnosticWriteScope.unsupportedRead("vendorTunable.apply", e);
+                }
                 tunableKey.supported = false;
                 Log.w(TAG, "Error applying tunable key " + tunableKey.name, e);
             }
         }
+    }
+
+    public static void validateDiagnosticTunable(TunableKey key) {
+        if (!DiagnosticWriteScope.readOnly()) return;
+        if (key == null || !"CaptureRequest".equals(key.type)
+                || "com.oplus.log.video.mode".equals(key.name)
+                || "com.oplus.log.version.curve".equals(key.name)
+                || "com.oplus.customize.lut.file.name".equals(key.name)) {
+            throw DiagnosticWriteScope.unsupportedRead("vendorTunable.descriptorSubstitution", null);
+        }
+        TunableKey.classForValueType(key.valueType);
     }
 
     @SuppressLint({"NewApi", "LocalSuppress"})
@@ -261,6 +298,9 @@ public class VendorTagUtils {
                 }
             }
         } catch (Exception e){
+            if (DiagnosticWriteScope.readOnly()) {
+                throw DiagnosticWriteScope.unsupportedRead("builderSessionApply", e);
+            }
             Log.w(TAG, "Error applying vendor tags to CaptureRequest.Builder", e);
         }
         if(useMaximumResolutionKey) {
@@ -278,6 +318,7 @@ public class VendorTagUtils {
      * @param physicalId physical camera ID
      */
     public static void resultSessionApply(CaptureResult result, String physicalId) {
+        if (!DiagnosticWriteScope.allowStatusWrite("VendorTagUtils.resultSessionApply.cacheAndPreference")) return;
         if (result == null || physicalId == null || physicalId.isEmpty()) return;
         if (verifiedOisSensors.contains(physicalId)) return;
 

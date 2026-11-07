@@ -15,6 +15,7 @@ android {
     def versionBuild
 
     buildFeatures {
+        buildConfig true
         dataBinding true
         mlModelBinding true
     }
@@ -38,6 +39,12 @@ android {
     }
 
     defaultConfig {
+        buildConfigField 'boolean', 'CAMERA_STARTUP_TIMING',
+                providers.gradleProperty('cameraStartupTiming').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_SHUTTER_GEOMETRY_CACHE',
+                providers.gradleProperty('cameraShutterGeometryCache').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_INITIAL_VIDEO_REQUEST_BATCH',
+                providers.gradleProperty('cameraInitialVideoRequestBatch').getOrElse('false')
         compileSdk 36
         applicationId 'com.particlesdevs.photoncamera'
         minSdkVersion 26
@@ -77,6 +84,13 @@ android {
             jniDebuggable = true
             zipAlignEnabled = false
         }
+        manualPhoto {
+            initWith debug
+            matchingFallbacks = ['debug']
+            applicationIdSuffix '.videotest'
+            signingConfig signingConfigs.debug
+            resValue 'string', 'app_name', 'Photon Camera'
+        }
     }
 
     externalNativeBuild {
@@ -96,11 +110,15 @@ android {
     namespace 'com.particlesdevs.photoncamera'
     applicationVariants.all {
         variant -> variant.outputs.all {
+            if (variant.buildType.name == 'manualPhoto') {
+                versionCodeOverride = Math.max(versionBuild, 27181)
+            }
             outputFileName = "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
         }
     }
     testOptions {
         unitTests.returnDefaultValues = true
+        unitTests.includeAndroidResources = true
     }
 }
 
@@ -147,6 +165,7 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     implementation 'androidx.test.ext:junit:1.3.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
     androidTestImplementation 'org.testng:testng:7.12.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:core:1.7.0'

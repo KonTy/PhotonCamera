@@ -41,6 +41,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
     private final ManualParamModel manualParamModel = new ManualParamModel();
     private ManualModel<?> mfModel, isoModel, expoTimeModel, evModel, wbModel, selectedModel;
     private ViewObserver viewObserver;
+    private boolean resumed;
     private boolean preserveManualWb = false;
 
     private ManualModeConsoleImpl() {
@@ -93,15 +94,23 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void init(Activity activity, CameraCharacteristics cameraCharacteristics) {
+        if (viewObserver != null) {
+            viewObserver.disableOrientationListener();
+        }
+        removeObservers();
         viewObserver = new ViewObserver(activity);
         addObserver();
         addKnobs(activity, cameraCharacteristics);
         setupOnClickListeners();
         setAutoText();
+        if (resumed) {
+            viewObserver.enableOrientationListener();
+        }
     }
 
     @Override
     public void onResume() {
+        resumed = true;
         if (viewObserver != null) {
             viewObserver.enableOrientationListener();
         }
@@ -110,6 +119,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void onPause() {
+        resumed = false;
         if (viewObserver != null) {
             viewObserver.disableOrientationListener();
         }
@@ -118,7 +128,12 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void onDestroy() {
-        sInstance = null;
+        onPause();
+        removeParamObservers();
+        viewObserver = null;
+        if (sInstance == this) {
+            sInstance = null;
+        }
     }
 
     private void addObserver() {
@@ -200,6 +215,17 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
         manualModeModel.setExposureTextClicked(v -> setListeners(v, expoTimeModel));
         manualModeModel.setIsoTextClicked(v -> setListeners(v, isoModel));
         manualModeModel.setWbTextClicked(v -> setListeners(v, wbModel));
+    }
+
+    public boolean supportsAutoReset(int labelId) {
+        ManualModel<?> model;
+        if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.focus_option_tv) model = mfModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.exposure_option_tv) model = expoTimeModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.iso_option_tv) model = isoModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.ev_option_tv) model = evModel;
+        else if (labelId == com.particlesdevs.photoncamera.circularbarlib.R.id.wb_option_tv) model = wbModel;
+        else throw new IllegalArgumentException("Unknown manual parameter label");
+        return model != null && model.getKnobInfoList().size() > 1;
     }
 
     private void setListeners(View view, ManualModel<?> model) {

@@ -12,6 +12,16 @@ layout(rgba8, binding = 1) uniform highp readonly image2D hotPixTexture;
 layout(rgba16f, binding = 2) uniform highp readonly image2D baseTexture;
 layout(rgba16f, binding = 3) uniform highp writeonly image2D outTexture;
 layout(rgba16f, binding = 4) uniform highp readonly image2D alterTexture;
+#define STRICT_SUPPORT 0
+#if STRICT_SUPPORT == 1
+layout(rgba8, binding = 5) uniform highp writeonly image2D supportTexture;
+uniform ivec2 cfaShift;
+bool quadSupported(ivec2 p) {
+    ivec2 origin = p * 2 - cfaShift;
+    return all(greaterThanEqual(origin, ivec2(0)))
+        && all(lessThan(origin + ivec2(1), textureSize(inTexture, 0)));
+}
+#endif
 
 uniform float minLevel;
 uniform float exposure;
@@ -77,6 +87,7 @@ float luma(vec4 c) {
 void main() {
     ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
     ivec2 outSize = imageSize(outTexture);
+    if (any(greaterThanEqual(xy, outSize))) return;
     vec4 bayerBase = imageLoad(baseTexture,xy);
     // Guided upsampling of the dense flow field (high-res guide + low-res
     // nearest flow), radius 2, eps 3e-4. Local linear model q = a*I + b is fit
@@ -88,6 +99,7 @@ void main() {
     vec2 windowP = vec2(0.0);
     vec2 windowIP = vec2(0.0);
     float windowI = 0.0, windowI2 = 0.0;
+    bool badField = false;
     for (int dy = -2; dy <= 2; dy++) {
         for (int dx = -2; dx <= 2; dx++) {
             ivec2 q = clamp(xy + ivec2(dx, dy), ivec2(0), outSize - ivec2(1));
@@ -95,6 +107,11 @@ void main() {
             vec2 flowPosF = (vec2(q) + vec2(0.5)) / vec2(rawHalf) * vec2(flowSize);
             ivec2 bl = clamp(ivec2(floor(flowPosF)), ivec2(0), flowSize - ivec2(1));
             vec2 p = texelFetch(alignmentTexture, bl, 0).xy; // nearest low-res flow
+#if STRICT_SUPPORT == 1
+            bool finiteField = !any(isnan(p)) && !any(isinf(p));
+            badField = badField || !finiteField;
+            if (!finiteField) p = vec2(0.0);
+#endif
             windowI += I;
             windowI2 += I * I;
             windowP += p;
@@ -110,7 +127,20 @@ void main() {
     vec2 a = cov / (varI + 3e-4);
     vec2 b = meanP - a * meanI;
     vec2 flowOut = a * curLuma + b;
+#if STRICT_SUPPORT == 1
+    badField = badField || any(isnan(flowOut)) || any(isinf(flowOut))
+        || any(greaterThan(abs(flowOut), vec2(outSize)));
+    if (badField) flowOut = vec2(0.0);
+#endif
     ivec2 align = ivec2(flowOut);
+#if STRICT_SUPPORT == 1
+    bool supported = !badField && quadSupported(xy + align);
+    imageStore(supportTexture, xy, vec4(supported ? 1.0 : 0.0, badField ? 1.0 : 0.0, 0.0, 1.0));
+    if (!supported) {
+        imageStore(outTexture, xy, bayerBase);
+        return;
+    }
+#endif
     ivec2 aligned = clamp(xy + align, ivec2(0), outSize - ivec2(1));
     vec4 bayerAlter = imageLoad(alterTexture, aligned);
     imageStore(outTexture, xy, clamp(bayerAlter*vec4(exposure), vec4(0.0), vec4(1.0)));

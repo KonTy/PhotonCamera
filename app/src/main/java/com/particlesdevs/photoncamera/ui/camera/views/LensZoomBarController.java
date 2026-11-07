@@ -76,6 +76,15 @@ public class LensZoomBarController {
     /** Tracks the visibility target so repeated layout callbacks don't restart animations. */
     private boolean barShown = true;
     private String currentPosition;
+    private String configuredPosition;
+    private boolean landscape;
+
+    public void setLandscape(boolean landscape) {
+        if (this.landscape == landscape) return;
+        this.landscape = landscape;
+        currentPosition = null;
+        applyPosition(configuredPosition == null ? POSITION_RIGHT : configuredPosition, false);
+    }
 
     public LensZoomBarController(ConstraintLayout container, LinearLayout bar, AuxButtonsLayout auxButtons,
                                  View sliderContainer, Slider slider, View lockPill, ImageButton lockButton,
@@ -148,7 +157,8 @@ public class LensZoomBarController {
      * lock pill, slider and indicator glide to their new anchors.
      */
     public void applyPosition(String position, boolean animate) {
-        String normalized = normalize(position);
+        configuredPosition = normalize(position);
+        String normalized = landscape ? POSITION_CENTER : configuredPosition;
         if (normalized.equals(currentPosition)) {
             // Constraints are already correct; re-sync visibility so a pill
             // hidden by onPause() animates back in on resume.
@@ -251,7 +261,9 @@ public class LensZoomBarController {
         int gap = (int) container.getResources().getDimension(R.dimen.lens_zoom_stack_gap);
 
         set.connect(R.id.lens_zoom_bar, ConstraintSet.START, R.id.camera_container, ConstraintSet.START);
-        set.connect(R.id.lens_zoom_bar, ConstraintSet.END, R.id.camera_container, ConstraintSet.END);
+        set.connect(R.id.lens_zoom_bar, ConstraintSet.END,
+                landscape ? R.id.layout_bottombar : R.id.camera_container,
+                landscape ? ConstraintSet.START : ConstraintSet.END);
         set.setHorizontalBias(R.id.lens_zoom_bar, 0.5f);
         set.setMargin(R.id.lens_zoom_bar, ConstraintSet.START, 0);
         set.setMargin(R.id.lens_zoom_bar, ConstraintSet.END, 0);

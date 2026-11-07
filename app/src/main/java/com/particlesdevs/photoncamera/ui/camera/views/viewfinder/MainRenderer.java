@@ -4,6 +4,7 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
+import com.particlesdevs.photoncamera.util.CameraStartupTiming;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.GLES30;
@@ -14,6 +15,7 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
@@ -35,9 +37,25 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private final float[] mTexRotateMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
     private SurfaceTexture mSTexture;
+    private SurfaceTexture secondaryTexture;
+    private boolean secondaryUpdate;
+    private boolean dualPreview;
+    private volatile long blackPreviewDraws;
+    private final LivePreviewPresentation livePresentation = new LivePreviewPresentation();
 
     private boolean mGLInit = false;
     private boolean mUpdateST = false;
+    private long startupFrameRun;
+    private long latchedFrameRun;
+    private long latchedImageTimestamp;
+    private long imageChangeGeneration;
+    private boolean awaitingImageChange;
+    private int imageChangeWidth, imageChangeHeight;
+    private boolean sidewaysDisplay;
+    private Rect previewViewport;
+    private final long[] admittedImageTimestamps = new long[16];
+    private int admittedImageCount;
+    private int admittedImageNext;
     private volatile boolean mMirrorPreview;
 
     /**
@@ -135,7 +153,8 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         mView.requestRender();
     }
 
-    public void setSharpRect(Rect rect) {
+    public synchronized void setSharpRect(Rect rect) {
+        subjectFrameMapping = null;
         if (rect == null) {
             mSharpRectSet = false;
         } else {
@@ -145,7 +164,118 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             mSharpH = Math.max(1, rect.height());
             mSharpRectSet = true;
         }
+
         mView.requestRender();
+    }
+
+    public synchronized void setPreviewGeometry(Rect sharp, Rect viewport) {
+        previewViewport = new Rect(viewport);
+        setSharpRect(sharp);
+    }
+
+    public synchronized void setDisplayOrientation(int sensorOrientation, int rotation) {
+        boolean sideways = rotation == android.view.Surface.ROTATION_90
+                || rotation == android.view.Surface.ROTATION_270;
+        if (sideways != sidewaysDisplay && mSharpRectSet) {
+            Rect viewport = previewViewport == null ? new Rect(0, 0, mViewW, mViewH) : previewViewport;
+            setSharpRect(LivePreviewPresentation.fit(viewport, mSharpH, mSharpW));
+        }
+        sidewaysDisplay = sideways;
+        setOrientation((sensorOrientation + 90 - rotation * 90 + 360) % 360);
+        mView.requestRender();
+    }
+
+    public synchronized long beginImageChange(int width, int height) {
+        imageChangeGeneration++;
+        awaitingImageChange = true;
+        imageChangeWidth = width;
+        imageChangeHeight = height;
+        admittedImageCount = admittedImageNext = 0;
+        subjectFrameMapping = null;
+        mView.requestRender();
+        return imageChangeGeneration;
+    }
+
+    public synchronized boolean isImageChangePending(long generation) {
+        return generation == imageChangeGeneration && awaitingImageChange;
+    }
+
+    public synchronized void admitImageTimestamp(long generation, long timestamp) {
+        if (!isImageChangePending(generation) || timestamp <= 0) return;
+        admittedImageTimestamps[admittedImageNext] = timestamp;
+        admittedImageNext = (admittedImageNext + 1) % admittedImageTimestamps.length;
+        admittedImageCount = Math.min(admittedImageCount + 1, admittedImageTimestamps.length);
+        mView.requestRender();
+    }
+
+    public synchronized SurfaceTexture getSecondaryTexture() {
+        return secondaryTexture;
+    }
+
+    public synchronized SurfaceTexture getActiveTexture() {
+        return dualPreview && livePresentation.active() == 1 ? secondaryTexture : mSTexture;
+    }
+
+    public synchronized void activateDualPreview(boolean enabled, int feed) {
+        dualPreview = enabled;
+        livePresentation.activate(feed);
+        subjectFrameMapping = null;
+    }
+
+    public synchronized long beginLiveImageChange(int feed, int width, int height) {
+        if (!dualPreview) throw new IllegalStateException("Dual preview is not configured");
+        subjectFrameMapping = null;
+        return livePresentation.begin(feed, width, height);
+    }
+
+    public synchronized boolean liveImageChangePending() {
+        return dualPreview && livePresentation.pending();
+    }
+
+    public synchronized boolean canSwitchLivePreview() {
+        return dualPreview && mGLInit && mSharpProgram != 0 && !awaitingImageChange
+                && livePresentation.hasPresentedFrame();
+    }
+
+    public synchronized void clearLiveImageAdmission() {
+        livePresentation.clearAdmission();
+    }
+
+    public synchronized void invalidateLiveImageAdmission(long generation) {
+        livePresentation.invalidateAdmission(generation);
+    }
+
+    public synchronized void admitLiveImage(long generation, long timestamp,
+                                           long revision, int sequence, long resultNs) {
+        livePresentation.admit(generation, timestamp, revision, sequence, resultNs);
+        mView.requestRender();
+    }
+
+    public synchronized void retireLivePreview() {
+        livePresentation.retire();
+        subjectFrameMapping = null;
+    }
+
+    public long getBlackPreviewDraws() {
+        return blackPreviewDraws;
+    }
+
+    public synchronized void releaseConsumers() {
+        livePresentation.resetConsumers();
+        dualPreview = false;
+        mGLInit = false;
+        mUpdateST = secondaryUpdate = false;
+        if (mSTexture != null) {
+            mSTexture.setOnFrameAvailableListener(null);
+            mSTexture.release();
+            mSTexture = null;
+        }
+        if (secondaryTexture != null) {
+            secondaryTexture.setOnFrameAvailableListener(null);
+            secondaryTexture.release();
+            secondaryTexture = null;
+        }
+        subjectFrameMapping = null;
     }
 
     /** Downscale factor of the blur render targets relative to the surface. */
@@ -234,11 +364,24 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
      * no frames is inert. Safe to call from any thread.
      */
     public void beginSettleTracking() {
+        subjectFrameMapping = null;
         mSettleCounter.reset();
         mSettleTracking = true;
     }
 
     private final GLPreview mView;
+    private volatile boolean subjectMappingEnabled;
+    private volatile com.particlesdevs.photoncamera.control.SubjectFrameMapping subjectFrameMapping;
+    private final float[] drawnSubjectRotation = new float[16];
+
+    public void setSubjectMappingEnabled(boolean enabled) {
+        subjectMappingEnabled = enabled;
+        if (!enabled) subjectFrameMapping = null;
+    }
+
+    public com.particlesdevs.photoncamera.control.SubjectFrameMapping getSubjectFrameMapping() {
+        return subjectFrameMapping;
+    }
     private ManualModeConsole mManualModeConsole;
 
     public void setManualModeConsole(ManualModeConsole console) {
@@ -259,9 +402,30 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         setOrientation(180);
     }
 
+    private static final class LiveSubmission {
+        final LivePreviewPresentation.Selection selection;
+        final long drawNs;
+
+        LiveSubmission(LivePreviewPresentation.Selection selection, long drawNs) {
+            this.selection = selection;
+            this.drawNs = drawNs;
+        }
+    }
+
     public void onDrawFrame(GL10 unused) {
+        LiveSubmission submission = drawFrameLocked();
+        // The controller takes its own lock; never call it under the renderer lock.
+        if (submission != null) {
+            LivePreviewPresentation.Selection selection = submission.selection;
+            mView.livePreviewDrawn(selection.generation, selection.timestamp,
+                    selection.committed, selection.fresh, selection.revision,
+                    selection.sequence, selection.resultNs, submission.drawNs);
+        }
+    }
+
+    private synchronized LiveSubmission drawFrameLocked() {
         if (!mGLInit)
-            return;
+            return null;
         // Always start from the window framebuffer: a skipped pass must never
         // leave the blur FBO bound across frames.
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
@@ -276,20 +440,80 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             }
         }
 
+        long acquiredRun = 0;
+        int sharpLeft, sharpWidth, sharpBottom, sharpHeight;
+        boolean imageReady;
+        long drawnImageGeneration;
+        LivePreviewPresentation.Selection liveSelection = null;
+        SurfaceTexture drawnTexture;
+        int drawnTextureName;
         synchronized (this) {
             if (mUpdateST) {
                 mSTexture.updateTexImage();
                 mUpdateST = false;
+                latchedImageTimestamp = mSTexture.getTimestamp();
+                latchedFrameRun = startupFrameRun;
+                if (BuildConfig.CAMERA_STARTUP_TIMING) {
+                    acquiredRun = startupFrameRun;
+                    mView.getStartupTiming().mark(acquiredRun, CameraStartupTiming.TEXTURE_ACQUIRED);
+                }
+                if (dualPreview) livePresentation.latch(0, latchedImageTimestamp);
             }
+            if (secondaryUpdate && secondaryTexture != null) {
+                secondaryTexture.updateTexImage();
+                secondaryUpdate = false;
+                livePresentation.latch(1, secondaryTexture.getTimestamp());
+            }
+            // Snapshot fit and presentation eligibility together: a UI relayout
+            // cannot combine an old image decision with the new aspect.
+            sharpLeft = mSharpRectSet ? Math.max(0, mSharpX) : 0;
+            sharpWidth = mSharpRectSet ? Math.min(mSharpW, mViewW - sharpLeft) : mViewW;
+            sharpBottom = mSharpRectSet ? Math.max(0, mViewH - (mSharpY + mSharpH)) : 0;
+            sharpHeight = mSharpRectSet ? Math.min(mSharpH, mViewH - sharpBottom) : mViewH;
+            if (dualPreview) {
+                liveSelection = livePresentation.select(new Rect(sharpLeft,
+                        mViewH - sharpBottom - sharpHeight, sharpLeft + sharpWidth,
+                        mViewH - sharpBottom), previewViewport == null
+                        ? new Rect(0, 0, mViewW, mViewH) : previewViewport, sidewaysDisplay);
+                sharpLeft = liveSelection.rect.left;
+                sharpWidth = liveSelection.rect.width();
+                sharpBottom = mViewH - liveSelection.rect.bottom;
+                sharpHeight = liveSelection.rect.height();
+            }
+            int expectedWidth = sidewaysDisplay ? imageChangeHeight : imageChangeWidth;
+            int expectedHeight = sidewaysDisplay ? imageChangeWidth : imageChangeHeight;
+            boolean fitReady = mSharpRectSet && expectedWidth > 0 && expectedHeight > 0
+                    && sharpWidth > 0 && sharpHeight > 0
+                    && Math.abs((long) sharpWidth * expectedHeight - (long) sharpHeight * expectedWidth)
+                    <= Math.max(expectedWidth, expectedHeight);
+            long selectedTimestamp = liveSelection == null ? latchedImageTimestamp : liveSelection.timestamp;
+            if (awaitingImageChange && fitReady && selectedTimestamp > 0) {
+                for (int i = 0; i < admittedImageCount; i++) {
+                    if (admittedImageTimestamps[i] == selectedTimestamp) {
+                        awaitingImageChange = false;
+                        acquiredRun = latchedFrameRun;
+                        break;
+                    }
+                }
+            }
+            imageReady = !awaitingImageChange;
+            drawnImageGeneration = imageChangeGeneration;
+            int drawnFeed = liveSelection == null ? 0 : liveSelection.feed;
+            drawnTexture = drawnFeed == 1 ? secondaryTexture : mSTexture;
+            drawnTextureName = hTex[drawnFeed];
+        }
+        if (!imageReady) {
+            blackPreviewDraws++;
+            subjectFrameMapping = null;
+            GLES30.glViewport(0, 0, mViewW, mViewH);
+            GLES20.glClearColor(0f, 0f, 0f, 1f);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            return null;
         }
 
         // Sharp preview, letterboxed into the viewfinder rect when the surface
         // is full-bleed (edge blur enabled). Without a sharp rect the whole
         // surface is the viewfinder, exactly as before.
-        int sharpLeft = mSharpRectSet ? Math.max(0, mSharpX) : 0;
-        int sharpWidth = mSharpRectSet ? Math.min(mSharpW, mViewW - sharpLeft) : mViewW;
-        int sharpBottom = mSharpRectSet ? Math.max(0, mViewH - (mSharpY + mSharpH)) : 0;
-        int sharpHeight = mSharpRectSet ? Math.min(mSharpH, mViewH - sharpBottom) : mViewH;
         sharpWidth = Math.max(1, sharpWidth);
         sharpHeight = Math.max(1, sharpHeight);
         // The blurred backdrop is drawn whenever the option is on: it fills the
@@ -304,7 +528,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                 && mBlurOesProgram != 0 && mBlur2dProgram != 0
                 && ensureBlurTargets()) {
             float blurRadius = hasPanels ? blur.get(0).blurRadius : mEdgeBlurRadiusPx;
-            blurReady = runBlurPasses(blurRadius, sharpLeft, sharpBottom, sharpWidth, sharpHeight);
+            blurReady = runBlurPasses(blurRadius, sharpLeft, sharpBottom, sharpWidth, sharpHeight, drawnTextureName);
         }
 
         // Every frame starts from black: the sharp pass is the only
@@ -328,23 +552,49 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         setViewportClamped(sharpLeft, sharpBottom, sharpWidth, sharpHeight, mViewW, mViewH);
         GLES20.glDisable(GLES20.GL_BLEND);
         GLES20.glUseProgram(mSharpProgram);
-        GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, mTexRotateMatrix, 0);
+        float[] drawnRotation = drawnSubjectRotation;
+        synchronized (mTexRotateMatrix) { System.arraycopy(mTexRotateMatrix, 0, drawnRotation, 0, 16); }
+        boolean drawnMirror = mMirrorPreview;
+        GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, drawnRotation, 0);
         GLES20.glUniform1i(enablePeak, getPeakEnabled());
-        GLES20.glUniform1i(mirror, mMirrorPreview ? 1 : 0);
+        GLES20.glUniform1i(mirror, mirrorAxis(drawnMirror));
         GLES20.glUniform2f(resolution, sharpWidth, sharpHeight);
         GLES20.glUniform1f(uCornerRadius, mRoundCorners ? mRoundCornerRadiusPx : 0f);
         GLES20.glUniform2f(uSharpOrigin, sharpLeft, sharpBottom);
         bindQuadAttributes(mSharpProgram);
         // The blur passes bind 2D textures to unit 0; re-bind the camera texture.
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, hTex[0]);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, drawnTextureName);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        long sharpDrawNs = android.os.SystemClock.elapsedRealtimeNanos();
+        if (liveSelection != null && mSharpProgram != 0) {
+            synchronized (this) { livePresentation.presented(liveSelection); }
+        }
+        if (subjectMappingEnabled && !mSettleTracking) {
+            float[] transform = new float[16];
+            drawnTexture.getTransformMatrix(transform);
+            int angle = com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(drawnRotation);
+            var mapping = new com.particlesdevs.photoncamera.control.SubjectFrameMapping(
+                    drawnTexture.getTimestamp(), android.os.SystemClock.elapsedRealtimeNanos(),
+                    mViewW, mViewH, sharpLeft, mViewH - sharpBottom - sharpHeight,
+                    sharpWidth, sharpHeight, angle, drawnMirror, transform);
+            synchronized (this) {
+                subjectFrameMapping = drawnImageGeneration == imageChangeGeneration
+                        && (liveSelection == null || (dualPreview && !livePresentation.pending()
+                        && liveSelection.generation == livePresentation.generation())) ? mapping : null;
+            }
+        } else subjectFrameMapping = null;
         // GLES20.glFlush();
 
         // Live frosted-glass backdrops behind the visible camera panels.
         if (blurReady && hasPanels) {
             compositePanels(blur, sharpLeft, sharpBottom, sharpWidth, sharpHeight);
         }
+        if (BuildConfig.CAMERA_STARTUP_TIMING && mSharpProgram != 0 && acquiredRun != 0) {
+            mView.getStartupTiming().mark(acquiredRun, CameraStartupTiming.SHARP_DRAW_SUBMITTED);
+        }
+        return liveSelection != null && mSharpProgram != 0
+                ? new LiveSubmission(liveSelection, sharpDrawNs) : null;
     }
 
     /**
@@ -380,8 +630,8 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
      * Renders one downsampled, separable-blurred copy of the preview into
      * {@code mBlurTexB}. Runs entirely on the GL thread.
      */
-    private boolean runBlurPasses(float blurRadius, int sharpLeft, int sharpBottom,
-                                  int sharpWidth, int sharpHeight) {
+    boolean runBlurPasses(float blurRadius, int sharpLeft, int sharpBottom,
+                                  int sharpWidth, int sharpHeight, int textureName) {
         // Screen-space kernel: the camera pass offsets in view pixels, the FBO
         // passes in FBO pixels. The blurred copy is letterboxed into the sharp
         // rect exactly like the sharp pass, so the offsets stay the plain
@@ -411,10 +661,10 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glUniform2f(uOesSharpSize, sharpWidth, sharpHeight);
         GLES20.glUniform1f(uOesCos, mTexRotateMatrix[0]);
         GLES20.glUniform1f(uOesSin, mTexRotateMatrix[1]);
-        GLES20.glUniform1i(uOesMirror, mMirrorPreview ? 1 : 0);
+        GLES20.glUniform1i(uOesMirror, mirrorAxis(mMirrorPreview));
         bindQuadAttributes(mBlurOesProgram);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, hTex[0]);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureName);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
         // Pass B: vertical blur of FBO A into FBO B.
@@ -520,12 +770,28 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
 
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        mGLInit = false;
+        synchronized (this) {
+            mUpdateST = false;
+            secondaryUpdate = false;
+            dualPreview = false;
+            livePresentation.resetConsumers();
+            latchedImageTimestamp = latchedFrameRun = 0;
+        }
+        subjectFrameMapping = null;
         // The EGL context is fresh: drop any GL resources from the previous one.
         releaseBlurTargets();
 
         initTex();
+        if (mSTexture != null) mSTexture.release();
+        if (secondaryTexture != null) secondaryTexture.release();
         mSTexture = new SurfaceTexture(hTex[0]);
         mSTexture.setOnFrameAvailableListener(this);
+        secondaryTexture = new SurfaceTexture(hTex[1]);
+        secondaryTexture.setOnFrameAvailableListener(this);
+        // Camera output setup only needs the texture. Let it overlap shader
+        // compilation; the GL thread still completes every program before drawing.
+        mView.fireOnSurfaceTextureAvailable(mSTexture, 0, 0);
 
         // Program names are context-local; the old ones died with the context.
         mSharpProgram = 0;
@@ -535,9 +801,12 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         mEdgeBlurProgram = 0;
         mProgramRetryCountdown = PROGRAM_RETRY_FRAMES;
         ensureGlPrograms();
+        if (mSharpProgram != 0 && mBlurOesProgram != 0 && mBlur2dProgram != 0
+                && mPanelBlurProgram != 0 && mEdgeBlurProgram != 0) {
+            mView.getStartupTiming().mark(CameraStartupTiming.GL_PROGRAMS_READY);
+        }
 
         mGLInit = true;
-        mView.fireOnSurfaceTextureAvailable(mSTexture, 0, 0);
     }
 
     /**
@@ -635,6 +904,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     }
 
     public void onSurfaceChanged(GL10 unused, int width, int height) {
+        subjectFrameMapping = null;
         mViewW = Math.max(1, width);
         mViewH = Math.max(1, height);
         GLES30.glViewport(0, 0, width, height);
@@ -719,9 +989,10 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     }
 
     private void initTex() {
-        hTex = new int[1];
-        GLES20.glGenTextures(1, hTex, 0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, hTex[0]);
+        hTex = new int[2];
+        GLES20.glGenTextures(2, hTex, 0);
+        for (int texture : hTex) {
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture);
         // The camera texture is an OES texture: the parameters must be set on the
         // external target it is bound to. Setting them on GL_TEXTURE_2D left the
         // camera texture on the driver defaults (REPEAT wrap, mipmap min filter),
@@ -731,9 +1002,16 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        }
     }
 
     public synchronized void onFrameAvailable(SurfaceTexture st) {
+        if (st == secondaryTexture && st != null) {
+            secondaryUpdate = true;
+            mView.requestRender();
+            return;
+        }
+        if (st != mSTexture) return;
         if (mSettleTracking) {
             if (!mSettleCounter.onFrame()) {
                 // Freeze: consume the frame on the GL thread (releasing its
@@ -750,6 +1028,9 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             }
             // Settled: fall through to live rendering of the newest frame.
             mSettleTracking = false;
+        }
+        if (BuildConfig.CAMERA_STARTUP_TIMING) {
+            startupFrameRun = st == mSTexture ? mView.getStartupTiming().currentRun() : 0;
         }
         mUpdateST = true;
         mView.requestRender();
@@ -831,7 +1112,8 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         return program;
     }
 
-    public void setMirror(boolean mirrorPreview) {
+    public synchronized void setMirror(boolean mirrorPreview) {
+        subjectFrameMapping = null;
         mMirrorPreview = mirrorPreview;
     }
 
@@ -852,13 +1134,23 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         return 0; // Off
     }
 
-    public void setOrientation(int or) {
-        android.opengl.Matrix.setRotateM(mTexRotateMatrix, 0, or, 0f, 0f, 1f);
+    private int mirrorAxis(boolean mirrored) {
+        if (!mirrored) return 0;
+        // main_vs swaps texture axes; choose the texture axis that mirrors screen X.
+        return Math.abs(mTexRotateMatrix[0]) < .5f ? 2 : 1;
+    }
+
+    public synchronized void setOrientation(int or) {
+        subjectFrameMapping = null;
+        synchronized (mTexRotateMatrix) {
+            android.opengl.Matrix.setRotateM(mTexRotateMatrix, 0, or, 0f, 0f, 1f);
+        }
     }
 
     public void setTransform(@NonNull android.graphics.Matrix matrix) {
         Log.d("MainRenderer", "setTransform: " + matrix + " " + Arrays.toString(mTexRotateMatrix));
-        matrix.getValues(mTexRotateMatrix);
+        subjectFrameMapping = null;
+        synchronized (mTexRotateMatrix) { matrix.getValues(mTexRotateMatrix); }
     }
 
     RectF mLastImageRect = new RectF();

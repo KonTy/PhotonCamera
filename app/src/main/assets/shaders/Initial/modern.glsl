@@ -29,6 +29,7 @@ out vec3 Output;
 #define luminocity(x) dot(x.rgb, vec3(0.299, 0.587, 0.114))
 #import coords
 #import interpolation
+#import sensor_gain
 
 const float eps = 0.0000001;
 
@@ -115,7 +116,7 @@ void main() {
     sRGB.rgb *= br2;
     #endif
     //Lens-shading gain map -> Reinhard white point (>= 1.0)
-    vec4 gains = textureBicubicHardware(GainMap, vec2(xy)/vec2(textureSize(InputBuffer, 0)));
+    vec4 gains = textureBicubicHardware(GainMap, sensorGainCoords(vec2(xy)/vec2(textureSize(InputBuffer, 0))));
     gains.rgb = vec3(gains.r,(gains.g+gains.b)/2.0,gains.a);
     float gainsVal = max(dot(gains.rgb,vec3(1.0/3.0))*HIGHLIGHTRANGE,1.0);
 

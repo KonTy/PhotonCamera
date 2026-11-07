@@ -1,4 +1,42 @@
 <resources>
+    <string name="continuous_capture_not_ready">Camera is not ready for RAW video or continuous capture. Wait for the preview and try again.</string>
+    <string name="continuous_capture_busy">Another capture is in progress. Wait for it to finish before starting RAW video or continuous capture.</string>
+    <string name="continuous_capture_start_failed">RAW video or continuous capture could not start. No new recording was accepted.</string>
+    <string name="pref_tapped_subject_focus_key" translatable="false">pref_tapped_subject_focus</string>
+    <string name="tapped_subject_focus">Experimental tapped-subject autofocus</string>
+    <string name="tapped_subject_focus_summary">OFF by default. Requires Android 12/API 31 or later and qualified camera metadata. Tap one visible face to follow its reported eye landmark or face with continuous AF. If Auto is locked, first select Auto Focus Mode: Continuous Picture; this feature never breaks an owned focus lock. Local, transient Camera2 metadata only. While enabled, requests unrotated camera buffers (rotate-and-crop NONE), where advertised; the existing renderer still orients the preview. Turning OFF restores that request. Requires qualified metadata and mapping; EIS/OIS, logical/physical remapping and high-speed recording are not qualified. Does not disable stabilization. Loss or ambiguity requires another tap. Reported continuity is not biometric identity or guaranteed optical focus. The reticle marks the selection tap, not a live face overlay.</string>
+    <string name="subject_focus_eye">Selected eye landmark AF; accuracy unqualified</string>
+    <string name="subject_focus_face">Selected face AF; eye landmark unavailable</string>
+    <string name="subject_focus_lost">Subject continuity lost. Tracking stopped; tap to select again.</string>
+    <string name="subject_focus_ambiguous">Ambiguous subject. Tracking stopped; tap to select again.</string>
+    <string name="subject_focus_unsupported">Subject tracking unsupported or unknown on this route; use ordinary focus controls.</string>
+    <string name="subject_focus_mapping_unknown">Subject mapping or metadata unavailable; ordinary focus retained.</string>
+    <string name="subject_focus_owner_changed">Subject tracking stopped for another focus owner.</string>
+    <string name="subject_focus_continuous_required">Auto focus is locked. For subject tracking, select Auto Focus Mode: Continuous Picture, then tap the subject again. Saved AF settings and owned tap locks are not changed automatically.</string>
+    <string name="video_lab_fps_badge">LAB\n%1$s</string>
+    <string name="video_lab_fps_settings_indicator">Video Lab: %1$s fps requested. Change Lab FPS in Video Settings.</string>
+    <string name="pref_video_lab_key" translatable="false">pref_video_lab</string>
+    <string name="pref_video_lab_bitrate_key" translatable="false">pref_video_lab_bitrate</string>
+    <string name="pref_video_lab_fps_key" translatable="false">pref_video_lab_fps</string>
+    <string name="pref_video_lab_color_key" translatable="false">pref_video_lab_color</string>
+    <string name="pref_video_lab_record_only_hdr_key" translatable="false">pref_video_lab_record_only_hdr</string>
+    <string name="video_lab_preset">Experimental complete-mode presets</string>
+    <string name="video_lab_preset_summary">Selecting a preset enables Lab and HEVC, sets resolution, requested FPS, bitrate, color and HDR preview path, and selects regular SDR/HDR session 0. Lens, audio, EIS/OIS, normal FPS indices and manual controls are unchanged. Independent edits show a custom combination. Presets are trials, not support claims.</string>
+    <string name="video_lab_bitrate_common">Common bitrate requests (Mbit/s)</string>
+    <string name="video_lab_fps_common">Common requested FPS</string>
+    <string name="video_lab_fps_summary">Editable integer 1-1000, including 500. The original request is submitted, not clamped or retried. A successfully recorded delivered-rate difference is informational, not a failed probe. Request/configuration metrics are not delivered FPS or fresh-sensor-frame proof. Measure locally.</string>
+    <string name="video_lab_record_only_hdr">Experimental recorder-only HDR (preview freezes)</string>
+    <string name="video_lab_record_only_hdr_summary">OFF by default. Requires HLG10 or HDR10 selection; SDR with this switch ON is invalid. Removes STANDARD preview from recording outputs and targets, keeping the exact HDR input profile. Preview does not stream during recording and is restored after owned stop/cleanup. A public-API trial, not a promise to fix HAL ENOSYS; no retry or SDR substitution.</string>
+    <string name="video_lab">Experimental Video Lab (HEVC)</string>
+    <string name="video_lab_summary">OFF by default. Overrides video bitrate, FPS and color with the Lab fields below; uses the selected resolution exactly. Requires HEVC and regular session 0. Ignores advertised size/rate/bitrate limits, without fallback. May fail or stall: use an external watchdog. Decode locally to verify output; requested settings are not measured results.</string>
+    <string name="video_lab_bitrate">Lab bitrate (Mbit/s, editable)</string>
+    <string name="video_lab_bitrate_summary">Common requests: 50, 100, 130, 160, 200, 250, 300, 400, 500, 600, 800. No advertised 100 Mbit/s ceiling; legal integer 1-2147, further bounded by HEVC size/bitrate/profile format limits. Never lowered automatically.</string>
+    <string name="video_lab_fps">Lab requested FPS (editable)</string>
+    <string name="video_lab_resolution_summary">Video Lab: exact output size. Lab bitrate, FPS and color override the normal or forced-50 requirements while Lab is ON.</string>
+    <string name="video_lab_color">Lab encoder / camera input request</string>
+    <string name="video_lab_color_summary">Main10 is not HDR by itself. SDR10 requests Main10 encoding with STANDARD input: camera input precision UNKNOWN. HDR requires exact HLG10 or HDR10 on the routed camera; shared preview also requires compatibility. Recorder-only HDR is a separate explicit trial with frozen preview; unsupported input or HAL configuration fails, without SDR substitution. No range metadata rewrite. This HEVC Surface route has no 4:2:2 or 4:4:4 selector; 4:4:2 is not a selection. Verify actual chroma, bit depth, transfer and timing locally.</string>
+    <string name="night_retained_area">Night minimum retained area (%)</string>
+    <string name="night_retained_area_summary">Handheld Night only. Reject frames if the common crop retains less than this percentage of the original selected-aspect image area. This is not alignment confidence.</string>
     <string name="version_summary" translatable="false">v%1$s\n%2$s</string>
     <string name="iso" translatable="false">"ISO "</string>
     <string name="icon_string" translatable="false">Icon</string>
@@ -84,6 +122,7 @@
     <string name="compressor">Compressor</string>
     <string name="about">About</string>
     <string name="camera_sounds">Camera Sounds</string>
+    <string name="take_photo_desc">Take photo</string>
     <string name="record_video_desc">Record video</string>
     <string name="stop_recording_desc">Stop recording</string>
     <string name="energy_saving">Battery Saver</string>
@@ -176,6 +215,7 @@
     <string name="gallery_folders">Gallery Folders</string>
     <string name="options">Options</string>
     <string name="session_on_configure_failed">System session configuration failed try changing preview format</string>
+    <string name="depth_only_camera_unavailable">This camera provides depth only. Choose a Photo/Video lens; saved camera settings are retained.</string>
 
   <!-- Metering mode strings -->
     <string name="ae_metering_off">Auto</string>
@@ -206,6 +246,11 @@
     <string name="rawvideo_crop_169">Crop to 16:9</string>
     <string name="photo_settings">Photo Settings</string>
     <string name="video_resolution">Video Resolution</string>
+    <string name="video_res_8k_output">7680x4320 (8K output)</string>
+    <string name="video_res_8k_forced_output">7680x4320 (forced 8K50 - experimental)</string>
+    <string name="video_8k_forced_summary">Explicit experimental resolution override: this encoder does not advertise 8K size support. Requires HEVC, SDR, fixed 30 fps, regular session and separately selected 50 Mbit/s. No bitrate, FPS or audio fallback. Actual recording, sustained frame rate and native sensor input remain unverified.</string>
+    <string name="video_8k_output_summary">8K output requires HEVC, SDR and fixed 30 fps. Camera preview/record support is checked at recording; native sensor input is unverified. Unsupported combinations fail without changing your settings.</string>
+    <string name="video_8k_hevc_unsupported">8K output is unavailable without an HEVC encoder. AVC will not be substituted.</string>
     <string name="pref_video_resolution_key" translatable="false">pref_video_resolution_key</string>
     <string name="pref_video_resolution_default" translatable="false">1920x1080</string>
     <string name="video_res_4k" translatable="false">3840x2160 (4K)</string>

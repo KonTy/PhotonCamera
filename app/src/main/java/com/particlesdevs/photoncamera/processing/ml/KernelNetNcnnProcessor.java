@@ -30,7 +30,13 @@ public final class KernelNetNcnnProcessor {
     private static final String MODEL_PARAM = "models/kernelnet_aniso_v2_2_params.ncnn.param";
     private static final int OUT_CHANNELS = 4;    // interleaved RGBA stride
 
-    static { System.loadLibrary("ncnnMl"); }
+    static {
+        com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.KERNEL_LIBRARY_BEGIN);
+        System.loadLibrary("ncnnMl");
+        com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.KERNEL_LIBRARY_READY);
+    }
 
     private static volatile KernelNetNcnnProcessor sInstance;
     private static final Object sLock = new Object();

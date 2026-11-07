@@ -15,6 +15,10 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
  * going through drawable states, so all four modes get distinct glyphs.
  */
 public class FpsButton extends AppCompatButton {
+    private boolean videoLabState;
+    private float normalTextSize;
+    private int normalPaddingLeft, normalPaddingTop, normalPaddingRight, normalPaddingBottom;
+    private CharSequence normalContentDescription;
 
     public FpsButton(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -25,6 +29,15 @@ public class FpsButton extends AppCompatButton {
     }
 
     public void setFpsModeState(int fpsMode) {
+        if (videoLabState) {
+            videoLabState = false;
+            setEnabled(true);
+            setText("");
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, normalTextSize);
+            setPadding(normalPaddingLeft, normalPaddingTop, normalPaddingRight, normalPaddingBottom);
+            setContentDescription(normalContentDescription);
+            androidx.core.view.ViewCompat.setTooltipText(this, normalContentDescription);
+        }
         int res;
         switch (fpsMode) {
             case 1:
@@ -50,5 +63,25 @@ public class FpsButton extends AppCompatButton {
         } else {
             setBackgroundResource(res);
         }
+    }
+
+    public void setVideoLabFpsState(String fps) {
+        if (!videoLabState) {
+            normalTextSize = getTextSize();
+            normalPaddingLeft = getPaddingLeft();
+            normalPaddingTop = getPaddingTop();
+            normalPaddingRight = getPaddingRight();
+            normalPaddingBottom = getPaddingBottom();
+            normalContentDescription = getContentDescription();
+            videoLabState = true;
+        }
+        setEnabled(false);
+        setBackground(null);
+        setPadding(0, 0, 0, 0);
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
+        setText(getContext().getString(R.string.video_lab_fps_badge, fps));
+        String indication = getContext().getString(R.string.video_lab_fps_settings_indicator, fps);
+        setContentDescription(indication);
+        androidx.core.view.ViewCompat.setTooltipText(this, indication);
     }
 }

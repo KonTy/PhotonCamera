@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.api;
 
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.os.Build;
 
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.particlesdevs.photoncamera.settings.PreferenceKeys.Key.ALL_CAMERA_IDS_KEY;
 import static com.particlesdevs.photoncamera.settings.PreferenceKeys.Key.ALL_CAMERA_LENS_KEY;
@@ -37,6 +39,8 @@ public final class CameraManager2 {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private final Map<String, CameraLensData> mCameraLensDataMap = new LinkedHashMap<>();
     private final SettingsManager mSettingsManager;
+    private final CameraManager mCameraManager;
+    private final Set<String> mDepthOnlyCameraIDs = ConcurrentHashMap.newKeySet();
     /**
      * This Set stores the set of all valid camera IDs as String,
      * to be saved in SharedPreferences
@@ -56,6 +60,7 @@ public final class CameraManager2 {
      */
     public CameraManager2(CameraManager cameraManager, SettingsManager settingsManager) {
         this.mSettingsManager = settingsManager;
+        this.mCameraManager = cameraManager;
 
         //Spinlock waiting for specific manager
         for(int i =0; i<100; i++){
@@ -91,7 +96,60 @@ public final class CameraManager2 {
             } else {
                 loadFromSave(cameraManager,ids);
             }
+            excludeDepthOnlyCameras();
             injectIszVirtualLenses();
+    }
+
+    public static boolean isDepthOnly(CameraCharacteristics characteristics) {
+        if (characteristics == null) return false;
+        int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        if (capabilities == null) return false;
+        boolean depth = false;
+        for (int capability : capabilities) {
+            if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) {
+                return false;
+            }
+            if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT) {
+                depth = true;
+            }
+        }
+        return depth;
+    }
+
+    /** Checks both ends of an ordinary logical-physical (including ISZ) route. */
+    public boolean isDepthOnlyCamera(String cameraId) {
+        if (cameraId == null || cameraId.isEmpty()) return false;
+        String[] parts = cameraId.split("-");
+        return isDepthOnlyDevice(parts[0])
+                || (parts.length > 1 && isDepthOnlyDevice(parts[1]));
+    }
+
+    private boolean isDepthOnlyDevice(String cameraId) {
+        if (mDepthOnlyCameraIDs.contains(cameraId)) return true;
+        try {
+            boolean depthOnly = isDepthOnly(mCameraManager.getCameraCharacteristics(cameraId));
+            if (depthOnly) mDepthOnlyCameraIDs.add(cameraId);
+            return depthOnly;
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            Log.w(TAG, "Cannot classify camera " + cameraId + "; depth-only status unknown", e);
+            return false;
+        }
+    }
+
+    private void excludeDepthOnlyCameras() {
+        // Saved discovery data is retained; eligibility is a fresh runtime projection.
+        Set<String> candidates = new LinkedHashSet<>(mAllCameraIDsSet);
+        candidates.addAll(mCameraLensDataMap.keySet());
+        mAllCameraIDsSet = new LinkedHashSet<>(mAllCameraIDsSet);
+        boolean excluded = false;
+        for (String id : candidates) {
+            if (!isDepthOnlyCamera(id)) continue;
+            Log.w(TAG, "Excluding depth-only camera " + id + " from photo/video lenses");
+            mAllCameraIDsSet.remove(id);
+            mCameraLensDataMap.remove(id);
+            excluded = true;
+        }
+        if (excluded) findLensZoomFactor(mCameraLensDataMap);
     }
     private void initExt(CameraManager cameraManager, String[] ids) {
         for (String id : ids) {

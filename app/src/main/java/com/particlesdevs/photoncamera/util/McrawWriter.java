@@ -1,12 +1,16 @@
 package com.particlesdevs.photoncamera.util;
 
 import java.io.Closeable;
-import java.io.File;
 import java.io.FileDescriptor;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Path;
+
+import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 
 /**
  * Java wrapper around the native MediaCinemaRAW (.mcraw) encoder
@@ -29,7 +33,6 @@ public class McrawWriter implements Closeable {
     }
 
     private long nativePtr;
-    private FileOutputStream fallbackStream;
 
     private McrawWriter(long nativePtr) {
         this.nativePtr = nativePtr;
@@ -38,41 +41,52 @@ public class McrawWriter implements Closeable {
     /**
      * Creates the output file and writes the container header.
      * File creation goes through SAF first (required on Android 11+ for
-     * DCIM locations) with a plain FileOutputStream fallback.
-     * Must be called at most ONCE per output path: SAF deletes and
-     * recreates an existing file, so a second open discards everything
-     * written so far.
+     * DCIM locations) with an exclusive OS-file reservation fallback.
+     * Existing output is never recreated or truncated. SAF lookup errors
+     * fail closed; direct-path creation uses an exclusive OS reservation.
      *
      * @param path              absolute output file path (should end in .mcraw)
      * @param containerMetadata JSON metadata stored in the container header
      */
     public static McrawWriter open(String path, String containerMetadata) throws IOException {
-        int fd = SimpleStorageHelper.openFdForWrite(path);
+        int fd = SimpleStorageHelper.openFdForNewFile(path);
         if (fd >= 0) {
-            long ptr = nativeCreate(fd, containerMetadata);
-            if (ptr == 0) throw new IOException("mcraw container create failed for " + path);
-            return new McrawWriter(ptr);
+            try (ParcelFileDescriptor owned = ParcelFileDescriptor.adoptFd(fd)) {
+                return create(owned.getFd(), containerMetadata);
+            }
         }
-        // Fallback for app-specific paths or older APIs.
-        File file = new File(path);
-        if (file.getParentFile() != null) file.getParentFile().mkdirs();
-        FileOutputStream fos = new FileOutputStream(file);
         try {
-            Field field = FileDescriptor.class.getDeclaredField("descriptor");
-            field.setAccessible(true);
-            int rawFd = (int) field.get(fos.getFD());
-            long ptr = nativeCreate(rawFd, containerMetadata);
-            if (ptr == 0) throw new IOException("mcraw container create failed for " + path);
-            McrawWriter writer = new McrawWriter(ptr);
-            writer.fallbackStream = fos;
-            return writer;
-        } catch (IOException e) {
-            fos.close();
-            throw e;
-        } catch (ReflectiveOperationException e) {
-            fos.close();
-            throw new IOException("fd extraction failed", e);
+            FileDescriptor raw = Os.open(path,
+                    OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL, 0666);
+            try {
+                try (ParcelFileDescriptor owned = ParcelFileDescriptor.dup(raw)) {
+                    return create(owned.getFd(), containerMetadata);
+                }
+            } finally {
+                Os.close(raw);
+            }
+        } catch (ErrnoException error) {
+            if (error.errno == OsConstants.EEXIST) throw new FileAlreadyExistsException(path);
+            throw new IOException("RAW output reservation failed", error);
         }
+    }
+
+    public static McrawWriter openUnique(Path requestedBase, String metadata) throws IOException {
+        for (int suffix = 0; ; suffix++) {
+            Path candidate = requestedBase.resolveSibling(requestedBase.getFileName()
+                    + (suffix == 0 ? "" : "_" + suffix) + ".mcraw");
+            try {
+                return open(candidate.toString(), metadata);
+            } catch (FileAlreadyExistsException occupied) {
+                // Retry only a proven collision, never an unknown lookup failure.
+            }
+        }
+    }
+
+    private static McrawWriter create(int fd, String metadata) throws IOException {
+        long ptr = nativeCreate(fd, metadata);
+        if (ptr == 0) throw new IOException("RAW container create failed");
+        return new McrawWriter(ptr);
     }
 
     public boolean isOpen() {
@@ -156,10 +170,6 @@ public class McrawWriter implements Closeable {
             long ptr = nativePtr;
             nativePtr = 0;
             nativeClose(ptr); // flushes indexes and footers, fsyncs
-        }
-        if (fallbackStream != null) {
-            fallbackStream.close();
-            fallbackStream = null;
         }
     }
 

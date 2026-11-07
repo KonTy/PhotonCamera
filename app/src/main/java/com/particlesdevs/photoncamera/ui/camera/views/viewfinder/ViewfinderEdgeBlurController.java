@@ -7,7 +7,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 
 /**
  * Owns the preview surface's geometry. By default the surface matches the
- * viewfinder frame exactly (the black/gradient letterbox stays visible); with
+ * stable outer viewport, with the full image fitted inside it; with
  * the edge-blur option on, the surface fills the whole camera layout and the
  * renderer letterboxes the sharp image back into the frame, painting a blurred
  * backdrop in the surrounding black areas.
@@ -15,6 +15,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 public class ViewfinderEdgeBlurController {
     private final ConstraintLayout root;
     private final GLPreview preview;
+    private final View viewport;
     private final View frame;
     private boolean enabled;
     private int lastLeft = Integer.MIN_VALUE;
@@ -26,10 +27,12 @@ public class ViewfinderEdgeBlurController {
     private int lastSharpWidth = -1;
     private int lastSharpHeight = -1;
     private boolean lastEnabled;
+    private Rect lastViewport;
 
-    public ViewfinderEdgeBlurController(ConstraintLayout root, GLPreview preview, View frame) {
+    public ViewfinderEdgeBlurController(ConstraintLayout root, GLPreview preview, View viewport, View frame) {
         this.root = root;
         this.preview = preview;
+        this.viewport = viewport;
         this.frame = frame;
     }
 
@@ -40,14 +43,15 @@ public class ViewfinderEdgeBlurController {
 
     /** Recomputes the preview bounds and sharp rect (frame moved/resized). */
     public void update() {
-        if (root == null || preview == null || frame == null) {
+        if (root == null || preview == null || viewport == null || frame == null) {
             return;
         }
         int rootW = root.getWidth();
         int rootH = root.getHeight();
         int frameW = frame.getWidth();
         int frameH = frame.getHeight();
-        if (rootW <= 0 || rootH <= 0 || frameW <= 0 || frameH <= 0) {
+        if (rootW <= 0 || rootH <= 0 || frameW <= 0 || frameH <= 0
+                || viewport.getWidth() <= 0 || viewport.getHeight() <= 0) {
             return;
         }
 
@@ -57,6 +61,10 @@ public class ViewfinderEdgeBlurController {
         frame.getLocationOnScreen(frameLocation);
         int frameLeft = frameLocation[0] - rootLocation[0];
         int frameTop = frameLocation[1] - rootLocation[1];
+        int[] viewportLocation = new int[2];
+        viewport.getLocationOnScreen(viewportLocation);
+        int viewportLeft = viewportLocation[0] - rootLocation[0];
+        int viewportTop = viewportLocation[1] - rootLocation[1];
 
         int targetLeft;
         int targetTop;
@@ -76,21 +84,25 @@ public class ViewfinderEdgeBlurController {
             sharpW = frameW;
             sharpH = frameH;
         } else {
-            targetLeft = frameLeft;
-            targetTop = frameTop;
-            targetW = frameW;
-            targetH = frameH;
-            sharpLeft = 0;
-            sharpTop = 0;
+            targetLeft = viewportLeft;
+            targetTop = viewportTop;
+            targetW = viewport.getWidth();
+            targetH = viewport.getHeight();
+            sharpLeft = frameLeft - targetLeft;
+            sharpTop = frameTop - targetTop;
             sharpW = frameW;
             sharpH = frameH;
         }
-        if (targetLeft == lastLeft && targetTop == lastTop && targetW == lastWidth
+        Rect viewportRect = new Rect(viewportLeft - targetLeft, viewportTop - targetTop,
+                viewportLeft - targetLeft + viewport.getWidth(), viewportTop - targetTop + viewport.getHeight());
+        if (viewportRect.equals(lastViewport) && targetLeft == lastLeft && targetTop == lastTop && targetW == lastWidth
                 && targetH == lastHeight && sharpLeft == lastSharpLeft
                 && sharpTop == lastSharpTop && sharpW == lastSharpWidth
                 && sharpH == lastSharpHeight && enabled == lastEnabled) {
             return;
         }
+        boolean surfaceChanged = targetLeft != lastLeft || targetTop != lastTop
+                || targetW != lastWidth || targetH != lastHeight;
         lastLeft = targetLeft;
         lastTop = targetTop;
         lastWidth = targetW;
@@ -100,20 +112,24 @@ public class ViewfinderEdgeBlurController {
         lastSharpWidth = sharpW;
         lastSharpHeight = sharpH;
         lastEnabled = enabled;
+        lastViewport = viewportRect;
 
-        ConstraintLayout.LayoutParams params =
-                (ConstraintLayout.LayoutParams) preview.getLayoutParams();
-        params.width = targetW;
-        params.height = targetH;
-        params.leftMargin = targetLeft;
-        params.topMargin = targetTop;
-        params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
-        params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
-        params.endToEnd = ConstraintLayout.LayoutParams.UNSET;
-        params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET;
-        preview.setLayoutParams(params);
+        if (surfaceChanged) {
+            ConstraintLayout.LayoutParams params =
+                    (ConstraintLayout.LayoutParams) preview.getLayoutParams();
+            params.width = targetW;
+            params.height = targetH;
+            params.leftMargin = targetLeft;
+            params.topMargin = targetTop;
+            params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
+            params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
+            params.endToEnd = ConstraintLayout.LayoutParams.UNSET;
+            params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET;
+            preview.setLayoutParams(params);
+        }
 
         preview.setEdgeBlurEnabled(enabled);
-        preview.setSharpRect(new Rect(sharpLeft, sharpTop, sharpLeft + sharpW, sharpTop + sharpH));
+        preview.setPreviewGeometry(new Rect(sharpLeft, sharpTop, sharpLeft + sharpW, sharpTop + sharpH),
+                viewportRect);
     }
 }

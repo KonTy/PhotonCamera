@@ -38,6 +38,7 @@ import androidx.core.text.TextDirectionHeuristicCompat;
 import androidx.core.text.TextDirectionHeuristicsCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import androidx.core.view.accessibility.AccessibilityNodeProviderCompat;
 import androidx.customview.widget.ExploreByTouchHelper;
 import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -46,6 +47,7 @@ import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.control.Vibration;
+import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.ui.widget.MorphShapeDrawable;
 
 import org.jetbrains.annotations.NotNull;
@@ -53,6 +55,7 @@ import org.jetbrains.annotations.NotNull;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Created by Blaž Šolar on 24/01/14.
@@ -71,7 +74,8 @@ public class HorizontalPicker extends View {
      */
     private static final int SELECTOR_ADJUSTMENT_DURATION_MILLIS = 800;
     private final int overscrollDistance;
-    private final PickerTouchHelper touchHelper;
+    private PickerTouchHelper touchHelper;
+    private int nextVirtualId;
     private final Vibration vibration;
     /**
      * Determines speed during touch scrolling.
@@ -107,6 +111,24 @@ public class HorizontalPicker extends View {
     private OnItemSelected onItemSelected;
     private OnItemClicked onItemClicked;
     private int selectedItem;
+    private static final AtomicLong selectionIds = new AtomicLong();
+    private long selectionGeneration;
+    private long dispatchedSelectionId;
+    private SelectionRequest pendingSelection;
+
+    private static final class SelectionRequest {
+        final long id, generation;
+        final int target, previous;
+        final String input;
+
+        SelectionRequest(long generation, int target, int previous, String input) {
+            this.id = selectionIds.incrementAndGet();
+            this.generation = generation;
+            this.target = target;
+            this.previous = previous;
+            this.input = input;
+        }
+    }
     private EdgeEffect leftEdgeEffect;
     private EdgeEffect rightEdgeEffect;
     private Marquee marquee;
@@ -145,7 +167,7 @@ public class HorizontalPicker extends View {
         maximumFlingVelocity = configuration.getScaledMaximumFlingVelocity()
                 / SELECTOR_MAX_FLING_VELOCITY_ADJUSTMENT;
         overscrollDistance = configuration.getScaledOverscrollDistance();
-        touchHelper = new PickerTouchHelper(this);
+        touchHelper = new PickerTouchHelper(this, 0, 0);
         boringMetrics = new BoringLayout.Metrics();
 
         // create the selector wheel paint
@@ -496,14 +518,6 @@ public class HorizontalPicker extends View {
     private static final float EDGE_FADE_ITEMS = 0.7f;
 
     /**
-     * Fraction of the picker width that is interactive (touch zone). The faded
-     * edges outside this central band are ignored for touch. Kept separate from
-     * {@link #EDGE_FADE_ITEMS} so the fade size and touch area can be tuned
-     * independently.
-     */
-    private static final float TOUCH_AREA_FRACTION = 0.7f;
-
-    /**
      * How strongly touch movement is compressed around item centers and expanded
      * between them. The per-position gain is {@code 1 - amplitude} exactly at an
      * item center and {@code 1 + amplitude} halfway between items, so the average
@@ -549,17 +563,23 @@ public class HorizontalPicker extends View {
                 Shader.TileMode.CLAMP);
     }
 
-    /**
-     * Returns true when a touch at the given x coordinate lands outside the
-     * reduced interactive area (touch zone) in the center of the picker.
-     */
+    /** Visible mode cells remain tappable outside the central drag band. */
     private boolean isTouchOutsideInteractiveArea(float x) {
-        int width = getWidth();
-        if (width <= 0 || TOUCH_AREA_FRACTION <= 0f || TOUCH_AREA_FRACTION >= 1f) {
-            return false;
+        return getVisibleItemAt(x, getHeight() / 2f) == ExploreByTouchHelper.INVALID_ID;
+    }
+
+    private int getVisibleItemAt(float x, float y) {
+        if (!Float.isFinite(x) || !Float.isFinite(y) || x < 0 || x >= getWidth()
+                || y < 0 || y >= getHeight() || values == null || itemWidth <= 0) {
+            return ExploreByTouchHelper.INVALID_ID;
         }
-        float inset = width * (1f - TOUCH_AREA_FRACTION) / 2f;
-        return x < inset || x > width - inset;
+        float period = itemWidth + dividerSize;
+        float position = getScrollX() + x - period * sideItems;
+        int item = (int) Math.floor(position / period);
+        if (item < 0 || item >= values.length || position - item * period >= itemWidth) {
+            return ExploreByTouchHelper.INVALID_ID;
+        }
+        return item;
     }
 
     /**
@@ -701,8 +721,7 @@ public class HorizontalPicker extends View {
                 break;
             case MotionEvent.ACTION_DOWN:
 
-                // only handle touches in the central touch zone;
-                // the edges should not respond to touch
+                // Empty margins and divider gaps are not mode actions.
                 if (isTouchOutsideInteractiveArea(event.getX())) {
                     return false;
                 }
@@ -735,13 +754,13 @@ public class HorizontalPicker extends View {
                     flingX(initialVelocityX);
                 } else if (values != null) {
                     float positionX = event.getX();
-                    if (!scrollingX) {
+                    if (!scrollingX && getVisibleItemAt(positionX, event.getY()) != ExploreByTouchHelper.INVALID_ID) {
 
                         int itemPos = getPositionOnScreen(positionX);
                         int relativePos = itemPos - getSelectedItem();
 
                         if (relativePos == 0) {
-                            selectItem();
+                            requestSelection(itemPos, "TOUCH", false);
                         } else {
                             // tapped a mode directly: vibrate right away so the
                             // feedback is immediate instead of waiting for the
@@ -752,10 +771,10 @@ public class HorizontalPicker extends View {
                                 lastTickItem = tappedItem;
                                 vibration.Tick();
                             }
-                            smoothScrollBy(relativePos);
+                            requestSelection(tappedItem, "TOUCH", true);
                         }
 
-                    } else {
+                    } else if (scrollingX) {
                         finishScrolling();
                     }
                 }
@@ -784,16 +803,7 @@ public class HorizontalPicker extends View {
     }
 
     private void selectItem() {
-        // post to the UI Thread to avoid potential interference with the OpenGL Thread
-        if (onItemClicked != null) {
-
-            post(() -> {
-                vibration.Click();
-                onItemClicked.onItemClicked(getSelectedItem());
-            });
-        }
-
-        adjustToNearestItemX();
+        requestSelection(getSelectedItem(), "KEYBOARD", false);
     }
 
     @Override
@@ -809,10 +819,10 @@ public class HorizontalPicker extends View {
                 selectItem();
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                smoothScrollBy(-1);
+                requestSelection(getSelectedItem() - 1, "KEYBOARD", true);
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                smoothScrollBy(1);
+                requestSelection(getSelectedItem() + 1, "KEYBOARD", true);
                 return true;
             default:
                 return super.onKeyDown(keyCode, event);
@@ -854,8 +864,94 @@ public class HorizontalPicker extends View {
     }
 
     public void setSelectedItem(int index) {
+        cancelSelectionMotion();
         selectedItem = index;
         scrollToItem(index);
+        invalidate();
+        if (touchHelper != null) touchHelper.invalidateRoot();
+    }
+
+    /** Only nonzero while delivering one input request to the admission listener. */
+    public long getSelectionRequestId() {
+        return dispatchedSelectionId;
+    }
+
+    /** A native More selection shares request IDs but has no picker target index. */
+    public long beginExternalSelection(String stableMode) {
+        cancelSelectionMotion();
+        long request = selectionIds.incrementAndGet();
+        Log.d(TAG, "MODE_PICKER request=" + request + " input=MORE from=" + selectedItem
+                + " targetMode=" + stableMode);
+        return request;
+    }
+
+    private void cancelSelectionMotion() {
+        if (pendingSelection != null) {
+            Log.d(TAG, "MODE_PICKER cancel request=" + pendingSelection.id);
+        }
+        selectionGeneration++;
+        pendingSelection = null;
+        if (flingScrollerX != null) flingScrollerX.forceFinished(true);
+        if (adjustScrollerX != null) adjustScrollerX.forceFinished(true);
+        previousScrollerX = Integer.MIN_VALUE;
+        scrollingX = false;
+        pressedItem = -1;
+    }
+
+    private boolean requestSelection(int target, String input, boolean animate) {
+        if (!isEnabled() || values == null || target < 0 || target >= values.length
+                || (onItemSelected == null && onItemClicked == null)) {
+            Log.w(TAG, "MODE_PICKER reject_input request=" + selectionIds.incrementAndGet()
+                    + " input=" + input + " target=" + target);
+            return false;
+        }
+        int previous = selectedItem;
+        cancelSelectionMotion();
+        SelectionRequest request = new SelectionRequest(selectionGeneration, target, previous, input);
+        pendingSelection = request;
+        logSelectionRequest(request);
+        if (animate && target != getSelectedItem()) {
+            smoothScrollBy(target - getSelectedItem());
+        } else {
+            selectedItem = target;
+            scrollToItem(target);
+            invalidate();
+            return postSelection(request);
+        }
+        return true;
+    }
+
+    private void logSelectionRequest(SelectionRequest request) {
+        Log.d(TAG, "MODE_PICKER request=" + request.id + " input=" + request.input
+                + " from=" + request.previous + " target=" + request.target);
+    }
+
+    private boolean postSelection(SelectionRequest request) {
+        boolean posted = post(() -> {
+            if (request.generation != selectionGeneration || pendingSelection != request) {
+                Log.d(TAG, "MODE_PICKER stale request=" + request.id);
+                return;
+            }
+            pendingSelection = null;
+            if (!isEnabled() || (onItemSelected == null && onItemClicked == null)) {
+                Log.w(TAG, "MODE_PICKER reject_unavailable request=" + request.id);
+                setSelectedItem(request.previous);
+                return;
+            }
+            dispatchedSelectionId = request.id;
+            try {
+                if (onItemSelected != null) onItemSelected.onItemSelected(request.target);
+                else onItemClicked.onItemClicked(request.target);
+            } finally {
+                dispatchedSelectionId = 0;
+                if (touchHelper != null) touchHelper.invalidateRoot();
+            }
+        });
+        if (!posted) {
+            Log.e(TAG, "MODE_PICKER reject_post request=" + request.id);
+            setSelectedItem(request.previous);
+        }
+        return posted;
     }
 
     public int getMarqueeRepeatLimit() {
@@ -895,7 +991,14 @@ public class HorizontalPicker extends View {
     public void setValues(CharSequence[] values) {
 
         if (this.values != values) {
+            int count = values == null ? 0 : values.length;
+            int followingVirtualId = Math.addExact(nextVirtualId, count);
+            cancelSelectionMotion();
+            if (touchHelper != null) touchHelper.retire();
             this.values = values;
+            touchHelper = new PickerTouchHelper(this, nextVirtualId, count);
+            nextVirtualId = followingVirtualId;
+            ViewCompat.setAccessibilityDelegate(this, touchHelper);
 
             if (this.values != null) {
                 layouts = new BoringLayout[this.values.length];
@@ -914,6 +1017,7 @@ public class HorizontalPicker extends View {
 
             requestLayout();
             invalidate();
+            touchHelper.invalidateRoot();
         }
 
     }
@@ -1134,14 +1238,19 @@ public class HorizontalPicker extends View {
     }
 
     private void finishScrolling() {
-
+        int previous = selectedItem;
         adjustToNearestItemX();
         scrollingX = false;
         startMarqueeIfNeeded();
-        // post to the UI Thread to avoid potential interference with the OpenGL Thread
-        if (onItemSelected != null) {
-            post(() -> onItemSelected.onItemSelected(getPositionFromCoordinates(getScrollX())));
+        if (pendingSelection == null) {
+            pendingSelection = new SelectionRequest(selectionGeneration, selectedItem, previous, "DRAG");
+            logSelectionRequest(pendingSelection);
+        } else if (pendingSelection.target != selectedItem) {
+            Log.w(TAG, "MODE_PICKER reject_motion request=" + pendingSelection.id);
+            setSelectedItem(pendingSelection.previous);
+            return;
         }
+        postSelection(pendingSelection);
     }
 
     private void startMarqueeIfNeeded() {
@@ -1508,78 +1617,151 @@ public class HorizontalPicker extends View {
     private static class PickerTouchHelper extends ExploreByTouchHelper {
 
         private final HorizontalPicker mPicker;
+        private final int firstVirtualId;
+        private final int count;
+        private boolean retired;
+        private AccessibilityNodeProviderCompat guardedProvider;
 
-        public PickerTouchHelper(HorizontalPicker picker) {
+        public PickerTouchHelper(HorizontalPicker picker, int firstVirtualId, int count) {
             super(picker);
             mPicker = picker;
+            this.firstVirtualId = firstVirtualId;
+            this.count = count;
+        }
+
+        void retire() {
+            int keyboard = getKeyboardFocusedVirtualViewId();
+            if (keyboard != INVALID_ID) clearKeyboardFocusForVirtualView(keyboard);
+            int accessibility = getAccessibilityFocusedVirtualViewId();
+            if (accessibility != INVALID_ID) {
+                getAccessibilityNodeProvider(mPicker).performAction(accessibility,
+                        AccessibilityNodeInfoCompat.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null);
+            }
+            MotionEvent exit = MotionEvent.obtain(0, 0, MotionEvent.ACTION_HOVER_EXIT, 0, 0, 0);
+            try {
+                dispatchHoverEvent(exit);
+            } finally {
+                exit.recycle();
+            }
+            retired = true;
+            invalidateRoot();
+        }
+
+        private int indexOf(int virtualId) {
+            long index = (long) virtualId - firstVirtualId;
+            return !retired && index >= 0 && index < count && mPicker.values != null
+                    && index < mPicker.values.length ? (int) index : -1;
+        }
+
+        @Override
+        public AccessibilityNodeProviderCompat getAccessibilityNodeProvider(View host) {
+            if (guardedProvider == null) {
+                AccessibilityNodeProviderCompat delegate = super.getAccessibilityNodeProvider(host);
+                guardedProvider = new AccessibilityNodeProviderCompat() {
+                    @Override
+                    public AccessibilityNodeInfoCompat createAccessibilityNodeInfo(int id) {
+                        AccessibilityNodeInfoCompat node = delegate.createAccessibilityNodeInfo(id);
+                        if (id != HOST_ID && indexOf(id) < 0) {
+                            populateUnavailable(node);
+                            // AndroidX adds focus actions after our population callback.
+                            node.removeAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_FOCUS);
+                            node.removeAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLEAR_FOCUS);
+                            node.removeAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_ACCESSIBILITY_FOCUS);
+                            node.removeAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLEAR_ACCESSIBILITY_FOCUS);
+                        }
+                        return node;
+                    }
+
+                    @Override
+                    public boolean performAction(int id, int action, Bundle arguments) {
+                        // AndroidX handles focus actions without calling our action callback.
+                        if (id != HOST_ID && indexOf(id) < 0) {
+                            Log.w(TAG, "MODE_PICKER stale_virtual_action id=" + id + " action=" + action);
+                            return false;
+                        }
+                        return delegate.performAction(id, action, arguments);
+                    }
+
+                    @Override
+                    public AccessibilityNodeInfoCompat findFocus(int focus) {
+                        return retired ? null : delegate.findFocus(focus);
+                    }
+                };
+            }
+            return guardedProvider;
+        }
+
+        private void populateUnavailable(AccessibilityNodeInfoCompat node) {
+            node.setContentDescription(mPicker.getContext().getString(R.string.mode_picker_unavailable));
+            node.setBoundsInParent(new Rect(0, 0, 0, 0));
+            node.setBoundsInScreen(new Rect(0, 0, 0, 0));
+            node.setEnabled(false);
+            node.setClickable(false);
+            node.setFocusable(false);
+            node.setFocused(false);
+            node.setAccessibilityFocused(false);
+            node.setSelected(false);
+            node.setVisibleToUser(false);
         }
 
         @Override
         protected int getVirtualViewAt(float x, float y) {
-
-            float itemWidth = mPicker.itemWidth + mPicker.dividerSize;
-            float position = mPicker.getScrollX() + x - itemWidth * mPicker.sideItems;
-
-            float item = position / itemWidth;
-
-            if (item < 0 || item > mPicker.values.length) {
-                return INVALID_ID;
-            }
-
-            return (int) item;
-
+            int index = mPicker.getVisibleItemAt(x, y);
+            return !retired && index >= 0 && index < count ? firstVirtualId + index : INVALID_ID;
         }
 
         @Override
         protected void getVisibleVirtualViews(List<Integer> virtualViewIds) {
-
-            float itemWidth = mPicker.itemWidth + mPicker.dividerSize;
-            float position = mPicker.getScrollX() - itemWidth * mPicker.sideItems;
-
-            int first = (int) (position / itemWidth);
-
-            int items = mPicker.sideItems * 2 + 1;
-
-            if (position % itemWidth != 0) { // if start next item is starting to appear on screen
-                items++;
+            if (retired || mPicker.values == null || mPicker.itemWidth <= 0
+                    || mPicker.getWidth() <= 0 || mPicker.getHeight() <= 0) return;
+            float period = mPicker.itemWidth + mPicker.dividerSize;
+            for (int index = 0; index < count && index < mPicker.values.length; index++) {
+                float left = (index + mPicker.sideItems) * period - mPicker.getScrollX();
+                if (left + mPicker.itemWidth > 0 && left < mPicker.getWidth()) {
+                    virtualViewIds.add(firstVirtualId + index);
+                }
             }
-
-            if (first < 0) {
-                items += first;
-                first = 0;
-            } else if (first + items > mPicker.values.length) {
-                items = mPicker.values.length - first;
-            }
-
-            for (int i = 0; i < items; i++) {
-                virtualViewIds.add(first + i);
-            }
-
         }
 
         @Override
         protected void onPopulateEventForVirtualView(int virtualViewId, AccessibilityEvent event) {
-            event.setContentDescription(mPicker.values[virtualViewId]);
+            int index = indexOf(virtualViewId);
+            event.setContentDescription(index < 0
+                    ? mPicker.getContext().getString(R.string.mode_picker_unavailable) : mPicker.values[index]);
+            event.setEnabled(index >= 0 && mPicker.isEnabled());
         }
 
         @Override
         protected void onPopulateNodeForVirtualView(int virtualViewId, @NotNull AccessibilityNodeInfoCompat node) {
-
-            float itemWidth = mPicker.itemWidth + mPicker.dividerSize;
-            float scrollOffset = mPicker.getScrollX() - itemWidth * mPicker.sideItems;
-
-            int left = (int) (virtualViewId * itemWidth - scrollOffset);
-            int right = left + mPicker.itemWidth;
-            if (mPicker.values.length > 0) {
-                node.setContentDescription(mPicker.values[virtualViewId]);
-                node.setBoundsInParent(new Rect(left, 0, right, mPicker.getHeight()));
-                node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+            int index = indexOf(virtualViewId);
+            if (index < 0) {
+                populateUnavailable(node);
+                return;
             }
+            float itemWidth = mPicker.itemWidth + mPicker.dividerSize;
+            // ExploreByTouchHelper subtracts the host scroll when deriving screen bounds.
+            int left = (int) ((index + mPicker.sideItems) * itemWidth);
+            int right = left + mPicker.itemWidth;
+            node.setContentDescription(mPicker.values[index]);
+            node.setBoundsInParent(new Rect(left, 0, right, mPicker.getHeight()));
+            node.setEnabled(mPicker.isEnabled());
+            boolean clickable = mPicker.isEnabled()
+                    && (mPicker.onItemSelected != null || mPicker.onItemClicked != null);
+            node.setClickable(clickable);
+            // This describes the visible highlight, not backend admission.
+            node.setSelected(index == mPicker.getSelectedItem());
+            if (clickable) node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
         }
 
         @Override
         protected boolean onPerformActionForVirtualView(int virtualViewId, int action, Bundle arguments) {
-            return false;
+            int index = indexOf(virtualViewId);
+            if (index < 0) {
+                Log.w(TAG, "MODE_PICKER stale_virtual_action id=" + virtualViewId + " action=" + action);
+                return false;
+            }
+            return action == AccessibilityNodeInfoCompat.ACTION_CLICK
+                    && mPicker.requestSelection(index, "ACCESSIBILITY", false);
         }
 
     }

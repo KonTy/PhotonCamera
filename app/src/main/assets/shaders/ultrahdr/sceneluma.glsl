@@ -35,11 +35,16 @@ out vec4 Output;
 
 #define lum709(x) dot(x, vec3(0.2126, 0.7152, 0.0722))
 #import interpolation
+#import sensor_gain
+#import native_rotation
 
 float sceneLumaAt(ivec2 xy, ivec2 texSize) {
     ivec2 srcCoord;
     vec3 c;
-    switch (rotate) {
+    if (nativeCrop) {
+        srcCoord = nativeSource(xy, texSize, rotate, mirror);
+        c = texelFetch(InputBuffer, srcCoord - uInOrigin, 0).rgb;
+    } else switch (rotate) {
         case 0:
             xy += ivec2(0, (rawSize.y - cropSize.y));
             if (mirror)
@@ -77,7 +82,8 @@ float sceneLumaAt(ivec2 xy, ivec2 texSize) {
     // Initial restores it via gainsVal = dot(avg_gains) on the SDR path; we
     // must do the same here so L and SDR are on the same flat field before
     // the gainmap ratio and median anchoring.
-    vec4 gains = textureBicubicHardware(GainMap, vec2(srcCoord) / vec2(rawSize));
+    vec4 gains = textureBicubicHardware(GainMap,
+        sensorGainCoords(vec2(srcCoord) / vec2(nativeCrop ? texSize : rawSize)));
     gains.rgb = vec3(gains.r, (gains.g + gains.b) / 2.0, gains.a);
     float gainsVal = dot(gains.rgb, vec3(1.0 / 3.0));
     return lum709(max(c, vec3(0.0))) * gainsVal;

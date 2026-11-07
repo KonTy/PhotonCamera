@@ -47,24 +47,28 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyCrop(JNIEnv *e
                                                                       jobject originBuffer,
                                                                       jint row_stride,
                                                                       jint offset) {
-    int output_size = cropWidthBytes * cropHeight;
-    void* allocation = malloc(output_size);
-    jobject buffer = env->NewDirectByteBuffer(allocation, output_size);
-    if (buffer == nullptr) {
-        LOGD("allocateAndCopyCrop: failed to allocate output");
-        free(allocation);
-        return nullptr;
-    }
     void* ptr = env->GetDirectBufferAddress(originBuffer);
     if (ptr == nullptr) {
         LOGD("allocateAndCopyCrop: failed to get direct buffer address of originBuffer");
-        free(allocation);
         return nullptr;
     }
     jlong cap = env->GetDirectBufferCapacity(originBuffer);
-    if (offset < 0 || cropWidthBytes < 0 || cropHeight < 0 || row_stride <= 0 ||
+    if (offset < 0 || cropWidthBytes <= 0 || cropHeight <= 0 || row_stride <= 0 ||
+        cropWidthBytes > row_stride || offset % row_stride > row_stride - cropWidthBytes ||
+        (int64_t)cropWidthBytes * cropHeight > INT32_MAX ||
         (int64_t)offset + (int64_t)(cropHeight - 1) * row_stride + cropWidthBytes > cap) {
         LOGD("allocateAndCopyCrop: bounds violation cap=%lld offset=%d row_stride=%d crop=%dx%d oob", (long long)cap, offset, row_stride, cropWidthBytes, cropHeight);
+        return nullptr;
+    }
+    int output_size = cropWidthBytes * cropHeight;
+    void* allocation = malloc(output_size);
+    if (allocation == nullptr) {
+        LOGD("allocateAndCopyCrop: failed to allocate output");
+        return nullptr;
+    }
+    jobject buffer = env->NewDirectByteBuffer(allocation, output_size);
+    if (buffer == nullptr) {
+        LOGD("allocateAndCopyCrop: failed to wrap output");
         free(allocation);
         return nullptr;
     }

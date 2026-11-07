@@ -509,7 +509,19 @@ public:
         }
     }
 
-    void setGainMap(const float* gainMap, int xmin, int ymin, int xmax, int ymax, int width, int height) {
+    bool setGainMap(const float* gainMap, int xmin, int ymin, int xmax, int ymax, int width, int height,
+                    float originX, float originY, float scaleX, float scaleY, bool cropped) {
+        if (cropped && (gainMap == nullptr || width <= 0 || height <= 0
+                || static_cast<int64_t>(width) * height > INT32_MAX / 4
+                || xmin < 0 || ymin < 0 || static_cast<int64_t>(xmax) <= static_cast<int64_t>(xmin) + 1
+                || static_cast<int64_t>(ymax) <= static_cast<int64_t>(ymin) + 1
+                || metadata.cfa < 0 || metadata.cfa > 3
+                || !std::isfinite(originX) || !std::isfinite(originY)
+                || !std::isfinite(scaleX) || !std::isfinite(scaleY)
+                || originX < 0 || originY < 0 || scaleX <= 0 || scaleY <= 0
+                || originX + scaleX > 1.000001f || originY + scaleY > 1.000001f)) {
+            return false;
+        }
         // Camera2 lens shading map: row-major grid of [R, G, G, B] gain factors.
         // One DNG GainMap opcode per CFA channel. RowPitch/ColPitch = 2 (set by
         // the GainMap constructor) makes each map address only its channel's
@@ -520,6 +532,9 @@ public:
         std::vector<tinydngwriter::GainMap> gainMaps;
         for (int c = 0; c < 4; c++) {
             for (int i = 0; i < width * height; i++) {
+                if (cropped && (!std::isfinite(gainMap[4 * i + c]) || gainMap[4 * i + c] <= 0)) {
+                    return false;
+                }
                 plane[static_cast<size_t>(i)] = gainMap[4 * i + c];
             }
             gainMaps.push_back(tinydngwriter::GainMap(plane.data(), width, height, xmin, ymin, xmax, ymax));
@@ -542,8 +557,14 @@ public:
         for (int c = 0; c < 4; c++) {
             gainMaps[c].top = static_cast<unsigned int>(ymin + phaseRow[pattern][c]);
             gainMaps[c].left = static_cast<unsigned int>(xmin + phaseCol[pattern][c]);
+            if (cropped) {
+                gainMaps[c].map_origin_h = (gainMaps[c].map_origin_h - originX) / scaleX;
+                gainMaps[c].map_origin_v = (gainMaps[c].map_origin_v - originY) / scaleY;
+                gainMaps[c].map_spacing_h /= scaleX;
+                gainMaps[c].map_spacing_v /= scaleY;
+            }
         }
-        dng_image0->SetGainMap(gainMaps);
+        return dng_image0->SetGainMap(gainMaps);
     }
 
     void setBinning(bool binning) {
@@ -626,7 +647,8 @@ public:
         dng_image0->SetImageWidth(static_cast<unsigned int>(actualWidth));
         dng_image0->SetImageLength(static_cast<unsigned int>(actualHeight));
         dng_image0->SetRowsPerStrip(actualHeight);
-        dng_image0->SetActiveArea(new unsigned int[4]{0, 0, static_cast<unsigned int>(actualHeight), static_cast<unsigned int>(actualWidth)});
+        const unsigned int activeArea[4] = {0, 0, static_cast<unsigned int>(actualHeight), static_cast<unsigned int>(actualWidth)};
+        dng_image0->SetActiveArea(activeArea);
         dng_image0->SetResolutionUnit(tinydngwriter::RESUNIT_CENTIMETER);
         dng_image0->SetXResolution(72.f);
         dng_image0->SetYResolution(72.f);
@@ -1097,13 +1119,24 @@ public:
         }
     }
 
-    JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setGainMap(JNIEnv *env, jobject obj, jlong creatorPtr, jfloatArray gainMap, jint xmin, jint ymin, jint xmax, jint ymax, jint width, jint height) {
+    JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setGainMap(JNIEnv *env, jobject obj, jlong creatorPtr, jfloatArray gainMap, jint xmin, jint ymin, jint xmax, jint ymax, jint width, jint height, jfloat originX, jfloat originY, jfloat scaleX, jfloat scaleY, jboolean cropped) {
         DngCreator* creator = reinterpret_cast<DngCreator*>(creatorPtr);
+        if (cropped && (!creator || !gainMap || width <= 0 || height <= 0
+                || static_cast<int64_t>(width) * height > INT32_MAX / 4
+                || static_cast<int64_t>(width) * height * 4 > env->GetArrayLength(gainMap))) {
+            env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"), "Invalid cropped DNG gain map");
+            return;
+        }
         if (creator && gainMap) {
             jfloat* map = env->GetFloatArrayElements(gainMap, nullptr);
             if (map) {
-                creator->setGainMap(map, xmin, ymin, xmax, ymax, width, height);
-                env->ReleaseFloatArrayElements(gainMap, map, 0);
+                bool accepted = creator->setGainMap(map, xmin, ymin, xmax, ymax, width, height,
+                        originX, originY, scaleX, scaleY, cropped);
+                env->ReleaseFloatArrayElements(gainMap, map, JNI_ABORT);
+                if (cropped && !accepted) {
+                    env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                                  "Unusable cropped DNG gain-map geometry or samples");
+                }
             }
         }
     }
