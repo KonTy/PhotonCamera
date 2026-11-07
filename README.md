@@ -2,6 +2,20 @@
 
 Android Camera that uses Enhanced Image Processing
 
+## Local consolidation status
+
+The development tree retains the combined camera controls, manual focus,
+handheld Night processing, subject-AF controls and later foreground interval
+source work. Consolidation is source preservation, not a new APK, successful
+build, device qualification or permission to deploy.
+
+Unqualified host-tooling source is retained as inert text under
+`tools/experimental/host-watchdog`. Conflicting older camera variants are
+preserved privately on the source disk pending deliberate reconciliation; they
+have not replaced newer canonical implementations. No tests or build workload
+were run during disk consolidation. Existing media, settings and signing keys
+are not part of the source-preservation commit.
+
 ## Parallel test apps are temporary
 
 Finished parallel feature work must be integrated into the main development

@@ -1,0 +1,532 @@
+{
+  "state": "INERT_EXPERIMENTAL_SOURCE_PRESERVATION_NOT_RUNTIME_OR_AUTHORITY",
+  "sources": [
+    {
+      "path": "camera-observer-deadline-watchdog-source06/source/deadline_watchdog.py.source",
+      "sha256": "b92a607a67913927f50470231720752630f01b654a9f945c99b70f105ca7983f",
+      "bytes": 23634,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-observer-deadline-watchdog-source06/source/linux_watchdog_platform.py.source",
+      "sha256": "3fcc34e7ea6235823b585322868b2495518036bcec619b3f2a36e6dce13a0cb5",
+      "bytes": 25026,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-observer-deadline-watchdog-source06/source/watchdog_entry_protocol.py.source",
+      "sha256": "e6e22a5cb1cbc77ef76ab27ca7ede1300d9cb4e8c4881624074e3b2609b25ce3",
+      "bytes": 4245,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-observer-deadline-watchdog-source06/source/watchdog_native.c.source",
+      "sha256": "675fc7193cd1e400d5768c11e9c7492f557959b8025e8446cfb0fc755fa672bf",
+      "bytes": 15251,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/adapter/camera_parent_visibility_native.c.source",
+      "sha256": "6e68d1cc88814d7cee157b1d38ab2611f9fe0346f4a3c1af1c72c30c700e6c62",
+      "bytes": 1998,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/adapter/linux_parent_visibility_adapter.py.source",
+      "sha256": "54d33f7a72a5ba97b18df4e50dbca6e77e064e86ce98da1db59e7c107acf95da",
+      "bytes": 29932,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/adapter/qualified_capture_guard.py.source",
+      "sha256": "9de4bf30d79e8d0b2ad3f54c4ab29f53d54b223550011395ef60406b6b135b99",
+      "bytes": 11435,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/run-camera-source11-graph-once-01.py.source",
+      "sha256": "1fa9b1565464494c963265a30c3543780d035c9dd0da9880766f7cabc1e3076d",
+      "bytes": 53175,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/control.py.source",
+      "sha256": "760aec708344125d767d6e256625b38090c57f24c729875e52d2fca12c47a2c2",
+      "bytes": 30509,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/delegation.py.source",
+      "sha256": "09090c3d80f78bc5f58d7c33519914599e55b2e3d7453a9c9c41e48ec8056fc4",
+      "bytes": 2373,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/graph_contract.py.source",
+      "sha256": "2ce2f67a9c7e7157e42f0934616edb8c042a075781cfeecbf1eca15b4cd94bf2",
+      "bytes": 28418,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/graph_metadata_validator.py.source",
+      "sha256": "63ebc2899493121a9cc511fc51391c54c735ca0a0df12d3ce78b0890f049d9db",
+      "bytes": 3395,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/job.py.source",
+      "sha256": "d0721cec55fab7316cdd9c8c100bae387420fd52ecbe944cb35cd0932d18f1d2",
+      "bytes": 22250,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/nested_launch.py.source",
+      "sha256": "a71d4e5371bb6673280f4fe8ff732989948e1419a99f6180b0f41dd521bd3fc2",
+      "bytes": 4622,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/parent_visibility_protocol.py.source",
+      "sha256": "d7d7d7f636ad821cafaa88afd4c067271005448613c0c528016f4701b200bca5",
+      "bytes": 13702,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/retirement_provenance.py.source",
+      "sha256": "98d4a38848e9069aa2f955445287aad6a8f05883cc6f85e1116bdca87b1859cd",
+      "bytes": 4410,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/root_startup_prelude.py.source",
+      "sha256": "ad1fece1fb336546c4520f332034c61458a19b2fe27468fdb5f5745d5e6e7b6a",
+      "bytes": 9378,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/run_current_source_tests.py.source",
+      "sha256": "1bc404131aa030ab5533d9a462aec6a128aad3b485f78174d09de916d88bcef4",
+      "bytes": 2924,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/seal_sources.py.source",
+      "sha256": "ab60e18d363372b72f64a9c3906fe751c4d77293dda7864ed7ba9d0df3f4ae62",
+      "bytes": 11031,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/startup_bootstrap.py.source",
+      "sha256": "e35707cf4541fd95bbf70ead767a33de1f841451db209dff738faaad055c85d0",
+      "bytes": 17433,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/supervise.py.source",
+      "sha256": "82796a93c33c9a38361d54e1f9b6b2280bb170ad8443f2db70af202460ff3464",
+      "bytes": 13558,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_artifact_occurrences.py.source",
+      "sha256": "2216eddd7be11b3212fab873f77209597928c3503504f5230284bf2c88db3cb6",
+      "bytes": 11347,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_current_graph_route_source.py.source",
+      "sha256": "8ea551c3ce95eb511b488313f320e69dd0100174c31e27f0399500113860203b",
+      "bytes": 26962,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_graph_metadata_source.py.source",
+      "sha256": "5fc265606c4ce11458106b4e57884af65682c82ce8de523df3c2768274f65685",
+      "bytes": 10000,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_nested_launch.py.source",
+      "sha256": "573c70bbd5bebfc5997c64eecc24ebc33caa583754d575cccc8ecc834a6fdc44",
+      "bytes": 9368,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_private_copy.py.source",
+      "sha256": "455e1083c2162f20e551ac3ab526580e95f74ca7abae2a06b1da637be0fca1a2",
+      "bytes": 16462,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_pure_controls.py.source",
+      "sha256": "f74437843d7353c0e756196c04dad9de810ff2a279fee7bc61a27c829d2998f9",
+      "bytes": 17109,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_recovered_antecedent_source.py.source",
+      "sha256": "9829c5fcc5d14b6421b83045e8ffbf2a99368b3f5a11ee7b91910de14f28e213",
+      "bytes": 4655,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_relocation_source.py.source",
+      "sha256": "c9abe70d067992fcf7dd6d58399183e70f1d41e9d019aeda82372146e466a67d",
+      "bytes": 6572,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/test_report_correction.py.source",
+      "sha256": "0efbe85a242a42cd82ac7975749cf0e4dce7a38fef5bcc92f06439084df2cd5e",
+      "bytes": 6588,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-source11-composition-source07/stage/v3_helpers.py.source",
+      "sha256": "4ffd41350bf8942546171635e84044bd59eb0eccaf3722f15677f0a2b3546867",
+      "bytes": 2540,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/prior-art/graph_contract.py.source",
+      "sha256": "058a3ac4eebea105893dff467d8aa21ede2cb238296a3fa17f1fdc38174e3e25",
+      "bytes": 8606,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/prior-art/graph_metadata_validator.py.source",
+      "sha256": "63ebc2899493121a9cc511fc51391c54c735ca0a0df12d3ce78b0890f049d9db",
+      "bytes": 3395,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/prior-art/retirement_provenance.py.source",
+      "sha256": "98d4a38848e9069aa2f955445287aad6a8f05883cc6f85e1116bdca87b1859cd",
+      "bytes": 4410,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/run-camera-source10-graph-once-01.py.source",
+      "sha256": "361c0ad805949096dbd848bb36b9d63c72cc1bf18204e9f90486568d7322b50d",
+      "bytes": 41765,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/run_source_models.py.source",
+      "sha256": "49f7d7dce6b6e11908f59a436b1ed61635527855e07d07686c7672d7515cf2db",
+      "bytes": 2751,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/control.py.source",
+      "sha256": "24a2c23ae77fbe9a33dcc2ab4b95b0ee5f77b682f452a9f1fb98119103567374",
+      "bytes": 28503,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/delegation.py.source",
+      "sha256": "09090c3d80f78bc5f58d7c33519914599e55b2e3d7453a9c9c41e48ec8056fc4",
+      "bytes": 2373,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/graph_contract.py.source",
+      "sha256": "058a3ac4eebea105893dff467d8aa21ede2cb238296a3fa17f1fdc38174e3e25",
+      "bytes": 8606,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/graph_metadata_validator.py.source",
+      "sha256": "63ebc2899493121a9cc511fc51391c54c735ca0a0df12d3ce78b0890f049d9db",
+      "bytes": 3395,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/job.py.source",
+      "sha256": "3e15bd0495816fd174fa3cc455264701d5f5c6dcb2fc33a6e3e36e44046c52fb",
+      "bytes": 22071,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/nested_launch.py.source",
+      "sha256": "59c9366ebfcffd6e6f5338199d41a3146ed8de62a616bb7328c6de1a4a960b10",
+      "bytes": 4573,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/retirement_provenance.py.source",
+      "sha256": "98d4a38848e9069aa2f955445287aad6a8f05883cc6f85e1116bdca87b1859cd",
+      "bytes": 4410,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/startup_bootstrap.py.source",
+      "sha256": "52e3e0036349c998d858bd244a53b8554ecaa00dc03b6e97b8ad00c69df31185",
+      "bytes": 15254,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/supervise.py.source",
+      "sha256": "82796a93c33c9a38361d54e1f9b6b2280bb170ad8443f2db70af202460ff3464",
+      "bytes": 13558,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/startup/v3_helpers.py.source",
+      "sha256": "4ffd41350bf8942546171635e84044bd59eb0eccaf3722f15677f0a2b3546867",
+      "bytes": 2540,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/test_graph_wrapper_source.py.source",
+      "sha256": "d4304c95a57efa7563157cfdfac22c833afcd9aad0727db1d0bcc544045cb858",
+      "bytes": 35974,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/test_source02_corrections.py.source",
+      "sha256": "4f598145adcb36f8df3f4f566ff00a3c1fffcdcaabbafcc3bd545264818758a3",
+      "bytes": 16538,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/test_source03_review_gate.py.source",
+      "sha256": "5750ccd4db5de2571f232bb9cbaa370e7e1a8e11965cf9daebc401c03252c4f3",
+      "bytes": 9966,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/test_startup_isolation.py.source",
+      "sha256": "e0afa462945959f6b21fba4219be66b09230ac0c4b09981dc849f9b39e89d1d1",
+      "bytes": 26206,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "camera-startup-isolation-source02/test_startup_prefix_type.py.source",
+      "sha256": "6c865b0b4d2c458feb277be0067bf165ad718866fd8c5394ff42a837e4567495",
+      "bytes": 6827,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/control.py.source",
+      "sha256": "5780659d84f7c250ef81617fa041f7351a0e0978cece9464d0c22db87cced81d",
+      "bytes": 27675,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/delegation.py.source",
+      "sha256": "09090c3d80f78bc5f58d7c33519914599e55b2e3d7453a9c9c41e48ec8056fc4",
+      "bytes": 2373,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/graph_contract.py.source",
+      "sha256": "058a3ac4eebea105893dff467d8aa21ede2cb238296a3fa17f1fdc38174e3e25",
+      "bytes": 8606,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/graph_metadata_validator.py.source",
+      "sha256": "63ebc2899493121a9cc511fc51391c54c735ca0a0df12d3ce78b0890f049d9db",
+      "bytes": 3395,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/job.py.source",
+      "sha256": "56cfdcecc6273493c55d8276ff0366f1ec15ea16dbe3a13d1115aacd03953e09",
+      "bytes": 21365,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/nested_launch.py.source",
+      "sha256": "c863dedc9197d1ef4be4a4e950a5bcc87fd65787f49b1be34ef5472943a73e27",
+      "bytes": 3989,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/retirement_provenance.py.source",
+      "sha256": "98d4a38848e9069aa2f955445287aad6a8f05883cc6f85e1116bdca87b1859cd",
+      "bytes": 4410,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/run_current_source_tests.py.source",
+      "sha256": "1bc404131aa030ab5533d9a462aec6a128aad3b485f78174d09de916d88bcef4",
+      "bytes": 2924,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/seal_sources.py.source",
+      "sha256": "ab60e18d363372b72f64a9c3906fe751c4d77293dda7864ed7ba9d0df3f4ae62",
+      "bytes": 11031,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/supervise.py.source",
+      "sha256": "64b9e498a0c74955bcf4be67e5f5380213fb33347300e6a4c208312433b5b193",
+      "bytes": 12871,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_artifact_occurrences.py.source",
+      "sha256": "2216eddd7be11b3212fab873f77209597928c3503504f5230284bf2c88db3cb6",
+      "bytes": 11347,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_current_graph_route_source.py.source",
+      "sha256": "8ea551c3ce95eb511b488313f320e69dd0100174c31e27f0399500113860203b",
+      "bytes": 26962,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_graph_metadata_source.py.source",
+      "sha256": "5fc265606c4ce11458106b4e57884af65682c82ce8de523df3c2768274f65685",
+      "bytes": 10000,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_nested_launch.py.source",
+      "sha256": "573c70bbd5bebfc5997c64eecc24ebc33caa583754d575cccc8ecc834a6fdc44",
+      "bytes": 9368,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_private_copy.py.source",
+      "sha256": "455e1083c2162f20e551ac3ab526580e95f74ca7abae2a06b1da637be0fca1a2",
+      "bytes": 16462,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_pure_controls.py.source",
+      "sha256": "f74437843d7353c0e756196c04dad9de810ff2a279fee7bc61a27c829d2998f9",
+      "bytes": 17109,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_recovered_antecedent_source.py.source",
+      "sha256": "9829c5fcc5d14b6421b83045e8ffbf2a99368b3f5a11ee7b91910de14f28e213",
+      "bytes": 4655,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_relocation_source.py.source",
+      "sha256": "c9abe70d067992fcf7dd6d58399183e70f1d41e9d019aeda82372146e466a67d",
+      "bytes": 6572,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/test_report_correction.py.source",
+      "sha256": "0efbe85a242a42cd82ac7975749cf0e4dce7a38fef5bcc92f06439084df2cd5e",
+      "bytes": 6588,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "producer-fulljar-current-discovery-source10/stage/v3_helpers.py.source",
+      "sha256": "4ffd41350bf8942546171635e84044bd59eb0eccaf3722f15677f0a2b3546867",
+      "bytes": 2540,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-helper-source96/authority.py.source",
+      "sha256": "1fc82d314e7c849e7a4f36577b2caee54dbb5539e5c970eb1a7dada730df3890",
+      "bytes": 2071,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-helper-source96/common.py.source",
+      "sha256": "c21f9f4ea1987f21c0758efc779bb184ede5b158c68c63427f504e499943ac40",
+      "bytes": 11263,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-helper-source96/raw_bus.py.source",
+      "sha256": "43b0b0405b2040aea7aec10e212c527770aa12dbdf47e02da3648c52ecf8bb88",
+      "bytes": 12063,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-helper-source96/runner.py.source",
+      "sha256": "f2eb18d0fdf614f4e2b97be0615f49809dc4a9b8c458f9233151c84d25ff28ba",
+      "bytes": 24037,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-helper-source96/worker.py.source",
+      "sha256": "d24f9c7e46289a1d3e1977061b4da566a50e7c35f64a47f79d63b51af778d2f0",
+      "bytes": 6964,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/bootstrap.py.source",
+      "sha256": "349a9f565967f500bedc9d1324791e9063a6a30460b3865e273638df9f4c32bb",
+      "bytes": 10864,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/bootstrap_authority.py.source",
+      "sha256": "1e9233a970e3076604f9b814a3ffd1949aee0f26f2705325b3f334f8e6c47c44",
+      "bytes": 4831,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/bootstrap_bus.py.source",
+      "sha256": "8ce36ba79f841657ac857847f4048e91f8a6b75f11a4c5969d561ef11661789f",
+      "bytes": 7585,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/common.py.source",
+      "sha256": "c21f9f4ea1987f21c0758efc779bb184ede5b158c68c63427f504e499943ac40",
+      "bytes": 11263,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/entry.py.source",
+      "sha256": "1ee7c28bfe619ed32fc2a450d033636dd1efef58cf13baf4de273cb4870ac5f4",
+      "bytes": 1287,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/experiment.py.source",
+      "sha256": "bd6313119655c4dd497cc20c32672fc8ec0c4c80b172b95251fdcce0676c8001",
+      "bytes": 15645,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/held_worker.py.source",
+      "sha256": "cf5e7904dd5c8e8620eefe7be885d37d8183a9d7a759cdeee1dc1260d5fd5c0b",
+      "bytes": 2276,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/lifecycle.py.source",
+      "sha256": "aaddb755065036213cd62940500de354b0bff6608b38a36f8be29aee0f2a1cd2",
+      "bytes": 7614,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/ownership.py.source",
+      "sha256": "a1400b785d484b1c1519dfcafaa742af29165ea37043487e1ec6c9d907e634b9",
+      "bytes": 5367,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/raw_bus.py.source",
+      "sha256": "43b0b0405b2040aea7aec10e212c527770aa12dbdf47e02da3648c52ecf8bb88",
+      "bytes": 12063,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    },
+    {
+      "path": "retained-host-bootstrap-source104/supervisor.py.source",
+      "sha256": "8bf697833f38a3a6d5f9920e7cb302882903d5092da0e2f72f6bfb1e3a851827",
+      "bytes": 8447,
+      "status": "INERT_UNQUALIFIED_PRIVATE_PATHS_REPLACED_NOT_EXACT_AUTHORITY"
+    }
+  ],
+  "count": 87,
+  "Source104_independent_static_review": "NOT_RUN_SCOPE_STOPPED_AT_SEALED_SOURCE",
+  "QUALIFICATION": null,
+  "Sourcecopy": "HELD",
+  "actual_after": null
+}

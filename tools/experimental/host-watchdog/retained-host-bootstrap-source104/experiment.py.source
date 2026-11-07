@@ -1,0 +1,272 @@
+import os
+import json
+from common import require, identity, send_frame, receive_frame, read_pin, seal_capture, exact_text, fd9
+from bootstrap import budget_for, context, stable_context, output, read_record, retire_original, BASE
+from lifecycle import Providers, verify_prework, CaptureWriter, failure
+from ownership import OwnedChild, control_env, listener, accept, connect
+
+
+class HeldGate:
+    def __init__(self, providers, outer):
+        self.providers = providers
+        self.directory = str(providers.sink.directory)
+        self.listener = self.channel = self.launch = None
+        self.writers = []
+        self.worker = None
+        self.release_attempted = False
+        try:
+            self.listener = listener(self.directory, "worker-gate.sock")
+            plan = providers.sink.write("no-product-worker-plan.json", {
+                "grant": providers.grant, "outer_identity": outer,
+                "deadline_ns": providers.budget.end_ns})
+            for name in ("controller.stdout", "controller.stderr"):
+                self.writers.append(CaptureWriter(name, os.open(self.directory + "/" + name,
+                                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)))
+            g = providers.grant
+            argv = [
+                g["systemd_run"]["file"]["path"], "--user", "--no-block", "--unit=" + g["new_unit"],
+                "--property=Type=exec", "--property=Delegate=yes", "--property=MemoryMax=536870912",
+                "--property=MemorySwapMax=0", "--property=TasksMax=32", "--property=AllowedCPUs=0,1",
+                "--property=CPUAffinity=0,1", "--property=Nice=19", "--property=RuntimeMaxSec=60",
+                "--property=UMask=0077", "--property=LimitAS=536870912", "--property=LimitCORE=0",
+                "--property=LimitFSIZE=16777216", "--property=WorkingDirectory=" + self.directory,
+                "--property=StandardOutput=append:" + self.directory + "/controller.stdout",
+                "--property=StandardError=append:" + self.directory + "/controller.stderr",
+                g["env"]["file"]["path"], "-i", "PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C",
+                g["python"]["file"]["path"], "-I", "-S", "-B", BASE + "/entry.py",
+                "worker", json.dumps(plan, separators=(",", ":"))]
+            providers.sink.write("service-launch104.json", {"argv": argv, "environment": control_env(g)})
+            self.launch = OwnedChild(argv, control_env(g), self.directory, "launch", providers.budget)
+            code = self.launch.reap(providers.budget)
+            providers.sink.write("service-launch-exit104.json", {"exit": code, "own_launcher": self.launch.record()})
+            require(code == 0, "actual own service launch exit")
+            self.channel, witness = accept(self.listener, g, providers.budget)
+            frame = receive_frame(self.channel, providers.budget)
+            require(type(frame) is dict and set(frame) == {"identity", "record"} and
+                    frame["identity"]["pid"] == witness["pid"] and
+                    {k: frame["identity"][k] for k in ("pid", "start_ticks", "boot")} == witness["identity"] and
+                    read_pin(frame["record"]) == (json.dumps(frame["identity"], indent=2) + "\n").encode(),
+                    "actual exact held worker peer/durable context")
+            self.worker = frame["identity"]
+        except Exception as primary:
+            errors = [primary]
+            try:
+                self.close_writers()
+            except Exception as error:
+                errors.append(error)
+            for channel in (self.channel, self.listener):
+                if channel is not None:
+                    try:
+                        channel.close()
+                    except Exception as error:
+                        errors.append(error)
+            providers.sink.write("gate-acquisition-failure104.json", {
+                "primary": failure(primary), "owned_writers": self.writer_records(),
+                "launch": self.launch.record() if self.launch else None,
+                "unit_retirement": "UNQUALIFIED_ON_FAILURE", "release_attempted": False})
+            raise ExceptionGroup("bootstrap held gate acquisition/cleanup", errors)
+
+    def release(self):
+        require(self.worker is not None and not self.release_attempted, "one acquired no-product worker release")
+        self.providers.budget.seconds()
+        self.release_attempted = True
+        send_frame(self.channel, {"decision": "RELEASE_NO_PRODUCT"}, self.providers.budget)
+
+    def close_writers(self):
+        errors = []
+        if self.launch is not None:
+            try:
+                self.launch.close_writers()
+            except Exception as error:
+                errors.append(error)
+        for token in self.writers:
+            if token.state == "OPEN":
+                try:
+                    token.close_once()
+                except Exception as error:
+                    errors.append(error)
+        if any(token.state != "CLOSED" or token.fd is not None for token in self.writers):
+            errors.append(RuntimeError("unresolved controller outer writer"))
+        if errors:
+            raise ExceptionGroup("unresolved outer write capabilities block capture sealing", errors)
+
+    def writer_records(self):
+        return [token.record() for token in self.writers] + (
+            [token.record() for token in self.launch.writers] if self.launch is not None else [])
+
+    def retire_writers(self):
+        self.providers.budget.seconds()
+        launcher = self.launch.retirement()
+        self.close_writers()
+        rows = self.writer_records()
+        require(len(rows) == 4 and all(r["state"] == "CLOSED" and r["live_fd"] is None for r in rows),
+                "all four outer launch/controller write tokens retired before seal")
+        return {"launcher_wait_reap": launcher, "outer_writers": rows}
+
+    def close(self):
+        errors = []
+        if self.channel is not None and not self.release_attempted:
+            try:
+                send_frame(self.channel, {"decision": "ABORT_NO_PRODUCT"}, self.providers.budget)
+            except Exception as error:
+                errors.append(error)
+        try:
+            self.close_writers()
+        except Exception as error:
+            errors.append(error)
+        for name in ("channel", "listener"):
+            channel = getattr(self, name)
+            setattr(self, name, None)
+            if channel is not None:
+                try:
+                    channel.close()
+                except Exception as error:
+                    errors.append(error)
+        if errors:
+            raise ExceptionGroup("own held gate cleanup", errors)
+
+
+def current_held_caps(worker, grant):
+    original = {k: worker[k] for k in ("pid", "start_ticks", "boot")}
+    require(identity(worker["pid"]) == original, "original held worker identity before actual cap reread")
+    raw = exact_text("/proc/" + str(worker["pid"]) + "/cgroup")
+    unified = [row.split(":", 2)[2] for row in raw.splitlines() if row.startswith("0::")]
+    require(len(unified) == 1 and unified[0] == worker["control_group"], "same current unified worker path")
+    path = "/sys/fs/cgroup" + unified[0]
+    s = os.lstat(path)
+    require(fd9(s)[:2] == worker["cgroup_FD9"][:2], "same acquired worker cgroup identity")
+    caps = {name: exact_text(path + "/" + name).strip() for name in
+            ("memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective", "cgroup.procs")}
+    require(all(caps[name] == worker["caps"][name] for name in
+                ("memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective")) and
+            str(worker["pid"]) in caps["cgroup.procs"].splitlines() and
+            sorted(os.sched_getaffinity(worker["pid"])) == [0, 1] and
+            os.getpriority(os.PRIO_PROCESS, worker["pid"]) == 19 and
+            identity(worker["pid"]) == original and fd9(os.lstat(path)) == fd9(s),
+            "actual held worker cap/affinity/nice/identity bookend before release")
+    return {"identity": original, "kernel_cgroup_transport": raw, "caps": caps, "cgroup_FD9": fd9(s)}
+
+
+def run(grant, layout, library):
+    budget = budget_for(grant)
+    directory, sink = output(grant)
+    os.sched_setaffinity(0, {0, 1})
+    os.setpriority(os.PRIO_PROCESS, 0, 19)
+    envelope = context(grant["new_scope"], grant)
+    capsule = bus = gate = None
+    ref_acquired = ref_pending = unref_attempted = False
+    report = {"state": "BOOTSTRAP_HELD_OR_FAILED", "payload": "NONE_NO_PRODUCT",
+              "controller": None, "unit": None, "observer": "NOT_ACCEPTED", "primary": None,
+              "secondary": [], "durable_observation": None, "transport": None,
+              "EXECUTION_GRANT_NORMAL": None, "QUALIFICATION": None, "accepting_record": False}
+    try:
+        capsule, witness = connect(directory, "envelope-gate.sock", grant["supervisor_identity"], grant, budget)
+        pin = sink.write("outer-envelope-held104.json", envelope)
+        send_frame(capsule, {"identity": envelope, "record": pin}, budget)
+        require(receive_frame(capsule, budget) == {"decision": "RELEASE_BOOTSTRAP_ENVELOPE"},
+                "actual supervisor effective envelope verification before library/bus")
+        stable_context(envelope, context(grant["new_scope"], grant))
+        providers = Providers(grant, layout, library, budget, sink)
+        bus = providers.open_exclusive_user_bus(budget)
+        report["transport"] = bus.observation
+        providers.require_new_unit(bus)
+        gate = HeldGate(providers, identity(os.getpid()))
+        before = providers.snapshot(bus)
+        verify_prework(before, gate.worker, grant)
+        first_caps = current_held_caps(gate.worker, grant)
+        sink.write("before-ref104.json", {"snapshot": before, "worker": gate.worker,
+                   "actual_held_caps": first_caps, "transport": bus.observation})
+        ref_pending = True
+        bus.method("RefUnit", grant["new_unit"])
+        ref_acquired, ref_pending = True, False
+        second = providers.snapshot(bus)
+        require(second == before and identity(gate.worker["pid"]) ==
+                {k: gate.worker[k] for k in ("pid", "start_ticks", "boot")},
+                "same actual held unit/worker/caps after acquired reference before release")
+        second_caps = current_held_caps(gate.worker, grant)
+        sink.write("after-ref-before-release104.json", {"snapshot": second,
+                   "actual_held_caps_before": first_caps, "actual_held_caps_after": second_caps})
+        bus.check()
+        gate.release()
+        while True:
+            budget.seconds()
+            after = providers.snapshot(bus)
+            report["unit"] = after
+            if after["values"]["ActiveState"] in ("inactive", "failed"):
+                break
+            budget.wait(cap=0.02)
+        v = after["values"]
+        require(after["path"] == before["path"] and v["InvocationID"] == before["values"]["InvocationID"] and
+                after["manager_owner"] == before["manager_owner"] and
+                after["client_unique_name"] == before["client_unique_name"] and
+                v["ActiveState"] == "inactive" and v["SubState"] == "dead" and
+                v["MainPID"] == v["ControlPID"] == 0, "actual same sender/path/InvocationID inactive/dead terminal")
+        absence = retire_original(gate.worker, grant["new_unit"], grant)
+        writers = gate.retire_writers()
+        outcomes = read_record(directory + "/worker-result104.json")
+        report["controller"] = {"reported": outcomes["controller_exit"], "actual_code": v["ExecMainCode"],
+                                "actual_status": v["ExecMainStatus"]}
+        require(outcomes["state"] == "ACTUAL_NO_PRODUCT_WORKER_RELEASE_AND_EXIT" and
+                outcomes["payload"] == "NONE_NO_PRODUCT" and outcomes["primary"] is None and
+                outcomes["secondary"] == [] and outcomes["controller_exit"] == 0 and
+                v["ExecMainCode"] == 1 and v["ExecMainStatus"] == 0 and v["Result"] == "success",
+                "actual no-product worker/controller/unit outcomes distinct")
+        require(outcomes["context"] == gate.worker, "actual worker result original context")
+        stable_context(gate.worker, outcomes["after_context"])
+        captures = [seal_capture(directory + "/" + name) for name in
+                    ("launch.stdout", "launch.stderr", "controller.stdout", "controller.stderr")]
+        bus.check()
+        require(ref_acquired and not ref_pending, "acquired persistent sender held through durable observation")
+        report["durable_observation"] = sink.write("bootstrap-observation-while-ref-held104.json", {
+            "kind": "ACTUAL_SEPARATE_HOST_BOOTSTRAP_OBSERVATION_NOT_GLOBAL_QUALIFICATION",
+            "before": before, "after": after, "independent_worker_cgroup_retirement": absence,
+            "owned_launcher_and_writers": writers, "actual_captures": captures,
+            "worker": outcomes, "transport": bus.observation, "outer_envelope": envelope,
+            "actual_held_caps_before_after_ref": [first_caps, second_caps],
+            "old_P78": "HELD_UNCHANGED", "accepting_record": False, "QUALIFICATION": None})
+        report.update(state="BOOTSTRAP_OBSERVATION_RECORDED", observer="NARROW_EXPERIMENT_RECORDED_NOT_ACCEPTANCE")
+    except Exception as error:
+        report["primary"] = failure(error)
+    finally:
+        durable = False
+        try:
+            sink.write("bootstrap-pre-cleanup104.json", {
+                "report": report, "reference_acquired": ref_acquired, "reference_pending": ref_pending,
+                "gate_writers": gate.writer_records() if gate else None,
+                "unit_retirement": "UNQUALIFIED_UNLESS_RECORDED_ABOVE",
+                "durable_observation": report["durable_observation"]})
+            durable = True
+        except Exception as error:
+            report["secondary"].append({"phase": "durable_precleanup", **failure(error)})
+        if gate is not None:
+            try:
+                gate.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "gate_cleanup", **failure(error)})
+        if bus is not None:
+            if ref_acquired and durable:
+                unref_attempted = True
+                ref_acquired, ref_pending = False, True
+                try:
+                    bus.method("UnrefUnit", grant["new_unit"])
+                    ref_pending = False
+                except Exception as error:
+                    report["secondary"].append({"phase": "acquired_only_UnrefUnit_once", **failure(error)})
+            try:
+                bus.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "bus_close_once", **failure(error)})
+        if capsule is not None:
+            try:
+                capsule.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "envelope_gate_close", **failure(error)})
+        report["reference"] = {"acquired_remaining": ref_acquired, "pending_ambiguous": ref_pending,
+                               "unref_attempted": unref_attempted, "connection_close_can_drop_sender_ref": True}
+        report["outer_writers"] = gate.writer_records() if gate else None
+        if report["primary"] or report["secondary"] or ref_pending or ref_acquired:
+            report["state"] = "BOOTSTRAP_HELD_OR_FAILED"
+            report["observer"] = "NOT_ACCEPTED"
+        sink.write("outer-bootstrap-result104.json", report)
+        sink.close()
+    return 0 if report["state"] == "BOOTSTRAP_OBSERVATION_RECORDED" else 3

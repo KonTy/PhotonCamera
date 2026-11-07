@@ -1,0 +1,438 @@
+"""Generated SOURCE conformance models through maintained entrypoints; never an actual graph."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+import control
+import graph_contract as graph
+import job
+import nested_launch
+import retirement_provenance as retirement
+import supervise
+from test_graph_metadata_source import fixture
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+PLAN = json.loads((HERE / "plan.json").read_text())
+POLICY = json.loads((HERE / "task-policy.json").read_text())
+TOKEN = "synthetic-budget"
+WORK = Path("/synthetic/work")
+
+
+def report_fixture(count=1):
+    report = fixture(count)
+    report.update(token=TOKEN, source_manifest_sha256=graph.SOURCE_SHA,
+                  current_control_manifest_sha256=graph.P_CONTROL_SHA, requiredProjectOutputs=[])
+    row = report["tasks"][-1]
+    row.update(implementation_class=graph.SELECTED_IMPLEMENTATION,
+               implementation_member=graph.SELECTED_IMPLEMENTATION.replace(".", "/") + ".class")
+    report["mountInfo"] = "\n".join((
+        "1 0 0:1 / / ro - tmpfs tmpfs ro",
+        "2 1 0:1 / /synthetic/work rw - tmpfs tmpfs rw",
+        "3 2 0:1 / /synthetic/work/source ro - tmpfs tmpfs ro"))
+    return report
+
+
+def final_fixture(report):
+    return {
+        "state": "OBSERVATION_ONLY_NOT_READINESS", "mode": "discover", "graph_schema": graph.SCHEMA,
+        "graph_metadata_only": True, "child_exit": 0, "gradle_exit": 1, "post_validation_complete": True,
+        "task_actions_executed": 0, "tests_executed": 0, "dynamic_closure_complete": False,
+        "input_readiness": False, "output_readiness": False, "budget_sha256": TOKEN,
+        "observation_sha256": "synthetic-observation-sha", "plan_sha256": "synthetic-plan-sha",
+        "source_manifest_sha256": graph.SOURCE_SHA, "current_P_control_manifest_sha256": graph.P_CONTROL_SHA,
+        "graph_state": report["graphState"], "observed_task_count": report["observedTaskCount"],
+        "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+    }
+
+
+def retirement_fixture():
+    unit = "photon-retirement-discovery01-model.service"
+    group = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit
+    fields = ["S", "11"] + ["0"] * 17 + ["99"]
+    owner = {
+        "pid": 22, "parent_pid": 11, "parent_uid": 1000, "start_ticks": "99", "boot_id": "synthetic-boot",
+        "raw_boot": "synthetic-boot\n", "raw_stat": "22 (synthetic-cli) " + " ".join(fields),
+        "stat_path": "/proc/22/stat", "ownership": "EXACT_ACQUIRED_POPEN_CHILD",
+    }
+    budget = {"unit": unit, "boot_id": "synthetic-boot", "start_monotonic": 1, "deadline_monotonic": 100}
+    binding = {
+        "budget_sha256": TOKEN, "boot_id": "synthetic-boot", "exact_cgroup_path": group,
+        "actual_unit": {"ControlGroup": group.removeprefix("/sys/fs/cgroup"), "ExecMainPID": "33"},
+    }
+    properties = {
+        "LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead", "Description": "",
+        "InvocationID": "", "ExecMainPID": "0", "ExecMainStartTimestampMonotonic": "0", "ControlGroup": "",
+    }
+    argv = ["systemctl", "--user", "show", unit, "--no-pager",
+            *[arg for key in properties for arg in ("-p", key)]]
+    raw = {
+        "state": "CAPTURED_SAME_QUERY_COMPLETE_NOT_ATOMIC_KERNEL_OBSERVATION", "unit": unit, "release_id": "model",
+        "direct_owner": owner, "budget_sha256": TOKEN, "binding_sha256": "synthetic-binding-sha",
+        "reaped": True, "reaped_returncode": 0, "argv": argv,
+        "stdout": "".join(key + "=" + value + "\n" for key, value in properties.items()), "stderr": "",
+        "query_returncode": 1, "properties": properties, "post_query_boot": "synthetic-boot",
+        "direct_cli_absent": True, "supervisor_absent": True, "bound_cgroup_absent": True,
+        "query_started_monotonic": 5, "query_finished_monotonic": 10,
+    }
+    return raw, budget, binding
+
+
+class CurrentRouteSourceModels(unittest.TestCase):
+    def test_current_plan_exact_and_old_source_or_test_filters_or_overrides_rejected(self):
+        graph.validate_plan(PLAN, POLICY, control.INTENDED_BASE)
+        for mutation in ("1226", "old-code", "tests", "other-task", "heap-override", "artifact-config", "source", "P"):
+            plan = copy.deepcopy(PLAN)
+            if mutation == "1226":
+                plan["source_inputs_count"] = 1226
+            elif mutation == "old-code":
+                plan["gradle_argv"][-2] = "-PcameraRetirementCoverageSha256=stale"
+            elif mutation == "tests":
+                plan["gradle_argv"] += ["--tests", "synthetic.Test"]
+            elif mutation == "other-task":
+                plan["gradle_argv"][-1] = ":app:testDebugUnitTest"
+            elif mutation == "heap-override":
+                plan["gradle_argv"].insert(1, "-Dorg.gradle.jvmargs=-Xmx8192m")
+            elif mutation == "artifact-config":
+                plan["external_configurations"] = ["debugRuntimeClasspath"]
+            elif mutation == "source":
+                plan["source_manifest_sha256"] = "stale"
+            else:
+                plan["current_control_manifest_sha256"] = "stale"
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                graph.validate_plan(plan, POLICY, control.INTENDED_BASE)
+
+    def test_release_metadata_cannot_supply_execution_or_old_current_input_context(self):
+        release = {
+            "graph_schema": graph.SCHEMA, "graph_metadata_only": True, "selected_task": graph.SELECTED_TASK,
+            "source_inputs_count": 1227, "source_manifest_sha256": graph.SOURCE_SHA,
+            "current_P_control_manifest_sha256": graph.P_CONTROL_SHA,
+        }
+        keys = (
+            "graph_task_execution_authority", "artifact_resolution_authority", "output_production_authority",
+            "java_compile_authority", "kotlin_compile_authority", "test_authority", "native_authority",
+            "package_authority", "device_authority", "complete_dynamic_closure_claim")
+        release.update({key: False for key in keys})
+        graph.validate_scope(release)
+        for key in keys:
+            changed = copy.deepcopy(release)
+            changed[key] = True
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                graph.validate_scope(changed)
+        del release["graph_schema"]
+        with self.assertRaises(KeyError):
+            graph.validate_scope(release)
+
+    def test_parent_source_and_input_record_schema_is_separate_and_bound_not_a_release(self):
+        record = {
+            "state": "SOURCE_MODEL_ACCEPTANCE", "issuer_session": control.PARENT, "source_only": True,
+            "runtime_authority": False, "source_manifest_sha256": graph.SOURCE_SHA,
+            "control_manifest_sha256": "model-control", "plan_sha256": "model-plan",
+            "cache_copy_manifest_sha256": "model-cache",
+        }
+        args = ("SOURCE_MODEL_ACCEPTANCE", control.PARENT, graph.SOURCE_SHA, "model-control", "model-plan", "model-cache")
+        graph.validate_parent_record(record, *args)
+        for key in record:
+            changed = copy.deepcopy(record)
+            changed[key] = None
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                graph.validate_parent_record(changed, *args)
+
+    def test_current_job_real_observation_entrypoint_uses_bound_callback_truth_and_variable_count(self):
+        original_read = Path.read_text
+        for count in (1, 2, 61):
+            report = report_fixture(count)
+            if count > 1:
+                row = report["tasks"][0]
+                row["is_test_task"] = True
+                report["forbiddenTasks"] = [row["path"]]
+                report["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+            def read_text(path, *args, **kwargs):
+                if path == WORK / "reports/discovery-observation.json":
+                    return json.dumps(report)
+                if path == WORK / "gradle.log":
+                    return "FAILURE: Build failed with an exception.\n* What went wrong:\nPHOTON_DISCOVERY_STOP_" + TOKEN + "\nBUILD FAILED"
+                return original_read(path, *args, **kwargs)
+            with self.subTest(count=count), mock.patch.object(Path, "read_text", read_text), \
+                    mock.patch.object(Path, "is_file", return_value=True), \
+                    mock.patch.object(Path, "is_symlink", return_value=False), \
+                    mock.patch.object(Path, "exists", return_value=False):
+                result = job.validate_observation(WORK, 1, TOKEN)
+            self.assertEqual(result["observedTaskCount"], count)
+            self.assertEqual(result["graphState"], report["graphState"])
+
+    def test_output_or_selected_creator_or_count_type_promotion_fails(self):
+        for mutation in ("outputs", "required", "creator", "failure", "countbool"):
+            report = report_fixture()
+            if mutation == "outputs":
+                report["outputExistence"] = "PRODUCED"
+            elif mutation == "required":
+                report["requiredProjectOutputs"] = ["/synthetic/invented.jar"]
+            elif mutation == "creator":
+                row = report["tasks"][-1]
+                row["implementation_class"] = "synthetic.GuessedTask"
+                row["implementation_member"] = "synthetic/GuessedTask.class"
+            elif mutation == "failure":
+                report["metadataFailure"] = {"message": "synthetic failure"}
+            else:
+                report["observedTaskCount"] = True
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                graph.validate_report(report, POLICY, TOKEN, PLAN)
+
+    def test_shared_parent_final_rejects_hash_token_context_and_readiness_promotions(self):
+        report = report_fixture()
+        final = final_fixture(report)
+        args = (report, TOKEN, "synthetic-observation-sha", PLAN, "synthetic-plan-sha", POLICY)
+        value = graph.validate_parent_closure(final, *args)
+        self.assertFalse(value["runtime_authority"])
+        for key in ("observation_sha256", "budget_sha256", "plan_sha256", "source_manifest_sha256",
+                    "current_P_control_manifest_sha256", "input_readiness", "output_readiness", "graph_state",
+                    "observed_task_count", "task_actions_executed", "tests_executed", "state"):
+            changed = copy.deepcopy(final)
+            changed[key] = "changed"
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                graph.validate_parent_closure(changed, *args)
+
+    def test_outer_real_final_entrypoint_and_supervisor_share_same_graph_predicate(self):
+        report = report_fixture()
+        final = final_fixture(report)
+        contents = {
+            WORK / "reports/discovery-observation.json": json.dumps(report),
+            WORK / "unit-binding.json": json.dumps({"budget_sha256": TOKEN}),
+            WORK / "final.json": json.dumps(final),
+        }
+        original_read = Path.read_text
+        original_digest = control.digest
+        def read_text(path, *args, **kwargs):
+            return contents[path] if path in contents else original_read(path, *args, **kwargs)
+        def digest(path):
+            if path == WORK / "reports/discovery-observation.json":
+                return "synthetic-observation-sha"
+            if path == HERE / "plan.json":
+                return "synthetic-plan-sha"
+            return original_digest(path)
+        with mock.patch.object(Path, "read_text", read_text), mock.patch.object(control, "digest", digest):
+            result = control.validate_current_graph_final(WORK)
+        self.assertFalse(result["output_readiness"])
+        self.assertIn("control.validate_current_graph_final(work)", (HERE / "supervise.py").read_text())
+
+    def test_all_four_real_private_actor_entrypoints_refuse_before_clock_or_kernel_or_work(self):
+        denial = AssertionError("SOURCE_MODEL_REAL_CLOCK_OR_ACTOR_FORBIDDEN")
+        calls = (
+            lambda: control.launch("discover", None, None),
+            lambda: job.authorize_inner(WORK),
+            lambda: supervise.main(str(WORK), TOKEN),
+            lambda: nested_launch.execute(WORK, []),
+        )
+        with mock.patch.object(control.time, "monotonic", side_effect=denial), \
+                mock.patch.object(control.subprocess, "run", side_effect=denial), \
+                mock.patch.object(control.subprocess, "Popen", side_effect=denial):
+            for index, call in enumerate(calls):
+                with self.subTest(entrypoint=index), self.assertRaisesRegex(control.Hold, "PRIVATE_STAGED_SOURCE"):
+                    call()
+
+    def test_adopted_location_still_refuses_missing_untyped_or_stale_antecedents_before_clock(self):
+        for value in (False, None, 1):
+            with self.subTest(value=value), mock.patch.object(control, "BASE", control.INTENDED_BASE), \
+                    mock.patch.object(Path, "read_text", return_value=json.dumps({"historical_antecedents_complete": value})), \
+                    mock.patch.object(control.time, "monotonic", side_effect=AssertionError("REAL_CLOCK_FORBIDDEN")), \
+                    self.assertRaisesRegex(control.Hold, "MISSING_EXACT_HISTORICAL_SOURCE_ANTECEDENTS"):
+                control.launch("discover", None, None)
+
+    def test_current_gradle_argv_builder_not_launcher_preserves_nested_readonly_and_work_cache(self):
+        command = job.gradle_command(WORK, PLAN)
+        self.assertIn("--ro-bind", command)
+        self.assertEqual(command[-3:], [graph.SELECTED_TASK, "--project-cache-dir", str(WORK / "project-cache")])
+        self.assertNotIn("--tests", command)
+        self.assertNotIn("-x", command)
+
+    def test_no_artifact_hash_or_resolution_path_called_in_current_job(self):
+        tree = ast.parse((HERE / "job.py").read_text())
+        run = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "run")
+        names = [node.func.id for node in ast.walk(run) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)]
+        self.assertNotIn("hash_selected_artifacts", names)
+        self.assertIn("validate_observation", names)
+        self.assertIn('"observation_sha256"', (HERE / "job.py").read_text())
+        self.assertNotIn("selected-artifact-hashes.json", ast.get_source_segment((HERE / "job.py").read_text(), run))
+
+    def test_unchanged_resource_owner_copy_retirement_helpers_are_exact_D07_AST_and_method_bytes(self):
+        preservation = json.loads((ROOT / "preservation.json").read_text())
+        allowed = {
+            "control.py": {"check", "verify_source_inputs", "validate_release", "launch"},
+            "job.py": {"authorize_inner", "gradle_command", "validate_observation", "run"},
+            "supervise.py": {"main"}, "nested_launch.py": {"execute"},
+        }
+        checked = 0
+        for name, changed in allowed.items():
+            origin = next(row for row in preservation["records"] if row["path"].endswith("/cooperative-retirement-discovery-control-07/" + name))
+            old = Path(origin["archive"]["path"]).read_text()
+            new = (HERE / name).read_text()
+            before = {node.name: node for node in ast.parse(old).body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+            after = {node.name: node for node in ast.parse(new).body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+            for symbol, node in before.items():
+                if symbol in changed:
+                    continue
+                with self.subTest(file=name, symbol=symbol):
+                    self.assertEqual(ast.dump(node), ast.dump(after[symbol]))
+                    self.assertEqual(ast.get_source_segment(old, node), ast.get_source_segment(new, after[symbol]))
+                checked += 1
+        self.assertEqual(checked, 35)
+
+    def test_parent_current_C_review_packet_and_input_records_missing_stale_or_unverified_reject(self):
+        original_read = Path.read_text
+        release = {
+            "current_source_adoption_path": "/synthetic/source-adoption.json",
+            "current_source_adoption_sha256": "model-adoption",
+            "current_input_provenance_path": "/synthetic/input-acceptance.json",
+            "current_input_provenance_sha256": "model-input",
+            "current_SOURCE_C_review_sha256": "model-C",
+            "reviewed_SOURCE_packet_sha256": "model-packet",
+        }
+        for mutation in ("valid", "missing", "stale-C", "unverified"):
+            records = {}
+            for path, state in (
+                (Path(release["current_source_adoption_path"]), "CURRENT_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+                (Path(release["current_input_provenance_path"]), "CURRENT_GRAPH_INPUT_PROVENANCE_ACCEPTED_FOR_LATER_SEPARATE_DECISION"),
+            ):
+                records[path] = {
+                    "state": state, "issuer_session": control.PARENT, "source_only": True, "runtime_authority": False,
+                    "source_manifest_sha256": graph.SOURCE_SHA, "control_manifest_sha256": "model-control",
+                    "plan_sha256": "model-plan", "cache_copy_manifest_sha256": "model-cache",
+                    "independently_verified_current_SOURCE_C_review": mutation != "unverified",
+                    "current_SOURCE_C_review_path": "/synthetic/C-review.json",
+                    "current_SOURCE_C_review_sha256": "stale" if mutation == "stale-C" else "model-C",
+                    "reviewed_SOURCE_packet_path": "/synthetic/SOURCE-packet.json",
+                    "reviewed_SOURCE_packet_sha256": "model-packet",
+                }
+            if mutation == "missing":
+                del records[Path(release["current_input_provenance_path"])]["reviewed_SOURCE_packet_path"]
+            def read_text(path, *args, **kwargs):
+                return json.dumps(records[path]) if path in records else original_read(path, *args, **kwargs)
+            hashes = {
+                HERE / "source-manifest.json": graph.SOURCE_SHA, HERE / "control-manifest.json": "model-control",
+                HERE / "plan.json": "model-plan", HERE / "cache-copy-inputs.json": "model-cache",
+                Path("/synthetic/source-adoption.json"): "model-adoption",
+                Path("/synthetic/input-acceptance.json"): "model-input",
+                Path("/synthetic/C-review.json"): "model-C", Path("/synthetic/SOURCE-packet.json"): "model-packet",
+            }
+            with self.subTest(mutation=mutation), \
+                    mock.patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kwargs: path), \
+                    mock.patch.object(Path, "is_file", return_value=True), \
+                    mock.patch.object(Path, "is_symlink", return_value=False), \
+                    mock.patch.object(Path, "read_text", read_text), \
+                    mock.patch.object(control, "digest", side_effect=lambda path: hashes[path]):
+                if mutation == "valid":
+                    control.validate_current_parent_records(release)
+                else:
+                    with self.assertRaises((control.Hold, KeyError, ValueError)):
+                        control.validate_current_parent_records(release)
+
+    def test_reviewed_validator_and_callback_are_exact_except_explicit_current_P_layout_line(self):
+        text = (HERE / "discovery.init.gradle").read_bytes()
+        line = b'    project.layout.buildDirectory.set(new File("${work}/build/${project.path == \':\' ? \'root\' : project.name}"))\n'
+        self.assertEqual(text.count(line), 1)
+        self.assertEqual(hashlib.sha256(text.replace(line, b"", 1)).hexdigest(),
+                         "8f4624c77602dafb948fea7fea9101c6a8938619204bf3484c9fad8e34d83a06")
+        self.assertEqual(hashlib.sha256((HERE / "graph_metadata_validator.py").read_bytes()).hexdigest(),
+                         "63ebc2899493121a9cc511fc51391c54c735ca0a0df12d3ce78b0890f049d9db")
+
+    def test_same_query_raw_retirement_closure_refuses_foreign_namespace_reap_boot_or_absence(self):
+        raw, budget, binding = retirement_fixture()
+        args = (budget, TOKEN, binding, "synthetic-binding-sha", 11)
+        self.assertFalse(retirement.validate_retirement(raw, *args)["capacity_authority"])
+        for key in ("reaped", "unit", "post_query_boot", "direct_cli_absent", "supervisor_absent",
+                    "bound_cgroup_absent", "binding_sha256", "budget_sha256", "stdout", "argv"):
+            changed = copy.deepcopy(raw)
+            changed[key] = False if key in ("reaped", "direct_cli_absent", "supervisor_absent", "bound_cgroup_absent") else "foreign"
+            with self.subTest(key=key), self.assertRaises((ValueError, KeyError, TypeError)):
+                retirement.validate_retirement(changed, *args)
+        foreign = copy.deepcopy(binding)
+        foreign["exact_cgroup_path"] = foreign["exact_cgroup_path"].replace("photon-retirement-discovery01-", "removable-delivery-15-")
+        with self.assertRaises(ValueError):
+            retirement.validate_retirement(raw, budget, TOKEN, foreign, "synthetic-binding-sha", 11)
+
+    def test_parent_full_retired_closure_never_promotes_failed_controller_or_cross_budget(self):
+        raw, budget, binding = retirement_fixture()
+        report = report_fixture()
+        final = final_fixture(report)
+        controller = {"state": "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS", "cli_exit": 0,
+                      "parent_retirement_raw_sha256": "synthetic-retirement-sha",
+                      "finished_monotonic": 30, "original_deadline_monotonic": 100}
+        args = (final, report, TOKEN, "synthetic-observation-sha", PLAN, "synthetic-plan-sha", POLICY,
+                controller, raw, "synthetic-retirement-sha", budget, TOKEN, binding, "synthetic-binding-sha", 11)
+        self.assertFalse(graph.validate_parent_retired_closure(*args)["runtime_authority"])
+        controller["state"] = "FAIL"
+        with self.assertRaises(ValueError):
+            graph.validate_parent_retired_closure(*args)
+
+    def test_completed_query_post_boot_absence_parser_and_clock_failures_preserve_partial_raw(self):
+        for failure in ("boot", "absence0", "absence1", "absence2", "parse", "clock"):
+            raw, budget, binding = retirement_fixture()
+            process = SimpleNamespace(pid=22, returncode=0)
+            release = {"release_id": "model", "boot_id": "synthetic-boot"}
+            completed = SimpleNamespace(args=raw["argv"], stdout=raw["stdout"], stderr="synthetic stderr", returncode=1)
+            original_read = Path.read_text
+            def read_text(path, *args, **kwargs):
+                if path == WORK / "attempt-budget.json":
+                    return json.dumps(budget)
+                if path == WORK / "unit-binding.json":
+                    return json.dumps(binding)
+                if str(path) == "/proc/sys/kernel/random/boot_id":
+                    if failure == "boot":
+                        raise OSError("generated post-query boot failure")
+                    return "synthetic-boot\n"
+                return original_read(path, *args, **kwargs)
+            absences = [True, True, True]
+            if failure.startswith("absence"):
+                absences[int(failure[-1])] = OSError("generated exact absence failure")
+            clocks = [5, OSError("generated finish clock failure")] if failure == "clock" else [5, 10]
+            parse = mock.patch.object(retirement, "parse_properties", side_effect=ValueError("generated parse failure")) \
+                if failure == "parse" else mock.patch.object(retirement, "parse_properties", wraps=retirement.parse_properties)
+            with self.subTest(failure=failure), mock.patch.object(Path, "read_text", read_text), \
+                    mock.patch.object(control, "digest", side_effect=lambda path: TOKEN if path.name == "attempt-budget.json" else "synthetic-binding-sha"), \
+                    mock.patch.object(control, "remaining", return_value=100), \
+                    mock.patch.object(control.os, "getpid", return_value=11), \
+                    mock.patch.object(control.subprocess, "run", return_value=completed) as query, \
+                    mock.patch.object(control, "exact_absence", side_effect=absences), \
+                    mock.patch.object(control.time, "monotonic", side_effect=clocks), parse, \
+                    self.assertRaises(retirement.RetirementObservationRejected) as raised:
+                control.capture_retirement_same_query(WORK, release, process, raw["direct_owner"], True)
+            query.assert_called_once()
+            partial = raised.exception.observation
+            self.assertEqual(partial["stdout"], raw["stdout"])
+            self.assertEqual(partial["stderr"], "synthetic stderr")
+            self.assertEqual(partial["query_returncode"], 1)
+            self.assertEqual(partial["state"], "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY")
+            self.assertIn("error", partial)
+            if failure == "absence1":
+                self.assertIs(partial["direct_cli_absent"], True)
+                self.assertEqual(partial["supervisor_absent"], "UNKNOWN")
+
+    def test_controller_retirement_error_handler_preserves_primary_secondary_publication_and_failure_latch(self):
+        tree = ast.parse((HERE / "control.py").read_text())
+        launch = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "launch")
+        handlers = [node for node in ast.walk(launch) if isinstance(node, ast.ExceptHandler) and
+                    any(isinstance(child, ast.Constant) and child.value == "exact_retirement_final" for child in ast.walk(node))]
+        self.assertEqual(len(handlers), 1)
+        block = ast.Module(body=handlers[0].body, type_ignores=[])
+        raw, _, _ = retirement_fixture()
+        raw["state"] = "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY"
+        error = retirement.RetirementObservationRejected(raw, OSError("primary post-query failure"))
+        state = {"state": "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS", "errors": []}
+        def write(path, value):
+            self.assertEqual(path, WORK / "parent-retirement-raw.json")
+            self.assertIs(value, raw)
+            raise OSError("secondary publication failure")
+        exec(compile(block, "actual-current-controller-retirement-handler-SOURCE-model", "exec"), {
+            "error": error, "state": state, "retirement_provenance": retirement, "write": write, "work": WORK,
+        })
+        self.assertEqual(state["state"], "FAIL")
+        self.assertEqual([row["phase"] for row in state["errors"]],
+                         ["exact_retirement_final", "partial_retirement_raw_publication"])
+        self.assertIn("primary post-query failure", state["errors"][0]["message"])
+        self.assertIn("secondary publication failure", state["errors"][1]["message"])

@@ -1,0 +1,75 @@
+"""Pure P/D07 direct-owner and SAME-query retirement closure; no actor entrypoint."""
+import re
+
+
+class RetirementObservationRejected(RuntimeError):
+    def __init__(self, observation, cause):
+        super().__init__(str(cause))
+        self.observation = observation
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_direct_owner(owner, pid, parent_pid, boot):
+    require(type(pid) is int and pid > 1 and owner["pid"] == pid and
+            owner["parent_pid"] == parent_pid and owner["boot_id"] == boot and
+            owner["ownership"] == "EXACT_ACQUIRED_POPEN_CHILD" and
+            owner["raw_boot"].strip() == boot and owner["stat_path"] == f"/proc/{pid}/stat" and
+            owner["raw_stat"].split(" (", 1)[0] == str(pid), "DIRECT_CLI_OWNER_NOT_EXACT_ACQUIRED")
+    fields = owner["raw_stat"].rsplit(") ", 1)[1].split()
+    require(len(fields) > 19 and int(fields[1]) == parent_pid and fields[19].isdecimal() and
+            fields[19] == owner["start_ticks"], "DIRECT_CLI_RAW_START_OR_PARENT_CHANGED")
+
+
+def parse_properties(raw):
+    properties = {}
+    for line in raw.splitlines():
+        require("=" in line, "RETIREMENT_QUERY_PROPERTY_LINE_MALFORMED")
+        key, value = line.split("=", 1)
+        require(key not in properties, "RETIREMENT_QUERY_DUPLICATE_PROPERTY")
+        properties[key] = value
+    require(set(properties) == {
+        "LoadState", "ActiveState", "SubState", "Description", "InvocationID", "ExecMainPID",
+        "ExecMainStartTimestampMonotonic", "ControlGroup",
+    }, "RETIREMENT_QUERY_PROPERTY_SET_CHANGED")
+    return properties
+
+
+def validate_retirement(raw, budget, budget_sha, binding, binding_sha, parent_pid):
+    unit = "photon-retirement-discovery01-" + raw["release_id"] + ".service"
+    uid = raw["direct_owner"]["parent_uid"]
+    require(type(uid) is int and uid >= 0 and re.fullmatch(r"[a-z0-9-]{1,45}", raw["release_id"]) and
+            isinstance(binding["actual_unit"]["ExecMainPID"], str) and
+            binding["actual_unit"]["ExecMainPID"].isdecimal() and
+            int(binding["actual_unit"]["ExecMainPID"]) > 1, "RETIREMENT_UID_ID_OR_BOUND_SUPERVISOR_UNKNOWN")
+    group = f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}"
+    require(raw["state"] == "CAPTURED_SAME_QUERY_COMPLETE_NOT_ATOMIC_KERNEL_OBSERVATION" and
+            raw["budget_sha256"] == binding["budget_sha256"] == budget_sha and
+            binding["boot_id"] == budget["boot_id"] and raw["binding_sha256"] == binding_sha and
+            budget["unit"] == raw["unit"] == unit and binding["actual_unit"]["ControlGroup"] ==
+            binding["exact_cgroup_path"].removeprefix("/sys/fs/cgroup") and
+            binding["exact_cgroup_path"] == group,
+            "CURRENT_D07_RETIREMENT_SCOPE_OR_BINDING_CHANGED")
+    validate_direct_owner(raw["direct_owner"], raw["direct_owner"]["pid"], parent_pid, budget["boot_id"])
+    require(type(raw["reaped_returncode"]) is int and raw["reaped"] is True,
+            "DIRECT_CLI_REAP_UNKNOWN")
+    expected = ["systemctl", "--user", "show", unit, "--no-pager",
+                *[arg for key in ("LoadState", "ActiveState", "SubState", "Description", "InvocationID",
+                                  "ExecMainPID", "ExecMainStartTimestampMonotonic", "ControlGroup")
+                  for arg in ("-p", key)]]
+    require(raw["argv"] == expected and type(raw["query_returncode"]) is int and
+            raw["query_returncode"] in (0, 1) and raw["properties"] == parse_properties(raw["stdout"]) and
+            raw["post_query_boot"] == budget["boot_id"] and
+            all(raw[key] is True for key in ("direct_cli_absent", "supervisor_absent", "bound_cgroup_absent")) and
+            budget["start_monotonic"] <= raw["query_started_monotonic"] <=
+            raw["query_finished_monotonic"] < budget["deadline_monotonic"] - 2,
+            "RETIREMENT_SAME_QUERY_RAW_BOOT_ABSENCE_OR_ORIGINAL_CLOCK_UNPROVED")
+    properties = raw["properties"]
+    require(properties["LoadState"] == "not-found" and properties["ActiveState"] == "inactive" and
+            not properties["InvocationID"] and not properties["ControlGroup"] and
+            properties["ExecMainPID"] == "0", "EXACT_D07_UNIT_NOT_RETIRED")
+    return {"state": "BOUND_SAME_QUERY_REAP_RETIREMENT_ONLY_NOT_READINESS",
+            "runtime_authority": False, "capacity_authority": False}

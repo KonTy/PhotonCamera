@@ -1,0 +1,114 @@
+"""Narrow relocation SOURCE models; no live input, adoption, clock or operational actions."""
+import ast
+import copy
+import hashlib
+import json
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import control
+import graph_contract
+import job
+import nested_launch
+import supervise
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parent
+F = OUT.parent
+OLD = F / "producer-fulljar-current-discovery-source09"
+HISTORICAL = F / "cooperative-retirement-discovery-control-07"
+EXPECTED = F / "cooperative-retirement-discovery-current-10"
+
+
+class RelocationSourceModels(unittest.TestCase):
+    def test_new_exact_intended_route_and_plan_reject_historical_callback_location(self):
+        self.assertEqual(control.INTENDED_BASE, EXPECTED)
+        plan = json.loads((HERE / "plan.json").read_text())
+        policy = json.loads((HERE / "task-policy.json").read_text())
+        self.assertEqual(plan["gradle_argv"][plan["gradle_argv"].index("-I") + 1],
+                         str(EXPECTED / "discovery.init.gradle"))
+        graph_contract.validate_plan(plan, policy, EXPECTED)
+        stale = copy.deepcopy(plan)
+        stale["gradle_argv"][stale["gradle_argv"].index("-I") + 1] = str(HISTORICAL / "discovery.init.gradle")
+        with self.assertRaises(ValueError):
+            graph_contract.validate_plan(stale, policy, EXPECTED)
+        with self.assertRaises(ValueError):
+            graph_contract.validate_plan(plan, policy, HISTORICAL)
+
+    def test_all_coupled_actor_entrypoints_remain_private_refused_before_clock_or_actor(self):
+        calls = (
+            lambda: control.launch("discover", None, None),
+            lambda: job.authorize_inner(Path("/synthetic/work")),
+            lambda: supervise.main("/synthetic/work", "synthetic"),
+            lambda: nested_launch.execute(Path("/synthetic/work"), []),
+        )
+        with mock.patch.object(control.time, "monotonic", side_effect=AssertionError("CLOCK_DENIED")), \
+                mock.patch.object(control.subprocess, "Popen", side_effect=AssertionError("ACTOR_DENIED")):
+            for index, call in enumerate(calls):
+                with self.subTest(entrypoint=index), self.assertRaisesRegex(control.Hold, "PRIVATE_STAGED_SOURCE"):
+                    call()
+        for name in ("job.py", "nested_launch.py", "supervise.py", "graph_contract.py"):
+            self.assertEqual((HERE / name).read_bytes(), (OLD / "stage" / name).read_bytes())
+        self.assertIn("control.INTENDED_BASE", (HERE / "job.py").read_text())
+        self.assertIn("control.INTENDED_BASE", (HERE / "nested_launch.py").read_text())
+
+    def test_prior33_model_identities_and_entire_logic_are_exact(self):
+        total = 0
+        for name in ("test_graph_metadata_source.py", "test_current_graph_route_source.py",
+                     "test_recovered_antecedent_source.py"):
+            before = (OLD / "stage" / name).read_bytes()
+            after = (HERE / name).read_bytes()
+            self.assertEqual(after, before)
+            self.assertEqual(ast.dump(ast.parse(after)), ast.dump(ast.parse(before)))
+            total += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                         for node in ast.walk(ast.parse(after)))
+        self.assertEqual(total, 33)
+        for name in ("profile.json", "retirement_provenance.py", "graph_metadata_validator.py",
+                     "discovery.init.gradle", "parent-policy.json", "task-policy.json"):
+            self.assertEqual((HERE / name).read_bytes(), (OLD / "stage" / name).read_bytes())
+
+    def test_historical_D07_is_preserved_and_new_destination_still_absent(self):
+        preservation = json.loads((OUT / "preservation10.json").read_text())
+        rows = [row for row in preservation["records"] if Path(row["path"]).parent == HISTORICAL]
+        self.assertGreater(len(rows), 29)
+        for row in rows:
+            raw = Path(row["archive"]["path"]).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), row["sha256"])
+            self.assertEqual(len(raw), row["bytes"])
+        with self.assertRaises(FileNotFoundError):
+            EXPECTED.lstat()
+        self.assertEqual(preservation["destination_lstat"], "ABSENT")
+
+    def test_future_copy_targets_cannot_overwrite_any_pinned_source_or_declared_origin(self):
+        targets = {EXPECTED / path.name for path in HERE.iterdir() if path.is_file()}
+        targets.update((EXPECTED / "control-manifest.json", EXPECTED / "discovery-control.json"))
+        preservation = json.loads((OUT / "preservation10.json").read_text())
+        pinned = {Path(row["path"]) for row in preservation["records"]}
+        predecessor = json.loads((HERE / "predecessor.json").read_text())
+        pinned.update(Path(path) for path in predecessor["pins"])
+        source = json.loads((HERE / "source-manifest.json").read_text())
+        pinned.update(Path(row["origin"]) for row in source["files"])
+        self.assertTrue(targets.isdisjoint(pinned))
+        for path in pinned:
+            self.assertNotIn(EXPECTED, path.parents)
+        self.assertEqual((HERE / "predecessor.json").read_bytes(), (OLD / "stage/predecessor.json").read_bytes())
+        self.assertEqual((HERE / "source-manifest.json").read_bytes(), (OLD / "stage/source-manifest.json").read_bytes())
+        self.assertEqual((HERE / "cache-copy-inputs.json").read_bytes(), (OLD / "stage/cache-copy-inputs.json").read_bytes())
+
+    def test_private_descriptor_and_default_hold_are_not_adoption_or_live_input_proof(self):
+        descriptor = json.loads((HERE / "discovery-control.json").read_text())
+        self.assertEqual(descriptor["control_manifest"]["path"], str(HERE / "control-manifest.json"))
+        self.assertEqual(descriptor["intended_canonical_directory"], str(EXPECTED))
+        self.assertEqual(descriptor["current_input"], "UNRUN")
+        self.assertEqual(descriptor["source_adoption"], "ABSENT")
+        self.assertFalse(descriptor["live_descriptor_authority"])
+        self.assertEqual(descriptor["source_input_helper"], "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION")
+        with mock.patch.object(control, "verify_manifest", return_value={}), \
+                mock.patch.object(control, "verify_source_inputs", return_value={}) as inputs:
+            result = control.check()
+        inputs.assert_called_once()
+        self.assertEqual(result["state"], "HOLD")
+        self.assertEqual(result["blockers"], ["NO_EXACT_SEPARATE_DISCOVERY_RELEASE"])
+        self.assertEqual(result["heavy_commands"], 0)
+        self.assertEqual(result["device_commands"], 0)

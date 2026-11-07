@@ -1,0 +1,195 @@
+"""Tiny synthetic path/stat/hash mocks; real06 JSON only, never its artifact files."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import control
+import job
+
+BASE = Path(__file__).resolve().parent
+WORK = Path("/synthetic/work")
+FILE = str(WORK / "gradle/caches/example.jar")
+
+
+def artifact(**overrides):
+    return {**{"component": "example:library:1", "artifact": "library-1.jar",
+               "name": "library", "type": "jar", "extension": "jar", "classifier": None,
+               "originalFile": FILE, "selection": "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED"},
+            **overrides}
+
+
+def configuration(artifacts, **overrides):
+    return {**{"project": ":app", "name": "debugCompileClasspath",
+               "attributes": {"usage": "java-api"},
+               "components": [{"id": "example:library:1", "reason": "requested", "type": "module"}],
+               "unresolved": [], "externalArtifacts": artifacts}, **overrides}
+
+
+def stat_value(**overrides):
+    return SimpleNamespace(**{**{"st_dev": 1, "st_ino": 10, "st_mode": 0o100600,
+                                 "st_uid": 1000, "st_gid": 1000, "st_size": 5,
+                                 "st_mtime_ns": 10, "st_ctime_ns": 11, "st_nlink": 1},
+                              **overrides})
+
+
+class OccurrenceFixtures(unittest.TestCase):
+    def run_mock(self, report, *, hashes=None, stats=None, availability=None,
+                 redirected=False, work=WORK, expected_error=None):
+        paths = {}
+        def fake_path(raw):
+            if raw not in paths:
+                path = MagicMock()
+                path.__str__.return_value = str(raw)
+                path.is_absolute.return_value = str(raw).startswith("/")
+                path.is_relative_to.side_effect = lambda parent: str(raw).startswith(str(parent) + "/")
+                path.is_file.side_effect = availability
+                path.is_file.return_value = True
+                path.resolve.return_value = object() if redirected else path
+                path.stat.side_effect = stats
+                path.stat.return_value = stat_value()
+                paths[raw] = path
+            return paths[raw]
+        def default_hash(path):
+            return hashlib.sha256(str(path).encode()).hexdigest()
+        with patch.object(job, "Path", side_effect=fake_path), \
+                patch.object(control, "remaining", return_value=1000) as clock, \
+                patch.object(control, "digest", side_effect=hashes or default_hash) as digest, \
+                patch("subprocess.Popen") as popen:
+            if expected_error is not None:
+                with self.assertRaisesRegex(control.Hold, expected_error):
+                    job.hash_selected_artifacts(work, report)
+                result = None
+            else:
+                result = job.hash_selected_artifacts(work, report)
+            popen.assert_not_called()
+            return result, digest.call_count, clock.call_count
+
+    def test_valid_repeats_rehash_each_and_preserve_every_occurrence_order_link_count(self):
+        report = {"configurations": [configuration([artifact(), artifact(), artifact()])]}
+        result, hashes, clocks = self.run_mock(report)
+        self.assertEqual((hashes, clocks), (3, 3))
+        self.assertEqual(result["occurrence_count"], 3)
+        self.assertEqual(result["distinct_selection_keys"], 1)
+        self.assertEqual(result["repeated_occurrences"], 2)
+        self.assertEqual([row["artifact"] for row in result["files"]], report["configurations"][0]["externalArtifacts"])
+        self.assertEqual([row["occurrence"] for row in result["files"]], [1, 2, 3])
+        self.assertEqual([row["first_occurrence"] for row in result["files"]], [1, 1, 1])
+        self.assertEqual([row["previous_occurrence"] for row in result["files"]], [None, 1, 2])
+        self.assertEqual([row["selection_occurrence"] for row in result["files"]], [1, 2, 3])
+        self.assertEqual([row["selection_occurrence_count"] for row in result["files"]], [3, 3, 3])
+        self.assertEqual(result["occurrence_order"],
+                         [{"outcome": "files", "index": index} for index in range(3)])
+        self.assertFalse(result["dynamic_closure_complete"])
+
+    def test_conflicting_complete_artifact_metadata_refused_before_rehash(self):
+        for field, value in (("classifier", "sources"), ("selection", "different"),
+                             ("type", "aar"), ("newMetadata", "not silently discarded")):
+            with self.subTest(field=field):
+                _, calls, _ = self.run_mock(
+                    {"configurations": [configuration([artifact(), artifact(**{field: value})])]},
+                    expected_error="REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
+                self.assertEqual(calls, 1)
+
+    def test_conflicting_configuration_selection_metadata_refused(self):
+        for change in ({"attributes": {"usage": "java-runtime"}},
+                       {"components": [{"id": "example:library:1", "reason": "conflict-selected"}]},
+                       {"unresolved": [{"state": "new failure"}]}):
+            with self.subTest(change=change):
+                self.run_mock({"configurations": [configuration([artifact()]),
+                                                  configuration([artifact()], **change)]},
+                              expected_error="REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT")
+
+    def test_conflicting_content_or_length_refused_after_each_hash(self):
+        report = {"configurations": [configuration([artifact(), artifact()])]}
+        _, hashes, _ = self.run_mock(report, hashes=["a" * 64, "b" * 64],
+                                    expected_error="REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
+        self.assertEqual(hashes, 2)
+        self.run_mock(report, stats=[stat_value(), stat_value(), stat_value(st_size=6), stat_value(st_size=6)],
+                      expected_error="REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT")
+
+    def test_between_occurrence_stat_conflict_and_during_hash_change_refused(self):
+        report = {"configurations": [configuration([artifact(), artifact()])]}
+        for field in ("st_ino", "st_dev", "st_mode", "st_uid", "st_gid",
+                      "st_mtime_ns", "st_ctime_ns", "st_nlink"):
+            altered = stat_value(**{field: 99})
+            with self.subTest(field=field):
+                self.run_mock(report, stats=[stat_value(), stat_value(), altered, altered],
+                              expected_error="REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT")
+        self.run_mock(report, stats=[stat_value(), stat_value(), stat_value(), stat_value(st_ino=99)],
+                      expected_error="SELECTED_ARTIFACT_CHANGED_WHILE_HASHING")
+
+    def test_same_path_distinct_project_or_configuration_selections_stay_distinct(self):
+        report = {"configurations": [configuration([artifact()]),
+                                      configuration([artifact(classifier="other")], project=":library"),
+                                      configuration([artifact(type="aar")], name="debugRuntimeClasspath")]}
+        result, hashes, _ = self.run_mock(report)
+        self.assertEqual(hashes, 3)
+        self.assertEqual(result["distinct_selection_keys"], 3)
+        self.assertEqual(result["repeated_occurrences"], 0)
+        self.assertEqual([row["first_occurrence"] for row in result["files"]], [1, 2, 3])
+
+    def test_missing_outside_relative_redirected_preserve_every_unresolved_occurrence(self):
+        for raw, availability, redirected in ((FILE, [False, False], False),
+                                             ("/outside/cache.jar", None, False),
+                                             ("relative/cache.jar", None, False),
+                                             (FILE, None, True)):
+            with self.subTest(raw=raw, redirected=redirected):
+                result, hashes, _ = self.run_mock(
+                    {"configurations": [configuration([artifact(originalFile=raw), artifact(originalFile=raw)])]},
+                    availability=availability, redirected=redirected)
+                self.assertEqual(hashes, 0)
+                self.assertEqual(result["files"], [])
+                self.assertEqual(len(result["unresolved"]), 2)
+                self.assertTrue(all(row["state"] == "MISSING_OR_OUTSIDE_PRIVATE_CACHE"
+                                    and row["repeat_consistency"] == "UNRESOLVED_STAT_HASH_UNKNOWN"
+                                    for row in result["unresolved"]))
+                self.assertEqual(result["occurrence_order"],
+                                 [{"outcome": "unresolved", "index": 0}, {"outcome": "unresolved", "index": 1}])
+                self.assertFalse(result["dynamic_closure_complete"])
+
+    def test_repeat_availability_transitions_fail_instead_of_false_consistency(self):
+        report = {"configurations": [configuration([artifact(), artifact()])]}
+        for availability in ([True, False], [False, True]):
+            with self.subTest(availability=availability):
+                self.run_mock(report, availability=availability,
+                              expected_error="REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT")
+
+    def test_real06_all13_config287_occurrences277_keys10_repeats_reconstructed_without_artifact_io(self):
+        predecessor = json.loads((BASE / "predecessor.json").read_text())
+        retained = predecessor["actual06_review"]
+        report_path = Path(retained["report_path"])
+        self.assertEqual(hashlib.sha256(report_path.read_bytes()).hexdigest(), retained["sha256"])
+        report = json.loads(report_path.read_text())
+        work = report_path.parent.parent
+        before = copy.deepcopy(report)
+        result, hashes, clocks = self.run_mock(report, work=work)
+        self.assertEqual(report, before)
+        self.assertEqual((hashes, clocks), (287, 287))
+        self.assertEqual((len(result["configuration_metadata"]), result["occurrence_count"],
+                          result["distinct_selection_keys"], result["repeated_occurrences"]),
+                         (13, 287, 277, 10))
+        reconstructed = [{**metadata, "externalArtifacts": []} for metadata in result["configuration_metadata"]]
+        repeats = 0
+        for ordinal, reference in enumerate(result["occurrence_order"], 1):
+            row = result[reference["outcome"]][reference["index"]]
+            self.assertEqual(row["occurrence"], ordinal)
+            ci = row["configuration_index"]
+            self.assertEqual(row["artifact_index"], len(reconstructed[ci]["externalArtifacts"]))
+            reconstructed[ci]["externalArtifacts"].append(row["artifact"])
+            if row["previous_occurrence"] is not None:
+                repeats += 1
+                self.assertEqual(row["repeat_consistency"], "MATCHED_PREVIOUS_METADATA_HASH_STAT")
+        self.assertEqual(repeats, 10)
+        self.assertEqual(reconstructed, report["configurations"])
+        self.assertFalse(result["dynamic_closure_complete"])
+        self.assertEqual(report["graphState"], "REFUSED_FORBIDDEN_GRAPH")
+        self.assertEqual(len(report["forbiddenTasks"]), 6)
+        self.assertEqual(len(report["tasks"]), 60)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

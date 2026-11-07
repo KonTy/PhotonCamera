@@ -1,0 +1,140 @@
+import ctypes as C
+import errno
+import os
+import socket
+import struct
+from common import require, identity, fd9, Refusal
+from raw_bus import RawBus, Error, string
+from bootstrap_authority import LAYOUT_VALUES
+
+
+class Ucred(C.Structure):
+    _fields_ = [("pid", C.c_int), ("uid", C.c_uint), ("gid", C.c_uint)]
+
+
+def actual_layout():
+    return {
+        "error_message_offset": Error.message.offset, "error_message_size": C.sizeof(C.c_char_p),
+        "error_name_offset": Error.name.offset, "error_name_size": C.sizeof(C.c_char_p),
+        "error_need_free_offset": Error._need_free.offset, "error_need_free_size": C.sizeof(C.c_int),
+        "gid_t_size": C.sizeof(C.c_uint), "int_size": C.sizeof(C.c_int),
+        "pid_t_size": C.sizeof(C.c_int), "pointer_size": C.sizeof(C.c_void_p),
+        "sd_bus_error_alignment": C.alignment(Error), "sd_bus_error_size": C.sizeof(Error),
+        "ucred_alignment": C.alignment(Ucred), "ucred_gid_offset": Ucred.gid.offset,
+        "ucred_pid_offset": Ucred.pid.offset, "ucred_size": C.sizeof(Ucred),
+        "ucred_uid_offset": Ucred.uid.offset, "uid_t_size": C.sizeof(C.c_uint),
+        "uint64_size": C.sizeof(C.c_uint64)}
+
+
+def peer(sock, grant):
+    require(actual_layout() == LAYOUT_VALUES and struct.calcsize("3i") == LAYOUT_VALUES["ucred_size"],
+            "complete nineteen-field actual ctypes/struct versus observed C layout before credential decoding")
+    raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, LAYOUT_VALUES["ucred_size"])
+    require(len(raw) == LAYOUT_VALUES["ucred_size"], "complete kernel credentials")
+    credentials = Ucred.from_buffer_copy(raw)
+    require(credentials.pid > 0 and credentials.uid == grant["uid"] and credentials.gid == grant["gid"],
+            "actual same-user/group kernel peer")
+    before = identity(credentials.pid)
+    require(before["boot"] == grant["boot"], "actual peer boot")
+    return {"raw_hex": raw.hex(), "pid": credentials.pid, "uid": credentials.uid, "gid": credentials.gid,
+            "identity": before, "actual_layout": actual_layout()}
+
+
+class BootstrapBus(RawBus):
+    def __init__(self, library, grant, layout, budget):
+        budget.seconds()
+        self.budget = budget
+        self.bus = C.c_void_p()
+        self.libfd = None
+        self.closed = False
+        self.client = self.owner = None
+        self.outer = identity(os.getpid())
+        self.observation = {"kind": "ACTUAL_BOOTSTRAP_NOT_QUALIFICATION", "peer": None,
+                            "fd_transfer": "NOT_ATTEMPTED", "auth": "NOT_OBSERVED"}
+        sock = None
+        detached_fd = None
+        try:
+            observed = actual_layout()
+            require(observed == LAYOUT_VALUES == layout["observation"]["values"],
+                    "ALL19 ABI values before library load and sd-bus calls; no true qualification flags")
+            self.observation["layout"] = observed
+            self.libfd = os.open(library["path"], os.O_RDONLY | os.O_NOFOLLOW)
+            require(fd9(os.fstat(self.libfd)) == library["Root_FD9"], "exact fixed original library acquisition")
+            budget.seconds()
+            self.lib = C.CDLL("/proc/self/fd/" + str(self.libfd))
+            require(fd9(os.fstat(self.libfd)) == library["Root_FD9"], "fixed library load bookend")
+            self.bind()
+            self.ok("sd_bus_new", C.byref(self.bus))
+            self.ok("sd_bus_set_bus_client", self.bus, 1)
+            self.ok("sd_bus_set_close_on_exit", self.bus, 1)
+            self.ok("sd_bus_set_exit_on_disconnect", self.bus, 0)
+            self.ok("sd_bus_set_allow_interactive_authorization", self.bus, 0)
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+            sock.setblocking(False)
+            address = "/run/user/" + str(grant["uid"]) + "/bus"
+            result = sock.connect_ex(address)
+            for attempt in range(4):
+                if result not in (errno.EINPROGRESS, errno.EAGAIN, errno.EALREADY):
+                    break
+                budget.wait(writers=(sock,))
+                result = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            require(result == 0, "bounded actual user socket connect errno " + str(result))
+            witness = peer(sock, grant)
+            require(identity(witness["pid"]) == witness["identity"] and identity(os.getpid()) == self.outer,
+                    "actual broker/outer identity bookends")
+            self.observation["peer"] = witness
+            fd = sock.fileno()
+            require(sock.detach() == fd, "actual owned FD detach before transfer")
+            sock = None
+            detached_fd = fd
+            self.observation["fd_transfer"] = "DETACHED_OWNED"
+            budget.seconds()
+            self.observation["fd_transfer"] = "CALL_PENDING"
+            transfer_result = self.lib.sd_bus_set_fd(self.bus, fd, fd)
+            if transfer_result < 0:
+                self.observation["fd_transfer"] = "DEFINITE_NEGATIVE_NO_TRANSFER"
+                from raw_bus import BusError
+                raise BusError("sd_bus_set_fd", transfer_result)
+            detached_fd = None
+            self.observation["fd_transfer"] = "BUS_OWNS_SOCKET_ONCE"
+            self.ok("sd_bus_start", self.bus)
+            while self.ok("sd_bus_is_ready", self.bus) == 0:
+                budget.seconds()
+                if self.ok("sd_bus_process", self.bus, None) == 0:
+                    self.ok("sd_bus_wait", self.bus, budget.usec())
+            unique = C.c_char_p()
+            self.ok("sd_bus_get_unique_name", self.bus, C.byref(unique))
+            self.client = string(unique.value)
+            require(self.client.startswith(":"), "actual authenticated unique sender")
+            self.owner = self.call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                   "org.freedesktop.DBus", "GetNameOwner",
+                                   (("s", "org.freedesktop.systemd1"),), "s", bootstrap=True)
+            require(self.owner.startswith(":") and identity(witness["pid"]) == witness["identity"] and
+                    identity(os.getpid()) == self.outer, "actual peer/auth/message bookends")
+            self.check()
+            self.observation.update(auth="ACTUAL_READY_HELLO_AND_TRUSTED_TYPED_MANAGER_REPLY",
+                                    client=self.client, manager=self.owner, outer=self.outer)
+        except Exception as primary:
+            errors = [primary]
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception as error:
+                    errors.append(error)
+            if detached_fd is not None:
+                fd, detached_fd = detached_fd, None
+                if self.observation["fd_transfer"] in ("DETACHED_OWNED", "DEFINITE_NEGATIVE_NO_TRANSFER"):
+                    self.observation["fd_transfer"] = "OWNED_CLOSE_ATTEMPTED_TOKEN_CONSUMED"
+                    try:
+                        os.close(fd)
+                    except Exception as error:
+                        self.observation["fd_transfer"] = "OWNED_CLOSE_AMBIGUOUS_NO_RETRY"
+                        errors.append(error)
+                else:
+                    self.observation["fd_transfer"] = "TRANSFER_AMBIGUOUS_NO_RAW_FD_CLOSE_OR_RETRY"
+                    errors.append(Refusal("socket FD transfer result unobserved; no speculative numeric close"))
+            try:
+                self.close()
+            except Exception as error:
+                errors.append(error)
+            raise ExceptionGroup("actual bootstrap bus acquisition/owned cleanup", errors)

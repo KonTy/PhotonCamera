@@ -1,0 +1,60 @@
+#define _GNU_SOURCE
+#include <Python.h>
+#include <errno.h>
+#include <linux/stat.h>
+#include <sys/syscall.h>
+#include <sys/vfs.h>
+#include <unistd.h>
+
+static int exact_fd(PyObject *value, int *fd) {
+    if (!PyLong_CheckExact(value)) {
+        PyErr_SetString(PyExc_TypeError, "exact integer descriptor required");
+        return 0;
+    }
+    long number = PyLong_AsLong(value);
+    if (number == -1 && PyErr_Occurred()) return 0;
+    if (number < 3 || number > 2147483647L) {
+        PyErr_SetString(PyExc_ValueError, "acquired or explicitly borrowed fd > 2 required");
+        return 0;
+    }
+    *fd = (int)number;
+    return 1;
+}
+
+static PyObject *magic(PyObject *self, PyObject *value) {
+    int fd;
+    struct statfs result;
+    if (!exact_fd(value, &fd)) return NULL;
+    if (fstatfs(fd, &result) < 0) return PyErr_SetFromErrno(PyExc_OSError);
+    return PyLong_FromUnsignedLong((unsigned long)result.f_type);
+}
+
+static PyObject *mount_id(PyObject *self, PyObject *value) {
+    int fd;
+    if (!exact_fd(value, &fd)) return NULL;
+#if defined(SYS_statx) && defined(STATX_MNT_ID)
+    struct statx result = {0};
+    if (syscall(SYS_statx, fd, "", 0x1000 | 0x100, STATX_MNT_ID, &result) < 0)
+        return PyErr_SetFromErrno(PyExc_OSError);
+    if (!(result.stx_mask & STATX_MNT_ID) || result.stx_mnt_id == 0) {
+        errno = EOPNOTSUPP;
+        return PyErr_SetFromErrno(PyExc_OSError);
+    }
+    return PyLong_FromUnsignedLongLong(result.stx_mnt_id);
+#else
+    errno = ENOSYS;
+    return PyErr_SetFromErrno(PyExc_OSError);
+#endif
+}
+
+static PyMethodDef methods[] = {
+    {"fstatfs_magic", magic, METH_O, "Acquire actual filesystem type for a bound fd."},
+    {"statx_mount_id", mount_id, METH_O, "Acquire actual mount ID for a bound fd."},
+    {NULL, NULL, 0, NULL}
+};
+static struct PyModuleDef module = {
+    PyModuleDef_HEAD_INIT, "_camera_parent_visibility_native", NULL, -1, methods
+};
+PyMODINIT_FUNC PyInit__camera_parent_visibility_native(void) {
+    return PyModule_Create(&module);
+}

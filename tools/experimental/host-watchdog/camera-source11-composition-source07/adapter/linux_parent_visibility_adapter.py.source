@@ -1,0 +1,551 @@
+"""Import-free Linux collector; providers must be source/native/bootstrap-qualified separately."""
+
+
+class CaptureRejected(Exception):
+    def __init__(self, primary, secondary, pending):
+        self.primary = primary
+        self.secondary = secondary
+        self.pending = pending
+        super().__init__(repr({"primary": primary, "secondary": secondary, "pending": pending}))
+
+
+def need(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def vector(s):
+    result = [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+              s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+    need(all(type(item) is int for item in result), "EXACT_STAT_INTEGERS")
+    return result
+
+
+def error_record(phase, error):
+    return {"phase": phase, "type": type(error).__name__, "message": str(error),
+            "errno": getattr(error, "errno", None)}
+
+
+class LinuxParentVisibilityAdapter:
+    ROLES = ("root", "control", "supervise", "job", "nested_launch")
+    NS_GET_PARENT = 0xB702
+    NS_GET_NSTYPE = 0xB703
+    CLONE_NEWPID = 0x20000000
+    CLONE_NEWUSER = 0x10000000
+    PROC_MAGIC = 0x9FA0
+    TEXT_LIMIT = 262144
+    AGGREGATE_LIMIT = 1048576
+
+    def __init__(self, os_provider, ioctl_provider, native_provider, codec_provider,
+                 protocol, status_numbers, mapped_identity, qualified_guard, bindings):
+        self.os = os_provider
+        self.ioctl_provider = ioctl_provider
+        self.native = native_provider
+        self.codec = codec_provider
+        self.protocol = protocol
+        self.status_numbers = status_numbers
+        self.mapped_identity = mapped_identity
+        self.guard = qualified_guard
+        self.bindings = bindings
+        self.owned = {}
+        self.borrowed = set()
+        self.secondary = []
+        self.pending = []
+        self.pins = []
+        self.aggregate = 0
+        self.active_request = None
+        self.active_owner = None
+        self.current_role = None
+        self.receipts = {}
+        self.done = False
+        self.guard.bind_descriptor_ownership(self.owned, self.borrowed)
+
+    def remaining(self):
+        # The injected guard must enforce the original deadline and inherited caps, not reset a timer.
+        self.guard.require_remaining_original_deadline()
+
+    def call(self, operation, *args, **kwargs):
+        for attempt in range(4):
+            self.remaining()
+            try:
+                return operation(*args, **kwargs)
+            except OSError as error:
+                if error.errno != 4 or attempt == 3:
+                    raise
+        raise ValueError("UNREACHABLE_EINTR_EXHAUSTION")
+
+    def adopt(self, fd, description):
+        need(type(fd) is int and fd > 2 and fd not in self.owned and fd not in self.borrowed,
+             "RETURNED_FD_ALIAS_OR_BORROWED_OWNERSHIP")
+        self.owned[fd] = description
+        need(len(self.owned) <= 48, "OWNED_FD_BUDGET_EXCEEDED")
+        self.call(self.os.set_inheritable, fd, False)
+        need(self.call(self.os.get_inheritable, fd) is False, "FD_CLOEXEC_NOT_SET")
+        return fd
+
+    def close(self, fd):
+        need(fd in self.owned and fd not in self.borrowed, "CLOSE_ONLY_ACQUIRED_FD")
+        description = self.owned.pop(fd)
+        # On Linux, close(EINTR) may already release the number. Never retry a close.
+        try:
+            self.os.close(fd)
+        except BaseException as error:
+            self.secondary.append(error_record("close:" + description, error))
+
+    def cleanup(self):
+        for fd in list(self.owned):
+            self.close(fd)
+
+    def guarded(self, action):
+        primary = None
+        result = None
+        try:
+            result = action()
+        except BaseException as error:
+            primary = error_record("capture_or_publication", error)
+        self.cleanup()
+        if primary is not None or self.secondary:
+            raise CaptureRejected(primary, list(self.secondary), list(self.pending))
+        return result
+
+    def stat(self, fd):
+        return vector(self.call(self.os.fstat, fd))
+
+    def short_stat(self, fd):
+        value = self.stat(fd)
+        return value[:3]
+
+    def filesystem_magic(self, fd, expected):
+        value = self.call(self.native.fstatfs_magic, fd)
+        need(type(value) is int and value == expected, "EXACT_FILESYSTEM_MAGIC")
+        return value
+
+    def open_at(self, parent, name, directory=False, proc_magic_link=False, write=False):
+        need(type(name) is str and name and "/" not in name and name not in (".", ".."),
+             "FINITE_SINGLE_PATH_COMPONENT")
+        flags = self.os.O_CLOEXEC
+        flags |= self.os.O_WRONLY | self.os.O_CREAT | self.os.O_EXCL if write else self.os.O_RDONLY
+        if directory:
+            flags |= self.os.O_DIRECTORY
+        if not proc_magic_link:
+            flags |= self.os.O_NOFOLLOW
+        fd = self.call(self.os.open, name, flags, 0o600 if write else 0, dir_fd=parent)
+        return self.adopt(fd, name)
+
+    def read_fd(self, fd, limit, exact_size=False):
+        need(type(limit) is int and 0 < limit <= 16777216, "READ_LIMIT")
+        before = self.stat(fd)
+        need(before[2] & 0o170000 == 0o100000, "READ_REGULAR_FD_REQUIRED")
+        chunks = []
+        count = 0
+        while True:
+            block = self.call(self.os.read, fd, min(65536, limit + 1 - count))
+            need(type(block) is bytes, "EXACT_READ_BYTES")
+            if not block:
+                break
+            count += len(block)
+            need(count <= limit, "READ_SIZE_GROWTH_OR_LIMIT")
+            chunks.append(block)
+        after = self.stat(fd)
+        need(before == after and (not exact_size or count == before[6]), "READ_FD_BOOKENDS_CHANGED")
+        self.aggregate += count
+        need(self.aggregate <= self.AGGREGATE_LIMIT, "CAPTURE_AGGREGATE_EXCEEDED")
+        return b"".join(chunks), before
+
+    def text_at(self, parent, name, limit=TEXT_LIMIT):
+        fd = self.open_at(parent, name)
+        try:
+            raw, before = self.read_fd(fd, limit)
+            need(raw and b"\x00" not in raw, "EMPTY_OR_NUL_PROC_TEXT")
+            return raw.decode("ascii"), before
+        finally:
+            self.close(fd)
+
+    def directory(self, parent, name, proc_magic_link=False):
+        fd = self.open_at(parent, name, directory=True, proc_magic_link=proc_magic_link)
+        need(self.stat(fd)[2] & 0o170000 == 0o40000, "DIRECTORY_FD_REQUIRED")
+        return fd
+
+    def metadata(self, descriptor, limit):
+        core = self.protocol.core_descriptor(descriptor)
+        parent, name = core["path"].rsplit("/", 1)
+        row = self.bindings["metadata_parents"][parent]
+        fd_parent = row["fd"]
+        need(fd_parent in self.borrowed and self.stat(fd_parent) == row["stat"],
+             "METADATA_PARENT_CHANGED")
+        fd = self.open_at(fd_parent, name)
+        try:
+            raw, pin = self.read_fd(fd, limit, True)
+            need(pin[3] == self.bindings["publication_uid"] and pin[5] == 1 and
+                 pin[2] & 0o7777 == 0o400 and len(raw) == core["bytes"] and
+                 self.codec.sha256(raw) == core["sha256"], "EXACT_AUTHORIZED_METADATA_PIN")
+            if "stat" in descriptor:
+                need(type(descriptor["stat"]) is list and
+                     all(type(item) is int for item in descriptor["stat"]) and
+                     descriptor["stat"] == pin, "METADATA_RECEIPT_FD9")
+            self.pins.append((descriptor, pin, raw))
+            return self.codec.loads(raw), pin
+        finally:
+            self.close(fd)
+
+    def postpins(self):
+        saved = list(self.pins)
+        self.pins = []
+        count = self.aggregate
+        # Rechecks have their own identical aggregate bound, not an unbounded accumulating allowance.
+        self.aggregate = 0
+        for descriptor, expected, raw in saved:
+            self.metadata(descriptor, min(16777216, len(raw)))
+            need(self.pins[-1][1] == expected and self.pins[-1][2] == raw, "METADATA_POSTPIN_CHANGED")
+        self.aggregate = count
+
+    def require_qualified_bootstrap_original_caps_and_deadline(self, request):
+        need(not self.done and self.active_request is None, "ADAPTER_ONE_USE")
+        self.guard.require_qualified_bootstrap_original_caps_and_deadline(request, self.bindings)
+        need(type(request) is dict and type(self.bindings) is dict, "EXACT_REQUEST_AND_BINDINGS")
+        need(self.bindings["proc_root_acquisition"] == "QUALIFIED_PINNED_INITIAL_USERNS_PROC_ROOT" and
+             self.bindings["metadata_parent_acquisition"] == "QUALIFIED_NO_SYMLINK_ANCESTRY_DIRECTORY_FDS",
+             "PREIMPORT_FD_AND_USERNS_PROVENANCE_UNISSUED")
+        rows = [self.bindings["proc_root"], self.bindings["output_parent"], self.bindings["original_cgroup"],
+                *self.bindings["metadata_parents"].values()]
+        for row in rows:
+            need(type(row["fd"]) is int and row["fd"] > 2 and type(row["stat"]) is list and
+                 len(row["stat"]) == 9 and all(type(item) is int for item in row["stat"]),
+                 "BORROWED_FD_EXACT_BINDING")
+            self.borrowed.add(row["fd"])
+            need(self.stat(row["fd"]) == row["stat"] and row["stat"][2] & 0o170000 == 0o40000,
+                 "BORROWED_DIRECTORY_CHANGED")
+        self.filesystem_magic(self.bindings["proc_root"]["fd"], self.PROC_MAGIC)
+        self.active_request = request
+        authority, _ = self.metadata(request["capture_authority"], 65536)
+        self.authority = authority
+        need(authority["state"] == "ROOT_SOURCE11_PARENT_VISIBILITY_CAPTURE_AUTHORITY_ONLY" and
+             type(authority["observer_host_pid"]) is int and
+             self.protocol.exact_vector(authority["observer_pid_namespace"], 3) and
+             authority["observer_host_pid"] == self.call(self.os.getpid) and
+             self.protocol.core_descriptor(authority["startup_owner_observation"]) ==
+             self.protocol.core_descriptor(request["startup_owner_observation"]) and
+             authority["budget_sha256"] == request["budget_sha256"],
+             "EXACT_OBSERVER_AUTHORITY_BINDING")
+        need(type(self.bindings["publication_uid"]) is int and
+             type(self.bindings["publication_gid"]) is int and
+             self.bindings["publication_uid"] >= 0 and self.bindings["publication_gid"] >= 0,
+             "EXACT_OUTPUT_UID_GID")
+        self.guard.require_physical_observer_identity_and_privilege(authority, self.bindings)
+        observer = self.directory(self.bindings["proc_root"]["fd"], str(authority["observer_host_pid"]))
+        ns = self.directory(observer, "ns")
+        pidfd = self.open_at(ns, "pid", proc_magic_link=True)
+        userfd = self.open_at(ns, "user", proc_magic_link=True)
+        self.observer_ns = self.ns_identity(pidfd, self.CLONE_NEWPID)
+        need(self.observer_ns == authority["observer_pid_namespace"], "OBSERVER_PID_NAMESPACE_CHANGED")
+        self.observer_user_ns = self.ns_identity(userfd, self.CLONE_NEWUSER)
+        need(self.protocol.exact_vector(self.bindings["initial_user_namespace_identity"], 3) and
+             self.observer_user_ns == self.bindings["initial_user_namespace_identity"],
+             "INITIAL_READER_USER_NAMESPACE_NOT_AUTHORIZED")
+        self.close(userfd)
+        self.close(pidfd)
+        self.close(ns)
+        self.close(observer)
+
+    def require_remaining_original_deadline(self):
+        self.remaining()
+
+    def acquire_bound_owner_map(self, expected_owner_map):
+        owners, _ = self.metadata(expected_owner_map, 1048576)
+        need(type(owners["roles"]) is dict and set(owners["roles"]) == set(self.ROLES), "EXACT_FIVE_ROLES")
+        self.owners = owners
+        return owners
+
+    def host_record(self, owner):
+        pid = owner["host_pid"]
+        need(type(pid) is int and pid > 1, "EXACT_HOST_PID")
+        need(all(type(owner[key]) is int and owner[key] >= 0
+                 for key in ("host_parent_pid", "host_uid", "host_gid")), "EXACT_HOST_PARENT_UID_GID")
+        directory = self.directory(self.bindings["proc_root"]["fd"], str(pid))
+        try:
+            before = self.stat(directory)
+            raw_stat, _ = self.text_at(directory, "stat")
+            raw_status, _ = self.text_at(directory, "status")
+            uid_map, _ = self.text_at(directory, "uid_map")
+            gid_map, _ = self.text_at(directory, "gid_map")
+            self.protocol.checked_stat(raw_stat, pid, owner["host_parent_pid"], owner["start_ticks"])
+            need(self.status_numbers(raw_status, "Pid", 1) == [pid] and
+                 self.status_numbers(raw_status, "PPid", 1) == [owner["host_parent_pid"]] and
+                 self.status_numbers(raw_status, "Uid", 4) == [owner["host_uid"]] * 4 and
+                 self.status_numbers(raw_status, "Gid", 4) == [owner["host_gid"]] * 4,
+                 "HOST_PID_PARENT_UID_GID_CHANGED")
+            need(raw_stat == owner["raw_host_stat"] and raw_status == owner["raw_host_status"],
+                 "HOST_OWNER_RAW_SOURCE_CHANGED")
+            need(before == self.stat(directory), "HOST_PROCESS_DIRECTORY_CHANGED")
+            return {"directory": directory, "directory_pin": before, "stat": raw_stat, "status": raw_status,
+                    "uid_map": uid_map, "gid_map": gid_map, "owner": owner}
+        except BaseException:
+            self.close(directory)
+            raise
+
+    def boot(self):
+        fd = self.bindings["proc_root"]["fd"]
+        opened = []
+        try:
+            for name in ("sys", "kernel", "random"):
+                fd = self.directory(fd, name)
+                opened.append(fd)
+            raw, _ = self.text_at(fd, "boot_id", 128)
+            need(raw.strip() == self.active_request["boot_id"], "BOOT_CHANGED")
+            return raw
+        finally:
+            for fd in reversed(opened):
+                self.close(fd)
+
+    def capture_host_child_and_exact_parent(self, owner):
+        self.active_owner = owner
+        boot = self.boot()
+        child = self.host_record(owner)
+        parent = self.host_record(owner["parent_observation"])
+        need(parent["owner"]["host_pid"] == owner["host_parent_pid"], "EXACT_HOST_PARENT_BINDING")
+        return {"child": child, "parent": parent, "boot": boot}
+
+    def ns_identity(self, fd, kind):
+        before = self.short_stat(fd)
+        value = self.call(self.ioctl_provider.ioctl, fd, self.NS_GET_NSTYPE)
+        need(type(value) is int and value == kind and before == self.short_stat(fd) and
+             before[2] & 0o170000 == 0o100000, "NSFS_TYPE_OR_FD_CHANGED")
+        self.filesystem_magic(fd, 0x6E736673)
+        return before[:2] + [kind]
+
+    def ns_chain(self, process):
+        ns = self.directory(process["directory"], "ns")
+        leaf = self.open_at(ns, "pid", proc_magic_link=True)
+        self.close(ns)
+        acquired = []
+        fd = leaf
+        seen = []
+        while True:
+            identity = self.ns_identity(fd, self.CLONE_NEWPID)
+            need(identity not in seen and len(seen) < 8, "NS_PARENT_CYCLE_OR_DEPTH")
+            seen.append(identity)
+            before = self.short_stat(fd)
+            row = {"fd": fd, "identity": identity, "fd_before": before}
+            acquired.append(row)
+            if identity == self.observer_ns:
+                break
+            # EPERM/ENOENT/ENOTTY/EINVAL/ENOSYS are failures, never an inferred root boundary.
+            returned = self.call(self.ioctl_provider.ioctl, fd, self.NS_GET_PARENT)
+            fd = self.adopt(returned, "NS_GET_PARENT_RETURNED_FD")
+        rows = []
+        for index, item in enumerate(reversed(acquired)):
+            need(item["fd_before"] == self.short_stat(item["fd"]), "NS_CHAIN_BOOKENDS_CHANGED")
+            parent = rows[-1] if index else None
+            rows.append({
+                "identity": item["identity"], "fd_before": item["fd_before"],
+                "fd_after": self.short_stat(item["fd"]),
+                "acquisition": "PINNED_NS_FD_NS_GET_NSTYPE_AND_PARENT", "complete": True,
+                "parent_identity": parent["identity"] if parent else None,
+                "parent_fd_before": parent["fd_before"] if parent else None,
+                "parent_fd_after": parent["fd_after"] if parent else None,
+                "edge": "NS_GET_PARENT_RETURNED_PINNED_FD" if parent else
+                        "EXACT_ROOT_OBSERVER_NAMESPACE_BOUNDARY"})
+        self.protocol.namespace_chain(rows, self.observer_ns)
+        return {"rows": rows, "fds": acquired}
+
+    def capture_complete_pinned_namespace_parent_fd_chains(self, before, maximum):
+        need(type(maximum) is int and maximum == 8, "EXACT_NAMESPACE_DEPTH_BOUND")
+        return self.ns_chain(before["child"]), self.ns_chain(before["parent"])
+
+    def capture_child_root_proc_view_and_pid_ppid(self, before, child_chain):
+        owner = before["child"]["owner"]
+        receipt, _ = self.metadata(owner["receipt"], 65536)
+        need(type(receipt["visible_pid"]) is int and receipt["visible_pid"] > 0 and
+             type(receipt["visible_parent_pid"]) is int and receipt["visible_parent_pid"] >= 0,
+             "EXACT_RECEIPT_PID_PPID")
+        root = self.directory(before["child"]["directory"], "root", proc_magic_link=True)
+        root_before = self.short_stat(root)
+        proc = self.directory(root, "proc")
+        self.filesystem_magic(proc, self.PROC_MAGIC)
+        mount_id = self.call(self.native.statx_mount_id, proc)
+        need(type(mount_id) is int and mount_id > 0, "STATX_MOUNT_ID_UNAVAILABLE")
+        visible = self.directory(proc, str(receipt["visible_pid"]))
+        raw_stat, _ = self.text_at(visible, "stat")
+        raw_status, _ = self.text_at(visible, "status")
+        mountinfo, _ = self.text_at(before["child"]["directory"], "mountinfo")
+        ns = self.directory(visible, "ns")
+        nsfd = self.open_at(ns, "pid", proc_magic_link=True)
+        namespace = self.ns_identity(nsfd, self.CLONE_NEWPID)
+        need(namespace == child_chain["rows"][-1]["identity"], "CHILD_PROC_VIEW_WRONG_PID_NAMESPACE")
+        need(root_before == self.short_stat(root) and
+             before["child"]["directory_pin"] == self.stat(before["child"]["directory"]),
+             "CHILD_ROOT_OR_HOST_DIRECTORY_CHANGED")
+        parent_raw = None
+        parent_fd = None
+        if receipt["visible_parent_pid"] > 0:
+            parent_fd = self.directory(proc, str(receipt["visible_parent_pid"]))
+            parent_raw, _ = self.text_at(parent_fd, "status")
+        self.mapped_identity(before["child"]["uid_map"], receipt["visible_uid"], owner["host_uid"])
+        self.mapped_identity(before["child"]["gid_map"], receipt["visible_gid"], owner["host_gid"])
+        need(before["child"]["uid_map"] == owner["raw_uid_map_to_host"] and
+             before["child"]["gid_map"] == owner["raw_gid_map_to_host"],
+             "ACQUIRED_UID_GID_MAP_NOT_BOUND_TO_OWNER")
+        return {
+            "receipt": receipt, "root_fd": root, "root_pin": root_before, "proc_fd": proc,
+            "proc_pin": self.stat(proc), "visible_fd": visible, "visible_pin": self.stat(visible),
+            "ns_fd": nsfd, "ns_pin": self.short_stat(nsfd), "ns_directory": ns,
+            "parent_visible_fd": parent_fd, "parent_status": parent_raw,
+            "raw_stat": raw_stat, "raw_status": raw_status,
+            "view": {"method": "ROOT_PINNED_CHILD_ROOT_PROC_FD_VIEW",
+                     "target_host_pid": owner["host_pid"], "target_start_ticks": owner["start_ticks"],
+                     "procfs_magic": self.PROC_MAGIC, "proc_pid_namespace_identity": namespace,
+                     "child_root_fd_before": root_before, "child_root_fd_after": self.short_stat(root),
+                     "proc_mount_id": mount_id, "raw_mountinfo": mountinfo}}
+
+    def assemble_exact_raw_proof(self, role, request, before, after, child_chain, parent_chain, proc_view):
+        owner = before["child"]["owner"]
+        receipt = proc_view["receipt"]
+        need(role in self.ROLES and owner is self.owners["roles"][role], "ROLE_OWNER_BINDING")
+        for key in ("child", "parent"):
+            for field in ("directory_pin", "stat", "status", "uid_map", "gid_map"):
+                need(before[key][field] == after[key][field], "HOST_CAPTURE_BOOKENDS_CHANGED:" + field)
+            need(self.stat(before[key]["directory"]) == before[key]["directory_pin"],
+                 "HOST_ORIGINAL_FD_CHANGED")
+        for chain in (child_chain, parent_chain):
+            for item in chain["fds"]:
+                need(self.short_stat(item["fd"]) == item["fd_before"] and
+                     self.ns_identity(item["fd"], self.CLONE_NEWPID) == item["identity"],
+                     "NS_FD_POSTCAPTURE_CHANGED")
+        need(self.short_stat(proc_view["root_fd"]) == proc_view["root_pin"] and
+             self.stat(proc_view["proc_fd"]) == proc_view["proc_pin"] and
+             self.stat(proc_view["visible_fd"]) == proc_view["visible_pin"] and
+             self.short_stat(proc_view["ns_fd"]) == proc_view["ns_pin"], "CHILD_VIEW_POSTCAPTURE_CHANGED")
+        for name, expected in (("stat", proc_view["raw_stat"]), ("status", proc_view["raw_status"])):
+            need(self.text_at(proc_view["visible_fd"], name)[0] == expected, "CHILD_RAW_POSTCAPTURE_CHANGED")
+        need(self.text_at(before["child"]["directory"], "mountinfo")[0] ==
+             proc_view["view"]["raw_mountinfo"] and
+             self.call(self.native.statx_mount_id, proc_view["proc_fd"]) == proc_view["view"]["proc_mount_id"],
+             "MOUNT_POSTCAPTURE_CHANGED")
+        if proc_view["parent_visible_fd"] is not None:
+            need(self.text_at(proc_view["parent_visible_fd"], "status")[0] == proc_view["parent_status"],
+                 "VISIBLE_PARENT_POSTCAPTURE_CHANGED")
+        nonvisible = len(parent_chain["rows"]) < len(child_chain["rows"])
+        proof = {
+            "state": "ACQUIRED_PARENT_VISIBILITY_PROOF_V1", "role": role,
+            "authority_sha256": request["capture_authority"]["sha256"],
+            "owner_map_sha256": request["startup_owner_observation"]["sha256"],
+            "acquired_by_Root_observer": True, "observer_host_pid": self.authority["observer_host_pid"],
+            "boot_before": before["boot"], "boot_after": after["boot"],
+            "child_host_pid": owner["host_pid"], "parent_host_pid": owner["host_parent_pid"],
+            "child_visible_pid": receipt["visible_pid"], "child_visible_ppid": receipt["visible_parent_pid"],
+            "child_start_ticks": owner["start_ticks"],
+            "parent_start_ticks": owner["parent_observation"]["start_ticks"],
+            "raw_host_child_before": before["child"]["stat"], "raw_host_child_after": after["child"]["stat"],
+            "raw_host_parent_before": before["parent"]["stat"], "raw_host_parent_after": after["parent"]["stat"],
+            "raw_host_child_status_before": before["child"]["status"],
+            "raw_host_child_status_after": after["child"]["status"],
+            "raw_host_parent_status_before": before["parent"]["status"],
+            "raw_host_parent_status_after": after["parent"]["status"],
+            "receipt_descriptor": self.protocol.core_descriptor(owner["receipt"]),
+            "syscall_source": "EXACT_STARTUP_RECEIPT_BUILTIN_PID_PPID",
+            "visible_syscall_pid": receipt["visible_pid"], "visible_syscall_ppid": receipt["visible_parent_pid"],
+            "child_namespace_chain": child_chain["rows"], "parent_namespace_chain": parent_chain["rows"],
+            "child_proc_view": proc_view["view"], "raw_child_namespace_stat": proc_view["raw_stat"],
+            "raw_child_namespace_status": proc_view["raw_status"],
+            "raw_parent_namespace_status": proc_view["parent_status"],
+            "mode": "OUTSIDE_CHILD_PID_NAMESPACE" if nonvisible else "VISIBLE_SAME_NAMESPACE",
+            "nonvisibility": "ACQUIRED_STRICT_ANCESTOR_NS_AND_CHILD_PROC_PPID_ZERO" if nonvisible else None}
+        self.receipts[role] = receipt
+        self.cleanup()
+        need(not self.secondary, "ROLE_FD_CLEANUP_FAILED")
+        self.aggregate = 0
+        return proof
+
+    def publish_exclusive_raw_capture_bundle(self, captures, request):
+        need(set(captures) == set(self.ROLES) and self.active_request is request and
+             request["original_budget_and_deadline_bound"] is True, "FIVE_ROLE_PUBLICATION_BINDING")
+        self.guard.require_publication_authority_and_original_budget(request, self.bindings)
+        self.postpins()
+        self.remaining()
+        value = {"state": "ACTUAL_SOURCE11_PARENT_VISIBILITY_CAPTURES_BOUND_TO_OWNER_MAP",
+                 "authority_sha256": request["capture_authority"]["sha256"],
+                 "owner_map_sha256": request["startup_owner_observation"]["sha256"],
+                 "budget_sha256": request["budget_sha256"],
+                 "original_deadline_monotonic": request["original_deadline_monotonic"],
+                 "boot_id": request["boot_id"], "Root_observer_host_pid": self.authority["observer_host_pid"],
+                 "Root_observer_pid_namespace": self.observer_ns, "roles": captures}
+        raw = self.codec.dumps(value)
+        need(type(raw) is bytes and 0 < len(raw) <= 1048576, "BUNDLE_SERIALIZER_BOUND")
+        target = self.bindings["output_name"]
+        temporary = self.bindings["temporary_name"]
+        need(type(target) is str and type(temporary) is str and target != temporary and
+             all(name and "/" not in name and name not in (".", "..") for name in (target, temporary)),
+             "EXACT_NEW_OUTPUT_NAMES")
+        output_path = self.bindings["output_parent_path"] + "/" + target
+        candidate = {"path": output_path, "sha256": self.codec.sha256(raw), "bytes": len(raw), "mode": "0400"}
+        self.protocol.core_descriptor(candidate)
+        context = {
+            "state": "ROOT_BOUND_SOURCE11_PARENT_VISIBILITY_CONTEXT",
+            "capture_authority": request["capture_authority"], "capture_bundle": candidate,
+            "startup_owner_observation": request["startup_owner_observation"],
+            "Root_observer_host_pid": self.authority["observer_host_pid"],
+            "Root_observer_pid_namespace": self.observer_ns, "roles": captures}
+        for role in self.ROLES:
+            self.protocol.validate_parent_visibility(self.owners["roles"][role], self.receipts[role],
+                                                     request["boot_id"], context, role,
+                                                     self.status_numbers, self.mapped_identity)
+        parent = self.bindings["output_parent"]["fd"]
+        before = self.stat(parent)
+        need(before == self.bindings["output_parent"]["stat"] and before[2] & 0o7777 == 0o700 and
+             before[3:5] == [self.bindings["publication_uid"], self.bindings["publication_gid"]],
+             "EXACT_OWNED_OUTPUT_DIRECTORY")
+        self.pending.append({"name": temporary, "state": "EXCLUSIVE_TEMP_CREATION_ATTEMPT_NO_CLEANUP"})
+        fd = self.open_at(parent, temporary, write=True)
+        self.pending[0]["state"] = "EXCLUSIVE_TEMP_CREATED_NOT_PUBLISHED"
+        if self.call(self.os.geteuid) != self.bindings["publication_uid"]:
+            self.guard.require_explicit_publication_chown_authority(request, self.bindings)
+            self.call(self.os.fchown, fd, self.bindings["publication_uid"], self.bindings["publication_gid"])
+        offset = 0
+        while offset < len(raw):
+            count = self.call(self.os.write, fd, raw[offset:])
+            need(type(count) is int and 0 < count <= len(raw) - offset, "SHORT_WRITE_ZERO_OR_INVALID")
+            offset += count
+        self.call(self.os.fchmod, fd, 0o400)
+        self.call(self.os.fsync, fd)
+        pin = self.stat(fd)
+        need(pin[3:5] == before[3:5] and pin[5] == 1 and pin[6] == len(raw) and
+             pin[2] & 0o7777 == 0o400, "TEMP_OUTPUT_OWNER_MODE_SIZE")
+        self.close(fd)
+        need(not self.secondary, "OUTPUT_CLOSE_FAILED")
+        self.postpins()
+        self.remaining()
+        self.guard.require_publication_authority_and_original_budget(request, self.bindings)
+        # Link publication is atomic/exclusive. Retain the temporary link on every failure.
+        self.call(self.os.link, temporary, target, src_dir_fd=parent, dst_dir_fd=parent,
+                  follow_symlinks=False)
+        self.pending.append({"name": target, "state": "LINKED_NOT_YET_POSTPINNED"})
+        output = self.open_at(parent, target)
+        actual, pinned = self.read_fd(output, 1048576, True)
+        need(actual == raw and pinned[:5] == pin[:5] and pinned[5] == 2,
+             "PUBLISHED_OUTPUT_READBACK_CHANGED")
+        self.close(output)
+        need(not self.secondary, "PUBLISHED_READBACK_CLOSE_FAILED")
+        self.postpins()
+        self.remaining()
+        self.call(self.os.unlink, temporary, dir_fd=parent)
+        self.pending[0]["state"] = "TEMP_LINK_REMOVED_AFTER_EXACT_READBACK"
+        self.call(self.os.fsync, parent)
+        output = self.open_at(parent, target)
+        final_raw, final_pin = self.read_fd(output, 1048576, True)
+        need(final_raw == raw and final_pin[:5] == pin[:5] and final_pin[5] == 1,
+             "FINAL_SINGLETON_OUTPUT_CHANGED")
+        self.close(output)
+        need(not self.secondary, "FINAL_OUTPUT_CLOSE_FAILED")
+        self.postpins()
+        self.remaining()
+        self.guard.require_output_parent_after_publication(before, self.stat(parent), request, self.bindings)
+        self.pending[1]["state"] = "POSTPINNED_SINGLETON_NOT_RUNTIME_ACCEPTANCE"
+        self.done = True
+        return {"path": self.bindings["output_parent_path"] + "/" + target,
+                "sha256": self.codec.sha256(raw), "bytes": len(raw), "mode": "0400", "stat": final_pin}
+
+
+def collect_parent_visibility(adapter, request, expected_authority, expected_owner_map):
+    """Future qualified caller uses unchanged Source04 acquisition API; no module-level I/O."""
+    return adapter.guarded(lambda: adapter.protocol.acquire_parent_visibility(
+        adapter, request, expected_authority, expected_owner_map))

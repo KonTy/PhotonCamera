@@ -1,0 +1,136 @@
+import os
+import json
+import stat
+from common import require, fd9, identity, read_pin, send_frame, receive_frame, seal_capture
+from bootstrap import budget_for, context, read_record, retire_original, BASE
+from common import Sink
+from lifecycle import failure
+from ownership import OwnedChild, control_env, listener, accept, query
+
+CAP_PROPERTIES = ("Id", "LoadState", "ActiveState", "SubState", "ControlGroup", "Delegate",
+                  "MemoryMax", "MemorySwapMax", "TasksMax", "AllowedCPUs", "RuntimeMaxUSec")
+
+
+def verify_scope(observation, expected, held):
+    v = observation["values"]
+    require(v["Id"] == expected and v["LoadState"] == "loaded" and v["ActiveState"] == "active" and
+            v["SubState"] == "running" and v["ControlGroup"] == held["control_group"] and
+            v["Delegate"] == "yes" and v["MemoryMax"] == "536870912" and v["MemorySwapMax"] == "0" and
+            v["TasksMax"] == "32" and v["AllowedCPUs"] in ("0-1", "0 1") and
+            v["RuntimeMaxUSec"] in ("1min", "60s", "60000000"), "actual own effective scope properties")
+
+
+def run(grant, layout, library):
+    budget = budget_for(grant)
+    os.sched_setaffinity(0, {0, 1})
+    os.setpriority(os.PRIO_PROCESS, 0, 19)
+    supervising_context = context(grant["supervisor_unit"], grant)
+    require(supervising_context["control_group"] == grant["supervisor_control_group"] and
+            supervising_context["cgroup_FD9"][:2] == grant["supervisor_cgroup_FD9"][:2],
+            "future separately supervised controller kernel envelope before any child")
+    parent = grant["output_parent"]
+    s = os.lstat(parent)
+    require(stat.S_ISDIR(s.st_mode) and stat.S_IMODE(s.st_mode) == 0o700 and s.st_uid == grant["uid"] and
+            fd9(s) == grant["output_parent_Root_FD9"], "exact issued owned private output parent")
+    directory = parent + "/" + grant["run_component"]
+    os.mkdir(directory, 0o700)
+    sink = Sink(directory)
+    sock = channel = scope = None
+    held = None
+    queries = []
+    released = False
+    report = {"state": "HELD_OR_FAILED", "payload": "NONE_NO_PRODUCT", "outer_controller": None,
+              "scope": None, "service": None, "observer": "NOT_ACCEPTED", "primary": None,
+              "secondary": [], "QUALIFICATION": None, "accepting_record": False, "Sourcecopy": "HELD",
+              "actual_after": None, "old_P78": "HELD_UNCHANGED"}
+    try:
+        own_caps = query(grant, grant["supervisor_unit"], CAP_PROPERTIES, directory,
+                         "supervisor-cap-query", budget, queries)
+        verify_scope(own_caps, grant["supervisor_unit"], supervising_context)
+        sink.write("supervisor-effective-envelope104.json", {
+            "kernel_context": supervising_context, "actual_scope_properties": own_caps})
+        absent = query(grant, grant["new_scope"], ("LoadState",), directory,
+                       "new-envelope-query", budget, queries)
+        require(absent["values"]["LoadState"] == "not-found", "exact fresh never-used envelope scope")
+        sink.write("actual-new-envelope-absence104.json", absent)
+        sock = listener(directory, "envelope-gate.sock")
+        argv = [
+            grant["systemd_run"]["file"]["path"], "--user", "--scope", "--unit=" + grant["new_scope"],
+            "--property=Delegate=yes", "--property=MemoryMax=536870912", "--property=MemorySwapMax=0",
+            "--property=TasksMax=32", "--property=AllowedCPUs=0,1", "--property=RuntimeMaxSec=60",
+            grant["env"]["file"]["path"], "-i", "PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C",
+            grant["python"]["file"]["path"], "-I", "-S", "-B", BASE + "/entry.py", "outer"]
+        sink.write("outer-envelope-launch104.json", {"argv": argv, "environment": control_env(grant),
+                   "deadline_ns": budget.end_ns, "scope_has_no_service_MainPID": True})
+        scope = OwnedChild(argv, control_env(grant), directory, "scope", budget)
+        channel, witness = accept(sock, grant, budget)
+        frame = receive_frame(channel, budget)
+        require(type(frame) is dict and set(frame) == {"identity", "record"} and
+                frame["identity"]["pid"] == witness["pid"] and
+                {k: frame["identity"][k] for k in ("pid", "start_ticks", "boot")} == witness["identity"] and
+                read_pin(frame["record"]) == (json.dumps(frame["identity"], indent=2) + "\n").encode(),
+                "actual held envelope outer identity/peer/whole record")
+        held = frame["identity"]
+        actual_caps = query(grant, grant["new_scope"], CAP_PROPERTIES, directory,
+                            "envelope-cap-query", budget, queries)
+        verify_scope(actual_caps, grant["new_scope"], held)
+        require(identity(held["pid"]) == {k: held[k] for k in ("pid", "start_ticks", "boot")},
+                "actual held outer identity after caps before release")
+        sink.write("outer-effective-envelope-before-release104.json", {
+            "held": held, "actual_properties": actual_caps, "peer": witness})
+        released = True
+        send_frame(channel, {"decision": "RELEASE_BOOTSTRAP_ENVELOPE"}, budget)
+        code = scope.reap(budget)
+        report["outer_controller"] = {"scope_launcher_wait_exit": code, "scope_is_not_service": True}
+        absence = retire_original(held, grant["new_scope"], grant)
+        report["scope"] = absence
+        scope_retirement = scope.retire()
+        query_retirements = [child.retire() for child in queries]
+        outer_result = read_record(directory + "/outer-bootstrap-result104.json")
+        report["service"] = outer_result["unit"]
+        require(code == 0 and outer_result["state"] == "BOOTSTRAP_OBSERVATION_RECORDED" and
+                outer_result["primary"] is None and outer_result["secondary"] == [] and
+                outer_result["reference"]["acquired_remaining"] is False and
+                outer_result["reference"]["pending_ambiguous"] is False and
+                outer_result["reference"]["unref_attempted"] is True,
+                "distinct actual supervisor/outer/unit/observer outcomes")
+        require(all(token["state"] == "CLOSED" and token["live_fd"] is None
+                    for child in [scope, *queries] for token in child.record()["writers"]),
+                "every supervising outer writable token closed before sealing")
+        names = [token.name for child in [scope, *queries] for token in child.writers]
+        captures = [seal_capture(directory + "/" + name) for name in names]
+        report["supervisor_observation"] = sink.write("supervisor-retirement-observation104.json", {
+            "outer_result": outer_result, "independent_original_outer_scope_retirement": absence,
+            "outer_launcher_and_writers": scope_retirement, "query_launchers_and_writers": query_retirements,
+            "actual_captures": captures, "scope_MainPID_InvocationID_credit": "NONE_SCOPE_NOT_SERVICE",
+            "state": "NARROW_SEPARATE_HOST_BOOTSTRAP_NOT_GLOBAL_QUALIFICATION", "accepting_record": False})
+        report.update(state="SEALED_NARROW_BOOTSTRAP_OBSERVATION", observer="EXPERIMENT_ONLY_NOT_ACCEPTANCE")
+    except Exception as error:
+        report["primary"] = failure(error)
+    finally:
+        if channel is not None:
+            try:
+                channel.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "envelope_channel_cleanup", **failure(error)})
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "envelope_listener_cleanup", **failure(error)})
+        for child in [scope, *queries]:
+            if child is not None:
+                try:
+                    child.close_writers()
+                except Exception as error:
+                    report["secondary"].append({"phase": "outer_capture_close_once", **failure(error)})
+        report["envelope_release_attempted"] = released
+        report["owned_scope_launcher"] = scope.record() if scope else None
+        report["owned_queries"] = [child.record() for child in queries]
+        report["original_outer"] = held
+        if report["primary"] or report["secondary"]:
+            report["state"] = "HELD_OR_FAILED"
+            report["observer"] = "NOT_ACCEPTED"
+        sink.write("supervisor-result104.json", report)
+        sink.close()
+    return 0 if report["state"] == "SEALED_NARROW_BOOTSTRAP_OBSERVATION" else 3

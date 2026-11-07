@@ -1,0 +1,122 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import sys
+import socket
+import subprocess
+from common import admission, Deadline, Sink, require, strict_json, read_pin, exact_text, identity, fd9, send_frame, receive_frame
+
+
+def worker_identity(unit):
+    me = identity(os.getpid())
+    raw = exact_text("/proc/self/cgroup")
+    groups = [line[3:] for line in raw.splitlines() if line.startswith("0::")]
+    require(len(groups) == 1 and groups[0].endswith("/" + unit) and
+            ".." not in groups[0].split("/"), "actual owned delegated cgroup")
+    directory = "/sys/fs/cgroup" + groups[0]
+    caps = {name: exact_text(directory + "/" + name).strip() for name in
+            ("memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective", "cgroup.procs")}
+    require(caps["memory.max"] == "536870912" and caps["memory.swap.max"] == "0" and
+            caps["pids.max"] == "32" and caps["cpuset.cpus.effective"] == "0-1" and
+            str(me["pid"]) in caps["cgroup.procs"].splitlines(), "effective cgroup memory/swap/tasks/CPU admission")
+    require(os.getpriority(os.PRIO_PROCESS, 0) == 19 and sorted(os.sched_getaffinity(0)) == [0, 1],
+            "effective actual nice and CPU affinity")
+    require(resource.getrlimit(resource.RLIMIT_AS) == (536870912, 536870912) and
+            resource.getrlimit(resource.RLIMIT_FSIZE) == (16777216, 16777216) and
+            resource.getrlimit(resource.RLIMIT_CORE) == (0, 0) and sys.flags.isolated == sys.flags.no_site == 1,
+            "isolated AS/file/core admission before payload")
+    return {**me, "unit": unit, "control_group": groups[0], "cgroup_FD9": fd9(os.lstat(directory)), "caps": caps,
+            "affinity": sorted(os.sched_getaffinity(0)), "nice": 19,
+            "self_AS": list(resource.getrlimit(resource.RLIMIT_AS)),
+            "file_limit": list(resource.getrlimit(resource.RLIMIT_FSIZE)),
+            "core_limit": list(resource.getrlimit(resource.RLIMIT_CORE)),
+            "isolated": sys.flags.isolated, "no_site": sys.flags.no_site}
+
+
+def main(plan_pin):
+    grant, qualification, library = admission("worker")
+    plan = strict_json(read_pin(plan_pin))
+    require(plan["grant"] == grant and plan["boot"] == qualification["boot"] and
+            plan["deadline_ns"] == grant["original_deadline_ns"], "exact admitted worker plan/original deadline")
+    budget = Deadline(plan["deadline_ns"])
+    directory = plan["directory"]
+    require(directory == grant["output_parent"] + "/" + grant["run_component"], "fixed worker output")
+    sink = Sink(directory)
+    channel = None
+    payload = None
+    handles = []
+    result = {"payload_exit": None, "controller_exit": 3, "state": "BEFORE_RELEASE",
+              "payload_running": False, "primary": None, "secondary": []}
+    try:
+        budget.seconds()
+        channel = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+        channel.settimeout(budget.seconds())
+        channel.connect(directory + "/gate.sock")
+        channel.setblocking(False)
+        import struct
+        require(qualification["abi"]["ucred_format"] == "3i" and
+                qualification["abi"]["ucred_size"] == struct.calcsize("3i"), "qualified gate peer credential ABI")
+        parent_pid, parent_uid, parent_gid = struct.unpack("3i", channel.getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        require(parent_uid == qualification["uid"] and identity(parent_pid) == grant["outer_identity"],
+                "exact admitted outer gate peer PID/start/boot")
+        current = worker_identity(grant["new_unit"])
+        me_pin = sink.write("worker-before-release.json", current)
+        send_frame(channel, {"identity": current, "record": me_pin}, budget)
+        decision = receive_frame(channel, budget)
+        require(decision in ({"decision": "RELEASE"}, {"decision": "ABORT"}), "one exact gate decision")
+        if decision["decision"] == "ABORT":
+            result.update(state="ACTUAL_ABORT_BEFORE_PAYLOAD_RELEASE", controller_exit=0)
+        else:
+            budget.seconds()
+            require(worker_identity(grant["new_unit"]) == current, "current worker cap/identity bookend")
+            for p in (grant["payload_executable"], *grant["payload_inputs"]):
+                read_pin(p)
+            for name in ("payload.stdout", "payload.stderr"):
+                handles.append(os.open(directory + "/" + name,
+                                       os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+            budget.seconds()
+            payload = subprocess.Popen(grant["payload_argv"], env=grant["environment"], cwd=directory,
+                                       stdin=subprocess.DEVNULL, stdout=handles[0], stderr=handles[1], close_fds=True)
+            result["payload_identity"] = identity(payload.pid)
+            result["payload_running"] = True
+            try:
+                code = payload.wait(timeout=budget.seconds(60))
+            except subprocess.TimeoutExpired as error:
+                result.update(state="ACTUAL_PAYLOAD_DEADLINE_EXPIRED_RUNNING_HELD",
+                              primary={"kind": type(error).__name__, "message": str(error)[:512]})
+            else:
+                result.update(payload_exit=code, payload_running=False, state="ACTUAL_PAYLOAD_EXIT", controller_exit=0)
+                for fd in handles:
+                    os.fsync(fd)
+                result["capture_paths"] = [directory + "/payload.stdout", directory + "/payload.stderr"]
+                result["capture_state"] = "UNSEALED_UNTIL_WHOLE_OWN_CGROUP_RETIRED"
+    except Exception as error:
+        result.update(state="ACTUAL_WORKER_REFUSAL_OR_FAILURE",
+                      primary={"kind": type(error).__name__, "message": str(error)[:512]})
+        if payload is not None:
+            result["payload_exit"] = payload.poll()
+            result["payload_running"] = result["payload_exit"] is None
+    finally:
+        for fd in handles:
+            try:
+                os.close(fd)
+            except Exception as error:
+                result["secondary"].append({"phase": "close_own_capture", "kind": type(error).__name__, "message": str(error)[:512]})
+        if channel is not None:
+            try:
+                channel.close()
+            except Exception as error:
+                result["secondary"].append({"phase": "close_own_gate", "kind": type(error).__name__, "message": str(error)[:512]})
+        if result["secondary"]:
+            result["controller_exit"] = 3
+        sink.write("worker-result.json", result)
+        sink.close()
+    return result["controller_exit"]
+
+
+if __name__ == "__main__":
+    # The fixed runner loads this module after source admission under -I -S -B.
+    raise RuntimeError("worker is reached only through the admitted concrete runner")

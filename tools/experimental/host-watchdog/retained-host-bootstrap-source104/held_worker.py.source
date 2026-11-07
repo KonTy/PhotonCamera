@@ -1,0 +1,48 @@
+import os
+from common import require, send_frame, receive_frame, read_pin
+from bootstrap import budget_for, context, stable_context, output
+from ownership import connect
+from lifecycle import failure
+
+
+def run(grant, plan_pin):
+    from common import strict_json
+    plan = strict_json(read_pin(plan_pin))
+    require(type(plan) is dict and set(plan) == {"grant", "outer_identity", "deadline_ns"} and
+            plan["grant"] == grant and plan["deadline_ns"] == grant["original_deadline_ns"],
+            "fixed sealed no-product worker plan and original deadline")
+    budget = budget_for(grant)
+    directory, sink = output(grant)
+    channel = None
+    result = {"state": "HELD_NO_PRODUCT_BEFORE_RELEASE", "payload": "NONE_NO_PRODUCT",
+              "controller_exit": 3, "primary": None, "secondary": [], "context": None}
+    try:
+        current = context(grant["new_unit"], grant)
+        result["context"] = current
+        channel, parent = connect(directory, "worker-gate.sock", plan["outer_identity"], grant, budget)
+        pin = sink.write("worker-held.json", current)
+        send_frame(channel, {"identity": current, "record": pin}, budget)
+        decision = receive_frame(channel, budget)
+        require(decision in ({"decision": "RELEASE_NO_PRODUCT"}, {"decision": "ABORT_NO_PRODUCT"}),
+                "one fixed no-product decision")
+        after = context(grant["new_unit"], grant)
+        stable_context(current, after)
+        result["after_context"] = after
+        result["decision"] = decision
+        if decision["decision"] == "RELEASE_NO_PRODUCT":
+            result.update(state="ACTUAL_NO_PRODUCT_WORKER_RELEASE_AND_EXIT", controller_exit=0)
+        else:
+            result.update(state="ACTUAL_ABORTED_HELD_NO_PRODUCT_WORKER", controller_exit=0)
+    except Exception as error:
+        result.update(state="ACTUAL_NO_PRODUCT_WORKER_FAILURE", primary=failure(error))
+    finally:
+        if channel is not None:
+            try:
+                channel.close()
+            except Exception as error:
+                result["secondary"].append(failure(error))
+        if result["secondary"]:
+            result["controller_exit"] = 3
+        sink.write("worker-result104.json", result)
+        sink.close()
+    return result["controller_exit"]

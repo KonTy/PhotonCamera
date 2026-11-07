@@ -1,0 +1,345 @@
+"""Private startup prototype: builtin-only prefix setup before maintained imports."""
+import sys
+
+for _name in ("posix", "_stat"):
+    if _name not in sys.builtin_module_names:
+        raise RuntimeError("STARTUP_REQUIRED_BUILTIN_UNAVAILABLE:" + _name)
+posix = __import__("posix")
+stat = __import__("_stat")
+
+ROLES = ("root", "control", "supervise", "job", "nested_launch")
+HELPERS = ("graph_metadata_validator", "retirement_provenance", "parent_visibility_protocol", "graph_contract",
+           "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ROOT_WRAPPER = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/run-camera-source11-graph-once-01.py"
+CANONICAL_BASE = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-11"
+
+
+class StartupFailure(RuntimeError):
+    pass
+
+
+def require(value, reason):
+    if not value:
+        raise StartupFailure(reason)
+
+
+def absolute_path(path):
+    require(type(path) is str and path.startswith("/") and "\0" not in path and
+            all(part not in ("", ".", "..") for part in path.split("/")[1:]),
+            "STARTUP_ABSOLUTE_CANONICAL_PATH_REQUIRED")
+    return path
+
+
+def identity(value):
+    return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
+            value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+
+def no_symlink_ancestry(path):
+    path = absolute_path(path)
+    cursor = ""
+    for part in path.split("/")[1:]:
+        cursor += "/" + part
+        require(stat.S_ISDIR(posix.lstat(cursor).st_mode), "STARTUP_SYMLINK_OR_NON_DIRECTORY:" + cursor)
+
+
+def close_owned(fd, errors):
+    try:
+        posix.close(fd)
+    except BaseException as error:
+        errors.append({"phase": "owned_fd_close", "type": type(error).__name__, "message": str(error)})
+
+
+def initialize_entry(role, parent, owner):
+    require(role in ROLES and type(owner) is int and owner >= 0 and owner == posix.getuid(),
+            "STARTUP_ROLE_OR_NAMESPACE_OWNER_CHANGED")
+    parent = absolute_path(parent)
+    prefix = parent + "/" + role
+    require(sys.flags.no_site == 1 and sys.flags.isolated == 1 and sys.flags.ignore_environment == 1 and
+            sys.dont_write_bytecode is True and
+            posix.environ.get(b"PYTHONDONTWRITEBYTECODE") == b"1",
+            "STARTUP_SITE_OR_BYTECODE_WRITE_PROTECTION_MISSING")
+    require(type(sys.pycache_prefix) is str and sys.pycache_prefix == prefix and
+            posix.environ.get(b"PYTHONPYCACHEPREFIX") == prefix.encode(),
+            "STARTUP_EXPLICIT_PREFIX_NOT_FORWARDED")
+    require(not any(name in sys.modules for name in HELPERS), "STARTUP_HELPER_IMPORTED_BEFORE_ISOLATION")
+    no_symlink_ancestry(parent)
+    before = posix.lstat(parent)
+    require(before.st_uid == owner and stat.S_IMODE(before.st_mode) == 0o700,
+            "STARTUP_PARENT_OWNER_OR_PRIVATE_MODE_CHANGED")
+    parent_fd = posix.open(parent, posix.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW | posix.O_CLOEXEC)
+    prefix_fd = None
+    errors = []
+    context = None
+    try:
+        require(identity(posix.fstat(parent_fd)) == identity(before) == identity(posix.lstat(parent)),
+                "STARTUP_PARENT_FD_PATH_CHANGED")
+        # mkdir is exclusive: any preexisting prefix, including an empty one, refuses.
+        posix.mkdir(role, 0o700, dir_fd=parent_fd)
+        prefix_fd = posix.open(role, posix.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW | posix.O_CLOEXEC,
+                              dir_fd=parent_fd)
+        opened = posix.fstat(prefix_fd)
+        require(opened.st_uid == owner and stat.S_IMODE(opened.st_mode) == 0o700 and
+                identity(opened) == identity(posix.lstat(prefix)) and posix.listdir(prefix_fd) == [],
+                "STARTUP_NEW_PREFIX_OWNER_IDENTITY_OR_EMPTY_CHECK_FAILED")
+        posix.fchmod(prefix_fd, 0o500)
+        posix.fsync(prefix_fd)
+        posix.fsync(parent_fd)
+        sealed = posix.fstat(prefix_fd)
+        require(identity(sealed) == identity(posix.lstat(prefix)) and
+                stat.S_IMODE(sealed.st_mode) == 0o500 and posix.listdir(prefix_fd) == [],
+                "STARTUP_PREFIX_NO_WRITE_OR_READBACK_CHANGED")
+        context = {"role": role, "prefix": prefix, "owner": owner, "prefix_stat": identity(sealed),
+                   "state": "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION"}
+    except BaseException as error:
+        errors.append({"phase": "prefix_initialization", "type": type(error).__name__, "message": str(error)})
+    finally:
+        if prefix_fd is not None:
+            close_owned(prefix_fd, errors)
+        close_owned(parent_fd, errors)
+    if errors:
+        raise StartupFailure(errors)
+    sys._photon_startup_isolation = context
+    return context
+
+
+def validate_prefix(context):
+    require(type(sys.pycache_prefix) is str and type(context["prefix"]) is str,
+            "STARTUP_CURRENT_AND_CONFIGURED_PREFIX_MUST_BE_EXACT_STR")
+    require(sys.flags.no_site == 1 and sys.flags.isolated == 1 and sys.flags.ignore_environment == 1 and
+            sys.dont_write_bytecode is True and
+            sys.pycache_prefix == context["prefix"] and
+            posix.environ.get(b"PYTHONPYCACHEPREFIX") == context["prefix"].encode() and
+            posix.environ.get(b"PYTHONDONTWRITEBYTECODE") == b"1",
+            "STARTUP_ACTIVE_PREFIX_OR_NO_WRITE_CHANGED")
+    no_symlink_ancestry(context["prefix"])
+    value = posix.lstat(context["prefix"])
+    require(identity(value) == context["prefix_stat"] and value.st_uid == posix.getuid() == context["owner"] and
+            stat.S_IMODE(value.st_mode) == 0o500 and posix.listdir(context["prefix"]) == [],
+            "STARTUP_PREFIX_NOT_EMPTY_OR_OWNER_MODE_IDENTITY_CHANGED")
+
+
+def environment(environment, role, parent):
+    require(role in ROLES, "STARTUP_UNKNOWN_CHILD_ROLE")
+    context = sys._photon_startup_isolation
+    validate_prefix(context)
+    result = dict(environment)
+    result.update(PYTHONPYCACHEPREFIX=absolute_path(parent) + "/" + role,
+                  PYTHONDONTWRITEBYTECODE="1",
+                  PHOTON_STARTUP_MANIFEST_SHA256=context["manifest_sha256"],
+                  PHOTON_STARTUP_CONSUMPTION_SHA256=context["startup_consumption_sha256"],
+                  PHOTON_PARENT_VISIBILITY_PROTOCOL="ACQUIRED_PARENT_VISIBILITY_PROOF_V1")
+    if role in ("supervise", "job", "nested_launch"):
+        require(type(context.get("budget_sha256")) is str and len(context["budget_sha256"]) == 64 and
+                type(context.get("work")) is str, "SOURCE11_STARTUP_BUDGET_NOT_BOUND")
+        result.update(PHOTON_STARTUP_BUDGET_SHA256=context["budget_sha256"],
+                      PHOTON_STARTUP_WORK=context["work"])
+    return result
+
+
+def command(role, parent, argv):
+    require(role in ROLES, "STARTUP_UNKNOWN_CHILD_ROLE")
+    base = __file__.rsplit("/", 1)[0]
+    return ["/usr/bin/python3", "-I", "-S", "-B", "-X", "pycache_prefix=" + absolute_path(parent) + "/" + role,
+            base + "/startup_bootstrap.py",
+            role, absolute_path(parent), str(posix.getuid()), "--", *argv]
+
+
+def captured_file(path, maximum, mode=0o400):
+    require(type(maximum) is int and maximum > 0 and type(mode) is int and mode in (0o400, 0o600),
+            "STARTUP_INVALID_READ_BOUND_OR_DECLARED_MODE")
+    no_symlink_ancestry(absolute_path(path).rsplit("/", 1)[0])
+    before = posix.lstat(path)
+    require(stat.S_ISREG(before.st_mode) and before.st_uid == posix.getuid() and before.st_nlink == 1 and
+            stat.S_IMODE(before.st_mode) == mode and 0 < before.st_size <= maximum,
+            "STARTUP_SOURCE_FILE_TYPE_OWNER_MODE_OR_BOUND_CHANGED")
+    fd = posix.open(path, posix.O_RDONLY | posix.O_NOFOLLOW | posix.O_CLOEXEC)
+    raw = None
+    errors = []
+    try:
+        require(identity(posix.fstat(fd)) == identity(before), "STARTUP_SOURCE_FD_CHANGED")
+        chunks = []
+        length = 0
+        while True:
+            chunk = posix.read(fd, min(65536, maximum + 1 - length))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            length += len(chunk)
+            require(length <= maximum, "STARTUP_SOURCE_READ_EXCEEDED_BOUND")
+        require(length == before.st_size and identity(posix.fstat(fd)) == identity(before) ==
+                identity(posix.lstat(path)), "STARTUP_SOURCE_LENGTH_OR_FD_PATH_CHANGED")
+        raw = b"".join(chunks)
+    except BaseException as error:
+        errors.append({"phase": "captured_source", "type": type(error).__name__, "message": str(error)})
+    finally:
+        close_owned(fd, errors)
+    if errors:
+        raise StartupFailure(errors)
+    return raw, identity(before)
+
+
+def publish_startup_receipt(context, manifest_stat, captured):
+    import json
+    path = context["prefix"].rsplit("/", 1)[0] + "/" + context["role"] + "-startup.json"
+    no_symlink_ancestry(path.rsplit("/", 1)[0])
+    raw = (json.dumps({
+        "state": "STARTUP_PREFIX_AND_SOURCE_CENSUS_ONLY_NOT_IMPORT_USE_OR_GRAPH_ACCEPTANCE",
+        "role": context["role"], "visible_pid": posix.getpid(), "visible_uid": posix.getuid(),
+        "visible_gid": posix.getgid(),
+        "visible_parent_pid": posix.getppid(),
+        "parent_visibility_protocol": "ACQUIRED_PARENT_VISIBILITY_PROOF_V1",
+        "prefix": context["prefix"], "prefix_stat": context["prefix_stat"],
+        "manifest_sha256": context["manifest_sha256"], "manifest_stat": manifest_stat,
+        "source_stats": {name: pin for name, (_, pin) in captured.items()},
+        "bytecode_writes_disabled": sys.dont_write_bytecode is True,
+        "no_site": sys.flags.no_site, "isolated": sys.flags.isolated,
+        "startup_consumption_sha256": context.get("startup_consumption_sha256"),
+        "budget": context.get("budget"),
+        "budget_sha256": context.get("budget_sha256"),
+        "work": context.get("work"),
+    }, sort_keys=True) + "\n").encode()
+    require(len(raw) <= 65536, "STARTUP_RECEIPT_SIZE_BOUND_EXCEEDED")
+    fd = posix.open(path, posix.O_WRONLY | posix.O_CREAT | posix.O_EXCL | posix.O_NOFOLLOW | posix.O_CLOEXEC, 0o600)
+    errors = []
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = posix.write(fd, raw[offset:])
+            require(count > 0, "STARTUP_RECEIPT_SHORT_WRITE")
+            offset += count
+        posix.fchmod(fd, 0o400)
+        posix.fsync(fd)
+        require(identity(posix.fstat(fd)) == identity(posix.lstat(path)),
+                "STARTUP_RECEIPT_FD_PATH_CHANGED")
+    except BaseException as error:
+        errors.append({"phase": "startup_receipt_publication", "type": type(error).__name__, "message": str(error)})
+    finally:
+        close_owned(fd, errors)
+    if errors:
+        raise StartupFailure(errors)
+    require(captured_file(path, 65536)[0] == raw, "STARTUP_RECEIPT_EXACT_READBACK_CHANGED")
+    parent_fd = posix.open(path.rsplit("/", 1)[0], posix.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW | posix.O_CLOEXEC)
+    errors = []
+    try:
+        posix.fsync(parent_fd)
+    except BaseException as error:
+        errors.append({"phase": "startup_receipt_directory_fsync", "type": type(error).__name__, "message": str(error)})
+    finally:
+        close_owned(parent_fd, errors)
+    if errors:
+        raise StartupFailure(errors)
+    context["receipt_path"] = path
+
+
+def execute_entry(role, context, argv):
+    validate_prefix(context)
+    # Standard-library imports start only after fresh-prefix/no-site/no-write validation.
+    import hashlib
+    import json
+    base = __file__.rsplit("/", 1)[0]
+    expected = posix.environ.get(b"PHOTON_STARTUP_MANIFEST_SHA256", b"").decode()
+    require(len(expected) == 64 and all(ch in "0123456789abcdef" for ch in expected),
+            "STARTUP_EXACT_FUTURE_MANIFEST_PIN_UNISSUED")
+    raw, manifest_stat = captured_file(base + "/startup-source-manifest.json", 262144)
+    require(hashlib.sha256(raw).hexdigest() == expected, "STARTUP_SOURCE_MANIFEST_HASH_CHANGED")
+    manifest = json.loads(raw)
+    require(manifest["state"] == "PRIVATE_CAMERA_STARTUP_SOURCE_MANIFEST_V1",
+            "STARTUP_SOURCE_MANIFEST_SCHEMA_CHANGED")
+    rows = manifest["files"]
+    names = [row["path"] for row in rows]
+    require(all(type(name) is str for name in names) and len(rows) == len(set(names)) == 12 and
+            set(names) == {name + ".py" for name in HELPERS} | {"startup_bootstrap.py", "root_startup_prelude.py"},
+            "STARTUP_EXACT_HELPER_SOURCE_CENSUS_CHANGED")
+    captured = {}
+    aggregate = 0
+    for row in rows:
+        require(type(row["bytes"]) is int and row["bytes"] > 0 and row["mode"] == "0400" and
+                type(row["sha256"]) is str and len(row["sha256"]) == 64 and
+                all(ch in "0123456789abcdef" for ch in row["sha256"]), "STARTUP_SOURCE_DESCRIPTOR_CHANGED")
+        body, pin = captured_file(base + "/" + row["path"], 262144)
+        aggregate += len(body)
+        require(aggregate <= 1048576, "STARTUP_AGGREGATE_SOURCE_READ_BOUND_EXCEEDED")
+        require(len(body) == row["bytes"] and hashlib.sha256(body).hexdigest() == row["sha256"],
+                "STARTUP_EXACT_HELPER_SOURCE_CHANGED:" + row["path"])
+        captured[row["path"]] = (body, pin)
+    require(identity(posix.lstat(base + "/startup-source-manifest.json")) == manifest_stat,
+            "STARTUP_MANIFEST_POSTPIN_CHANGED")
+    context["manifest_sha256"] = expected
+    if role != "root":
+        require(posix.environ.get(b"PHOTON_PARENT_VISIBILITY_PROTOCOL") ==
+                b"ACQUIRED_PARENT_VISIBILITY_PROOF_V1", "PARENT_VISIBILITY_PROTOCOL_CONTEXT_NOT_FORWARDED")
+        consumption_sha = posix.environ.get(b"PHOTON_STARTUP_CONSUMPTION_SHA256", b"").decode()
+        require(len(consumption_sha) == 64 and all(ch in "0123456789abcdef" for ch in consumption_sha),
+                "SOURCE11_STARTUP_CONSUMPTION_NOT_FORWARDED")
+        context["startup_consumption_sha256"] = consumption_sha
+    if role in ("supervise", "job", "nested_launch"):
+        work = posix.environ.get(b"PHOTON_STARTUP_WORK", b"").decode()
+        budget_sha = posix.environ.get(b"PHOTON_STARTUP_BUDGET_SHA256", b"").decode()
+        budget_raw, _ = captured_file(absolute_path(work) + "/attempt-budget.json", 65536, mode=0o600)
+        require(len(budget_sha) == 64 and hashlib.sha256(budget_raw).hexdigest() == budget_sha,
+                "SOURCE11_ENTRY_STARTUP_BUDGET_HASH_CHANGED")
+        context.update(work=work, budget_sha256=budget_sha, budget=json.loads(budget_raw))
+    sys.modules["startup_bootstrap"] = sys.modules[__name__]
+    target = ROOT_WRAPPER if role == "root" else base + "/" + role + ".py"
+    if role == "root":
+        root_pin = manifest["Root_wrapper"]
+        require(root_pin["path"] == ROOT_WRAPPER and type(root_pin["bytes"]) is int and
+                root_pin["bytes"] > 0 and root_pin["mode"] == "0400" and
+                type(root_pin["sha256"]) is str and len(root_pin["sha256"]) == 64 and
+                all(ch in "0123456789abcdef" for ch in root_pin["sha256"]),
+                "STARTUP_ROOT_WRAPPER_PIN_CHANGED")
+        body, target_stat = captured_file(target, 262144)
+        require(len(body) == root_pin["bytes"] and hashlib.sha256(body).hexdigest() == root_pin["sha256"],
+                "STARTUP_ROOT_WRAPPER_SOURCE_CHANGED")
+    else:
+        body, target_stat = captured[role + ".py"]
+    validate_prefix(context)
+    require(all(identity(posix.lstat(base + "/" + name)) == pin for name, (_, pin) in captured.items()),
+            "STARTUP_HELPER_POSTPIN_CHANGED_BEFORE_IMPORTS")
+    publish_startup_receipt(context, manifest_stat, captured)
+    validate_prefix(context)
+    sys.path.insert(0, base)
+    sys.argv = [target, *argv]
+    namespace = {"__name__": "__main__", "__file__": target, "__package__": None, "__spec__": None}
+    primary = None
+    secondary = []
+    try:
+        exec(compile(body, target, "exec", dont_inherit=True), namespace)
+    except BaseException as error:
+        primary = error
+    for phase, check in (
+            ("prefix_postcheck", lambda: validate_prefix(context)),
+            ("entry_source_postpin", lambda: require(identity(posix.lstat(target)) == target_stat,
+                                                    "STARTUP_ENTRY_SOURCE_POSTPIN_CHANGED"))):
+        try:
+            check()
+        except BaseException as error:
+            secondary.append({"phase": phase, "type": type(error).__name__, "message": str(error)})
+    if secondary:
+        errors = [] if primary is None else [
+            {"phase": "entry_execution", "type": type(primary).__name__, "message": str(primary)}]
+        raise StartupFailure(errors + secondary)
+    if primary is not None:
+        raise primary
+
+
+def main(argv):
+    if not argv:
+        return {"state": "HOLD", "startup_or_graph_authority": False}
+    require(__file__.rsplit("/", 1)[0] == CANONICAL_BASE,
+            "PRIVATE_STARTUP_PROTOTYPE_NOT_ADOPTED_NO_INVOCATION")
+    require(len(argv) >= 4 and argv[3] == "--" and argv[0] in ROLES and argv[2].isdecimal(),
+            "STARTUP_EXACT_ENTRY_PARENT_OWNER_SEPARATOR_REQUIRED")
+    context = initialize_entry(argv[0], argv[1], int(argv[2]))
+    execute_entry(argv[0], context, argv[4:])
+
+
+if __name__ == "__main__":
+    try:
+        result = main(sys.argv[1:])
+        if result is not None:
+            sys.stdout.write(repr(result) + "\n")
+    except BaseException as error:
+        sys.stderr.write("STARTUP_ISOLATION_REFUSED:" + repr(error) + "\n")
+        raise

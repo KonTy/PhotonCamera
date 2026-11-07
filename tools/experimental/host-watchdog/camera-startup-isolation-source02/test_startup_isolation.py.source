@@ -1,0 +1,426 @@
+"""Generated-only startup/cache countermodels and exact maintained command wiring; no actors."""
+import ast
+import builtins
+import copy
+import hashlib
+import importlib.util
+import json
+import marshal
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE / "startup"
+OLD = HERE.parent / "camera-source10-graph-wrapper-source03"
+boot = types.ModuleType("camera_private_startup_prototype")
+boot.__file__ = str(SOURCE / "startup_bootstrap.py")
+sys.modules[boot.__name__] = boot
+exec(compile(Path(boot.__file__).read_bytes(), boot.__file__, "exec", dont_inherit=True), boot.__dict__)
+
+
+def fake_sys(parent, role):
+    return types.SimpleNamespace(
+        flags=types.SimpleNamespace(no_site=1, isolated=1, ignore_environment=1),
+        dont_write_bytecode=True, pycache_prefix=str(parent / role),
+        modules={boot.__name__: boot}, path=[], argv=[])
+
+
+def env(parent, role):
+    return {b"PYTHONPYCACHEPREFIX": str(parent / role).encode(),
+            b"PYTHONDONTWRITEBYTECODE": b"1",
+            b"PHOTON_STARTUP_MANIFEST_SHA256": b"a" * 64}
+
+
+def nodes(name, method):
+    text = (SOURCE / name).read_text()
+    function = next(node for node in ast.walk(ast.parse(text))
+                    if isinstance(node, ast.FunctionDef) and node.name == method)
+    return function, text
+
+
+def command_block(name, method):
+    function, _ = nodes(name, method)
+    body = next(node for node in function.body if isinstance(node, ast.Try)).body
+    start = next(index for index, node in enumerate(body)
+                 if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and
+                    target.id == "command" for target in node.targets))
+    end = next(index for index in range(start + 1, len(body))
+               if isinstance(body[index], ast.Expr) and isinstance(body[index].value, ast.Call) and
+               isinstance(body[index].value.func, ast.Name) and body[index].value.func.id == "write")
+    return body[start:end]
+
+
+def dummy_census(base, entry, body):
+    rows = []
+    for name in (*boot.HELPERS, "startup_bootstrap"):
+        raw = body if name == entry else b"GENERATED_MARKER = 0\n"
+        path = base / (name + ".py")
+        path.write_bytes(raw)
+        path.chmod(0o400)
+        rows.append({"path": path.name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                     "mode": "0400"})
+    raw = json.dumps({"state": "PRIVATE_CAMERA_STARTUP_SOURCE_MANIFEST_V1", "files": rows}).encode()
+    path = base / "startup-source-manifest.json"
+    path.write_bytes(raw)
+    path.chmod(0o400)
+    return hashlib.sha256(raw).hexdigest()
+
+
+class StartupIsolationTests(unittest.TestCase):
+    def test_default_hold_private_refusal_and_direct_entries_stop_before_helper_import(self):
+        with mock.patch.object(boot, "initialize_entry", side_effect=AssertionError("NO_STARTUP_ACTION")):
+            self.assertEqual(boot.main([])["state"], "HOLD")
+            with self.assertRaisesRegex(boot.StartupFailure, "NOT_ADOPTED"):
+                boot.main(["control", "/synthetic", "1000", "--", "discover"])
+        for name in ("control", "supervise", "job", "nested_launch"):
+            tree = ast.parse((SOURCE / (name + ".py")).read_text())
+            end = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Import) and
+                       any(alias.name == "startup_bootstrap" for alias in node.names))
+            with self.subTest(entry=name), self.assertRaisesRegex(RuntimeError, "BEFORE_MAINTAINED"):
+                exec(compile(ast.Module(body=tree.body[:end], type_ignores=[]), "guard-only", "exec"),
+                     {"__name__": "__main__"})
+
+    def test_only_checked_builtin_imports_before_isolation_and_explicit_interpreter_flags(self):
+        tree = ast.parse((SOURCE / "startup_bootstrap.py").read_text())
+        top_imports = [alias.name for node in tree.body if isinstance(node, ast.Import) for alias in node.names]
+        self.assertEqual(top_imports, ["sys"])
+        self.assertIn('if _name not in sys.builtin_module_names', (SOURCE / "startup_bootstrap.py").read_text())
+        for role in boot.ROLES:
+            argv = boot.command(role, "/synthetic/private", ["UNCHANGED"])
+            self.assertEqual(argv[:6], ["/usr/bin/python3", "-I", "-S", "-B", "-X",
+                                       "pycache_prefix=/synthetic/private/" + role])
+            self.assertEqual(argv[-2:], ["--", "UNCHANGED"])
+
+    def test_each_role_creates_fresh_owned_empty_readonly_prefix_and_validates_it(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            for role in boot.ROLES:
+                proxy = fake_sys(parent, role)
+                with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", env(parent, role)):
+                    context = boot.initialize_entry(role, str(parent), os.getuid())
+                    self.assertEqual(context["owner"], os.getuid())
+                    self.assertEqual((parent / role).stat().st_mode & 0o777, 0o500)
+                    self.assertEqual(list((parent / role).iterdir()), [])
+                    boot.validate_prefix(context)
+
+    def test_missing_nonempty_existing_wrong_owner_parent_mode_and_symlink_refuse(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            for case in ("existing_empty", "existing_nonempty", "wrong_uid", "parent_mode", "missing_parent", "symlink"):
+                root = parent / case
+                root.mkdir(mode=0o700)
+                candidate = root / "control"
+                expected_owner = os.getuid()
+                selected = root
+                if case.startswith("existing"):
+                    candidate.mkdir(mode=0o700)
+                    if case == "existing_nonempty":
+                        (candidate / "retained-dummy.txt").write_text("DO_NOT_DELETE")
+                elif case == "wrong_uid":
+                    expected_owner += 1
+                elif case == "parent_mode":
+                    root.chmod(0o755)
+                elif case == "missing_parent":
+                    selected = root / "absent"
+                else:
+                    (parent / "alias").symlink_to(root, target_is_directory=True)
+                    selected = parent / "alias"
+                proxy = fake_sys(selected, "control")
+                with self.subTest(case=case), mock.patch.object(boot, "sys", proxy), \
+                        mock.patch.object(boot.posix, "environ", env(selected, "control")), \
+                        self.assertRaises((boot.StartupFailure, FileNotFoundError)):
+                    boot.initialize_entry("control", str(selected), expected_owner)
+                if case == "existing_nonempty":
+                    self.assertEqual((candidate / "retained-dummy.txt").read_text(), "DO_NOT_DELETE")
+
+    def test_no_write_site_isolation_prefix_environment_and_preloaded_helper_gates(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            for case in ("write", "site", "isolated", "ignore_env", "prefix", "missing_prefix", "missing_no_write", "preloaded"):
+                proxy = fake_sys(parent, "control")
+                environment = env(parent, "control")
+                if case == "write":
+                    proxy.dont_write_bytecode = False
+                elif case in ("site", "isolated", "ignore_env"):
+                    setattr(proxy.flags, {"site": "no_site", "isolated": "isolated",
+                                          "ignore_env": "ignore_environment"}[case], 0)
+                elif case == "prefix":
+                    proxy.pycache_prefix = "/synthetic/other"
+                elif case == "missing_prefix":
+                    environment.pop(b"PYTHONPYCACHEPREFIX")
+                elif case == "missing_no_write":
+                    environment.pop(b"PYTHONDONTWRITEBYTECODE")
+                else:
+                    proxy.modules["control"] = types.ModuleType("unqualified_control")
+                with self.subTest(case=case), mock.patch.object(boot, "sys", proxy), \
+                        mock.patch.object(boot.posix, "environ", environment), self.assertRaises(boot.StartupFailure):
+                    boot.initialize_entry("control", str(parent), os.getuid())
+                self.assertFalse((parent / "control").exists())
+
+    def test_primary_prefix_failure_and_secondary_owned_close_errors_are_both_retained(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            real_close = os.close
+            def close(fd):
+                real_close(fd)
+                raise OSError("GENERATED_SECONDARY_CLOSE")
+            with mock.patch.object(boot, "sys", fake_sys(parent, "control")), \
+                    mock.patch.object(boot.posix, "environ", env(parent, "control")), \
+                    mock.patch.object(boot.posix, "listdir", side_effect=RuntimeError("GENERATED_PRIMARY_EMPTY_CHECK")), \
+                    mock.patch.object(boot.posix, "close", side_effect=close), \
+                    self.assertRaises(boot.StartupFailure) as caught:
+                boot.initialize_entry("control", str(parent), os.getuid())
+            self.assertIn("GENERATED_PRIMARY_EMPTY_CHECK", str(caught.exception))
+            self.assertIn("GENERATED_SECONDARY_CLOSE", str(caught.exception))
+            self.assertTrue((parent / "control").exists())
+
+    def test_generated_timestamp_valid_cached_marker1_is_ignored_by_fresh_no_write_prefix(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            source = parent / "generated_startup_cache.py"
+            source.write_text("MARKER = 0\n")
+            os.utime(source, (1700000000, 1700000000))
+            old_prefix = parent / "old-generated-cache"
+            with mock.patch.object(sys, "pycache_prefix", str(old_prefix)):
+                cached = Path(importlib.util.cache_from_source(str(source)))
+            cached.parent.mkdir(mode=0o700, parents=True)
+            stamp = source.stat()
+            cached.write_bytes(importlib.util.MAGIC_NUMBER +
+                               struct.pack("<III", 0, int(stamp.st_mtime), stamp.st_size) +
+                               marshal.dumps(compile("MARKER = 1\n", str(source), "exec")))
+            def load():
+                spec = importlib.util.spec_from_file_location("generated_startup_cache", source)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module.MARKER
+            with mock.patch.object(sys, "dont_write_bytecode", True), \
+                    mock.patch.object(sys, "pycache_prefix", str(old_prefix)):
+                self.assertEqual(load(), 1)
+            proxy = fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", env(parent, "control")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                with mock.patch.object(sys, "dont_write_bytecode", True), \
+                        mock.patch.object(sys, "pycache_prefix", context["prefix"]):
+                    self.assertEqual(load(), 0)
+                boot.validate_prefix(context)
+                self.assertEqual(list((parent / "control").iterdir()), [])
+            self.assertTrue(cached.exists())
+
+    def test_actual_source_service_command_explicitly_forwards_env_and_keeps_unit_caps(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            proxy = fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", env(parent, "control")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                context["manifest_sha256"] = "a" * 64
+                namespace = {"startup_bootstrap": boot, "startup_parent": parent / "work/python-startup",
+                             "unit": "synthetic.service", "description": "UNCHANGED",
+                             "remaining": lambda *args: 1800, "work": parent / "work", "ACTIVE_BUDGET_SHA": "b" * 64}
+                exec(compile(ast.Module(body=command_block("control.py", "launch"), type_ignores=[]),
+                             "retained-service-command-only", "exec"), namespace)
+                command = namespace["command"]
+                self.assertIn("--setenv=PYTHONPYCACHEPREFIX=" + str(parent / "work/python-startup/supervise"), command)
+                self.assertIn("--setenv=PYTHONDONTWRITEBYTECODE=1", command)
+                self.assertIn("--setenv=PHOTON_STARTUP_MANIFEST_SHA256=" + "a" * 64, command)
+                for limit in ("MemoryMax=4294967296", "MemorySwapMax=0", "AllowedCPUs=0,1",
+                              "CPUAffinity=0 1", "Nice=19", "TasksMax=256"):
+                    self.assertIn(limit, command)
+                self.assertEqual(command[-3:], ["--", str(parent / "work"), "b" * 64])
+
+    def test_source_clearenv_job_and_nested_whitelist_keep_host_container_prefix_and_child_tail(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            proxy = fake_sys(parent, "supervise")
+            with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", env(parent, "supervise")):
+                context = boot.initialize_entry("supervise", str(parent), os.getuid())
+                context["manifest_sha256"] = "a" * 64
+                work = parent / "work"
+                namespace = {"startup_bootstrap": boot, "work": work, "release": {"mode": "discover"}}
+                exec(compile(ast.Module(body=command_block("supervise.py", "main"), type_ignores=[]),
+                             "retained-clearenv-command-only", "exec"), namespace)
+                command = namespace["command"]
+                self.assertIn("--clearenv", command)
+                index = command.index("PYTHONPYCACHEPREFIX")
+                self.assertEqual(command[index + 1], str(work / "python-startup/job"))
+                self.assertNotIn("/tmp/job", command)
+                self.assertIn(str(work), command)
+                function, _ = nodes("job.py", "run")
+                index = next(i for i, node in enumerate(function.body) if isinstance(node, ast.Assign) and
+                             any(isinstance(target, ast.Name) and target.id == "environment" for target in node.targets))
+                namespace.update(owner={"budget_sha256": "b" * 64},
+                                 control=types.SimpleNamespace(BASE=Path("/synthetic/canonical")))
+                exec(compile(ast.Module(body=function.body[index:index + 2], type_ignores=[]),
+                             "retained-nested-whitelist-only", "exec"), namespace)
+                environment = namespace["environment"]
+                self.assertEqual(environment["PYTHONPYCACHEPREFIX"], str(work / "python-startup/nested_launch"))
+                self.assertEqual(environment["PYTHONDONTWRITEBYTECODE"], "1")
+                self.assertEqual(environment["PHOTON_STARTUP_MANIFEST_SHA256"], "a" * 64)
+                self.assertEqual(environment["GRADLE_USER_HOME"], str(work / "gradle"))
+                argv = [":circularbarlib:createFullJarDebug", "--offline", "--dry-run"]
+                function, _ = nodes("job.py", "gradle_command")
+                value = next(node.value for node in function.body if isinstance(node, ast.Return))
+                namespace["argv"] = argv
+                generated = eval(compile(ast.Expression(body=value), "retained-nested-command-only", "eval"), namespace)
+                self.assertEqual(generated[-len(argv) - 4:],
+                                 [str(work), "--", *argv, "--project-cache-dir", str(work / "project-cache")])
+                _, text = nodes("nested_launch.py", "execute")
+                self.assertIn("os.execvpe(argv[0], argv, dict(os.environ))", text)
+                self.assertLess(text.index("startup_bootstrap.validate_prefix(sys._photon_startup_isolation)"),
+                                text.index("os.execvpe(argv[0], argv, dict(os.environ))"))
+
+    def test_postprefix_no_write_owner_identity_and_nonempty_changes_refuse(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            proxy = fake_sys(parent, "control")
+            with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", env(parent, "control")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                proxy.dont_write_bytecode = False
+                with self.assertRaises(boot.StartupFailure):
+                    boot.validate_prefix(context)
+                proxy.dont_write_bytecode = True
+                with mock.patch.object(boot.posix, "listdir", return_value=["GENERATED_OUTLIER"]), \
+                        self.assertRaises(boot.StartupFailure):
+                    boot.validate_prefix(context)
+                (parent / "control").chmod(0o700)
+                with self.assertRaises(boot.StartupFailure):
+                    boot.validate_prefix(context)
+
+    def test_captured_source_requires_owned_singleton_exact_mode_length_and_fd_path(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            path = Path(directory) / "dummy_source.py"
+            path.write_bytes(b"MARKER = 0\n")
+            path.chmod(0o400)
+            raw, pin = boot.captured_file(str(path), 64)
+            self.assertEqual(raw, b"MARKER = 0\n")
+            self.assertEqual(pin[6], len(raw))
+            with self.assertRaises(boot.StartupFailure):
+                boot.captured_file(str(path), 1)
+            path.chmod(0o600)
+            with self.assertRaises(boot.StartupFailure):
+                boot.captured_file(str(path), 64)
+            path.chmod(0o400)
+            alias = Path(directory) / "alias.py"
+            alias.symlink_to(path)
+            with self.assertRaises(boot.StartupFailure):
+                boot.captured_file(str(alias), 64)
+
+    def test_generated_entry_dispatch_exercises_census_and_each_actual_preimport_guard(self):
+        real_import = builtins.__import__
+        for role in ("control", "supervise", "job", "nested_launch"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory(dir=HERE) as directory:
+                parent = Path(directory)
+                base = parent / "dummy-source"
+                base.mkdir(mode=0o700)
+                tree = ast.parse((SOURCE / (role + ".py")).read_text())
+                end = next(i for i, node in enumerate(tree.body) if isinstance(node, ast.Import) and
+                           any(alias.name == "startup_bootstrap" for alias in node.names))
+                body = (ast.unparse(ast.Module(body=tree.body[:end + 1], type_ignores=[])) +
+                        '\nassert __name__ == "__main__"\n').encode()
+                manifest_sha = dummy_census(base, role, body)
+                proxy = fake_sys(parent, role)
+                environment = env(parent, role)
+                environment[b"PHOTON_STARTUP_MANIFEST_SHA256"] = manifest_sha.encode()
+                def imported(name, *args, **kwargs):
+                    return proxy if name == "sys" else real_import(name, *args, **kwargs)
+                with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", environment), \
+                        mock.patch.object(boot, "__file__", str(base / "startup_bootstrap.py")), \
+                        mock.patch.dict(sys.modules, {"startup_bootstrap": boot}), \
+                        mock.patch.object(builtins, "__import__", side_effect=imported):
+                    context = boot.initialize_entry(role, str(parent), os.getuid())
+                    boot.execute_entry(role, context, ["UNCHANGED_ARGUMENT"])
+                    self.assertEqual(proxy.argv, [str(base / (role + ".py")), "UNCHANGED_ARGUMENT"])
+                    self.assertEqual(context["manifest_sha256"], manifest_sha)
+                    self.assertEqual(proxy.path, [str(base)])
+                    receipt = json.loads(Path(context["receipt_path"]).read_text())
+                    self.assertEqual(receipt["role"], role)
+                    self.assertEqual(receipt["manifest_sha256"], manifest_sha)
+                    self.assertEqual(Path(context["receipt_path"]).stat().st_mode & 0o777, 0o400)
+                    boot.validate_prefix(context)
+
+    def test_generated_entry_primary_and_prefix_postcheck_errors_are_preserved_together(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as directory:
+            parent = Path(directory)
+            base = parent / "dummy-source"
+            base.mkdir(mode=0o700)
+            manifest_sha = dummy_census(base, "control", b'raise ValueError("GENERATED_ENTRY_PRIMARY")\n')
+            proxy = fake_sys(parent, "control")
+            environment = env(parent, "control")
+            environment[b"PHOTON_STARTUP_MANIFEST_SHA256"] = manifest_sha.encode()
+            with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", environment), \
+                    mock.patch.object(boot, "__file__", str(base / "startup_bootstrap.py")):
+                context = boot.initialize_entry("control", str(parent), os.getuid())
+                actual = boot.validate_prefix
+                count = 0
+                def checked(value):
+                    nonlocal count
+                    count += 1
+                    if count == 4:
+                        raise boot.StartupFailure("GENERATED_PREFIX_SECONDARY")
+                    return actual(value)
+                with mock.patch.object(boot, "validate_prefix", side_effect=checked), \
+                        self.assertRaises(boot.StartupFailure) as caught:
+                    boot.execute_entry("control", context, [])
+                self.assertIn("GENERATED_ENTRY_PRIMARY", str(caught.exception))
+                self.assertIn("GENERATED_PREFIX_SECONDARY", str(caught.exception))
+
+    def test_manifest_hash_typed_descriptor_and_receipt_failure_refuse_before_entry_compile(self):
+        for case in ("unissued_manifest", "wrong_manifest_hash", "float_bytes", "source_hash", "receipt_write"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(dir=HERE) as directory:
+                parent = Path(directory)
+                base = parent / "dummy-source"
+                base.mkdir(mode=0o700)
+                manifest_sha = dummy_census(base, "control", b"GENERATED_ENTRY = 0\n")
+                proxy = fake_sys(parent, "control")
+                environment = env(parent, "control")
+                environment[b"PHOTON_STARTUP_MANIFEST_SHA256"] = manifest_sha.encode()
+                if case == "unissued_manifest":
+                    environment.pop(b"PHOTON_STARTUP_MANIFEST_SHA256")
+                elif case == "wrong_manifest_hash":
+                    environment[b"PHOTON_STARTUP_MANIFEST_SHA256"] = b"b" * 64
+                elif case == "float_bytes":
+                    path = base / "startup-source-manifest.json"
+                    value = json.loads(path.read_text())
+                    value["files"][0]["bytes"] = float(value["files"][0]["bytes"])
+                    raw = json.dumps(value).encode()
+                    path.chmod(0o600)
+                    path.write_bytes(raw)
+                    path.chmod(0o400)
+                    environment[b"PHOTON_STARTUP_MANIFEST_SHA256"] = hashlib.sha256(raw).hexdigest().encode()
+                elif case == "source_hash":
+                    path = base / "control.py"
+                    path.chmod(0o600)
+                    path.write_bytes(b"GENERATED_ENTRY = 1\n")
+                    path.chmod(0o400)
+                with mock.patch.object(boot, "sys", proxy), mock.patch.object(boot.posix, "environ", environment), \
+                        mock.patch.object(boot, "__file__", str(base / "startup_bootstrap.py")):
+                    context = boot.initialize_entry("control", str(parent), os.getuid())
+                    with mock.patch.object(builtins, "compile", side_effect=AssertionError("NO_ENTRY_COMPILE")), \
+                            mock.patch.object(boot.posix, "write", side_effect=OSError("GENERATED_RECEIPT_WRITE_FAILURE")), \
+                            self.assertRaises(boot.StartupFailure):
+                        boot.execute_entry("control", context, [])
+                    if case == "receipt_write":
+                        self.assertTrue((parent / "control-startup.json").exists())
+
+    def test_original47_wrapper_and_runtime_functions_outside_startup_deltas_are_exact(self):
+        for name in ("run-camera-source10-graph-once-01.py", "test_graph_wrapper_source.py",
+                     "test_source02_corrections.py", "test_source03_review_gate.py"):
+            self.assertEqual((HERE / name).read_bytes(), (OLD / name).read_bytes())
+        preservation = json.loads((HERE / "startup-preservation01.json").read_text())
+        for name, changed in (("control", {"launch"}), ("supervise", {"main"}),
+                              ("job", {"gradle_command", "run"}), ("nested_launch", {"execute"})):
+            row = next(row for row in preservation["records"] if row["path"].endswith(
+                "/cooperative-retirement-discovery-current-10/" + name + ".py"))
+            old = Path(row["archive"]["path"]).read_text()
+            new = (SOURCE / (name + ".py")).read_text()
+            def functions(text):
+                return {node.name: ast.dump(node) for node in ast.walk(ast.parse(text))
+                        if isinstance(node, ast.FunctionDef)}
+            before, after = functions(old), functions(new)
+            self.assertEqual(set(before), set(after))
+            self.assertEqual({key for key in before if before[key] != after[key]}, changed)
