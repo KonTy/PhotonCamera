@@ -1,0 +1,46 @@
+"""Strict retained JUnit identity contract; no aggregate-only success inference."""
+import re
+import xml.etree.ElementTree as ET
+
+from control import require
+
+COUNTERS = ("tests", "failures", "errors", "skipped")
+
+
+def suite_contract(root):
+    require(root.tag == "testsuite", "JUNIT_ROOT_NOT_TESTSUITE")
+    counts = {}
+    for key in COUNTERS:
+        value = root.attrib.get(key)
+        require(isinstance(value, str) and re.fullmatch(r"[0-9]+", value) is not None,
+                "JUNIT_MANDATORY_NONNEGATIVE_COUNTER:" + key)
+        counts[key] = int(value)
+    cases = root.findall("testcase")
+    all_cases = [node for node in root.iter() if node.tag.rsplit("}", 1)[-1] == "testcase"]
+    require(len(cases) == len(all_cases) and counts["tests"] == len(cases),
+            "JUNIT_TESTCASE_COUNT_OR_NESTING_MISMATCH")
+    require(not any(node.tag.rsplit("}", 1)[-1] in ("failure", "error", "skipped")
+                    for node in root.iter()), "JUNIT_FAILED_ERROR_OR_SKIPPED_NODE")
+    identities = []
+    for case in cases:
+        identity = tuple(case.attrib.get(key) for key in ("classname", "name"))
+        require(all(isinstance(value, str) and value and value == value.strip() and
+                    not any(ord(character) < 32 for character in value) for value in identity),
+                "JUNIT_INVALID_TESTCASE_IDENTITY")
+        identities.append(identity)
+    require(len(set(identities)) == len(identities), "JUNIT_DUPLICATE_IDENTITY")
+    require(all(counts[key] == 0 for key in COUNTERS[1:]), "JUNIT_NONZERO_FAILURE_ERROR_SKIP")
+    return counts, identities
+
+
+def exact_corpus(paths, expected_count=68):
+    totals = dict.fromkeys(COUNTERS, 0)
+    identities = []
+    for path in paths:
+        counts, cases = suite_contract(ET.parse(path).getroot())
+        for key in COUNTERS:
+            totals[key] += counts[key]
+        identities.extend(cases)
+    require(totals["tests"] == expected_count and len(identities) == expected_count and
+            len(set(identities)) == expected_count, "JUNIT_EXACT_UNIQUE_CORPUS_MISMATCH")
+    return totals, sorted(identities)

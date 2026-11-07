@@ -1,0 +1,119 @@
+"""One-use inert SOURCE/control preservation; no runtime or payload acquisition."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+OUT = F / "producer02-parent-next-source-proposal"
+ARCHIVE = OUT / "preimages"
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def raw(path):
+    assert path.resolve(strict=True) == path and stat.S_ISREG(path.lstat().st_mode)
+    before = identity(path.lstat())
+    result = path.read_bytes()
+    assert before == identity(path.lstat())
+    return result, before
+
+
+def exclusive(path, data):
+    assert path.parent.resolve(strict=True) == path.parent
+    if path.exists():
+        previous, _ = raw(path)
+        assert previous == data and stat.S_IMODE(path.lstat().st_mode) == 0o400
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, 0o400)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert path.read_bytes() == data
+
+
+OUT.mkdir(mode=0o700, exist_ok=True)
+ARCHIVE.mkdir(mode=0o700, exist_ok=True)
+records = []
+
+
+def preserve(path, role, expected=None, original_mode=None):
+    data, before = raw(path)
+    sha = hashlib.sha256(data).hexdigest()
+    assert expected is None or expected == sha, str(path)
+    target = ARCHIVE / f"{len(records):03d}-{path.name}.retained"
+    exclusive(target, data)
+    records.append({"origin": str(path), "sha256": sha, "bytes": len(data),
+                    "origin_mode": f"{before[2] & 0o7777:04o}", "origin_stat": before,
+                    "original_mode": original_mode, "archive": str(target),
+                    "archive_mode": "0400", "role": role})
+    return data
+
+
+for name in (
+        "issue-and-run-reviewed-camera-producer02-once.py", "close-camera-producer02-parent-01.py",
+        "verify-camera-producer02-resources-01.py", "capture-camera-producer02-live-profile.py",
+        "camera-producer-parent-review.json", "camera-producer02-parent-admission.json",
+        "camera-producer02-parent-release-01.json", "camera-producer02-parent-cli-01.log",
+        "camera-producer02-parent-live-profile-01.json", "camera-producer02-parent-resource-retirement-01.json",
+        "camera-producer02-parent-result-verification-01.json", "camera-producer02-parent-result-completion-01.json",
+        "host-cpuset-repair-parent-acceptance-02.json", "host-cpuset-runtime-repair-02-result.json"):
+    preserve(PF / name, "HISTORICAL_PARENT_CONSUMED_OR_REPAIR_SOURCE")
+preserve(PF / "issue-and-run-reviewed-euicc15-once.py", "CONTROL_FLOW_PRIOR_ART_ONLY",
+         "2e0df571cdc70e0d9694cfad88b47a0412566c771933847c79d084fe84b75c2c")
+preserve(PF / "euicc15_parent_closure.py", "CONTROL_FLOW_PRIOR_ART_ONLY",
+         "4203fc475a01c3ba31ae79e6b7b5d7828c92e02b6bd9b01fb50a1c9fa2b66f93")
+idx = P / "provenance/reviewed-canonical123/reconstruction-index.json"
+old = json.loads(preserve(idx, "HISTORICAL123_RECONSTRUCTION"))
+assert len(old["files"]) == 125 and old["old_control_records"] == 123
+for row in old["files"]:
+    candidates = [Path(row["origin"])]
+    candidates.extend(P.joinpath("provenance").rglob(row["sha256"] + "*"))
+    matching = []
+    for path in candidates:
+        if path.is_file() and not path.is_symlink():
+            data, _ = raw(path)
+            if hashlib.sha256(data).hexdigest() == row["sha256"]:
+                matching.append(path)
+                break
+    assert matching, "NO_EXACT_HISTORICAL_PREIMAGE:" + row["path"]
+    preserve(matching[0], "HISTORICAL123:" + row["path"], row["sha256"], row["original_mode"])
+for name in ("source-seal.json", "control-manifest.json", "source-manifest.json", "plan.json",
+             "producer-policy.json", "profile.json", "cache-copy-inputs.json",
+             "implementation-origins.json", "transform-semantics.json", "parent-policy.json"):
+    preserve(P / name, "FROZEN_CURRENT_P_CONTEXT")
+for name in ("producer02-intermediates-01-existing-output-diagnostic.json",
+             "producer02-intermediates-01-existing-output-completion.json"):
+    preserve(F / name, "HISTORICAL01_DIAGNOSTIC_POINTERS_ONLY")
+for row in records:
+    data, before = raw(Path(row["origin"]))
+    assert before == row["origin_stat"] and hashlib.sha256(data).hexdigest() == row["sha256"]
+receipt = {"state": "INERT_PRESERVATION_SOURCE_ONLY_NO_GRANT",
+           "records": records, "historical123": 123,
+           "historical_reconstruction_records": 125,
+           "preparation_correction": "First source-only preservation stopped after17 exact archives at a wrong123-total assertion. Historical reconstruction has123 controls plus manifest/seal=125; resumed exact0400 archives without overwrite.",
+           "historical_source_and_review": "06a5/20ac/old01 explicitly historical, never current acceptance",
+           "current_P": "6c0c/017e/324/c9ed/1227/fbcc/25b",
+           "payload_or_runtime_actions": 0}
+data = (json.dumps(receipt, indent=2) + "\n").encode()
+exclusive(OUT / "preservation.json", data)
+for directory in (ARCHIVE, OUT):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+print(json.dumps({"preservation": str(OUT / "preservation.json"),
+                  "sha256": hashlib.sha256(data).hexdigest(), "records": len(records)}))

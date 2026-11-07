@@ -1,0 +1,129 @@
+import difflib
+import hashlib
+import json
+from pathlib import Path
+
+root = Path(__file__).parent
+source = root / "source"
+files_root = root.parent
+baseline = files_root / "functional-subject-controls-27225/integrated-source.json"
+accepted = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/functional-subject-controls-27225/source")
+java = "app/src/main/java/com/particlesdevs/photoncamera/"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    with (root / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+
+assert sha(baseline) == "b73c7f0a9d5b6641b18cfb195580fde2c7131c998088e51ce21310841a9ffd07"
+assert sha(files_root / "interval-capture-1/source-state-13.json") == "98c0617419029fef0d54b39cdb8e02390e972977b7b6cca1d35143d21e785e36"
+assert sha(files_root / "interval-capture-1/host12-retirement-and-results.json") == "9e2ba880c693585fe2f96955718f38d752128aa0f1db7c999f14b2cb34da410e"
+prior = json.loads(baseline.read_text())["files"]
+for name, digest in prior.items():
+    assert sha(accepted / name) == digest, name
+current = {str(path.relative_to(source)): sha(path)
+           for path in sorted(source.rglob("*")) if path.is_file()}
+assert set(prior).issubset(current)
+assert current["app/src/main/java/qualified/retirement/ScopedRetirementTracker.java"] == "0c8f6032f6e37602997bfee6ecee9e5b5e80f168ce93a8d0d1f59bb58f046a3f"
+bridge = (source / java / "capture/CameraRetirementBridge.java").read_text()
+for call in ("tracker.sealCoverage(", "tracker.sealTerminalAfterAdmissionsClosed(",
+             ".initializedAfterOwnerAudit("):
+    assert call not in bridge
+assert not any("ScopedRetirementProvider" in name for name in current)
+assert all(current[name] == digest for name, digest in prior.items() if "/src/test/" in name)
+changed = [name for name in current if prior.get(name) != current[name]]
+patch = []
+for name in changed:
+    old = (accepted / name).read_text() if name in prior else ""
+    new = (source / name).read_text()
+    patch.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
+                                    fromfile="a/" + name if name in prior else "/dev/null",
+                                    tofile="b/" + name))
+with (root / "bridge-source.patch").open("x") as stream:
+    stream.writelines(patch)
+coverage = {
+    "status": "PARTIAL_SOURCE_ONLY_UNSEALED_UNKNOWN",
+    "shared_publisher_status": "0c8f_INTERIM_UNQUALIFIED_PENDING_C_REVISION",
+    "shared_publisher_blockers": [
+        "Post-rename fsync/close/readback failure can leave a visible journal without its in-memory fault; revised publisher and behavioral fault tests required.",
+        "Application.getProcessName is API28; supported audited process-name binding must preserve API26/27 without raising minSDK.",
+    ],
+    "no_owner_initialized_no_coverage_or_terminal_seal": True,
+    "instrumented": [
+        {"path": java + "app/PhotonCamera.java", "boundary": "Publisher initialization before onCreate module work; constructor/static initialization remains unwrapped."},
+        {"path": java + "capture/CaptureController.java", "boundary": "All instance processExecutor execute/submit paths; three CameraManager open calls; Handler and SessionConfiguration session-create APIs. Device/session ticket is acquired before SDK call and retained through matching delegate onClosed return."},
+        {"path": java + "processing/ImageSaver.java", "boundary": "Synchronous runRawOwned including existing Night outer frame cleanup; no retirement at isProcessing=false or processing-finished callback."},
+        {"path": java + "capture/RawCaptureOwner.java", "boundary": "Before process-wide lease acquisition; start thread task; drain under existing held lease through actual end/deferred-reader-close return. Failure remains sticky/held."},
+        {"path": java + "processing/processor/RawVideoProcessor.java", "boundary": "Before videoStart acquisition; encoder and writer executor admissions; writer ownership until videoEndOwned returns after encoder/writer drain and existing container/archive/buffer cleanup. Final writer close submission uses existing held writer, not new admission."},
+        {"path": java + "util/FlacAudioRecorder.java", "boundary": "Before audio-reader thread construction/start through recordLoop return. Native/audio/output cleanup inside RAW path additionally remains under parent RAW writer until videoEnd; standalone paths not audited."},
+        {"path": java + "util/SimpleStorageHelper.java", "boundary": "Two Java OutputStream acquisition APIs before create/open through actual output.close success. Close failure held; instrumentation admission failure is outside existing fallback catch."},
+        {"path": java + "capture/CameraRetirementBridge.java", "boundary": "Two-phase submission and work tickets; pending Future cancellation not retirement; confirmed shutdownNow removed work; exact JDK ThreadPoolExecutor AbortPolicy rejection proof only; foreign executor throws remain held."},
+    ],
+    "uncovered": [
+        {"paths": [java + "capture/CaptureController.java"], "boundary": "Direct Handler.post/postDelayed/removeCallbacks; lifecycle new Thread; capture/captureBurst/repeating callbacks; ImageReader/images/surfaces and pending frame ownership, including failed native close acknowledgement."},
+        {"paths": [java + "capture/CaptureController.java", java + "capture/DiagnosticDrainOwner.java"], "boundary": "Ordinary VideoAttempt/MediaRecorder/microphone/surface/media scan lifecycle and all diagnostic continuations. Existing diagnostic ledger is not armed and cannot stand in for coverage."},
+        {"paths": [java + "processing/StillEncoder.java", java + "processing/ultrahdr/UltraHdrEncoder.java", java + "processing/ml/FlowNetNcnnProcessor.java", java + "processing/ml/KernelNetNcnnProcessor.java"], "boundary": "Direct post/thread tasks, nested encoder/model tasks and native work lifetime."},
+        {"paths": [java + "processing/opengl", java + "control/Gyro.java"], "boundary": "GL preview/context/fences, ESD4D/KernelNet threads, gyro CSV writer thread; no inference that Java callback return retires these."},
+        {"paths": [java + "util/SimpleStorageHelper.java", java + "util/FlacAudioRecorder.java", java + "processing/processor/RawVideoProcessor.java"], "boundary": "Detached native FD/native duplicate, SAF/Files/FileOutputStream/DNG/JPEG/HEIC/UHDR direct output fallbacks; native close/durable output acknowledgement not fully audited."},
+        {"paths": [java + "app/PhotonCamera.java", java + "settings", java + "gallery", java + "pro/SupportedDevice.java"], "boundary": "Pre-onCreate constructors/static initialization, other application/profile/settings/gallery/background executors and external media owner lifetimes."},
+        {"paths": [java + "capture/CameraRetirementBridge.java"], "boundary": "Returned shutdownNow original runnable can be manually run outside wrapper; overlapping manual replay/shared executor misuse and all actual admission-gate closure need future qualification."},
+    ],
+    "transport": "Journal only via independently qualified package-private preservation transport; no query/IPC/provider is added.",
+    "source_binding": "Future build pins this exact manifest SHA and coverage SHA as explicit build properties; APK bytes and host/process/generation checks remain separate parent prerequisites.",
+}
+save("coverage.json", coverage)
+future = [
+    ("journal-failure-before-admission", "Checked publish failure performs no queued/open/write work; old or missing witness never ready."),
+    ("unsealed-zero-is-unknown", "All empty bridge counters with uninitialized required owners remain UNKNOWN."),
+    ("camera-close-is-not-return", "Close request/reference clearing and onClosed delegate entry cannot retire camera/session ownership."),
+    ("exact-old-camera-generation", "Delayed old open/session close callbacks retire only their captured ticket, never the newer owner."),
+    ("session-configuration-parity", "Input/output/session type and exact session-parameter request are preserved for enabled/disabled bridges."),
+    ("public-auto-and-manual-parity", "Disabled bridge preserves ordinary AUTO/manual0 and route/lifecycle behaviour; merged SOURCE13 retains156 cases."),
+    ("saver-early-callback", "isProcessing=false/processing-finished remains non-retirement while outer frame cleanup blocks."),
+    ("output-close-failure", "Output close failure is sticky/held; retry/no writer flag cannot certify idle."),
+    ("output-concurrent-close-write", "Close/write ordering; no writes admitted after retired output."),
+    ("pending-cancel-not-retired", "Cancelled Future retains queued work ticket until actual dequeue or proven removal."),
+    ("running-cancel-not-retired", "Cancellation/interrupt does not retire a running task/native worker."),
+    ("known-jdk-rejection", "Exact JDK AbortPolicy never-accepted rejection cleans its owned admission/work only."),
+    ("foreign-rejected-after-acceptance", "Foreign executor queue-then-throw/run-then-throw remains held; no exception-type proxy."),
+    ("shutdown-now-removed", "Actual returned pending tasks retire only never-entered work; running tasks remain held."),
+    ("removed-task-replay-gap", "Direct/manual replay of original returned tasks is still an uncovered gate, not positive coverage."),
+    ("raw-drain-after-fault", "Existing held RAW cleanup proceeds after journal/start failure without allowing new capture/writer admissions."),
+    ("raw-writer-native-end", "Encoder/writer/native/container/audio/FD/outstanding Image retirement must be separately proven after actual drains."),
+    ("callback-and-native-outlive-java", "Delayed GL/encoder/audio/native work prevents full seal despite outer Java return."),
+    ("no-observation-side-effects", "Preservation transport reads stable source/boot/PID-start/generation without app/provider start or freezer changes."),
+    ("terminal-gates-not-lifecycle-flags", "No terminal seal until every real gate closes and full owner coverage is audited."),
+    ("same-canonical-preservation", "Qualified bridge merges with SOURCE13 into one canonical successor; old27225 preservation/retirement cannot use new hooks."),
+    ("post-rename-visible-journal-fault", "Shared publisher must prevent positive journal acceptance after rename/dir-fsync/close/readback fault; behavioral failure injection, not static check."),
+    ("api26-27-process-name", "Audited shared publisher process-name path and bridge API references preserve supported26/27 behaviour with no minSDK increase."),
+]
+save("future-tests.json", {"status": "REQUIRED_NOT_RUN", "count": len(future),
+                           "cases": [{"id": name, "requirement": description} for name, description in future]})
+save("source-manifest.json", {"status": "SOURCE_ONLY_UNQUALIFIED", "files": current,
+                             "baseline_sha256": sha(baseline)})
+control = {
+    "status": "SOURCE_REVIEW_ONLY_NOT_A_CANONICAL_RELEASE",
+    "coverage": "UNSEALED_UNKNOWN", "runtime_sdk_candidate": 36,
+    "shared_publisher_not_accepted": True,
+    "requires_revised_C_publisher_and_behavioral_fault_tests": True,
+    "default_flag": False, "provider_omitted": True,
+    "future_build_properties_not_execution_authority": {
+        "cameraCooperativeRetirement": "true",
+        "cameraRetirementSourceSha256": sha(root / "source-manifest.json"),
+        "cameraRetirementCoverageSha256": sha(root / "coverage.json"),
+    },
+    "no_jvm_native_unit_budget_package_version_sign_or_phone": True,
+    "source13_and_raw_host12_unchanged": True,
+    "canonical_merge_prepared": False,
+    "canonical_merge_gate": "Parent source review, complete uncovered owner paths, canonical SOURCE13 merge, separately authorized host/native qualification and old-version preservation/retirement.",
+    "changed_files": [{"path": name, "before": prior.get(name), "after": current[name]} for name in changed],
+    "pins": {name: sha(root / name) for name in ("baseline.json", "checked-tracker-import.json",
+            "coverage.json", "future-tests.json", "source-manifest.json", "bridge-source.patch")},
+}
+save("control.json", control)
+print(json.dumps({"control": str(root / "control.json"), "sha256": sha(root / "control.json"),
+                  "source_files": len(current), "changed": len(changed), "future_cases_not_run": len(future),
+                  "status": "PARTIAL_SOURCE_ONLY_UNSEALED_UNKNOWN"}))

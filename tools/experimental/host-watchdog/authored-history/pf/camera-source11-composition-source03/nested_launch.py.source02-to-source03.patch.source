@@ -1,0 +1,12 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/nested_launch.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/nested_launch.py
+@@ -62,7 +62,8 @@
+         control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+         plan = json.loads((control.BASE / "plan.json").read_text())
+         job.graph_contract.validate_plan(
+-            plan, json.loads((control.BASE / "task-policy.json").read_text()), control.INTENDED_BASE)
++            plan, json.loads((control.BASE / "task-policy.json").read_text()), control.INTENDED_BASE,
++            control.work_source11_context(work))
+         control.require(os.environ.get("PHOTON_DISCOVERY_PACKET") == str(control.INTENDED_BASE),
+                         "NESTED_CURRENT_MAINTAINED_DISCOVERY_PACKET_CHANGED")
+         expected = [*plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]

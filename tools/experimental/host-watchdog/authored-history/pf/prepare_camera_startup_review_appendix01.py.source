@@ -1,0 +1,211 @@
+"""Seal metadata-only finite C transport scope; never launch reviewer models or production entries."""
+import ast
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+SOURCE = F / "camera-startup-isolation-source02"
+OUT = F / "camera-startup-isolation-source02-review-appendix01"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    raw, packet_pin = read(SOURCE / "source-preparation02.json")
+    assert (packet_pin["sha256"], packet_pin["bytes"], packet_pin["mode"]) == (
+        "c1d310332961dd17d5fb80a9d1983f3647d93fa13704a597db60e2bd6c69d16a", 831894, "0400")
+    packet = json.loads(raw)
+    _, readback_pin = read(SOURCE / "final-readback02.json")
+    assert (readback_pin["sha256"], readback_pin["bytes"], readback_pin["mode"]) == (
+        "4953c13138e6ef6a22432e38f9b834bb3dadcf3ea19d66faf23559bef592d4f3", 2177, "0400")
+    root_raw, root_pin = read(ROOT / "camera-startup-isolation-source02-parent-pin-verification.json")
+    assert root_pin["sha256"].startswith("dbb60bbe") and root_pin["bytes"] == 1066410 and root_pin["mode"] == "0400"
+    root_proof = json.loads(root_raw)
+    direct = {row["path"]: row for row in packet["direct_pins"]}
+    assert len(direct) == 1629
+    direct[packet_pin["path"]] = packet_pin
+    direct[readback_pin["path"]] = readback_pin
+    assert len(direct) == 1631
+    assert {row["path"]: row for row in root_proof["pins_P_order"]} == direct
+    manifest_raw, manifest_pin = read(SOURCE / "source-manifest02.json")
+    assert manifest_pin["sha256"] == "c589849cfe65b8c5557e3a05e133f0f6af155bf8082d6e645c704dfc04e3db47"
+    manifest = json.loads(manifest_raw)
+    assert len(manifest["files"]) == 237
+    preservation_raw, preservation_pin = read(SOURCE / "startup-preservation02.json")
+    assert preservation_pin["sha256"] == "e15123af90b84d1214c1e77c9cf5bdcf97e9468eeb6a59b52f9476c78d509b70"
+    preservation = json.loads(preservation_raw)
+    assert len(preservation["direct_pins"]) == 1390 and len(preservation["records"]) == 203
+    transport = C / "camera-startup02-review-transport01"
+    require_absent(transport)
+    roster = []
+    forbidden_execution = (
+        str(ROOT / "run-camera-source10-graph-once-01.py"),
+        str(F / "cooperative-retirement-discovery-current-10") + "/",
+    )
+    for index, row in enumerate(sorted(direct.values(), key=lambda item: item["path"])):
+        path = row["path"]
+        role = "PRIVATE_RETAINED_DESCRIPTOR_OR_SOURCE_PIN_READONLY_NO_AUTOMATIC_EXECUTION"
+        if path == forbidden_execution[0] or path.startswith(forbidden_execution[1]):
+            role = "ORIGINAL_CANONICAL_DESCRIPTOR_ONLY_NOT_IMPORTED_EXECUTED_OR_RESURVEYED"
+        elif path.startswith(str(SOURCE) + "/"):
+            role = "SEALED_PRIVATE_SOURCE02_READONLY"
+        roster.append({
+            "descriptor": row, "role": role,
+            "generated_copy": str(transport / "descriptor-copies" / f"{index:04d}-{Path(path).name}"),
+            "copied_stat_authority": "ORIGINAL_RECORDED_STAT_IS_NOT_COPY_STAT_OR_LIVE_QUALIFICATION",
+        })
+    modules = ["test_graph_wrapper_source.py", "test_source02_corrections.py",
+               "test_source03_review_gate.py", "test_startup_isolation.py", "test_startup_prefix_type.py"]
+    imports = {}
+    counts = {}
+    execution_files = []
+    verified_metadata_and_model_pins = [packet_pin, readback_pin, manifest_pin, preservation_pin, root_pin]
+    for name in modules + ["run_source_models.py", "run-camera-source10-graph-once-01.py",
+                           "startup/startup_bootstrap.py"]:
+        body, pin = read(SOURCE / name)
+        assert pin == direct[str(SOURCE / name)]
+        verified_metadata_and_model_pins.append(pin)
+        tree = ast.parse(body)
+        imports[name] = sorted({alias.name if isinstance(node, ast.Import) else node.module
+                                for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+                                for alias in (node.names if isinstance(node, ast.Import) else [None])})
+        counts[name] = sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                           for node in ast.walk(tree))
+        execution_files.append(pin)
+    assert sum(counts[name] for name in modules) == 66
+    for relative in ("prior-art/graph_contract.py", "prior-art/graph_metadata_validator.py",
+                     "prior-art/retirement_provenance.py"):
+        execution_files.append(direct[str(SOURCE / relative)])
+    fixture_tables = {}
+    fixture_archive_descriptors = {}
+    for relative in ("preservation01.json", "preservation03.json", "startup-preservation01.json",
+                     "root-instruction-supplement/preservation.json"):
+        body, pin = read(SOURCE / relative)
+        assert pin == direct[str(SOURCE / relative)]
+        verified_metadata_and_model_pins.append(pin)
+        table = json.loads(body)
+        records = table.get("records", [])
+        mapped = []
+        for record in records:
+            archive = record["archive"]
+            assert archive["path"] in direct
+            assert archive == direct[archive["path"]]
+            fixture_archive_descriptors[archive["path"]] = archive
+            mapped.append({
+                "original_selector_path": record["path"], "archive_descriptor": archive,
+                "generated_copy": next(row["generated_copy"] for row in roster
+                                       if row["descriptor"]["path"] == archive["path"]),
+            })
+        fixture_tables[relative] = {"descriptor": pin, "records": mapped}
+    appendix = {
+        "state": "BOUNDED_CAMERA_STARTUP02_C_REVIEW_SCOPE_TRANSPORT_APPENDIX_NO_MODEL_EXECUTION_OR_ADOPTION",
+        "source_packet": packet_pin, "source_readback": readback_pin,
+        "Root_parent_pin_proof": root_pin,
+        "Root_proof_credit": "METADATA_PIN_VERIFICATION_ONLY_ROOT_ZERO_MODELS_NO_PASS_TRANSFER",
+        "full_descriptor_roster": "descriptor-roster01.json",
+        "scope_counts": {"direct": 1629, "with_packet_readback": 1631, "baseline": 1390,
+                         "preserved_original_archive_pairs": 203, "private_manifest_files": 237},
+        "roster_body_reads": "This appendix reads only specified sealed private model/metadata records and Root pin-proof. Full original bodies were NOT re-acquired; exact roster follows sealed packet and matches Root's retained proof.",
+        "private_manifest": manifest_pin, "preservation": preservation_pin,
+        "model_runner_and_execution_candidates": execution_files,
+        "explicit_top_level_and_static_import_names": imports,
+        "test_method_counts": {name: counts[name] for name in modules},
+        "frozen_runner_gap": "Runner imports io/json/os/pathlib/tempfile/time/unittest and all five testmodules BEFORE its audit hook. That old guard also lacks real-cache/site/fullsystem deny rules. Parent-hook-only confinement does not cross exec. Frozen runner cannot be invoked directly as proof of child confinement.",
+        "prerequisite": "UNISSUED_CHILD_IMPORT_CLOSURE_AND_PARENT_SELF_CAP_QUALIFICATION",
+        "independent66_claim": "NOT_ESTABLISHED_HERE. Original66 are retained supplied SOURCE results; a reviewer must separate exact module/AST preservation from independently confined execution.",
+        "parent_caps_before_ingestion": {
+            "required_before": ["JSON/AST ingestion", "copy enumeration", "nonfrozen imports", "model child admission"],
+            "memory_max_bytes": 536870912, "swap_max_bytes": 0,
+            "authority": "C must already have separately authorized inherited self-cap and evidence; this appendix does not operate kernel/resource lanes or create unit.",
+            "absence_of_cap": "STOP_EXACT_PREREQUISITE_NOT_SOURCE_PASS"},
+        "bounded_child": {
+            "per_child_seconds": 20, "maximum_children": 4, "maximum_total_child_seconds": 80,
+            "memory_max_bytes": 536870912, "swap_max_bytes": 0, "pids_max": 16, "cpus": [0, 1],
+            "timer": "Separately authorized capped reviewer parent bounds child creation/wait/cleanup using one original deadline and inherited cap. No clock/resource observation is fabricated by Source models.",
+            "child_before_nonfrozen_imports": "Install builtin-only deny guard in child itself before derived/frozen-source exec; do not rely on parent audit crossing process launch.",
+            "startup_import_limit": "CPython encodings/bootstrap filesystem imports occur before script audit even with -I -S. -I -S -B -X alone does not attest builtin/frozen closure. Reviewer must enumerate pre-script sys.modules origins under separate permitted startup observation or report prerequisite.",
+            "allowable_objects": "Checked interpreter builtin/frozen modules only until explicit finite reviewer stdlib/native closure is independently bound; generated-owned Source/cache trees and verified copied Source bytes only.",
+            "unissued_stdlib": "No runtime/library source-body or native-extension grant in this appendix. unittest/pathlib/tempfile/hashlib/ast/json/importlib/marshal/struct/mock dependency closures are NOT qualified by module labels or sys.modules membership.",
+            "unsupported_closure": "Refuse with exact module/file needed; do not auto-add paths, use broad /usr/lib allowlists, silently preload nonfrozen modules or relabel partial models as all66.",
+            "transport_max_generated_tree_bytes": 67108864,
+            "full_roster": "Metadata roster may exceed generated tree limit; copy only exact needed fixtures within bound, otherwise report prerequisite. Original roster is not bulk execution authority."},
+        "generated_namespace": str(transport),
+        "path_aliases": {
+            "HERE": str(transport / "camera-startup-isolation-source02"),
+            "test_graph_wrapper_source": {"HERE": "copied startup02", "wrapper_file": "copied unchanged Source03"},
+            "test_source02_corrections": {"OLD": str(transport / "camera-source10-graph-wrapper-source01")},
+            "test_source03_review_gate": {
+                "OLD_selector_identity": str(F / "camera-source10-graph-wrapper-source02"),
+                "OLD_body_resolution": "read-only virtual translation to exact declared copied descriptors, not original execution",
+                "reason": "Frozen preservation03.records selects original absolute P path; preserve this literal instead of rewriting record bytes."},
+            "test_startup_isolation": {
+                "HERE": "copied startup02", "SOURCE": "copied startup02/startup",
+                "OLD": str(transport / "camera-source10-graph-wrapper-source03")},
+            "test_startup_prefix_type": {"OLD": str(transport / "camera-startup-isolation-source01")},
+            "absolute_archive_paths": "Frozen JSON selectors and hashes stay original. Every needed Path.read_bytes/read_text/open routes through exact original-to-generated-copy table; unknown path refuses. Routing before test imports is transport-specific, changes reported independently.",
+            "transport_module_names": ["test_graph_wrapper_source", "camera_graph_wrapper",
+                                       "test_source02_corrections", "test_source03_review_gate",
+                                       "test_startup_isolation", "camera_private_startup_prototype",
+                                       "test_startup_prefix_type", "graph_contract",
+                                       "graph_metadata_validator", "retirement_provenance"],
+            "production_constants": "No rewriting canonical BASE/ROOT/PID/plan/task/caps/state constants; actual operations remain mocked/denied.",
+            "unmodified66": "Runtime rebinding globals/path routing is a transport delta even with identical test bytes. Record exact changes and outside-file reads; no unmodified66 independent-confined claim unless all accesses confined and evidence distinguishes transport."},
+        "fixture_tables": fixture_tables,
+        "fixture_archive_roster": list(fixture_archive_descriptors.values()),
+        "source_copy_execution_limits": "Originals strictly read-only finite descriptors; root canonical wrapper and current Source10/helper bodies never imported/executed. For old algorithm comparisons compile only verified PRIVATE preserved Source copies, correct __file__ and no ordinary loader consultation.",
+        "generated_cache_semantics": "Generated timestamp-valid marker1/marker0 and Prefix(str).rstrip redirect retained. Production/sys prefix requires exact type isstr before comparisons; do not fix passing synthetic source by str() coercion. Generated importlib requires separately admitted interpreter closure; otherwise static/derived refusal subset only.",
+        "source_relationships": {
+            "original47": "Whole wrapper/test module bytes retained from accepted Source03; no acceptance transfer",
+            "original62": "Whole four model modules retained from startup01",
+            "new4": "Exacttype/rstrip redirect/coercion/originalbytes regressions",
+            "derived_subset": "AST extraction only from listed pinned Source, explicit original function/source segment/AST identity retained, preserve error/serializer logic. Derived guard countermodels are not original66 execution."},
+        "production_preserved_contract": "Guarded perentry -I -S -B -X role prefix, explicit matchingenv/manifest, exclusive empty owned0700 parent/newrole0500 directory, capturedSource census/receipt postpins, service+clearenv+job whitelist+execvpe chain. Do not relax to shared/prefix-subclass/default-cache or no-site-only assumptions.",
+        "future_Root_bindings": {
+            "unchanged_installed_wrapper": packet["installed_Source03"],
+            "prelude": "Future Root wrapper launch through isolated builtin bootstrap with exact manifest/wrapper source pin and one-use startup permission consumed BEFORE freshprefix creation",
+            "control_acquire": "New separately reviewed exactauthargv/-I-S-B-X bootstrapcontrol and explicitenv instead of Source03 direct control.py argv; installedSource03 validate_authorization/Runtime.acquire cannot be silently overridden",
+            "source_census": "Regenerated adopted bootstrap+9helper manifests/descriptors/currentinput under separate exact Source copy and input permission, fresh perfile mode/bytes/FDpath bindings",
+            "wiring": "Service explicitsetenv, clearenvrecreation, nested envwhitelist+startup argv, identical host/container workprefix path and explicit namespaceowner refusal",
+            "receipt_prefix": "Independent graph parent future closure must bind role receipt/prefix and sourcecensus to actually acquired Root/control/unit/budget/originaldeadline; visible namespacePID alone not hostowner proof",
+            "authority": "ALL_PROSPECTIVE_NO_COPY_DECISION_CURRENTINPUT1270_RETROFIT_OR_RUNTIME_RELEASE"},
+        "forbidden": ["rootcanonical/helper execution", "currentSource10/helper import", "original source origins",
+                      "actual cache/default/nondefault inventory or imports", "SDK payload/configuration",
+                      "fullsystem/site ordinary imports without exactclosure grant", "manager-globalenv changes",
+                      "units/graph/JVM/build/device/media actions", "actualRootprefix creation",
+                      "clock/resource grant inference", "Source01/02 rewrite"],
+        "Root_typed_caller_C7966": "Reported narrow Root predicate acceptance only; no P/E composition,0500layout,all66,moduleuse or runtime credit",
+        "C_request": "NOT_SENT; ROOT_SELECTS_FINITE_REVIEW_AND_IMPORT_CLOSURE_SCOPE_FIRST",
+        "source_model_or_runtime_execution_by_appendix": False,
+    }
+    OUT.mkdir(mode=0o700)
+    publish(OUT / "descriptor-roster01.json", json_bytes({
+        "state": "EXACT1631_RETAINED_SOURCE02_DESCRIPTORS_AND_PROSPECTIVE_COPY_ALIASES_NOT_EXECUTION_AUTHORITY",
+        "stat_order": "P:[dev,ino,mode,uid,gid,size,mtime_ns,ctime_ns,nlink]",
+        "roster": roster, "original_body_reads_in_this_appendix": False}))
+    roster_pin = read(OUT / "descriptor-roster01.json")[1]
+    appendix["descriptor_roster"] = roster_pin
+    appendix["appendix_verified_metadata_and_model_pins"] = verified_metadata_and_model_pins
+    appendix["appendix_authoring_source"] = read(Path(__file__).resolve())[1]
+    publish(OUT / "review-scope-transport01.json", json_bytes(appendix))
+    for pin in verified_metadata_and_model_pins:
+        assert read(pin["path"])[1] == pin
+    assert read(OUT / "descriptor-roster01.json")[1] == roster_pin
+    publish(OUT / "final-readback01.json", json_bytes({
+        "state": "SEALED_STARTUP02_REVIEW_APPENDIX_METADATA_ONLY_NO_CHILD_OR_C_REQUEST",
+        "appendix": read(OUT / "review-scope-transport01.json")[1], "roster": roster_pin,
+        "source_packet": packet_pin, "source_readback": readback_pin, "Root_proof": root_pin,
+        "model_execution": False, "independent66_confined": False,
+        "required_prerequisite": "EXACT_CHILD_PREIMPORT_CLOSURE_AND_PARENT512MiB_CAP_BEFORE_INGESTION",
+    }))
+    print(json.dumps({"appendix": read(OUT / "review-scope-transport01.json")[1],
+                      "roster": roster_pin, "readback": read(OUT / "final-readback01.json")[1],
+                      "Root_proof": root_pin}))
+
+
+if __name__ == "__main__":
+    main()

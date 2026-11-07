@@ -1,0 +1,133 @@
+"""Phase/attribute/component-specific SOURCE assertions; not executed Gradle or artifact proof."""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE.parent / "cooperative-retirement-producer-control-02"
+
+
+def deny(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in ("os.kill", "os.killpg", "os.system"):
+        raise AssertionError("EXTERNAL_DENIED:" + event)
+    if event == "open" and isinstance(args[0], (str, bytes)) and os.fsdecode(args[0]).startswith(
+            ("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/")):
+        raise AssertionError("LIVE_PAYLOAD_DENIED")
+
+
+sys.addaudithook(deny)
+pres = json.loads((HERE / "preservation.json").read_text())
+rows = {row["path"]: row for row in pres["records"]}
+old = Path(rows[str(BASE / "producer.init.gradle")]["archive"]["path"]).read_text()
+new = (HERE / "producer.init.gradle").read_text()
+report_path = BASE / "work/producer02-intermediates-03/reports/producer-observation.json"
+report = json.loads(Path(rows[str(report_path)]["archive"]["path"]).read_text())
+
+
+def original_facet(text):
+    start = text.index('                        collectFacet("${phase}.externalArtifacts")')
+    end = text.index('                        policy.transformed_views.findAll', start)
+    return text[start:end]
+
+
+class SelectionSourceFixtures(unittest.TestCase):
+    def test_only_original_external_facet_and_explicit_identifier_import_change(self):
+        normalized = new.replace(
+            "import org.gradle.internal.component.external.model.ModuleComponentArtifactIdentifier\n", "")
+        normalized = normalized.replace(original_facet(new), original_facet(old))
+        self.assertEqual(normalized, old)
+
+    def test_module_component_filter_precedes_artifact_selection_without_artifact_type_guess(self):
+        block = original_facet(new)
+        self.assertIn("spec.componentFilter { component -> component instanceof ModuleComponentIdentifier }", block)
+        self.assertLess(block.index("spec.componentFilter"), block.index("originals.artifacts.artifacts.each"))
+        self.assertIn("spec.lenient = false", block)
+        self.assertNotIn("spec.attributes", block)
+        self.assertNotIn("artifactType", block)
+        self.assertNotIn("ProjectComponentIdentifier", block)
+        self.assertNotIn("lenientConfiguration.artifacts", block)
+
+    def test_external_original_metadata_comes_from_checked_identifier_not_filename_or_transformed_view(self):
+        block = original_facet(new)
+        self.assertIn("identifier instanceof ModuleComponentArtifactIdentifier", block)
+        self.assertIn("identifier.componentIdentifier instanceof ModuleComponentIdentifier", block)
+        for field in ("name", "type", "extension", "classifier"):
+            self.assertIn(f"{field}: artifactName.{field}", block)
+        self.assertIn("originalFile: artifact.file.absolutePath", block)
+        self.assertIn("ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED", block)
+        self.assertNotIn(".split(", block)
+        self.assertNotIn("collectEntries", block)
+        self.assertNotIn("toSet()", block)
+
+    def test_original_dependency_guard_precedes_collection_and_unknown_identity_throws(self):
+        block = original_facet(new)
+        self.assertLess(block.index("ORIGINAL_VIEW_REQUIRES_UNREVIEWED_PRODUCER"),
+                        block.index("originals.artifacts.artifacts.each"))
+        self.assertIn("expected.keySet().containsAll(dependencies)", block)
+        self.assertIn("throw new GradleException('ORIGINAL_ARTIFACT_IDENTITY_NOT_MODULE_ARTIFACT')", block)
+        self.assertNotIn("catch", block)
+
+    def test_project_components_and_all_typed_attributes_and_failure_facts_are_retained_exactly(self):
+        start = '                        policy.transformed_views.findAll'
+        self.assertEqual(new[new.index(start, new.index(original_facet(new))):],
+                         old[old.index(start, old.index(original_facet(old))):])
+        self.assertIn("spec.attributes.attribute(Attribute.of('artifactType', String), requested.artifact_type)", new)
+        self.assertIn("TRANSFORM_VIEW_REQUIRES_UNREVIEWED_PRODUCER", new)
+        self.assertIn("observation.bindingFailures.add", new)
+        self.assertIn("failedFacet", new)
+        self.assertIn("REQUIRES_ACTUAL_OUTPUT_BINDING_NOT_ASSUMED_BUILT", new)
+
+    def test_actual_compile_module_ambiguity_phase_and_missing_artifact_type_are_separate_from_runtime(self):
+        first = report["firstCollectionFailure"]
+        self.assertEqual(first["phase"], ":app:debugCompileClasspath.externalArtifacts")
+        self.assertTrue(first["failure"]["type"].endswith("TypedResolveException"))
+        cause = first["failure"]["cause"]
+        self.assertTrue(cause["type"].endswith("ArtifactSelectionException"))
+        for text in (":circularbarlib:debugApiElements", "artifactType", "consumer didn't ask for it",
+                     "android-classes-jar", "android-lint"):
+            self.assertIn(text, cause["message"])
+        self.assertTrue(cause["messageTruncated"])
+        self.assertFalse(report["dynamicClosureComplete"])
+        self.assertEqual(report["testsExecuted"], 0)
+
+    def test_each_actual_external_failure_component_phase_is_retained_not_relabeled(self):
+        phases = [row["phase"] for row in report["collectionFailures"] if row["phase"].endswith(".externalArtifacts")]
+        self.assertEqual(phases, [
+            ":app:debugCompileClasspath.externalArtifacts", ":app:debugRuntimeClasspath.externalArtifacts",
+            ":app:debugUnitTestCompileClasspath.externalArtifacts", ":app:debugUnitTestRuntimeClasspath.externalArtifacts",
+            ":circularbarlib:debugUnitTestCompileClasspath.externalArtifacts",
+            ":circularbarlib:debugUnitTestRuntimeClasspath.externalArtifacts"])
+
+    def test_three_missing_full_jar_typed_project_failures_remain_blocking_no_policy_expansion(self):
+        failures = [row for row in report["collectionFailures"] if ".view." in row["phase"]]
+        self.assertEqual([row["phase"] for row in failures], [
+            ":app:debugCompileClasspath.view.android-java-res",
+            ":app:debugUnitTestCompileClasspath.view.android-java-res",
+            ":circularbarlib:debugUnitTestCompileClasspath.view.android-java-res"])
+        for row in failures:
+            messages = []
+            cause = row["failure"]
+            while cause:
+                messages.append(cause.get("message", ""))
+                cause = cause.get("cause")
+            self.assertIn("project :circularbarlib", messages[0])
+            self.assertIn("artifactType=android-java-res", messages[0])
+            self.assertIn("createFullJarDebug/full.jar", "\n".join(messages))
+            self.assertIn("input file does not exist", "\n".join(messages))
+        policy = json.loads(Path(rows[str(BASE / "producer-policy.json")]["archive"]["path"]).read_text())
+        self.assertEqual(len(policy["tasks"]), 59)
+        self.assertEqual(len(policy["requested_tasks"]), 9)
+        self.assertNotIn(":circularbarlib:createFullJarDebug", [row["path"] for row in policy["tasks"]])
+
+    def test_original_source_fixture_twenty_bodies_and_canonical_publication_files_unchanged(self):
+        for name in ("job.py", "producer_proof.py", "collector-publication03-source-fixtures.py"):
+            self.assertEqual((BASE / name).read_bytes(),
+                             Path(rows[str(BASE / name)]["archive"]["path"]).read_bytes())
+        self.assertEqual((BASE / "source-manifest.json").read_bytes(),
+                         Path(rows[str(BASE / "source-manifest.json")]["archive"]["path"]).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

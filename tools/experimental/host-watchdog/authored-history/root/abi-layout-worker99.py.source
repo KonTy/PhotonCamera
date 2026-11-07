@@ -1,0 +1,173 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+os.sched_setaffinity(0, {0, 1})
+os.setpriority(os.PRIO_PROCESS, 0, 19)
+import hashlib
+import json
+import stat
+import subprocess
+import time
+
+ROOT = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files"
+DIRECTORY = ROOT + "/retained-abi-layout99"
+
+
+def fd9(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def exact(pin):
+    s = os.lstat(pin["path"])
+    require(stat.S_ISREG(s.st_mode) and fd9(s) == pin["Root_FD9"], "exact pinned file metadata")
+    fd = os.open(pin["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        require(fd9(os.fstat(fd)) == fd9(s), "pinned descriptor acquisition")
+        h = hashlib.sha256()
+        total = 0
+        while block := os.read(fd, 65536):
+            h.update(block)
+            total += len(block)
+        require(total == pin["bytes"] and h.hexdigest() == pin["sha256"]
+                and fd9(os.fstat(fd)) == fd9(s) == fd9(os.lstat(pin["path"])), "wholebyte pinned file bookends")
+    finally:
+        os.close(fd)
+
+
+def text(path):
+    with open(path, "r", encoding="ascii") as handle:
+        value = handle.read(65537)
+    require(len(value) <= 65536, "bounded kernel metadata")
+    return value.strip()
+
+
+def publish(name, value):
+    raw = (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
+    fd = os.open(DIRECTORY + "/" + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(raw)
+        while view:
+            n = os.write(fd, view)
+            require(n > 0, "complete owned evidence write")
+            view = view[n:]
+        os.fsync(fd)
+        os.fchmod(fd, 0o400)
+    finally:
+        os.close(fd)
+
+
+def main():
+    require(os.sys.argv[1:] == [], "zero-argument fixed ABI worker")
+    grant_path = ROOT + "/abi-layout-execution-grant99.json"
+    before = os.lstat(grant_path)
+    require(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode) == 0o400
+            and before.st_uid == os.getuid() and before.st_nlink == 1 and before.st_size <= 131072,
+            "private fixed issued grant metadata")
+    grant_fd = os.open(grant_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        require(fd9(os.fstat(grant_fd)) == fd9(before), "issued grant acquisition")
+        raw_grant = os.read(grant_fd, 131073)
+        require(len(raw_grant) == before.st_size and fd9(os.fstat(grant_fd)) == fd9(before)
+                == fd9(os.lstat(grant_path)), "whole issued grant identity bookends")
+    finally:
+        os.close(grant_fd)
+    grant = json.loads(raw_grant)
+    require(grant["state"] == "ISSUED_ONE_HOST_LAYOUT_COMPILE_AND_ONE_PROBE_NO_SD_BUS_CALLS"
+            and grant["directory"] == DIRECTORY and grant["unit"] == "photon-owned-abi99-a8f018da-01.scope",
+            "fixed narrowly issued ABI grant")
+    require(fd9(os.lstat(DIRECTORY)) == grant["directory_Root_FD9"], "exclusive initial run directory")
+    for pin in grant["pins"]:
+        exact(pin)
+    end_ns = grant["original_deadline_ns"]
+
+    def remaining():
+        require(type(end_ns) is int, "exact original deadline")
+        seconds = (end_ns - time.monotonic_ns()) / 1000000000
+        require(seconds > 0, "original deadline exhausted")
+        return seconds
+
+    group = text("/proc/self/cgroup")
+    require(group.startswith("0::/") and "\n" not in group, "single unified own cgroup")
+    group_path = group[3:]
+    require(group_path.endswith("/" + grant["unit"]) and ".." not in group_path.split("/"), "exact own scope")
+    base = "/sys/fs/cgroup" + group_path
+    caps = {key: text(base + "/" + key) for key in
+            ("memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective")}
+    require(caps == {"memory.max": "536870912", "memory.swap.max": "0",
+                     "pids.max": "32", "cpuset.cpus.effective": "0-1"}, "actual effective scope caps")
+    proc = text("/proc/self/stat")
+    identity = {"pid": os.getpid(), "start_ticks": int(proc[proc.rfind(")") + 2:].split()[19]),
+                "boot": text("/proc/sys/kernel/random/boot_id")}
+    context = {"identity": identity, "control_group": group_path, "cgroup_FD9": fd9(os.lstat(base)),
+               "caps": caps, "affinity": sorted(os.sched_getaffinity(0)),
+               "nice": os.getpriority(os.PRIO_PROCESS, 0), "AS": list(resource.getrlimit(resource.RLIMIT_AS)),
+               "file": list(resource.getrlimit(resource.RLIMIT_FSIZE)),
+               "core": list(resource.getrlimit(resource.RLIMIT_CORE)),
+               "isolated": os.sys.flags.isolated, "no_site": os.sys.flags.no_site,
+               "original_deadline_ns": end_ns}
+    require(context["affinity"] == [0, 1] and context["nice"] == 19
+            and context["isolated"] == context["no_site"] == 1, "actual worker isolation")
+    publish("worker-before-compile.json", context)
+    binary = DIRECTORY + "/abi-probe"
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
+    command = [grant["gcc"], "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-H",
+               ROOT + "/retained-helper-abi-probe97.c", "-o", binary]
+    publish("compile-command.json", {"argv": command, "environment": env})
+    remaining()
+    with open(DIRECTORY + "/compile.stdout", "xb") as out, open(DIRECTORY + "/compile.stderr", "xb") as err:
+        compiler = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=err, close_fds=True)
+        compile_exit = compiler.wait(timeout=remaining())
+    publish("compile-result.json", {"pid": compiler.pid, "actual_wait_exit": compile_exit,
+                                    "reaped": compiler.returncode == compile_exit, "attempts": 1})
+    require(compile_exit == 0, "actual ABI compilation failed")
+    s = os.lstat(binary)
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1
+            and s.st_size <= 16777216, "owned bounded newly compiled diagnostic")
+    with open(binary, "rb") as handle:
+        binary_hash = hashlib.sha256(handle.read(16777217)).hexdigest()
+    binary_pin = {"path": binary, "Root_FD9": fd9(s), "sha256": binary_hash, "bytes": s.st_size}
+    exact(binary_pin)
+    publish("compiled-diagnostic-provenance.json", binary_pin)
+    remaining()
+    with open(DIRECTORY + "/probe.stdout", "xb") as out, open(DIRECTORY + "/probe.stderr", "xb") as err:
+        probe = subprocess.Popen([binary], env=env, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=err, close_fds=True)
+        probe_exit = probe.wait(timeout=remaining())
+    publish("probe-result.json", {"pid": probe.pid, "actual_wait_exit": probe_exit,
+                                  "reaped": probe.returncode == probe_exit, "attempts": 1})
+    require(probe_exit == 0, "actual ABI layout probe failed")
+    with open(DIRECTORY + "/probe.stdout", "rb") as handle:
+        raw = handle.read(16385)
+    require(len(raw) <= 16384, "bounded actual layout stdout")
+    values = json.loads(raw)
+    expected = {"pointer_size": 8, "int_size": 4, "uint64_size": 8, "sd_bus_error_size": 24,
+                "sd_bus_error_alignment": 8, "error_name_offset": 0, "error_message_offset": 8,
+                "error_need_free_offset": 16, "error_name_size": 8, "error_message_size": 8,
+                "error_need_free_size": 4, "ucred_size": 12, "ucred_alignment": 4,
+                "ucred_pid_offset": 0, "ucred_uid_offset": 4, "ucred_gid_offset": 8,
+                "pid_t_size": 4, "uid_t_size": 4, "gid_t_size": 4}
+    require(type(values) is dict and set(values) == set(expected)
+            and all(type(value) is int for value in values.values()), "exact nineteen actual integer layout fields")
+    require(values == expected, "actual host layout differs from proposed binding layout")
+    for pin in grant["pins"]:
+        exact(pin)
+    publish("layout-observation.json", {
+        "state": "ACTUAL_HOST_C_LAYOUT_OBSERVED", "values": values, "compile_attempts": 1,
+        "probe_attempts": 1, "compiler_exit": compile_exit, "probe_exit": probe_exit,
+        "sd_bus_library_link_load_or_calls": 0, "helper_or_native_product_execution": 0,
+        "transport_auth_reference_retirement_qualified": False, "accepting_record": False,
+        "context": context, "binary": binary_pin,
+    })
+
+
+if __name__ == "__main__":
+    main()

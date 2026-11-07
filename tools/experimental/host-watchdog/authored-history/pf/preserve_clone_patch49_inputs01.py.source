@@ -1,0 +1,91 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+R = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/"
+H = F + "watchdog04-clone-patch49-input-preservation01/"
+
+
+def read(path, expected=None):
+    assert type(path) is str and path.startswith("/") and "/../" not in path
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode), parent
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        for name in ("Root_FD9", "FDpath9"):
+            if name in expected:
+                assert pin["FDpath9"] == expected[name], path
+    return raw, pin
+
+
+def emit(path, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+root_names = [
+    ("cooperative-watchdog04-unapplied-clone-guard-patch-DATA-scope49.json",
+     "5c4acd9ac6f9db4c573047aa232b60ee48657ca45ee051acd73c6ecc60c40ba1", 6737),
+    ("watchdog04-unapplied-clone-guard-patch-grant-readback49.json",
+     "acb4d5e9f10216dc35bd549c1b74893c0b4111d464541480e154890714e0cda8", 4511)]
+root_rows = [read(R + name, {"sha256": sha, "bytes": size, "mode": "0400"})
+             for name, sha, size in root_names]
+grant = json.loads(root_rows[0][0])
+readback = json.loads(root_rows[1][0])
+assert grant["actual_after"] is None and grant["Sourcecopy"] == "HELD"
+assert len(grant["FIRST_reads"]) == 8 and readback["headers"] == grant["FIRST_reads"]
+read(root_rows[0][1]["path"], readback["scope"])
+inputs = [read(pin["path"], pin) for pin in grant["FIRST_reads"]]
+os.mkdir(H, 0o700)
+pairs = []
+for index, (raw, pin) in enumerate(root_rows + inputs):
+    archive = emit(H + "%02d.retained" % index, raw)
+    assert read(pin["path"], pin)[0] == read(archive["path"], archive)[0]
+    pairs.append({"original": pin, "archive": archive})
+os.chmod(__file__, 0o400)
+receipt = emit(H + "preservation01.json", {
+    "state": "EXACT8_INPUTS_PLUS_SCOPE_AND_READBACK_WHOLEBYTE_PRESERVED_BEFORE_PATCH_OPERATOR",
+    "pairs": pairs, "inputs": 8, "issuer_records": 2, "tool": read(__file__)[1],
+    "preliminary_C": True, "referenced_body_expansion": False,
+    "original_and_archive_modes_FDpath9": "EACH_INDEPENDENTLY_ACQUIRED",
+    "actual_after": None, "Sourcecopy": "HELD", "Source05_creation_or_models_authority": False})
+print(json.dumps(receipt))

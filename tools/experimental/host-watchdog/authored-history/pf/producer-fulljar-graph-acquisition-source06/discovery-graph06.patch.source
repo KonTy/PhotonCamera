@@ -1,0 +1,168 @@
+--- maintained-discovery07/discovery.init.gradle
++++ private-graph06/discovery.init.gradle
+@@ -1,7 +1,7 @@
+ import groovy.json.JsonOutput
+ import groovy.json.JsonSlurper
+-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
++import org.gradle.api.internal.project.ProjectInternal
++import org.gradle.api.tasks.testing.Test
+ import java.nio.file.Files
+ import java.nio.file.StandardCopyOption
+ 
+@@ -15,14 +15,18 @@
+ def plan = parser.parse(new File(packet, 'plan.json'))
+ def policy = parser.parse(new File(packet, 'task-policy.json'))
+ def start = gradle.startParameter
+-def exactRequest = [policy.selected_task]
+-plan.selected_test_classes.each { exactRequest.addAll(['--tests', it]) }
+-if (!start.offline || !start.dryRun || start.maxWorkerCount != 1 ||
++if (plan.mode != 'discover' || plan.graph_metadata_only != true ||
++        plan.dynamic_closure_complete != false || !plan.selected_test_classes.empty ||
++        policy.selected_task != ':circularbarlib:createFullJarDebug' ||
++        !start.offline || !start.dryRun || start.maxWorkerCount != 1 ||
+         start.parallelProjectExecutionEnabled || !start.excludedTaskNames.empty ||
+-        !(start.taskNames in [[policy.selected_task], exactRequest])) {
++        start.taskNames != [policy.selected_task]) {
+     throw new GradleException('DISCOVERY_INVOCATION_NOT_OFFLINE_EXACT_DRYRUN')
+ }
+ gradle.beforeProject { project ->
++    if (!(project.path in [':', ':app', ':circularbarlib'])) {
++        throw new GradleException('GRAPH_METADATA_UNREVIEWED_PROJECT')
++    }
+     project.tasks.withType(Test).configureEach {
+         maxParallelForks = 1
+         maxHeapSize = '512m'
+@@ -45,85 +49,72 @@
+     throw new GradleException('DISCOVERY_TASK_EXECUTION_FORBIDDEN')
+ }
+ gradle.taskGraph.whenReady { graph ->
+-    def blocked = graph.allTasks.findAll { task ->
++    def tasks = graph.allTasks
++    def paths = tasks*.path
++    def blocked = tasks.findAll { task ->
+         def name = task.name.toLowerCase(Locale.ROOT)
+-        policy.forbidden_contains.any { name.contains(it) } ||
++        task instanceof Test ||
++                policy.forbidden_contains.any { name.contains(it) } ||
+                 policy.forbidden_prefixes.any { name.startsWith(it) }
+     }*.path
+     def observation = [
+         token: token, mode: 'discover', selectedTask: policy.selected_task,
+-        tasks: graph.allTasks.collect { [path: it.path, type: it.class.name] },
++        source_manifest_sha256: plan.source_manifest_sha256,
++        current_control_manifest_sha256: plan.current_control_manifest_sha256,
++        tasks: [], observedTaskOrder: paths, observedTaskCount: tasks.size(),
+         forbiddenTasks: blocked, graphState: blocked.empty ? 'OBSERVED_ONLY' : 'REFUSED_FORBIDDEN_GRAPH',
+         taskExecution: 'UNCONDITIONALLY_REFUSED', taskActionsExecuted: 0,
+         testsExecuted: 0, dynamicClosureComplete: false,
+         configurations: [], unresolved: [], requiredProjectOutputs: [],
++        outputExistence: 'UNKNOWN_NOT_OPENED_OR_PRODUCED',
+         mountInfo: new File('/proc/self/mountinfo').text,
+         javaHome: System.getProperty('java.home'), javaVersion: System.getProperty('java.version'),
+-        gradleVersion: gradle.gradleVersion,
++        gradleVersion: gradle.gradleVersion, metadataFailure: null,
+         limitations: [
+-            'Legacy original external artifacts only; NOT transformed compile/test classpath closure.',
+-            'Project/file dependency outputs and selected compiler/SDK/tool/plugin/runtime input use remain unresolved.',
+-            'Configuration code runs; no project task, artifact build dependency or test is executed.',
+-            'Graph classification never authorizes a task; this callback always stops before actions.'
++            'Actual configured no-action graph only; no predetermined count60 or producer graph acceptance.',
++            'Declared output paths are metadata, not produced files, hashes, input closure or readiness.',
++            'No configuration artifact resolution, transform execution or input-file getter is performed.',
++            'Forbidden graph rows remain refused even though their metadata can be recorded.',
++            'Implementation class/code-source locations are observations, not reviewed archive/class hashes.'
+         ]
+     ]
+     writeReport('discovery-observation.json', observation)
+-    def projects = (graph.allTasks*.project + [gradle.rootProject]).unique { it.path }
+-    projects.each { project ->
+-        def candidates = plan.external_configurations.collect { name ->
+-            [label: name, configuration: project.configurations.findByName(name)]
+-        } + [[label: 'buildscript:classpath',
+-              configuration: project.buildscript.configurations.findByName('classpath')]]
+-        candidates.each { candidate ->
+-            def configuration = candidate.configuration
+-            if (configuration == null || !configuration.canBeResolved) {
+-                observation.unresolved.add([project: project.path, configuration: candidate.label,
+-                                             state: 'ABSENT_OR_NOT_RESOLVABLE'])
+-            } else {
+-                def row = [project: project.path, name: candidate.label,
+-                           attributes: configuration.attributes.keySet().collectEntries { key ->
+-                               [(key.name): String.valueOf(configuration.attributes.getAttribute(key))]
+-                           }, components: [], externalArtifacts: [], unresolved: []]
+-                observation.configurations.add(row)
+-                try {
+-                    configuration.incoming.resolutionResult.allComponents.each { component ->
+-                        def id = component.id
+-                        row.components.add([id: id.displayName, reason: component.selectionReason.toString(),
+-                                            type: id.class.name])
+-                        if (id instanceof ProjectComponentIdentifier) {
+-                            observation.requiredProjectOutputs.add([
+-                                project: project.path, configuration: candidate.label,
+-                                component: id.displayName, state: 'REQUIRED_BUT_UNBUILT_UNRESOLVED',
+-                                outputPaths: 'NOT_REALIZED_OR_FABRICATED'])
+-                        }
+-                    }
+-                    // Legacy original artifacts deliberately avoid transformed AGP classpath views.
+-                    def lenient = configuration.resolvedConfiguration.lenientConfiguration
+-                    lenient.unresolvedModuleDependencies.each { dependency ->
+-                        row.unresolved.add([selector: dependency.selector.toString(),
+-                                            failure: dependency.problem.toString()])
+-                    }
+-                    lenient.artifacts.each { artifact ->
+-                        def id = artifact.id.componentIdentifier
+-                        if (id instanceof ModuleComponentIdentifier) {
+-                            row.externalArtifacts.add([
+-                                component: id.displayName, artifact: artifact.id.displayName,
+-                                name: artifact.name, type: artifact.type,
+-                                extension: artifact.extension, classifier: artifact.classifier,
+-                                originalFile: artifact.file.absolutePath,
+-                                selection: 'ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED'])
+-                        } else {
+-                            row.unresolved.add([artifact: artifact.id.displayName,
+-                                                state: 'NON_EXTERNAL_OUTPUT_NOT_OPENED'])
+-                        }
+-                    }
+-                } catch (Exception failure) {
+-                    row.unresolved.add([state: 'CONFIGURATION_RESOLUTION_FAILED',
+-                                        type: failure.class.name, message: failure.message])
++    try {
++        if (paths.size() != paths.toSet().size() || !paths.contains(policy.selected_task)) {
++            throw new GradleException('GRAPH_METADATA_DUPLICATE_OR_SELECTED_TASK_MISSING')
++        }
++        tasks.eachWithIndex { task, index ->
++            def project = task.project
++            if (!(project instanceof ProjectInternal) || !(project.path in [':', ':app', ':circularbarlib'])) {
++                throw new GradleException('GRAPH_METADATA_OWNER_NOT_REVIEWED_PROJECT')
++            }
++            project.owner.applyToMutableState { mutableProject ->
++                if (!mutableProject.is(project)) throw new GradleException('GRAPH_METADATA_OWNER_CHANGED')
++                def dependencies = task.taskDependencies.getDependencies(task)*.path
++                if (!paths.containsAll(dependencies) || dependencies.size() != dependencies.toSet().size()) {
++                    throw new GradleException('GRAPH_METADATA_DEPENDENCIES_OUTSIDE_OBSERVED_GRAPH')
+                 }
++                def implementation = task.class.superclass
++                def location = implementation.protectionDomain.codeSource?.location
++                if (location == null) throw new GradleException('GRAPH_METADATA_IMPLEMENTATION_ORIGIN_UNKNOWN')
++                observation.tasks.add([
++                    path: task.path, type: task.class.name, implementation_class: implementation.name,
++                    implementation_member: implementation.name.replace('.', '/') + '.class',
++                    implementation_location: location.toExternalForm(),
++                    implementation_hash_qualification: 'UNKNOWN_NOT_OPENED',
++                    project: project.path, observed_order: index,
++                    dependencies: dependencies, action_types: task.actions.collect { it.class.name },
++                    declared_outputs: task.outputs.files.files*.absolutePath,
++                    output_existence: 'UNKNOWN_NOT_OPENED_OR_PRODUCED'
++                ])
+             }
+             writeReport('discovery-observation.json', observation)
+         }
++    } catch (Exception failure) {
++        observation.metadataFailure = [type: failure.class.name, message: failure.message]
++        observation.graphState = 'FAILED_GRAPH_METADATA'
++        writeReport('discovery-observation.json', observation)
++        throw failure
+     }
+     observation.stop = 'INTENTIONAL_PRE_ACTION_STOP'
+     writeReport('discovery-observation.json', observation)

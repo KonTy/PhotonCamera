@@ -1,0 +1,74 @@
+"""Prepare only SOURCE07 controls; preserve consumed06 and bridge8 independently."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-discovery-control-06"
+NEW = F / "cooperative-retirement-discovery-control-07"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert not NEW.exists()
+assert sha(OLD / "discovery-control.json") == "230274249ebfca57ea47bc51e028ca6fc6d6ad60093e95a8893b779a486ec55b"
+assert sha(OLD / "actual06-attempt-and-retirement.json") == "8c6f056a4757940da7b123e711dfb62296ca8190ae66bab1923caf3685ce2912"
+assert sha(F / "cooperative-retirement-bridge-8/control.json") == "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+actual = json.loads((OLD / "actual06-attempt-and-retirement.json").read_text())
+for name, value in actual["raw_pins"].items():
+    assert sha(Path(name)) == value
+report_path = OLD / "work/discovery06-observe-01/reports/discovery-observation.json"
+report = json.loads(report_path.read_text())
+assert len(report["configurations"]) == 13
+seen, occurrences, repeats = {}, [], []
+for ci, config in enumerate(report["configurations"]):
+    metadata = {key: value for key, value in config.items() if key != "externalArtifacts"}
+    for ai, artifact in enumerate(config["externalArtifacts"]):
+        key = (config["project"], config["name"], artifact["component"], artifact["originalFile"])
+        row = {"occurrence": len(occurrences) + 1, "configuration_index": ci,
+               "artifact_index": ai, "selection_key": list(key), "artifact": artifact}
+        if key in seen:
+            previous = seen[key]
+            row["previous_occurrence"] = previous["row"]["occurrence"]
+            row["metadata_equal_to_previous"] = artifact == previous["row"]["artifact"] and metadata == previous["metadata"]
+            repeats.append(row)
+        seen[key] = {"row": row, "metadata": metadata}
+        occurrences.append(row)
+assert len(occurrences) == 287 and len(seen) == 277 and len(repeats) == 10
+assert all(row["metadata_equal_to_previous"] for row in repeats)
+NEW.mkdir(mode=0o700)
+for name in ("control.py", "supervise.py", "job.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "plan.json", "task-policy.json", "scope.json", "required-release-contract.json",
+             "discovery.init.gradle", "test_pure_controls.py", "test_private_copy.py",
+             "nested_launch.py", "test_nested_launch.py", "test_report_correction.py",
+             "gradle811-diagnostics-evidence.json"):
+    shutil.copy2(OLD / name, NEW / name)
+prior = json.loads((OLD / "predecessor.json").read_text())
+value = {
+    "pins": {**prior["pins"], **{str(path): sha(path) for path in
+             (OLD / "discovery-control.json", OLD / "control-manifest.json",
+              OLD / "actual06-attempt-and-retirement.json", report_path,
+              F / "cooperative-retirement-bridge-8/control.json")}},
+    "prepare_sha256": sha(Path(__file__)),
+    "state": "SOURCE_ONLY_REPEAT_OCCURRENCE_PROOF_NO_RUNTIME_AUTHORITY",
+    "actual05_partial_pending": prior["actual05_partial_pending"],
+    "actual06_review": {
+        "report_path": str(report_path), "sha256": sha(report_path),
+        "configurations": 13, "artifact_occurrences": 287, "distinct_selection_keys": 277,
+        "repeat_occurrences": repeats, "all_repeat_selection_metadata_equal": True,
+        "stat_hash_consistency": "NOT_QUALIFIED_BY_FAILED06_HASH_GUARD",
+        "source_binding": "SOURCE7_UNCHANGED_NOT_BRIDGE8_QUALIFICATION",
+    },
+}
+with (NEW / "predecessor.json").open("x") as stream:
+    json.dump(value, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+print(json.dumps({"prepared": str(NEW), "actual06_rows_read": len(occurrences),
+                  "actual06_repeat_metadata_equal": len(repeats), "runtime": "NONE"}))

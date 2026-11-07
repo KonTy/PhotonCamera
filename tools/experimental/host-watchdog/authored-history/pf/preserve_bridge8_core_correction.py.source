@@ -1,0 +1,65 @@
+"""Preserve withdrawn first shared adoption before explicit E-authorized source correction."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-bridge-8"
+H = F / "bridge8-first-shared-adoption-provenance"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not H.exists(), "WITHDRAWN_STATE_PRESERVATION_ALREADY_EXISTS"
+assert sha(B / "control.json") == "f6db7fe8201fb3e934b142e6e622606529b901657adf3786b4c18dd4b7167630"
+manifest = json.loads((B / "control-manifest.json").read_text())
+assert len(manifest["files"]) == 31
+for row in manifest["files"]:
+    assert sha(B / row["path"]) == row["sha256"]
+H.mkdir()
+(H / "objects").mkdir()
+records = []
+for path in sorted(B.rglob("*")):
+    if not path.is_file():
+        continue
+    assert not path.is_symlink()
+    digest = sha(path)
+    target = H / "objects" / (digest + ".source")
+    if not target.exists():
+        save(target, path.read_bytes())
+        target.chmod(0o400)
+    records.append({"path": str(path.relative_to(B)), "original_path": str(path),
+                    "origin": str(target), "sha256": digest, "bytes": path.stat().st_size,
+                    "original_mode": f"{path.stat().st_mode & 0o7777:04o}", "archive_mode": "0400"})
+value = {
+    "state": "WITHDRAWN_A521_CORE_ADOPTION_SOURCE_ONLY_NO_RUNTIME_ACCEPTANCE",
+    "records": records, "original_control_records": 31,
+    "original_E_handoff": "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f",
+    "source_binding": "411f0e969102365fdbd8927918beb1d1e23047bb224937fb4c325081fa76c57a",
+    "coverage_binding": "2619f6a4304a7558f7bff569484f4e688ecdb00815b8070f7b758a012a2ce304",
+    "control_sha256": sha(B / "control.json"), "completion_sha256": sha(B / "shared-adoption-source-completion.json"),
+    "reason": "C source review found initial identityUnchecked masked by later publicationUnchecked. Await E sole-author correction; no independent P core patch.",
+    "new_runtime_authority": False, "P02_composition_rebased": False,
+}
+save(H / "reconstruction-index.json", (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+descriptor = os.open(H, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+for row in records:
+    assert sha(Path(row["origin"])) == row["sha256"]
+print(json.dumps({"index": str(H / "reconstruction-index.json"),
+                  "index_sha256": sha(H / "reconstruction-index.json"),
+                  "records": len(records), "old_control_records": 31,
+                  "new_runtime_authority": False}, sort_keys=True))

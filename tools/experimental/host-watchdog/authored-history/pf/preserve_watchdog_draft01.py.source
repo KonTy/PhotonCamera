@@ -1,0 +1,21 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import hashlib
+import json
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source01/"
+path = H + "source/deadline_watchdog.py"
+with open(path, "rb") as stream:
+    raw = stream.read(16777217)
+assert len(raw) <= 16777216
+archive = H + "preimages/deadline-watchdog-initial-draft01.py.retained"
+with open(archive, "xb") as stream:
+    stream.write(raw)
+os.chmod(archive, 0o400)
+with open(H + "draft-preservation01.json", "x") as stream:
+    json.dump({"state": "UNEXECUTED_DRAFT_PRESERVED_BEFORE_BUDGET_SCHEMA_AND_CLEANUP_REFINEMENT",
+               "path": archive, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+               "models": None, "genuine_failure": None, "runtime": "UNEXECUTED"}, stream)
+    stream.write("\n")
+os.chmod(H + "draft-preservation01.json", 0o400)

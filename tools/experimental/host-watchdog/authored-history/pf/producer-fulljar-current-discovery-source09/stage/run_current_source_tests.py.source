@@ -1,0 +1,72 @@
+"""SOURCE-only maintained-route fixtures with real actor/kernel/payload access denied."""
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import unittest
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parent
+attempt = sys.argv[1] if len(sys.argv) == 2 else "01"
+if not attempt.isdecimal():
+    raise SystemExit("SOURCE_TEST_ATTEMPT_NUMBER_REQUIRED")
+sys.path.insert(0, str(HERE))
+import test_graph_metadata_source
+import test_current_graph_route_source
+import test_recovered_antecedent_source
+
+
+def denied(*args, **kwargs):
+    raise AssertionError("SOURCE_TEST_REAL_ACTOR_RESOURCE_CLOCK_OR_CACHE_ADVICE_DENIED")
+
+
+def audit(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        denied()
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or name.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            denied()
+
+
+sys.addaudithook(audit)
+time.monotonic = denied
+if hasattr(os, "posix_fadvise"):
+    os.posix_fadvise = denied
+suite = unittest.TestSuite((
+    unittest.defaultTestLoader.loadTestsFromModule(test_graph_metadata_source),
+    unittest.defaultTestLoader.loadTestsFromModule(test_current_graph_route_source),
+    unittest.defaultTestLoader.loadTestsFromModule(test_recovered_antecedent_source),
+))
+stream = io.StringIO()
+result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+log = stream.getvalue().encode()
+status = {
+    "state": "PASS_SOURCE_ONLY" if result.wasSuccessful() else "FAIL_SOURCE_ONLY",
+    "tests": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+    "skips": len(result.skipped), "reviewed11": "RERUN_FROM_EXACT_STAGED_SOURCE",
+    "old_D07_73_Java71_or105": "NOT_RERUN_NOT_CREDITED",
+    "source09_recovery_models": "EXACT_SOURCE_ONLY_NOT_TRANSITIVE_INPUT_OR_RUNTIME_QUALIFICATION",
+    "graph_JVM_SDK_payload_proc_sys_resource_actor_device_evidence": False,
+}
+for name, raw in (
+    (f"source-tests-attempt{attempt}.log", log),
+    (f"source-tests-attempt{attempt}.json", (json.dumps(status, indent=2) + "\n").encode()),
+):
+    path = OUT / name
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), "wb") as handle:
+        handle.write(raw)
+        handle.flush()
+        os.fsync(handle.fileno())
+directory = os.open(OUT, os.O_DIRECTORY)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+print(stream.getvalue())
+print(json.dumps(status))
+raise SystemExit(0 if result.wasSuccessful() else 1)

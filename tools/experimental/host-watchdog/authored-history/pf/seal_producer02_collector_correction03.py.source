@@ -1,0 +1,206 @@
+"""SOURCE-only proposal seal; never installs or invokes the staged controls."""
+import ast
+import contextlib
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer02-collector-publication-source-proposal03"
+P = F / "cooperative-retirement-producer-control-02"
+H = F / "cooperative-retirement-host-control-02"
+helper = F / "prepare_producer02_collector_correction03.py"
+pres_path = OUT / "preservation.json"
+assert pres_path.resolve(strict=True) == pres_path
+pres_raw = pres_path.read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == \
+    "c76b314b49a7160261830c2b3254a64bafb7c1fccba446c3665af66922940ccd"
+preserved = json.loads(pres_raw)
+helper_row = next(row for row in preserved["records"] if row["path"] == str(helper))
+archived_helper = Path(helper_row["archive"]["path"])
+assert archived_helper.resolve(strict=True) == archived_helper
+helper_raw = archived_helper.read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == helper_row["sha256"]
+tree = ast.parse(helper_raw.decode())
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and
+             node.name in ("identity", "read", "publish")]
+assert len(functions) == 3
+exec(compile(ast.Module(body=functions, type_ignores=[]), str(archived_helper), "exec"), globals())
+PINS = {}
+
+
+def pin(path):
+    value = read(path)[1]
+    PINS[str(path)] = value
+    return value
+
+
+def document(path):
+    pin(path)
+    return json.loads(read(path)[0])
+
+
+assert len(preserved["records"]) == 1731 and preserved["source_rows"] == 1227
+pin(pres_path)
+inode_set = set()
+for row in preserved["records"]:
+    archive = Path(row["archive"]["path"])
+    current = pin(archive)
+    assert current == row["archive"] and current["mode"] == "0400" and current["stat"][-1] == 1
+    assert tuple(current["stat"][:2]) not in inode_set and current["stat"][:2] != row["stat"][:2]
+    inode_set.add(tuple(current["stat"][:2]))
+    assert pin(Path(row["path"])) == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+counts = {}
+for root, manifest, count in (
+        (P, "control-manifest.json", 324), (H, "java71-control-manifest.json", 41),
+        (F / "cooperative-retirement-bridge-8", "control-manifest.json", 45)):
+    rows = document(root / manifest)["files"]
+    assert len(rows) == count
+    for row in rows:
+        current = pin(root / row["path"])
+        assert all(current[key] == row[key] for key in ("sha256", "bytes", "mode"))
+    counts[root.name] = count
+historical_host = document(H / "control-manifest.json")
+assert len(historical_host["files"]) == 22
+host_differences = []
+for row in historical_host["files"]:
+    current = pin(H / row["path"])
+    if any(current[key] != row[key] for key in ("sha256", "bytes", "mode")):
+        host_differences.append({"path": row["path"], "historical22_declaration": row,
+                                 "current_physical_H41": current})
+assert {row["path"] for row in host_differences} == {
+    "control.py", "job.py", "plan.json", "source-manifest.json"}
+
+supplement = document(OUT / "pre-owning-project-state-correction/preservation.json")
+for row in supplement["records"]:
+    archived = pin(Path(row["archive"]))
+    assert archived["sha256"] == row["sha256"] and archived["bytes"] == row["bytes"] and archived["mode"] == "0400"
+audit_path = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-producer02-actual02-evidence-audit.json")
+assert pin(audit_path)["sha256"] == "061ff54dd0d83265e010ad8f85f0046ccc5a54d1f697d9557e2cb9cdc8b93ea7"
+audit = document(audit_path)
+assert audit["collection_facts"]["collection_failures"] == 21
+bindings_path = F / "producer02-parent-next-source-proposal/camera-producer02-current-source-bindings.json"
+bindings = document(bindings_path)
+assert pin(bindings_path)["sha256"] == "f103ea1ac5b2a244a2123a11a03b7e3cff66421a79488e0640d14cbdaf0ae890"
+assert bindings["code_binding"] == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert bindings["coverage_binding"] == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+assert pin(P / "source-manifest.json")["sha256"] == \
+    "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+assert len(document(P / "source-manifest.json")["files"]) == 1227
+pin(Path(__file__).resolve())
+staged = [pin(OUT / name) for name in ("producer.init.gradle", "producer_proof.py", "job.py",
+                                      "test_collector_publication_source.py")]
+delta = ""
+for name in ("producer.init.gradle", "producer_proof.py", "job.py"):
+    original = read(P / name)[0].decode()
+    revised = read(OUT / name)[0].decode()
+    assert original != revised
+    delta += "".join(difflib.unified_diff(original.splitlines(True), revised.splitlines(True),
+        fromfile="frozen-P324/" + name, tofile="staged-source-proposal03/" + name))
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_collector_publication_source")
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.testsRun == 20 and result.wasSuccessful() and not result.skipped
+publish(OUT / "source-tests03.log", log.getvalue().encode())
+publish(OUT / "producer-control-source03.patch", delta.encode())
+pin(OUT / "source-tests03.log")
+pin(OUT / "producer-control-source03.patch")
+for current in list(PINS.values()):
+    assert read(Path(current["path"]))[1] == current, "SOURCE_INPUT_CHANGED_DURING_SEAL"
+receipt = {
+    "state": "SOURCE_COLLECTOR_PUBLICATION03_PROPOSAL_PENDING_C_PARENT_NOT_ADOPTED",
+    "execution_authority": False, "input_admission_authority": False, "runtime_authority": False,
+    "frozen_P_Host_B8_core_source_mutations": 0, "parent_mutations": 0,
+    "grants_reruns_consumed02_replays": 0, "SDK_payload_JVM_Gradle_resource_clock_actor_device_actions": 0,
+    "preservation": PINS[str(pres_path)], "preservation_records": 1731,
+    "supplemental_pre_owning_state_correction": PINS[str(OUT / "pre-owning-project-state-correction/preservation.json")],
+    "C_actual_audit": PINS[str(audit_path)], "frozen_current_counts": counts,
+    "source_rows": 1227, "code_binding": bindings["code_binding"], "coverage_binding": bindings["coverage_binding"],
+    "staged_only_three_existing_control_replacements": staged[:3],
+    "source_fixture": staged[3], "patch": PINS[str(OUT / "producer-control-source03.patch")],
+    "source_test_log": PINS[str(OUT / "source-tests03.log")],
+    "same_maintained_targets_not_installed": [str(P / name) for name in
+                                            ("producer.init.gradle", "producer_proof.py", "job.py")],
+    "actual02_nonaccepting": {
+        "release": audit["original_bindings"]["release_sha256"],
+        "aggregate": audit["original_bindings"]["aggregate_sha256"],
+        "first_failure": audit["collection_facts"]["first_phase"],
+        "failure_counts_and_shapes": audit["collection_facts"]["facet_states"],
+        "all21failures_remain_original": True,
+        "secondary": audit["collection_facts"]["secondary_failure"],
+        "job_final_historically_absent_no_reconstruction": True,
+        "tasks59_fixed9_43didWork_7NO_SOURCE_7UP_TO_DATE_2SKIPPED_not_readiness": True,
+        "capacity_observations_NOT_qualification": audit["capacity_observations"]["interpretation"],
+        "retirement_is_readback_only": audit["raw_retirement"],
+    },
+    "collector_change": {
+        "lifecycle": "Realize only exact app Test metadata at graph-ready while services are live; "
+                     "retain object without execution or graph inclusion. Read classpaths/configurations/"
+                     "transforms after last59 successful task-event while services remain live, not in buildFinished. "
+                     "buildFinished only snapshots failure and final collection state.",
+        "owning_project": "beforeProject captures exact3 project objects. ProjectInternal.owner.applyToMutableState "
+                          "scopes Test, Java/AP, Kotlin libraries, archive and each configuration+artifact/view read "
+                          "to the actual captured owning project. Identity mismatches reject.",
+        "scope_guard": "Original59/fixed9/Test/action/shader guards unchanged; view build dependencies must be subset "
+                       "of existing expected tasks BEFORE artifact resolution. No lint/native/package allowlist invented.",
+        "failure_shapes": "Original absent/present rows, phase identities, first/later failures and transformed/original "
+                          "occurrence collection bodies retained. Unavailable or failed metadata is not substituted.",
+        "qualification_limit": "SOURCE-only internal Gradle ProjectInternal/ProjectState API and callback ordering; "
+                               "no genuine JVM/service/lock/transform execution or signature/tool payload qualification. "
+                               "Current separate tool/Test input gates remain UNKNOWN.",
+    },
+    "publication_change": {
+        "ownership": "One owning retain_failed_collection invocation: exclusive first-failure journal before hashes; "
+                     "one final partial publication after inventory/selected attempts. No update/replace/truncate. "
+                     "Existing matching, foreign, stale or symlink evidence refuses BEFORE hashes; identical replay "
+                     "is nonaccepting, not an idempotent success. No automatic retry.",
+        "guards": "Fixed4 output-name allowlist, direct parent, directory FD, O_EXCL/O_NOFOLLOW, exclusive owned "
+                  "single-link inode, fsync/close. Stable no-follow owned JSON read binds original failure to token/"
+                  "actual report canonical hash and exact first/later failures.",
+        "final": "Actual job run wrapper publishes immutable child_exit1/post_validation_complete=false FAIL final "
+                 "with original collection journal and separate job error; reraises original exception. "
+                 "Diagnostic/serialization/final collision/fsync failure cannot replace original exception; "
+                 "publication failure remains chained and no success is fabricated.",
+    },
+    "source_tests": {
+        "tests": 20, "failures": 0, "errors": 0, "skips": 0,
+        "qualification": "Actual proposed Python worker/proof/writer/failure boundary under external process/socket/"
+                         "signal and live /proc,/sys/SDK-open denial; synthetic actor/output hashing only. "
+                         "Groovy callback/owner/schema/graph invariance checked as SOURCE text, not executed Groovy.",
+        "first_actual_cause": "Retained actual first cause/suppressed/failure fields copied exact; no media/payload access.",
+        "initial17_source_then_owning_state": "Unsealed17 stage retained in supplemental5 archives after parent C audit "
+                                           "exposed project-state failures; final20 includes ownership/schema tests. "
+                                           "One source fixture initially included surrounding relocated loop braces; "
+                                           "corrected extraction to exact artifact block, production bytes unchanged.",
+    },
+    "Host_historical_current_boundary": {
+        "accepted_current_physical_manifest": PINS[str(H / "java71-control-manifest.json")],
+        "physical_H41_all_exact": True,
+        "historical22_manifest": PINS[str(H / "control-manifest.json")],
+        "historical22_is_not_current_H41_acceptance": True,
+        "exact_four_historical_vs_current_differences": host_differences,
+        "host_repin_mutation_or_release_waiver": False,
+    },
+    "unchanged_caps": "Original P1800/4GiB/swap0/CPU01/nice19/pids256/Gradle1024/worker1/fresh9+512MiB/reserve5.",
+    "remaining_UNKNOWN": ["C SOURCE review and parent preservation-first adoption of staged3 are absent",
+                          "No unused next release identifier/parent issuer rebind/grant is authorized here",
+                          "Current selected/tool/Test complete input closure and actual current Test graph",
+                          "Java71/runtime50 UNRUN, owner17 UNKNOWN; defaultOFF/min26 unchanged",
+                          "Actual service-lifecycle/project-lock/transform behavior requires a separate admitted attempt",
+                          "No E input/clock/resource/capacity authority transfers; actual02 remains consumedFAIL"],
+    "stable_direct_pins": list(PINS.values()),
+}
+raw = (json.dumps(receipt, indent=2) + "\n").encode()
+publish(OUT / "source-preparation03.json", raw)
+print(json.dumps({"receipt": read(OUT / "source-preparation03.json")[1],
+                  "staged": staged, "pins": len(PINS), "tests": result.testsRun}))

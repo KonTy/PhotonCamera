@@ -1,0 +1,263 @@
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = pathlib.Path(__file__).parent
+OUT = pathlib.Path(__file__).with_suffix("")
+PREVIOUS = FILES / "depth-imaging-review-20"
+CORRECTION = FILES / "depth-imaging-access-correction-22"
+BASE = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+PREFIX = "app/src/main/java/com/particlesdevs/photoncamera/"
+TEST_PREFIX = "app/src/test/java/com/particlesdevs/photoncamera/"
+GO28 = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/depth-host-go28/source-test-receipt.json")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def pin(path):
+    return sha(path.read_bytes())
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def method(text, name):
+    match = re.search(r"^    (?:@Test\s+)?(?:private|public).*?\b" + re.escape(name) + r"\(", text, re.M)
+    assert match, name
+    start = match.start()
+    brace = text.index("{", match.end())
+    depth, end = 1, brace + 1
+    while depth:
+        if text[end] == "{":
+            depth += 1
+        elif text[end] == "}":
+            depth -= 1
+        end += 1
+    return text[start:end]
+
+
+assert {path.name for path in OUT.iterdir()} == {"handoff.md"}, "Never overwrite frozen outputs"
+assert pin(PREVIOUS / "source-review-receipt.json") == "c32be314ace5a04e905b163f1cebe777bf3e256d0e236ccaaab06b05f6718619"
+assert pin(CORRECTION / "correction-receipt.json") == "684ca6c8a1235b10b3dd38356f66a9475543f166938f3fd162805ae0dba838ff"
+assert pin(GO28) == "496f74ebb58a9a26d1b13503fb9cc93caa70fc8b63f75e017b98f8aab6628bde"
+previous = json.loads((PREVIOUS / "source-review-receipt.json").read_text())
+correction = json.loads((CORRECTION / "correction-receipt.json").read_text())
+assert pin(PREVIOUS / "source.patch") == previous["patch_sha256"]
+assert pin(PREVIOUS / "full-source-bindings.json") == previous["full_source_bindings_sha256"]
+old = json.loads((PREVIOUS / "full-source-bindings.json").read_text())
+assert len(old) == 1149
+expected_delta = {
+    "README.md",
+    PREFIX + "ui/camera/CameraFragment.java",
+    PREFIX + "ui/camera/CameraQuickSettings.java",
+    PREFIX + "ui/camera/CameraUIViewImpl.java",
+    PREFIX + "ui/camera/viewmodel/SettingsBarEntryProvider.java",
+    TEST_PREFIX + "capture/StartupOpenLifecycleTest.java",
+    TEST_PREFIX + "ui/camera/CameraQuickControlsTest.java",
+}
+new_test = TEST_PREFIX + "api/CameraImagingEligibilityTest.java"
+paths = set(previous["changed_paths"]) | expected_delta
+assert len(paths) == 16
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+assert git("branch", "--show-current").decode().strip() == "dev"
+assert not git("diff", "--cached", "--name-only")
+assert set(git("diff", "--name-only", "-z").decode().split("\0")) - {""} == paths - {new_test}
+assert set(git("ls-files", "--others", "--exclude-standard", "-z").decode().split("\0")) - {""} == {new_test}
+index = ROOT / git("rev-parse", "--git-path", "index").decode().strip()
+assert pin(index) == previous["index_sha256"]
+bindings = {path: pin(ROOT / path) for path in old}
+delta_paths = {path for path in old if bindings[path] != old[path]}
+assert delta_paths == expected_delta, delta_paths
+startup = TEST_PREFIX + "capture/StartupOpenLifecycleTest.java"
+assert bindings[startup] == correction["test_sha256"]
+for path, value in previous["changed_paths"].items():
+    assert pin(PREVIOUS / "source" / path) == value["sha256"]
+for path, value in correction["changed_path_pins"].items():
+    assert pin(CORRECTION / "source" / path) == value["sha256"]
+
+immutable = {
+    str(path): pin(path)
+    for folder in (PREVIOUS, CORRECTION)
+    for path in folder.rglob("*") if path.is_file()
+}
+immutable[str(GO28)] = pin(GO28)
+inventory = FILES / "photon-device-ui-inventory-21.md"
+assert pin(inventory) == "33da7c64c936f3e332e6cb5b3162617192520a23e8dea8026eb544b68c07f4d9"
+immutable[str(inventory)] = pin(inventory)
+preservation = FILES / "primary-dirty-preservation-13-20261104T160631Z"
+assert pin(preservation / "manifest.json") == "ce74bcbc4103b31c70314c3e6a87621dae7f10b4cd2330ec555d7b94b794caef"
+preserved = json.loads((preservation / "manifest.json").read_text())["artifacts"]
+assert len(preserved) == 17
+for path, value in preserved.items():
+    actual = preservation / path
+    assert pin(actual) == value["sha256"]
+    assert actual.stat().st_size == value["bytes"]
+    assert oct(stat.S_IMODE(actual.stat().st_mode)) == value["mode_octal"]
+assert git("rev-parse", "refs/stash").decode().strip() == "a850e212f18f990333ce5bed9b98c8f258c7de6c"
+assert git("rev-parse", "refs/remotes/origin/dev").decode().strip() == "b2eff821a858033515eb2700e7292befecc95225"
+
+protected = {}
+for path, names in [
+    (PREFIX + "capture/CaptureController.java", ["runOnMain"]),
+    (startup, ["restartUnderPreviewMonitorDefersRealTeardownUntilCallbacksCanDrain",
+               "mainDispatchOutsidePreviewMonitorRemainsInline"]),
+]:
+    baseline = git("show", BASE + ":" + path).decode()
+    current = (ROOT / path).read_text()
+    for name in names:
+        body = method(baseline, name)
+        assert body == method(current, name)
+        protected[path + "::" + name] = sha(body.encode())
+quick = TEST_PREFIX + "ui/camera/CameraQuickControlsTest.java"
+quick_base = git("show", BASE + ":" + quick).decode()
+old_quick_names = re.findall(r"@Test\s+public void (\w+)\(", quick_base)
+assert len(old_quick_names) == 12
+for name in old_quick_names:
+    body = method(quick_base, name)
+    assert body == method((ROOT / quick).read_text(), name), name
+    protected[quick + "::" + name] = sha(body.encode())
+
+selectors = {
+    "canonical_core_fresh_jvm": {
+        "com.particlesdevs.photoncamera.capture.StartupOpenLifecycleTest": 17,
+        "com.particlesdevs.photoncamera.ui.camera.CameraQuickControlsTest": 17,
+        "com.particlesdevs.photoncamera.capture.LensSwitchSchedulerTest": 10,
+    },
+    "metadata_sdk35_fresh_jvm": {
+        "com.particlesdevs.photoncamera.api.CameraImagingEligibilityTest": 11,
+    },
+    "aux_fresh_jvm": {
+        "com.particlesdevs.photoncamera.ui.camera.AuxButtonsSelectionGuardTest": 10,
+    },
+    "preferences_fresh_jvm": {
+        "com.particlesdevs.photoncamera.settings.QuickModePreferenceTest": 4,
+    },
+    "existing_fps_lab_ui_fresh_jvm": {
+        "com.particlesdevs.photoncamera.ui.camera.VideoLabFpsUiTest": 12,
+    },
+}
+test_names = {}
+for group in selectors.values():
+    for selector, count in group.items():
+        path = ROOT / ("app/src/test/java/" + selector.replace(".", "/") + ".java")
+        names = re.findall(r"@Test\s+public void (\w+)\(", path.read_text())
+        assert len(names) == count, (selector, len(names))
+        assert len(set(names)) == count
+        test_names[selector] = names
+assert sum(sum(group.values()) for group in selectors.values()) == 81
+new_quick_tests = sorted(set(test_names["com.particlesdevs.photoncamera.ui.camera.CameraQuickControlsTest"]) - set(old_quick_names))
+assert len(new_quick_tests) == 5
+
+ET.parse(ROOT / "app/src/main/res/values/strings.xml")
+subprocess.run(["git", "diff", "--check"], cwd=ROOT, check=True)
+patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", BASE)
+addition = subprocess.run(
+    ["git", "diff", "--no-index", "--binary", "--full-index",
+     "--src-prefix=a/", "--dst-prefix=b/", "/dev/null", new_test],
+    cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+)
+assert addition.returncode == 1, addition.stderr.decode()
+patch += addition.stdout
+(OUT / "source.patch").write_bytes(patch)
+delta = ""
+for path in sorted(delta_paths):
+    old_copy = PREVIOUS / "source" / path
+    before = old_copy.read_text() if old_copy.exists() else git("show", BASE + ":" + path).decode()
+    assert sha(before.encode()) == old[path]
+    after = (ROOT / path).read_text()
+    delta += "".join(difflib.unified_diff(
+        before.splitlines(keepends=True), after.splitlines(keepends=True),
+        fromfile="a/" + path, tofile="b/" + path,
+    ))
+(OUT / "delta-from-review20.patch").write_text(delta)
+for patch_name in ("source.patch", "delta-from-review20.patch"):
+    subprocess.run(["git", "apply", "--reverse", "--check", str(OUT / patch_name)], cwd=ROOT, check=True)
+pins = {}
+for path in sorted(paths):
+    source = ROOT / path
+    assert stat.S_IMODE(source.stat().st_mode) == 0o644
+    if path != new_test:
+        assert git("ls-tree", BASE, "--", path).decode().split()[0] == "100644"
+    destination = OUT / "source" / path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    assert pin(destination) == bindings[path]
+    pins[path] = {"sha256": bindings[path], "bytes": source.stat().st_size, "mode": "100644"}
+(OUT / "full-source-bindings.json").write_text(json.dumps(bindings, indent=2, sort_keys=True) + "\n")
+(OUT / "selector-test-names.json").write_text(json.dumps(test_names, indent=2, sort_keys=True) + "\n")
+(OUT / "immutable-evidence-bindings.json").write_text(json.dumps(immutable, indent=2, sort_keys=True) + "\n")
+
+for path, digest in immutable.items():
+    assert pin(pathlib.Path(path)) == digest
+assert pin(index) == previous["index_sha256"]
+assert {path: pin(ROOT / path) for path in old} == bindings
+receipt = {
+    "status": "SOURCE_TEST_AND_STATIC_REVIEW_FROZEN_NOT_COMPILED_OR_EXECUTED",
+    "base_head_unchanged": BASE,
+    "branch_unchanged": "dev",
+    "index_sha256_unchanged": pin(index),
+    "no_staged_entries": True,
+    "candidate_binding_count": len(bindings),
+    "builder_current_baseline": "Full review20 overlay, 1149 actual bindings; NOT the old 1148 input cohort",
+    "previous_receipt_sha256": pin(PREVIOUS / "source-review-receipt.json"),
+    "correction22_receipt_sha256": pin(CORRECTION / "correction-receipt.json"),
+    "delta_from_review20_paths": {
+        path: {"before_sha256": old[path], "after_sha256": bindings[path], "mode": "100644"}
+        for path in sorted(delta_paths)
+    },
+    "review20_bindings_unchanged": len(old) - len(delta_paths),
+    "complete_candidate_paths_relative_to_head": pins,
+    "complete_patch_sha256": pin(OUT / "source.patch"),
+    "builder_overlay_delta_patch_sha256": pin(OUT / "delta-from-review20.patch"),
+    "full_source_bindings_sha256": pin(OUT / "full-source-bindings.json"),
+    "handoff_sha256": pin(OUT / "handoff.md"),
+    "selector_test_names_sha256": pin(OUT / "selector-test-names.json"),
+    "immutable_evidence_bindings_sha256": pin(OUT / "immutable-evidence-bindings.json"),
+    "protected_body_sha256_unchanged": protected,
+    "depth_policy_and_all_other_depth_implementation_unchanged_from_review20_except_fragment_presentation_helper": True,
+    "access_correction": "Exact correction22 fixture; real app-private controller constructed reflectively, real public AuxButtonListener dispatch/assertions retained; no production visibility change",
+    "refresh_boundary": "selectOwned success and rollback -> owner.refreshCaptureSettings -> real fragment/provider presentation refresh, FPS sync and Fn/HUD; no full refresh/restart/mode-state reset",
+    "visibility": "Retain existing legacy row visibility across rebind; ordinary VIDEO restores FPS row on Lab exit; Night and other modes retain prior visibility",
+    "legacy_refresh": "Existing updateAllEntries/addEntries rebuild labels, selection and summary without select()/observer user events",
+    "new_quick_regressions": new_quick_tests,
+    "proposed_selectors_not_run": selectors,
+    "proposed_cases_not_run": 81,
+    "flags_unchanged": "canonical debug; initial video batch OFF; no version/build settings changes; Robolectric SDK35 is not device SDK36 qualification",
+    "go28_failure_receipt": str(GO28),
+    "go28_failure_receipt_sha256": pin(GO28),
+    "go28_actual_outcome": "Three package-access javac errors; ZERO tests executed; copied 35-case prior Fn XML is stale and not a result of GO28",
+    "original_17_preservation_artifacts_hash_size_mode_verified": True,
+    "retained_stash_unchanged": "a850e212f18f990333ce5bed9b98c8f258c7de6c",
+    "origin_dev_unchanged": "b2eff821a858033515eb2700e7292befecc95225",
+    "static_checks": [
+        "Exact expected tracked/untracked paths and modes; empty staged delta; unchanged HEAD/index",
+        "All 1149 source inputs rehashed; 7 changed and 1142 unchanged from actual review20 builder overlay",
+        "Protected Fn guard, both original Fn regression bodies and all 12 original QuickControls test bodies byte-identical",
+        "Resource XML parse; diff --check; both frozen patches reverse-apply --check without applying",
+        "Exact selector method names/counts; copied source equality; prior frozen evidence rehash",
+    ],
+    "not_done": ["Compilation", "JUnit/Gradle/test execution", "build/native", "version/APK", "phone/USB/app/settings", "cleanup", "commit/push"],
+    "acceptance_limits": "Compile, host execution and device resolution remain unproved; parent review and a separate sole-builder GO required",
+    "inventory21_correction": "Preserved unchanged; manual-panel opening closing Fn is NOT source-established. Parent finds observer updates Back interception only. QA both open orders for overlap, clicks and Back; no new production policy.",
+}
+(OUT / "source-review-receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+print(json.dumps({
+    "directory": str(OUT),
+    "receipt_sha256": pin(OUT / "source-review-receipt.json"),
+    "complete_patch_sha256": receipt["complete_patch_sha256"],
+    "delta_from_review20_sha256": receipt["builder_overlay_delta_patch_sha256"],
+    "full_source_bindings_sha256": receipt["full_source_bindings_sha256"],
+    "changed_paths": len(pins),
+    "delta_paths_from_review20": len(delta_paths),
+    "proposed_cases_not_run": 81,
+}, indent=2))

@@ -1,0 +1,296 @@
+"""In-place SOURCE publication only: no launcher, workload, copy or runtime authority."""
+import ast
+from contextlib import ExitStack
+import difflib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import socket
+import subprocess
+import sys
+import time
+from unittest.mock import patch
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-02"
+H = B / "provenance/reviewed-canonical123"
+OLD_SEAL = "7e027bb29007c59f2d840c8dec4903c56e7769bf9e7f9f9fe00584dbafa1599c"
+COMPLETION = F / "producer02-collector-source-final-completion.json"
+
+
+def sha(path):
+    result = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def save(path, value, exclusive=False):
+    data = value if isinstance(value, str) else json.dumps(value, sort_keys=True, indent=2) + "\n"
+    with Path(path).open("x" if exclusive else "w") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    descriptor = os.open(Path(path).parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def methods(text):
+    result = {}
+    for owner in ast.parse(text).body:
+        if isinstance(owner, ast.ClassDef):
+            for node in owner.body:
+                if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                    result[(owner.name, node.name)] = ast.get_source_segment(text, node)
+    return result
+
+
+def rows_under(root):
+    for directory, directories, files in os.walk(root, followlinks=False):
+        directories[:] = sorted(name for name in directories if
+                                not (Path(directory) == root and name == "work"))
+        for name in sorted(files):
+            path = Path(directory) / name
+            relative = str(path.relative_to(root))
+            if relative not in ("control-manifest.json", "source-seal.json"):
+                assert path.resolve(strict=True) == path and not path.is_symlink(), path
+                yield {"path": relative, "sha256": sha(path), "bytes": path.stat().st_size,
+                       "mode": f"{path.stat().st_mode & 0o7777:04o}"}
+
+
+assert not COMPLETION.exists(), "SOURCE_PUBLICATION_COMPLETION_ALREADY_EXISTS"
+assert {p.name for p in (B / "work").iterdir()} == {"producer02-intermediates-01"}
+assert not (F / "cooperative-retirement-producer-control-03").exists()
+withdrawn = json.loads((B / "provenance/collector-first145/reconstruction-index.json").read_text())
+assert withdrawn["original_controls"] == 145 and len(withdrawn["files"]) == 147
+for row in withdrawn["files"]:
+    path = Path(row["origin"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"], row["path"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == (
+        "0400" if row["archived_changed_text"] else row["mode"]), row["path"]
+assert sha(withdrawn["completion"]["path"]) == withdrawn["completion"]["sha256"]
+assert sha(withdrawn["sealer"]["path"]) == withdrawn["sealer"]["sha256"]
+history = json.loads((H / "reconstruction-index.json").read_text())
+assert history["old_control_records"] == 123 and len(history["files"]) == 125
+original = {row["path"]: row for row in history["files"]}
+for row in history["files"]:
+    path = Path(row["origin"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"], row["path"]
+    actual_mode = f"{path.stat().st_mode & 0o7777:04o}"
+    assert actual_mode == ("0400" if row.get("archived_changed_text") else row["mode"]), row["path"]
+assert original["source-seal.json"]["sha256"] == OLD_SEAL
+assert original["control-manifest.json"]["sha256"] == "f2c6279d7c14bcd1f6052c366f06c0a0b222fb3759e8a1c4d56adc642c50d0d3"
+assert len(json.loads(Path(original["control-manifest.json"]["origin"]).read_text())["files"]) == 123
+
+legacy = json.loads((B / "provenance/sealed-producer02/reconstruction-index.json").read_text())
+assert legacy["original_control_records"] == 107 and len(legacy["files"]) == 109
+overrides = {}
+for row in legacy["files"]:
+    origin = Path(row["origin"])
+    if sha(origin) != row["sha256"]:
+        archived = H / "objects" / (row["sha256"] + ".source")
+        assert sha(archived) == row["sha256"] and archived.stat().st_size == row["bytes"]
+        overrides[str(origin)] = {"origin": str(archived), "sha256": row["sha256"],
+                                  "original_mode": row["mode"], "archive_mode": "0400"}
+    else:
+        assert origin.stat().st_size == row["bytes"]
+history["legacy_reconstruction_overrides"] = overrides
+history["legacy_resolution_rule"] = "Retain the107/109 index bytes unchanged; only the listed later-superseded live origins resolve through exact SHA-addressed0400 objects. No old index/source/manifest is rewritten."
+save(H / "reconstruction-index.json", history)
+
+for row in history["consumed_existing_evidence_pins"]:
+    assert sha(row["path"]) == row["sha256"] and Path(row["path"]).stat().st_size == row["bytes"]
+predecessor = json.loads((B / "predecessor.json").read_text())
+for path, expected in predecessor["pins"].items():
+    assert sha(path) == expected, path
+source = json.loads((B / "source-manifest.json").read_text())
+assert len(source["files"]) == len({row["path"] for row in source["files"]}) == 1227
+assert source["bridge8_source_files"] == 1220 and source["unchanged_test_files"] == 7
+for row in source["files"]:
+    assert sha(row["origin"]) == row["sha256"] and Path(row["origin"]).stat().st_size == row["bytes"]
+seed = json.loads((B / "cache-copy-inputs.json").read_text())
+assert len(seed["files"]) == 15372
+
+runtime_unchanged = (
+    "control.py", "job.py", "supervise.py", "nested_launch.py", "v3_helpers.py", "delegation.py",
+    "plan.json", "profile.json", "parent-policy.json", "required-release-contract.json", "scope.json",
+    "source-manifest.json", "cache-copy-inputs.json", "implementation-origins.json", "transform-semantics.json")
+for name in runtime_unchanged:
+    assert sha(B / name) == original[name]["sha256"], "UNCHANGED_GUARD_OR_INPUT:" + name
+old_policy = json.loads(Path(original["producer-policy.json"]["origin"]).read_text())
+policy = json.loads((B / "producer-policy.json").read_text())
+normalized = json.loads(json.dumps(policy))
+normalized.pop("optional_output_policies")
+for row in normalized["tasks"]:
+    row.pop("optional_output_policy", None)
+assert normalized == old_policy, "POLICY_DELTA_EXCEEDS_TWO_OPTIONAL_JAVA_RESOURCE_BINDINGS"
+assert set(policy["optional_output_policies"]) == {"JAVA_RESOURCE_NO_SOURCE_V1"}
+optional = policy["optional_output_policies"]["JAVA_RESOURCE_NO_SOURCE_V1"]
+assert optional["tasks"] == [":app:processDebugUnitTestJavaRes", ":circularbarlib:processDebugJavaRes"]
+for evidence in optional["source_evidence"]:
+    assert sha(B / evidence["path"]) == evidence["sha256"]
+assert json.loads((B / "collector-optional-source-evidence.json").read_text())[
+    "SDK_common_MergedResourceWriter"]["absence_permission"] is False
+
+fixture_deltas, prior_count, unchanged_bodies = {}, 0, 0
+coupled_names = {
+    "test_producer_controls.py": {
+        "test_no_release_no_unit_preflight_or_popen",
+        "test_no_packet_setup_or_release_and_every_python_source_parses"},
+    "test_integrated_cli.py": {
+        "test_actual_cli_job_shared_helpers_and_output_proof_success_with_mock_unit_only"},
+    "test_absent_outputs.py": {"test_all68_precursor_fixture_files_and_method_bodies_byte_exact"}}
+work_assertion = '''self.assertTrue(not (B / "work").exists() or
+                        {path.name for path in (B / "work").iterdir()} == {"producer02-intermediates-01"})'''
+for name, row in original.items():
+    if not (name.startswith("test_") and name.endswith(".py")):
+        continue
+    before, after = Path(row["origin"]).read_text(), (B / name).read_text()
+    old, new = methods(before), methods(after)
+    assert old.keys() == new.keys(), name + ":PRIOR_FIXTURE_IDENTITIES_CHANGED"
+    prior_count += len(old)
+    changed = []
+    for identity in old:
+        if old[identity] == new[identity]:
+            unchanged_bodies += 1
+        else:
+            assert identity[1] in coupled_names.get(name, set()), identity
+            if name != "test_absent_outputs.py":
+                expected = old[identity].replace('self.assertFalse((B / "work").exists())', work_assertion)
+                assert new[identity] == expected, identity
+            changed.append({"class": identity[0], "method": identity[1],
+                            "before_body_sha256": hashlib.sha256(old[identity].encode()).hexdigest(),
+                            "after_body_sha256": hashlib.sha256(new[identity].encode()).hexdigest()})
+    if changed:
+        fixture_deltas[name] = changed
+assert prior_count == 92 and unchanged_bodies == 88
+assert sum(map(len, fixture_deltas.values())) == 4
+assert len(methods((B / "test_collector_facets.py").read_text())) == 13
+for path in B.glob("*.py"):
+    ast.parse(path.read_text())
+log = (B / "collector-all-capture-final.log").read_text()
+assert "Ran 105 tests" in log and log.rstrip().endswith("OK")
+
+changed_names = [name for name, row in original.items()
+                 if name not in ("control-manifest.json", "source-seal.json") and sha(B / name) != row["sha256"]]
+allowed_changes = {"canonical-state.json", "delta.json", "delta.patch", "implementation-contract.json",
+                   "predecessor.json", "producer-policy.json", "producer.init.gradle", "producer_proof.py",
+                   "test_absent_outputs.py", "test_integrated_cli.py", "test_producer_controls.py"}
+assert set(changed_names) <= allowed_changes, changed_names
+diff = []
+for name in sorted(allowed_changes - {"delta.json", "delta.patch"}):
+    diff.extend(difflib.unified_diff(Path(original[name]["origin"]).read_text().splitlines(True),
+                                    (B / name).read_text().splitlines(True),
+                                    fromfile="REVIEWED_CANONICAL123/" + name,
+                                    tofile="MAINTAINED_CANONICAL02/" + name))
+save(B / "delta.patch", "".join(diff))
+save(B / "delta.json", {
+    "state": "SAME02_COLLECTOR_SOURCE_PROPOSAL_DEFAULT_HOLD",
+    "reviewed123_seal_sha256": OLD_SEAL, "canonical_path": str(B),
+    "reviewed125_reconstruction_sha256": sha(H / "reconstruction-index.json"),
+    "legacy109_reconstruction_byte_preserved": True, "legacy_live_origin_overrides": overrides,
+    "consumed_evidence_pins_verified": len(history["consumed_existing_evidence_pins"]),
+    "production_changes": ["Independent persisted collector facets and bounded cause/suppressed evidence.",
+                           "Failed collector stays FAIL while shared output/original proof facets retain obtainable facts.",
+                           "Only two exact Java-resource actual-NO-SOURCE absence policies; public.txt remains unwaived."],
+    "changed": {name: {"before_sha256": original[name]["sha256"], "after_sha256": sha(B / name)}
+                for name in sorted(allowed_changes - {"delta.json", "delta.patch"})},
+    "fixture_deltas": fixture_deltas, "prior92_identities": "PRESERVED", "prior88_bodies": "BYTE_EXACT",
+    "new13_fixtures": "Actual canonical CLI/helper/full worker reused under in-memory external boundaries; actual retained59 status/order and14 absence metadata, synthetic payloads and exception chains.",
+    "final_pure_total": 105, "final_log_sha256": sha(B / "collector-all-capture-final.log"),
+    "fixture_history": [{"log": "collector-prior92-first.log", "result": "89PASS_3_HISTORICAL_WORK_ASSERTION_FAILURES"},
+                        {"log": "collector-fixtures-first.log", "result": "10PASS_SOURCE_PROPOSAL_BEFORE_PUBLIC_WAIVER_WITHDRAWAL"},
+                        {"log": "collector-all-first.log", "result": "102PASS"},
+                        {"log": "collector-all-final.log", "result": "105PASS_MOCK_ONLY_BEFORE_IMPLICIT_CAPTURE_SOURCE_DEFECT_FOUND"},
+                        {"log": "collector-all-capture-final.log", "result": "105PASS_WITH_EXPLICIT_OUTER_CAPTURE_SOURCE_GUARD"}],
+    "withdrawn145_proposal": {
+        "seal_sha256": "c11b10a9e13a06e5f53310f91a3025b34494bda2081f74a90ef8809ef3ac150f",
+        "index": "provenance/collector-first145/reconstruction-index.json",
+        "index_sha256": sha(B / "provenance/collector-first145/reconstruction-index.json"),
+        "reason": "Source review caught Groovy inner implicit-it shadowing outer Java/Kotlin iteration; named wanted capture fixes it. Prior Python PASS never qualified Groovy. No runtime grant/action."},
+    "unchanged_guards_inputs": {name: sha(B / name) for name in runtime_unchanged},
+    "seed_manifest_records": 15372, "seed_manifest_unchanged": True,
+    "seed_or_output_live_byte_requalification": "NOT_REPEATED; original independently sealedP01 pins remain inherited, no input/output edits.",
+    "no_new_work_copy_JVM_Gradle_unit_budget_device_or_runtime_authority": True,
+    "consumed_nested_cause": "UNKNOWN", "Host02_complete_inputs": "UNQUALIFIED", "full_closure": False})
+records = list(rows_under(B))
+save(B / "control-manifest.json", {"state": "CANONICAL02_COLLECTOR_SOURCE_ONLY_DEFAULT_HOLD",
+                                 "dynamic_closure_complete": False, "files": records})
+
+output = io.StringIO()
+with ExitStack() as stack:
+    stack.enter_context(patch.dict(sys.modules))
+    stack.enter_context(patch.object(sys, "path", [str(B), *sys.path]))
+    stack.enter_context(patch.object(sys, "argv", [str(B / "control.py"), "check"]))
+    stack.enter_context(patch("sys.stdout", output))
+    for module, names in (
+            (subprocess, ("Popen", "run", "call", "check_call", "check_output")),
+            (os, ("system", "fork", "forkpty", "posix_spawn", "posix_spawnp", "kill", "killpg",
+                  "pidfd_open", "execv", "execve", "execl", "execlp", "execvp", "execvpe")),
+            (socket, ("socket", "socketpair", "create_connection", "getaddrinfo")),
+            (signal, ("pthread_kill", "pidfd_send_signal"))):
+        for name in names:
+            if hasattr(module, name):
+                stack.enter_context(patch.object(module, name, side_effect=AssertionError(
+                    "SOURCE_DEFAULT_CHECK_NO_PROCESS_SOCKET_IPC_PIDFD_SIGNAL:" + name)))
+    for name in ("control", "job", "producer_proof", "supervise", "nested_launch"):
+        sys.modules.pop(name, None)
+    try:
+        runpy.run_path(str(B / "control.py"), run_name="__main__")
+    except SystemExit as error:
+        assert error.code == 2
+hold = json.loads(output.getvalue())
+assert hold["state"] == "HOLD" and hold["heavy_commands"] == hold["device_commands"] == hold["tests_executed"] == 0
+save(B / "source-seal.json", {
+    "state": "SEALED_SAME_CANONICAL02_COLLECTOR_SOURCE_ONLY_DEFAULT_HOLD_PENDING_PARENT_REVIEW",
+    "canonical_path": str(B), "control_records": len(records),
+    "control_manifest_sha256": sha(B / "control-manifest.json"),
+    "source_manifest_sha256": sha(B / "source-manifest.json"), "actual_source_refs_verified": 1227,
+    "original71_case_files": 7, "code_binding": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+    "coverage_binding": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
+    "reviewed123_seal_sha256": OLD_SEAL, "reviewed125_reconstruction_sha256": sha(H / "reconstruction-index.json"),
+    "legacy107_controls_109_index_bytes_preserved": True,
+    "legacy_hash_addressed_origin_override_count": len(overrides),
+    "consumed_existing_evidence_pins_verified": len(history["consumed_existing_evidence_pins"]),
+    "preserved92_fixture_identities": True, "unchanged_prior_body_count": 88, "coupled_expectations": 4,
+    "new_pure_fixtures": 13, "pure_total": 105, "final_log_sha256": sha(B / "collector-all-capture-final.log"),
+    "withdrawn145_reconstruction_sha256": sha(B / "provenance/collector-first145/reconstruction-index.json"),
+    "explicit_outer_capture_source_regression": True,
+    "delta_sha256": sha(B / "delta.json"), "delta_patch_sha256": sha(B / "delta.patch"),
+    "source_optional_evidence_sha256": sha(B / "collector-optional-source-evidence.json"),
+    "producer_policy_sha256": sha(B / "producer-policy.json"), "sealer_sha256": sha(Path(__file__)),
+    "actual_default_CLI_check": hold, "source_publication_monotonic": time.monotonic(),
+    "seed_manifest_records_unchanged": 15372, "seed_output_runtime_requalification": False,
+    "consumed_work_preserved": "producer02-intermediates-01",
+    "new_copy_work_controller_budget_JVM_Gradle_unit_native_package_Test_device_actions": 0,
+    "groovy_JVM_runtime_qualification": False, "mock_payloads_not_producer_acceptance": True,
+    "actual_P01_nested_cause": "UNKNOWN", "Test_runtime_Host02_full_inputs": "UNKNOWN_UNQUALIFIED_NOT_WAIVED",
+    "public_txt_absence": "UNWAIVED_REQUIRED_OR_UNPROVEN",
+    "Java71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "Host02_gate_defaultsOFF_min26": "UNCHANGED", "full_dynamic_input_closure": False,
+    "new_runtime_authority": False, "deleted_or_modified_consumed_input_output_bytes": 0})
+for row in records:
+    path = B / row["path"]
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+completion = {
+    "state": "SOURCE_ONLY_EXCLUSIVE_FSYNCED_READBACK_COMPLETE_DEFAULT_HOLD",
+    "canonical_path": str(B), "seal_sha256": sha(B / "source-seal.json"),
+    "control_manifest_sha256": sha(B / "control-manifest.json"), "control_records": len(records),
+    "delta_sha256": sha(B / "delta.json"), "delta_patch_sha256": sha(B / "delta.patch"),
+    "reviewed125_reconstruction_sha256": sha(H / "reconstruction-index.json"),
+    "pure_total": 105, "final_log_sha256": sha(B / "collector-all-capture-final.log"),
+    "readback_monotonic": time.monotonic(), "new_runtime_authority": False,
+    "actual_P01_result_unchanged_not_requalified": True}
+save(COMPLETION, completion, exclusive=True)
+assert json.loads(COMPLETION.read_text()) == completion
+print(json.dumps({**completion, "completion_path": str(COMPLETION),
+                  "completion_sha256": sha(COMPLETION)}, indent=2))

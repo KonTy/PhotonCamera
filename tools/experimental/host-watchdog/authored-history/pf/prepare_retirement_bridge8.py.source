@@ -1,0 +1,83 @@
+"""Stage only small source overlays; never copy a worktree/cache or launch tools."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-bridge-7"
+NEW = F / "cooperative-retirement-bridge-8"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-11")
+ACCEPTANCE = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/settings-retirement-source11-parent-source-acceptance.json")
+TESTS = F / "cooperative-retirement-host-tests-03"
+QUALIFIED = "app/src/main/java/qualified/retirement/"
+BINDING = "app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def verify(root, pins):
+    for name, value in pins.items():
+        assert sha(root / name) == value, name
+
+def save(name, value):
+    with (NEW / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+assert not NEW.exists()
+assert sha(OLD / "control.json") == "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee"
+assert sha(TESTS / "control.json") == "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098"
+assert sha(ACCEPTANCE) == "b1a899521c2abdba5b52a29245246799428a34f1bd3ba4002edda407f06166ec"
+assert sha(C / "source-seal.json") == "6065a4e10ab16a7ac3f25bca696828b11145ab767bb6ea64cca980767081804c"
+verify(OLD, json.loads((OLD / "control.json").read_text())["pins"])
+verify(OLD / "source", json.loads((OLD / "source-manifest.json").read_text())["files"])
+verify(TESTS, json.loads((TESTS / "control.json").read_text())["pins"])
+verify(TESTS / "test-src", json.loads((TESTS / "test-sources.json").read_text())["files"])
+verify(C.parent, json.loads((C / "source-seal.json").read_text())["pins"])
+actual06 = F / "cooperative-retirement-discovery-control-06/actual06-attempt-and-retirement.json"
+assert sha(actual06) == "8c6f056a4757940da7b123e711dfb62296ca8190ae66bab1923caf3685ce2912"
+verify(Path("/"), json.loads(actual06.read_text())["raw_pins"])
+imports = {
+    "ScopedRetirementTracker.java": "863441e5780f9fb4107a48c618f8d7ad150b922e1df5b1f63cdcb9e0a6ad319c",
+    "RetirementFileStorage.java": "504b85c458d7d16d8bdb6e830beb72eedbfaefd340d79bdf651a3737ef8917f6",
+}
+verify(C, imports)
+NEW.mkdir(mode=0o700)
+for name in imports:
+    target = NEW / "source-overlay" / QUALIFIED / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(C / name, target)
+for name in ("README.md", BINDING):
+    target = NEW / "source-overlay" / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(OLD / "source" / name, target)
+save("predecessor.json", {
+    "state": "SOURCE_ONLY_OVERLAY_NO_WORKTREE_CACHE_COPY_RUNTIME_OR_SETUP_AUTHORITY",
+    "prepare_sha256": sha(Path(__file__)),
+    "base": str(OLD / "source"), "overlay": str(NEW / "source-overlay"),
+    "materialization": "Source manifest/origin map composes inherited bridge7 plus four small overlay files. No complete source tree/cache/work setup created.",
+    "pins": {str(path): sha(path) for path in (
+        OLD / "control.json", OLD / "source-manifest.json", OLD / "code-inputs.json",
+        OLD / "coverage-inputs.json", OLD / "coverage.json", OLD / "future-tests.json",
+        TESTS / "control.json", TESTS / "test-sources.json", TESTS / "case-inventory.json",
+        F / "cooperative-retirement-host-control-02/host-control.json",
+        F / "cooperative-retirement-discovery-control-06/discovery-control.json",
+        F / "cooperative-retirement-discovery-control-06/control-manifest.json",
+        actual06, ACCEPTANCE, C / "source-seal.json", C / "qualification-contract.json",
+        C / "public-api-inspection.json")},
+    "imports": {name: {"path": str(C / name), "sha256": value} for name, value in imports.items()},
+    "unchanged_dependencies": {name: sha(C / name) for name in
+                               ("RetirementPublication.java", "RetirementProcessIdentity.java")},
+    "qualification": {
+        "parent_source_acceptance": "SOURCE_ONLY_EXTRACTED_ADAPTER_NOT_ANDROID_RUNTIME_OR_INTEGRATION",
+        "parent_reported_HOST05": "Exact tracker/adapter compiled historically; whole HOST05 late aggregate seal FAIL, no waiver. Not a bridge8 build or test run here.",
+        "android_api36_rows269": "UNRUN_UNKNOWN", "all_platform_rows270": "UNRUN_UNKNOWN",
+        "source06_discovery": "BRIDGE7_ONLY_FAIL_NOT_BRIDGE8_QUALIFICATION",
+    },
+})
+print(json.dumps({"source_overlay": str(NEW), "import_files": 2, "other_small_text_overlays": 2,
+                  "runtime_work_cache_budget": "NONE"}))

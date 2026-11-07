@@ -1,0 +1,91 @@
+--- frozen-Source02/run-camera-source10-graph-once-01.py
++++ private-Source03/run-camera-source10-graph-once-01.py
+@@ -42,8 +42,8 @@
+     "output_production_authority", "graph_task_execution_authority", "complete_dynamic_closure_claim",
+     "E_lane_authority",
+ )
+-WRAPPER_REVIEW_STATE = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY"
+-WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY"
++WRAPPER_REVIEW_STATE = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE03_CONFORMANCE_ONLY"
++WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE03_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY"
+ CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
+                      "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ 
+@@ -131,17 +131,30 @@
+             "NOT_EXACT_GLOBALLY_SHARED_ROOT_HEAVY_LANE_LOCK")
+ 
+ 
++def review_descriptor_core(row):
++    require(type(row) is dict and
++            all(key in row for key in ("path", "sha256", "bytes", "mode")),
++            "FRESH_WRAPPER_REVIEW_DESCRIPTOR_FIELDS_MISSING")
++    require(type(row["path"]) is str and Path(row["path"]).is_absolute() and
++            str(Path(row["path"])) == row["path"] and ".." not in Path(row["path"]).parts and
++            sha_valid(row["sha256"]) and type(row["bytes"]) is int and row["bytes"] > 0 and
++            type(row["mode"]) is str and row["mode"] == "0400",
++            "FRESH_WRAPPER_REVIEW_DESCRIPTOR_TYPES_OR_VALUES_CHANGED")
++    return {key: row[key] for key in ("path", "sha256", "bytes", "mode")}
++
++
+ def validate_wrapper_review(review, packet, auth, wrapper_sha):
++    reviewed_wrapper = review_descriptor_core(review["wrapper"])
++    packet_wrapper = review_descriptor_core(packet["wrapper"])
++    reviewed_packet = review_descriptor_core(review["packet"])
++    expected_packet = review_descriptor_core(auth["reviewed_wrapper_packet"])
+     require(review["state"] == WRAPPER_REVIEW_STATE and
+             review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS" and
+-            review["wrapper"]["sha256"] == wrapper_sha and
+-            type(review["wrapper"]["bytes"]) is int and review["wrapper"]["bytes"] > 0 and
+-            review["wrapper"]["mode"] == "0400" and
+-            Path(review["wrapper"]["path"]).name == CANONICAL.name,
++            reviewed_wrapper["sha256"] == wrapper_sha and
++            Path(reviewed_wrapper["path"]).name == CANONICAL.name,
+             "FRESH_WRAPPER_REVIEW_STATE_OR_EXACT_SOURCE_CHANGED")
+-    expected = auth["reviewed_wrapper_packet"]
+-    require(all(review["packet"][key] == expected[key] for key in ("path", "sha256", "bytes", "mode")) and
+-            packet["state"] == WRAPPER_PACKET_STATE and packet["wrapper"] == review["wrapper"] and
++    require(reviewed_packet == expected_packet and
++            packet["state"] == WRAPPER_PACKET_STATE and packet_wrapper == reviewed_wrapper and
+             packet["canonical_wrapper_destination"] == str(CANONICAL),
+             "FRESH_WRAPPER_REVIEW_PACKET_RELATION_CHANGED")
+ 
+--- frozen-Source02/run_source_models.py
++++ private-Source03/run_source_models.py
+@@ -11,6 +11,7 @@
+ HERE = Path(__file__).resolve().parent
+ import test_graph_wrapper_source
+ import test_source02_corrections
++import test_source03_review_gate
+ 
+ 
+ def denied(*args, **kwargs):
+@@ -40,6 +41,7 @@
+     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(unittest.TestSuite((
+         unittest.defaultTestLoader.loadTestsFromModule(test_graph_wrapper_source),
+         unittest.defaultTestLoader.loadTestsFromModule(test_source02_corrections),
++        unittest.defaultTestLoader.loadTestsFromModule(test_source03_review_gate),
+     )))
+     status = {"state": "PASS_SOURCE_MODELS_ONLY" if result.wasSuccessful() else "FAIL_SOURCE_MODELS_ONLY",
+               "tests": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+--- frozen-Source02/contract01.json
++++ private-Source03/contract01.json
+@@ -1,12 +1,15 @@
+ {
+-  "state": "PRIVATE_PROSPECTIVE_CAMERA_GRAPH_WRAPPER_SOURCE02_NO_ACTUAL_INVOCATION",
++  "state": "PRIVATE_PROSPECTIVE_CAMERA_GRAPH_WRAPPER_SOURCE03_NO_ACTUAL_INVOCATION",
++  "frozen_Source02": "NOT_ACCEPTED_PRESERVED_WITH_C_ACBE_REVIEW_READBACK_AND_COUNTERMODELS",
+   "frozen_Source01": "NOT_ACCEPTED_PRESERVED_WITH_C38F5_REVIEW_AND_COUNTERMODELS",
+   "exact_acquired_source_execution": "SIX_HELPERS_COMPILE_EXEC_ONLY_FROM_CAPTURED_FULLHASH_FD9_VERIFIED_PY_BYTES_CORRECT_FILENAME_MODULE_FILE_PACKAGE_SPEC_LOADORDER_POSTPIN_NO_SOURCEFILELOADER_OR_CACHE_READ",
+   "dependency_import_audit": "RETAINED_PINNED_SOURCE_TEXT_ONLY_SIX_HELPERS_REFERENCE_ALREADY_PRELOADED_LOCAL_MODULES; STDLIB_CLOSURE_NOT_NEWLY_QUALIFIED",
+-  "prospective_C_wrapper_review_state": "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY",
++  "prospective_C_wrapper_review_state": "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE03_CONFORMANCE_ONLY",
+   "prospective_C_wrapper_review_result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
+-  "prospective_C_wrapper_review_fields": "wrapper:{path,sha256,bytes,mode} MUST_MATCH_PACKET.wrapper_AND_SUPPLIED_WRAPPER_SHA; packet:{path,sha256,bytes,mode} MUST_MATCH_AUTH.reviewed_wrapper_packet_AND_SUPPLIED_PACKET_SHA",
+-  "prospective_reviewed_packet_state": "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY",
++  "prospective_C_wrapper_review_fields": "wrapper:{path,sha256,bytes,mode} MUST_MATCH_TYPED_CORE_PROJECTION_OF_PACKET.wrapper_AND_SUPPLIED_WRAPPER_SHA; packet:{path,sha256,bytes,mode} MUST_MATCH_TYPED_CORE_PROJECTION_OF_AUTH.reviewed_wrapper_packet_AND_SUPPLIED_PACKET_SHA",
++  "review_descriptor_types": "ALL_FOUR_CORE_DESCRIPTORS_REQUIRE_EXACT_STR_ABSOLUTE_NORMALIZED_PATH_WITHOUT_PARENT_TRAVERSAL_EXACT_STR_LOWERCASE_64_HEX_SHA_EXACT_INT_POSITIVE_BYTES_NO_FLOAT_OR_BOOL_EXACT_STR_MODE_0400",
++  "packet_extra_stat": "RETAINED_SEPARATELY_PINNED_SOURCE_METADATA_NOT_MANDATORY_C_REVIEW_FIELD_NOT_LIVE_FILESYSTEM_AUTHORITY; NO_WHOLE_DICT_EQUALITY",
++  "prospective_reviewed_packet_state": "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE03_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY",
+   "prospective_reviewed_packet_fields": "wrapper_AND_canonical_wrapper_destination_MUST_MATCH_EXACT_SOURCE_AND_ROOT_CANONICAL_PATH",
+   "review_gate": "ALL_DEDICATED_STATE_WRAPPER_SHA_AND_PACKET_RELATIONS_BEFORE_RELEASE_CLOCK_INPUT_PREFLIGHT_OR_ACTOR; ROOT_ATTESTATION_RETAINED_NOT_A_SCHEMA_SUBSTITUTE",
+   "prospective_canonical_bytecode_presence_permission": "NEW_EXPLICIT_AUTH_FIELD_canonical_helper_bytecode_presence_check_authority_TRUE_REQUIRES_FUTURE_ROOT_GRANT",

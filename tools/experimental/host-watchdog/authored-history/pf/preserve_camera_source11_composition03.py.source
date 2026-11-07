@@ -1,0 +1,93 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import hashlib
+import json
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+OLD = F / "camera-source11-composition-source02"
+HERE = F / "camera-source11-composition-source03"
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+helper = F / "seal_camera_source11_composition01.py"
+fd = os.open(helper, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    value = os.fstat(fd)
+    raw = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        raw += block
+    key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                     s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert key(value) == key(os.fstat(fd)) == key(helper.stat()) and value.st_nlink == 1
+finally:
+    os.close(fd)
+tool = {"__name__": "metadata_definitions_only", "__file__": str(helper)}
+exec(compile(raw, str(helper), "exec", dont_inherit=True), tool)
+read, publish, emit, require = (tool[name] for name in ("read", "publish", "emit", "require"))
+packet_raw, packet_pin = read(OLD / "source-preparation02.json", {
+    "sha256": "bfc58926fa05445e22a8f748e5ff588a381366887041d93d1bed9a4c4962306c",
+    "bytes": 6133, "mode": "0400"})
+packet = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(packet["manifest"]["path"], packet["manifest"])
+manifest = json.loads(manifest_raw)
+require(any(pin["path"] == str(helper) and pin["sha256"] == hashlib.sha256(raw).hexdigest()
+            for pin in manifest["direct_predecessor_pins"]), "metadata helper not predecessor pinned")
+_, readback_pin = read(OLD / "final-readback02.json", {
+    "sha256": "533831f4ddf82ff959739a3cc7b64dbef9f699b19efeb5ab8ff913dfdff7f6ec",
+    "bytes": 3000, "mode": "0400"})
+reviews = []
+for name, sha, size in [
+    ("source11-composition02-review.json", "e755dd68432ed192cb69f754c62d7fcc37d5b73fc374f21327e476fe893541b7", 2589834),
+    ("source11-composition02-review-readback.json", "3367d3100538b2bebd8a9ab1a96b1f9740a8cb3f18a5a04566f45d7195c29873", 970),
+    ("source11-composition02-model-results.json", "94fbdf161843352947eecee507abfd490c2468cf00b6e7e9a1184d1e8729a29a", 101820),
+]:
+    _, pin = read(C / name, {"sha256": sha, "bytes": size, "mode": "0400"})
+    reviews.append(pin)
+direct = {}
+for pin in [*manifest["direct_predecessor_pins"], *manifest["files"],
+            packet_pin, manifest_pin, readback_pin, *reviews]:
+    require(pin["path"] not in direct or direct[pin["path"]] == pin, "conflicting pin")
+    direct[pin["path"]] = pin
+for pin in direct.values():
+    read(pin["path"], pin)
+for pair in manifest["preservation_pairs"]:
+    require(read(pair["original"]["path"], pair["original"])[0] ==
+            read(pair["archive"]["path"], pair["archive"])[0], "Source02 archive changed")
+tool["absent"]()
+HERE.mkdir(mode=0o700)
+(HERE / "preimages").mkdir(mode=0o700)
+members = [*manifest["files"], packet_pin, manifest_pin, readback_pin, *reviews]
+pairs = []
+for index, pin in enumerate(members):
+    archive = publish(HERE / "preimages" / f"{index:04d}-{Path(pin['path']).name}.retained",
+                      read(pin["path"], pin)[0])
+    pairs.append({"original": pin, "archive": archive})
+held = F / "source11-placement-transaction01.py"
+os.chmod(held, 0o400)
+_, held_pin = read(held)
+held_archive = publish(HERE / "preimages/held-unexecuted-placement-transaction.py.retained",
+                       read(held, held_pin)[0])
+preservation = emit(HERE / "preservation03.json", {
+    "state": "SOURCE11_COMPOSITION02_C_REJECTION_AND_ALL_PREIMAGES_PRESERVED_BEFORE_REPAIR",
+    "direct_pins": list(direct.values()), "pairs": pairs, "C_records": reviews,
+    "inherited_Source02_pairs": manifest["preservation_pairs"],
+    "held_copy_preparer": {"original": held_pin, "archive": held_archive,
+                          "state": "UNSEALED_TRANSACTION_SOURCE_HELD_NOT_EXECUTED_NO_PUBLICATION"},
+    "actual_after": None, "adoption_input_runtime_authority": False})
+(HERE / "stage").mkdir(mode=0o700)
+for pin in manifest["files"]:
+    path = Path(pin["path"])
+    if path.parent == OLD / "stage":
+        publish(HERE / "stage" / path.name, read(path, pin)[0])
+for name, source_pin in [
+    ("run-camera-source11-graph-once-01.py", packet["wrapper"]),
+    ("discovery-control11.json", packet["private_binding_descriptor"]),
+    ("composition-contract03.json", packet["contract"]),
+]:
+    publish(HERE / name, read(source_pin["path"], source_pin)[0])
+os.chmod(__file__, 0o400)
+emit(HERE / "preparation-preserver03.json", {"tool": read(__file__)[1], "preservation": preservation})
+print(json.dumps({"preservation": preservation, "direct": len(direct), "pairs": len(pairs)}, indent=2))

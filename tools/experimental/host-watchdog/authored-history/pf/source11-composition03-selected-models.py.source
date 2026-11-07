@@ -1,0 +1,336 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import sys
+
+BASE = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = BASE + "camera-source11-composition-source02/stage/graph_contract.py"
+NEW = BASE + "camera-source11-composition-source03/stage/graph_contract.py"
+PLAN = BASE + "camera-source11-composition-source03/stage/plan.json"
+POLICY = BASE + "camera-source11-composition-source03/stage/task-policy.json"
+OUT = BASE + "camera-source11-composition-source03/models-selected-01.json"
+ALLOWED = {OLD, NEW, PLAN, POLICY, OUT}
+
+
+def audit(event, args):
+    if event == "open":
+        if type(args[0]) is not str or args[0] not in ALLOWED:
+            raise PermissionError("FINITE_SOURCE_MODEL_OPEN_REFUSED")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec", "os.spawn")):
+        raise PermissionError("SOURCE_AST_MODEL_IMPORT_OR_ACTOR_REFUSED")
+
+
+sys.addaudithook(audit)
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert before.st_size < 262144 and before.st_uid == os.getuid() and before.st_nlink == 1
+        blocks = []
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            blocks.append(block)
+        raw = b"".join(blocks)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        assert key(before) == key(os.fstat(fd)) == key(os.lstat(path)) and len(raw) == before.st_size
+        return raw
+    finally:
+        os.close(fd)
+
+
+class PurePath:
+    def __init__(self, value):
+        self.value = str(value)
+
+    def __truediv__(self, part):
+        return PurePath(self.value.rstrip("/") + "/" + part)
+
+    def __str__(self):
+        return self.value
+
+
+def load_selected(path, names):
+    raw = read(path)
+    tree = ast.parse(raw)
+    selected = []
+    constants = {"SCHEMA", "SELECTED_TASK", "SELECTED_IMPLEMENTATION", "SOURCE_SHA",
+                 "P_CONTROL_SHA", "CODE_SHA", "COVERAGE_SHA", "GRADLE"}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in names:
+            assert not any(isinstance(child, (ast.Import, ast.ImportFrom)) for child in ast.walk(node))
+            selected.append(node)
+        elif isinstance(node, ast.Assign) and all(isinstance(target, ast.Name) and
+                                                target.id in constants for target in node.targets):
+            selected.append(node)
+    assert {node.name for node in selected if isinstance(node, ast.FunctionDef)} == names
+    isolated = ast.Module(body=selected, type_ignores=[])
+    scope = {"__builtins__": __builtins__, "Path": PurePath}
+    exec(compile(isolated, path + ":selected-source-AST-no-module-import", "exec"), scope)
+    return scope, {"source": path, "sha256": hashlib.sha256(raw).hexdigest(),
+                   "selected_ast_sha256": hashlib.sha256(ast.dump(isolated, include_attributes=False).encode()).hexdigest(),
+                   "functions": sorted(names)}
+
+
+old, old_pin = load_selected(OLD, {"require", "validate_plan", "validate_startup_composition"})
+new, new_pin = load_selected(NEW, {
+    "require", "exact_fd9", "same_typed", "current_control_sha", "validate_plan",
+    "status_numbers", "mapped_identity", "validate_namespace_owner",
+    "validate_receipt_source_census", "validate_startup_composition"})
+
+
+def clone(value):
+    if type(value) is dict:
+        return {key: clone(item) for key, item in value.items()}
+    if type(value) is list:
+        return [clone(item) for item in value]
+    return value
+
+
+def raw_stat(pid, parent, start):
+    fields = ["S", str(parent), *["0"] * 17, start, *["0"] * 3]
+    return str(pid) + " (generated-only) " + " ".join(fields)
+
+
+def status(pid, parent, uid=1000, gid=1000, nspids=None):
+    ids = nspids or [pid]
+    return (f"Pid:\t{pid}\nPPid:\t{parent}\nUid:\t{uid} {uid} {uid} {uid}\n"
+            f"Gid:\t{gid} {gid} {gid} {gid}\nNSpid:\t" + " ".join(str(item) for item in ids) + "\n")
+
+
+def fixture():
+    budget = {"boot_id": "generated-boot", "deadline_monotonic": 1800.0, "unit": "generated.service",
+              "pids_max": 256}
+    names = ["root", "control", "supervise", "job", "nested_launch"]
+    host = {"root": 101, "control": 102, "supervise": 103, "job": 104, "nested_launch": 105}
+    parents = {"root": 100, "control": 101, "supervise": 100, "job": 103, "nested_launch": 104}
+    startup = {"owner_map": {
+        "state": "ACTUAL_SOURCE11_STARTUP_OWNER_MAP_BOUND_TO_ORIGINAL_BUDGET",
+        "budget_sha256": "b" * 64, "original_deadline_monotonic": 1800.0, "boot_id": "generated-boot",
+        "unit": "generated.service", "query_finished_monotonic": 2.0, "work": "/generated/work",
+        "roles": {}}, "receipts": {}, "prefixes": {},
+        "root_prefix": "/generated/root/root", "control_parent": "/generated/control",
+        "manifest_sha256": "a" * 64, "startup_consumption_sha256": "c" * 64}
+    for index, role in enumerate(names):
+        pid, parent = host[role], parents[role]
+        prefix = (startup["root_prefix"] if role == "root" else
+                  startup["control_parent"] + "/control" if role == "control" else
+                  "/generated/work/python-startup/" + role)
+        stamp = [1, 200 + index, 0o40500, 1000, 1000, 2, 4096, 1, 2]
+        parent_start = str(parent + 1000)
+        parent_record = {
+            "host_pid": parent, "host_parent_pid": parents.get(
+                next((name for name in names if host[name] == parent), ""), 99),
+            "host_uid": 1000, "host_gid": 1000, "start_ticks": parent_start,
+            "raw_host_stat": "", "raw_boot": "generated-boot\n", "acquired_observation": True,
+            "raw_host_status": "", "raw_status_in_child_namespace": "",
+            "pid_namespace_inodes": [400]}
+        pp = parent_record["host_parent_pid"]
+        parent_record["raw_host_stat"] = raw_stat(parent, pp, parent_start)
+        parent_record["raw_host_status"] = status(parent, pp)
+        parent_record["raw_status_in_child_namespace"] = status(parent, pp)
+        owner = {
+            "host_pid": pid, "host_parent_pid": parent, "visible_pid": pid, "visible_parent_pid": parent,
+            "host_uid": 1000, "host_gid": 1000, "visible_uid": 1000, "visible_gid": 1000,
+            "start_ticks": str(pid + 1000), "raw_host_stat": raw_stat(pid, parent, str(pid + 1000)),
+            "boot_id": "generated-boot", "raw_boot": "generated-boot\n",
+            "raw_host_status": status(pid, parent), "raw_host_cgroup": "0::/generated/unit",
+            "acquired_observation": True, "observed_monotonic": 1.0,
+            "raw_uid_map_to_host": "0 0 4294967295\n", "raw_gid_map_to_host": "0 0 4294967295\n",
+            "pid_namespace_inodes": [400], "parent_observation": parent_record}
+        receipt = {
+            "state": "STARTUP_PREFIX_AND_SOURCE_CENSUS_ONLY_NOT_IMPORT_USE_OR_GRAPH_ACCEPTANCE",
+            "role": role, "prefix": prefix, "prefix_stat": list(stamp),
+            "visible_pid": pid, "visible_parent_pid": parent, "visible_uid": 1000, "visible_gid": 1000,
+            "bytecode_writes_disabled": True, "no_site": 1, "isolated": 1,
+            "manifest_sha256": "a" * 64, "startup_consumption_sha256": "c" * 64,
+            "budget": clone(budget), "budget_sha256": "b" * 64, "work": "/generated/work"}
+        startup["owner_map"]["roles"][role] = owner
+        startup["receipts"][role] = receipt
+        startup["prefixes"][role] = {"path": prefix, "stat": list(stamp), "empty": True}
+    supervisor = startup["owner_map"]["roles"]["supervise"]
+    startup["owner_map"]["roles"]["job"]["host_parent_chain"] = [clone(supervisor)]
+    binding = {"exact_cgroup_path": "/sys/fs/cgroup/generated/unit", "actual_unit": {"ExecMainPID": "103"}}
+    root_owner = {"parent_pid": 101, "pid": 102, "parent_uid": 1000, "start_ticks": "1102"}
+    return startup, budget, "b" * 64, binding, root_owner
+
+
+results = []
+
+
+def case(name, callback, expected):
+    try:
+        value = callback()
+        outcome = "ACCEPTED"
+        error = None
+    except (ValueError, TypeError, KeyError, IndexError) as failure:
+        value = None
+        outcome = "REFUSED"
+        error = {"type": type(failure).__name__, "message": str(failure)}
+    results.append({"name": name, "expected": expected, "actual": outcome,
+                    "pass": outcome == expected, "error": error})
+
+
+def mutated_graph(scope, mutate):
+    values = fixture()
+    mutate(values[0])
+    return scope["validate_startup_composition"](*values)
+
+
+case("new_baseline_owner_prefix_raw_parent_uid_mapping", lambda: new["validate_startup_composition"](*fixture()), "ACCEPTED")
+case("old_baseline_retained", lambda: old["validate_startup_composition"](*fixture()), "ACCEPTED")
+case("old_float_prefix_fd9_countermodel", lambda: mutated_graph(old,
+     lambda s: s["receipts"]["control"].update(prefix_stat=[float(x) for x in s["receipts"]["control"]["prefix_stat"]])), "ACCEPTED")
+case("old_contradictory_parent_countermodel", lambda: mutated_graph(old,
+     lambda s: s["receipts"]["control"].update(visible_parent_pid=999)), "ACCEPTED")
+case("old_raw_uid_countermodel", lambda: mutated_graph(old,
+     lambda s: s["owner_map"]["roles"]["control"].update(raw_host_status=status(102, 101, 2000))), "ACCEPTED")
+case("old_float_visible_pid_countermodel", lambda: mutated_graph(old,
+     lambda s: s["owner_map"]["roles"]["control"].update(visible_pid=102.0)), "ACCEPTED")
+
+
+class IntSubclass(int):
+    pass
+
+
+class StrSubclass(str):
+    pass
+
+
+for index in range(9):
+    for label, change in [("float", float), ("bool", lambda value: bool(value)), ("subclass", IntSubclass)]:
+        def mutate(s, index=index, change=change):
+            s["receipts"]["control"]["prefix_stat"][index] = change(s["receipts"]["control"]["prefix_stat"][index])
+        case(f"receipt_prefix_fd9_{index}_{label}", lambda mutate=mutate: mutated_graph(new, mutate), "REFUSED")
+for role in ("root", "control", "supervise", "job", "nested_launch"):
+    for key in ("host_pid", "host_parent_pid", "visible_pid", "visible_parent_pid",
+                "host_uid", "host_gid", "visible_uid", "visible_gid"):
+        for label, change in [("float", float), ("bool", lambda value: bool(value)), ("subclass", IntSubclass)]:
+            def mutate(s, role=role, key=key, change=change):
+                owner = s["owner_map"]["roles"][role]
+                owner[key] = change(owner[key])
+            case(f"owner_{role}_{key}_{label}", lambda mutate=mutate: mutated_graph(new, mutate), "REFUSED")
+    for key in ("visible_pid", "visible_parent_pid", "visible_uid", "visible_gid"):
+        for label, change in [("float", float), ("bool", lambda value: bool(value)), ("subclass", IntSubclass)]:
+            def mutate(s, role=role, key=key, change=change):
+                receipt = s["receipts"][role]
+                receipt[key] = change(receipt[key])
+            case(f"receipt_{role}_{key}_{label}", lambda mutate=mutate: mutated_graph(new, mutate), "REFUSED")
+for name, mutate in [
+    ("contradictory_control_parent", lambda s: s["receipts"]["control"].update(visible_parent_pid=999)),
+    ("raw_host_uid_mismatch", lambda s: s["owner_map"]["roles"]["control"].update(raw_host_status=status(102, 101, 2000))),
+    ("raw_host_gid_mismatch", lambda s: s["owner_map"]["roles"]["control"].update(raw_host_status=status(102, 101, 1000, 2000))),
+    ("uid_map_wrong_host", lambda s: s["owner_map"]["roles"]["control"].update(raw_uid_map_to_host="0 2000 10000\n")),
+    ("parent_namespace_inode", lambda s: s["owner_map"]["roles"]["control"]["parent_observation"].update(pid_namespace_inodes=[999])),
+    ("parent_child_namespace_pid", lambda s: s["owner_map"]["roles"]["control"]["parent_observation"].update(raw_status_in_child_namespace=status(999, 100))),
+    ("parent_raw_uid_mismatch", lambda s: s["owner_map"]["roles"]["control"]["parent_observation"].update(raw_host_status=status(101, 100, 2000))),
+    ("receipt_budget_float_identity", lambda s: s["receipts"]["job"]["budget"].update(pids_max=256.0)),
+    ("root_pid_float", lambda s: None),
+]:
+    if name != "root_pid_float":
+        case(name, lambda mutate=mutate: mutated_graph(new, mutate), "REFUSED")
+
+manifest_stamp = [1, 44, 0o100400, 1000, 1000, 1, 200, 3, 4]
+expected_sources = {"control.py": list(manifest_stamp)}
+receipt_sources = {"manifest_stat": list(manifest_stamp), "source_stats": clone(expected_sources)}
+source_owner = fixture()[0]["owner_map"]["roles"]["control"]
+case("manifest_census_baseline", lambda: new["validate_receipt_source_census"](
+    receipt_sources, source_owner, expected_sources, manifest_stamp), "ACCEPTED")
+for index in range(9):
+    for label, change in [("float", float), ("bool", lambda value: bool(value)), ("subclass", IntSubclass)]:
+        def run(index=index, change=change):
+            receipt = clone(receipt_sources)
+            receipt["manifest_stat"][index] = change(receipt["manifest_stat"][index])
+            return new["validate_receipt_source_census"](receipt, source_owner, expected_sources, manifest_stamp)
+        case(f"receipt_manifest_fd9_{index}_{label}", run, "REFUSED")
+
+plan = json.loads(read(PLAN))
+policy = json.loads(read(POLICY))
+intended = BASE + "cooperative-retirement-discovery-current-11"
+fresh = "309d682d766889c1b5e7f67e9172bcf9c5831f562ee5a72e303a34559d37eff4"
+
+
+def context():
+    value = {"state": "SOURCE11_CAPTURED_CURRENT_CONTROL_BOUND_TO_REVIEWED_RELEASE",
+             "release_control_manifest_sha256": fresh, "release_plan_sha256": "d" * 64}
+    for key, path, sha in [
+        ("control_manifest", intended + "/control-manifest.json", fresh),
+        ("plan", intended + "/plan.json", "d" * 64),
+        ("current_source_adoption", "/generated/Source-adoption.json", "e" * 64),
+        ("current_input_provenance", "/generated/input-UNUSED.json", "f" * 64),
+    ]:
+        value[key] = {"path": path, "sha256": sha, "bytes": 200, "mode": "0400", "stat": list(manifest_stamp)}
+    return value
+
+
+case("old_declared_null_plan_refuses", lambda: old["validate_plan"](plan, policy, intended), "REFUSED")
+historical = clone(plan)
+historical["current_control_manifest_sha256"] = old["P_CONTROL_SHA"]
+case("old_historical_only_plan_passes", lambda: old["validate_plan"](historical, policy, intended), "ACCEPTED")
+case("new_null_plan_with_fresh_authenticated_context", lambda: new["validate_plan"](plan, policy, intended, context()), "ACCEPTED")
+case("new_missing_context", lambda: new["validate_plan"](plan, policy, intended), "REFUSED")
+case("new_historical_plan", lambda: new["validate_plan"](historical, policy, intended, context()), "REFUSED")
+for name, modify in [
+    ("historical_context_hash", lambda c: c["control_manifest"].update(sha256=old["P_CONTROL_SHA"])),
+    ("wrong_release_manifest", lambda c: c.update(release_control_manifest_sha256="0" * 64)),
+    ("float_manifest_bytes", lambda c: c["control_manifest"].update(bytes=200.0)),
+    ("bool_manifest_bytes", lambda c: c["control_manifest"].update(bytes=True)),
+    ("subclass_manifest_sha", lambda c: c["control_manifest"].update(sha256=StrSubclass(fresh))),
+    ("float_current_fd9", lambda c: c["control_manifest"]["stat"].__setitem__(1, 44.0)),
+    ("unissued_context", lambda c: c.update(state="UNISSUED")),
+]:
+    def run(modify=modify):
+        c = context()
+        modify(c)
+        return new["validate_plan"](plan, policy, intended, c)
+    case("new_plan_" + name, run, "REFUSED")
+
+try:
+    __import__("not_a_qualified_source_model_module")
+except PermissionError:
+    denied_import = True
+else:
+    denied_import = False
+try:
+    os.open("/generated-outside-declared-scope", os.O_RDONLY)
+except PermissionError:
+    denied_open = True
+else:
+    denied_open = False
+assert denied_import and denied_open
+value = {
+    "state": "SELECTED_SOURCE_AST_SYNTHETIC_REGRESSIONS_ONLY_NOT_MODULE_OR_RUNTIME_QUALIFICATION",
+    "old": old_pin, "new": new_pin,
+    "scope": {"paths": sorted(ALLOWED), "imports_or_children": 0, "Root512_selfcap": True,
+              "Path": "Pure lexical generated adapter only; not pathlib/bootstrap qualification"},
+    "cases": results, "pass": sum(row["pass"] for row in results),
+    "fail": sum(not row["pass"] for row in results),
+    "deny_first_after_parent_tool_imports": {"unknown_import": denied_import, "outside_open": denied_open},
+    "clock_actor_or_currentinput_credit": False,
+    "whole_module_original66_execution": "NOT_EXECUTED",
+    "parent_tool_prescript_fullstdlib_closure": "UNQUALIFIED",
+}
+raw = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fchmod(fd, 0o400)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+assert read(OUT) == raw
+print(json.dumps({"selected_cases": len(results), "pass": value["pass"], "fail": value["fail"],
+                  "artifact": OUT, "sha256": hashlib.sha256(raw).hexdigest()}))
+if value["fail"]:
+    raise SystemExit(1)

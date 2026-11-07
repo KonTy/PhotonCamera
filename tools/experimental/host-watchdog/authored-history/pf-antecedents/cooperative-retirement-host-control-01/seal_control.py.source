@@ -1,0 +1,183 @@
+"""Pin SOURCE-only controller/profile/input specifications. Does not import launch code."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+SOURCE6 = F / "cooperative-retirement-bridge-6"
+TESTS = F / "cooperative-retirement-host-tests-02"
+P12 = F / "interval-capture-1/host12"
+P12_WORK = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/interval-host-12")
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def write(name, value):
+    with (ROOT / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def records(root):
+    return [{"path": str(path.relative_to(root)), "sha256": sha(path), "bytes": path.stat().st_size,
+             "mode": f"{path.stat().st_mode & 0o7777:04o}"}
+            for path in sorted(root.rglob("*")) if path.is_file()]
+
+
+policy = read(ROOT / "parent-policy.json")
+assert sha(ROOT / "parent-policy.json") == "f2adf49dacf602266e15604f2bf17b69588fc8324071d4c4c364d5819174bfaf"
+assert policy["verified_host_repair"] is None and policy["runtime_release"] is None
+preimages = read(ROOT / "preimages.json")["controller_preimages"]
+for path, value in preimages.items():
+    assert sha(Path(path)) == value
+for key in ("E09", "C_HOST02"):
+    base = Path(policy[key]["base"])
+    assert sha(base / "control-manifest.json") == policy[key]["control_manifest_sha256"]
+    for name, value in policy[key].items():
+        if name.endswith(".py"):
+            assert sha(base / name) == value
+assert sha(SOURCE6 / "control.json") == "bfe391f235fcf4fa5e894752231e45978d686ee5c6464681f8b1a5d70c7943d4"
+assert sha(TESTS / "control.json") == "e4c0c3edd7a85a0d2a17a45f4e392dfbc4618808d3776474d6501c355dc14480"
+for root in (SOURCE6, TESTS):
+    for name, value in read(root / "control.json")["pins"].items():
+        assert sha(root / name) == value
+old_source = read(SOURCE6 / "source-manifest.json")["files"]
+for name, value in old_source.items():
+    assert sha(ROOT / "source" / name) == value
+test_sources = read(TESTS / "test-sources.json")["files"]
+for name, value in test_sources.items():
+    assert sha(ROOT / "source/app/src/test/java" / name) == value
+source_records = records(ROOT / "source")
+assert len(source_records) == 1225
+write("source-manifest.json", {"state": "SOURCE_ONLY_COMBINED_HOST_INPUTS", "files": source_records})
+receipt = F / "interval-capture-1/host12-retirement-and-results.json"
+assert sha(receipt) == "9e2ba880c693585fe2f96955718f38d752128aa0f1db7c999f14b2cb34da410e"
+for path, value in read(receipt)["pins"].items():
+    assert sha(Path(path)) == value
+p12_control = read(P12 / "host12-control.json")
+budget = read(P12 / "host-attempt-budget-v2.json")
+assert budget["seconds"] == 1800
+assert read(receipt)["outcome"]["initial"]["memory.max"] == "4294967296"
+assert read(receipt)["outcome"]["initial"]["pids.max"] == "256"
+p12_argv = read(P12 / "host-argv.json")
+assert "-Dorg.gradle.jvmargs=-Xmx1024m" in p12_argv
+assert "maxHeapSize = '512m'" in (P12 / "host.init.gradle").read_text()
+profile = {
+    "origin": "Actual retained accepted P12, NOT inferred from E09/C_HOST02",
+    "memory_max_bytes": 4294967296, "swap_max_bytes": 0, "cpus": [0, 1],
+    "affinity": [0, 1], "nice": 19, "pids_max": 256,
+    "whole_clock_seconds": 1800, "fresh_immediate_pre_Popen_bytes": 9 * 1024 ** 3,
+    "reserve_bytes": 5 * 1024 ** 3, "gradle_heap_mib": 1024, "test_heap_mib": 512,
+    "workers": 1, "forks": 1, "offline": True,
+    "native_authority": False, "package_authority": False, "device_authority": False,
+    "selected_native_graph": "Explicit HOLD/FAIL before graph actions; no -x/exclusion/skip or graph alteration.",
+    "retained_profile_control_sha256": sha(P12 / "host12-control.json"),
+    "retained_original_clock_sha256": sha(P12 / "host-attempt-budget-v2.json"),
+    "retained_harness_argv_sha256": sha(P12 / "host-argv.json"),
+    "retained_harness_init_sha256": sha(P12 / "host.init.gradle"),
+    "retained_profile_description": p12_control["profile"],
+}
+write("profile.json", profile)
+cases = read(TESTS / "case-inventory.json")["cases"]
+classes = sorted({case["class"] for case in cases})
+binding = read(SOURCE6 / "binding.json")
+gradle = p12_argv[next(i for i, arg in enumerate(p12_argv) if arg.endswith("/bin/gradle"))]
+argv = [gradle, "--offline", "--no-daemon", "--no-watch-fs", "--max-workers=1",
+        "--no-parallel", "--console=plain", "--info", "-Pkotlin.compiler.execution.strategy=in-process",
+        "-Dkotlin.daemon.enabled=false", "-Dorg.gradle.jvmargs=-Xmx1024m", "-I",
+        str(ROOT / "host.init.gradle"), "-PcameraStartupTiming=true",
+        "-PcameraShutterGeometryCache=false", "-PcameraInitialVideoRequestBatch=false",
+        "-PcameraCooperativeRetirement=true",
+        "-PcameraRetirementSourceSha256=" + binding["source_sha256"],
+        "-PcameraRetirementCoverageSha256=" + binding["coverage_sha256"], ":app:testDebugUnitTest"]
+for name in classes:
+    argv += ["--tests", name]
+assert argv.count("--tests") == 5
+robolectric = P12_WORK / "robolectric"
+robolectric_inputs = [str(path.resolve(strict=True)) for path in sorted(robolectric.iterdir())]
+write("plan.json", {
+    "mode": "java", "gradle_argv": argv, "expected_test_identities":
+        [[case["class"], case["method"]] for case in cases],
+    "source6_binding": binding, "expected_tests": 51, "expected_suites": 5,
+    "warm_copy_only": {name: str(P12_WORK / "gradle/caches" / name)
+                       for name in ("modules-2", "8.11.1/transforms")},
+    "warm_reuse": "Only dependency modules and honest transforms copied within the original future clock; no source/test/compiled app outputs, script caches, task history, XML or old clocks.",
+    "robolectric_inputs": robolectric_inputs,
+    "original156": "Unchanged/defaultOFF accepted evidence; NOT selected or credited under enabled bridge flag.",
+})
+tools = [Path(gradle), Path("/usr/lib/jvm/java-17-openjdk/bin/java"),
+         Path("__PRIVATE_HOME__/Android/Sdk/platforms/android-36/android.jar"),
+         *map(Path, robolectric_inputs)]
+known = []
+for path in tools:
+    actual = path.resolve(strict=True)
+    known.append({"path": str(actual), "sha256": sha(actual), "bytes": actual.stat().st_size,
+                  "mode": f"{actual.stat().st_mode & 0o7777:04o}"})
+write("offline-inputs.json", {
+    "state": "INCOMPLETE_INPUT_CLOSURE_SOURCE_ONLY_NOT_EXECUTABLE",
+    "files": known,
+    "not_qualified": "Known retained tool/Robolectric inputs pinned, not a full Gradle/JDK/SDK/dependency/transforms closure. No caches copied or JVM started. Future separately sealed complete-input setup and review required.",
+    "remaining_closure": ["Gradle distribution/lib/plugins", "JDK runtime/module closure",
+                          "SDK/build-tools/AGP invoked inputs", "modules-2 and transforms complete cache manifests"],
+})
+py_grammar = {}
+for path in sorted(ROOT.glob("*.py")):
+    ast.parse(path.read_text())
+    py_grammar[path.name] = sha(path)
+write("python-grammar.json", {"status": "SOURCE_AST_ONLY_NOT_CONTROLLER_RUNTIME_TESTS", "files": py_grammar})
+patch = []
+for path, value in preimages.items():
+    original = Path(path)
+    successor = ROOT / original.name
+    patch.extend(difflib.unified_diff(original.read_text().splitlines(True),
+                                    successor.read_text().splitlines(True),
+                                    fromfile=str(original), tofile=str(successor)))
+(ROOT / "policy-controller-delta.patch").write_text("".join(patch))
+controller_files = [path for path in sorted(ROOT.iterdir()) if path.is_file()
+                    and path.name not in {"control-manifest.json", "host-control.json"}]
+write("control-manifest.json", {"files": [
+    {"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+     "mode": f"{path.stat().st_mode & 0o7777:04o}"} for path in controller_files]})
+write("host-control.json", {
+    "status": "BOUNDED_HOST_SOURCE_CONTROL_ONLY_NOT_SETUP_NOT_REPAIR_NOT_RELEASE",
+    "source6_control_sha256": sha(SOURCE6 / "control.json"),
+    "test_sources02_control_sha256": sha(TESTS / "control.json"),
+    "source_manifest_sha256": sha(ROOT / "source-manifest.json"),
+    "control_manifest_sha256": sha(ROOT / "control-manifest.json"),
+    "profile_sha256": sha(ROOT / "profile.json"), "plan_sha256": sha(ROOT / "plan.json"),
+    "parent_policy_sha256": sha(ROOT / "parent-policy.json"),
+    "offline_inputs_sha256": sha(ROOT / "offline-inputs.json"),
+    "verified_host_repair": None, "fresh_parent_release": None,
+    "blockers": ["Host repair/foreground Polkit remains UNVERIFIED; no repair acceptance exists.",
+                 "Fresh exact parent HOST-only release absent.",
+                 "Complete offline input closure/setup is NOT prepared; known P12 inputs are not a positive readiness default."],
+    "source_snapshot_files": 1225, "future_suites": 5, "future_cases_UNRUN": 51,
+    "owners_audited": [], "coverage": "PARTIAL_UNSEALED_UNKNOWN",
+    "original156_defaultOFF": "Preserved unchanged; no rerun or bridge/native credit.",
+    "controller_implementation": "Pinned C_HOST02 ownership/baseline/raw-final/delegation; P12 profile4GiB/1800s; new Photon Gradle job and strict native/package graph refusal.",
+    "future_repair_receipt_schema": {"state": "HOST_REPAIR_ACCEPTED", "issuer_session": "parent",
+                                    "independently_verified": True, "boot_id": "current"},
+    "uncatchable_or_missing_final": "UNKNOWN/FAIL, never reconstructed as successful observed counters.",
+    "no_budget_unit_clock_cache_jvm_build_native_package_version_phone_or_observer_actions": True,
+})
+for path, value in read(receipt)["pins"].items():
+    assert sha(Path(path)) == value
+for path, value in preimages.items():
+    assert sha(Path(path)) == value
+print(json.dumps({"host_control_sha256": sha(ROOT / "host-control.json"),
+                  "controller_manifest_sha256": sha(ROOT / "control-manifest.json"),
+                  "source_manifest_sha256": sha(ROOT / "source-manifest.json"),
+                  "profile_sha256": sha(ROOT / "profile.json"),
+                  "state": "SOURCE_ONLY_BLOCKED_NOT_RUNTIME_READY"}, sort_keys=True))

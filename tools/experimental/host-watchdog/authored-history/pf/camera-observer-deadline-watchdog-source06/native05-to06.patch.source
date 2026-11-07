@@ -1,0 +1,22 @@
+--- Source05/source/watchdog_native.c
++++ Source06/source/watchdog_native.c
+@@ -4,7 +4,7 @@
+ #include <fcntl.h>
+ #include <limits.h>
+ #include <linux/sched.h>
+-#include <linux/pidfd.h>
++#include <sys/pidfd.h>
+ #include <poll.h>
+ #include <signal.h>
+ #include <stdint.h>
+@@ -241,8 +241,8 @@
+ }
+ static PyObject *receive_packet(PyObject *self, PyObject *args) {
+     PyObject *channel_o, *timeout_o, *box_o; int channel;
+-    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &timeout_o, &box_o) || !exact_fd(channel_o, &channel) ||
+-        !PyLong_CheckExact(timeout_o)) return NULL;
++    if (!PyArg_ParseTuple(args, "OOO", &channel_o, &timeout_o, &box_o) || !exact_fd(channel_o, &channel)) return NULL;
++    if (!PyLong_CheckExact(timeout_o)) { PyErr_SetString(PyExc_TypeError, "exact receive timeout"); return NULL; }
+     char *box = pending_box(box_o); if (!box) return NULL;
+     long timeout = PyLong_AsLong(timeout_o);
+     if (PyErr_Occurred()) return NULL;

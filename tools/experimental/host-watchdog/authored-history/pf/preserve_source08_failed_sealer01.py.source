@@ -1,0 +1,40 @@
+"""Preserve real inherited-provenance rejection and prior SOURCE state before rejecting correction."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-current-discovery-source08"
+hp = next(row for row in json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())["records"]
+          if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(hp["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == hp["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+directory = OUT / "sealer01-rejection-preimages"
+directory.mkdir(mode=0o700)
+paths = (
+    F / "seal_fulljar_current_discovery_source08.py", OUT / "stage/control.py",
+    OUT / "stage/test_current_graph_route_source.py",
+    F / "cooperative-retirement-discovery-control-07/predecessor.json",
+    F / "cooperative-retirement-bridge-8/control.json",
+)
+records = []
+for index, path in enumerate(paths):
+    raw, pin = read(path)
+    archive = directory / f"{index:02d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+publish(OUT / "sealer01-rejection.json", (json.dumps({
+    "state": "SOURCE_SEALER01_REJECTED_STALE_HISTORICAL_ANTECEDENT_NO_PACKET_ADOPTION_OR_RUNTIME",
+    "records": records,
+    "expected_B8_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
+    "error": "AssertionError: HISTORICAL_ANTECEDENT_CHANGED_REQUIRES_EXACT_RETAINED_SOURCE",
+    "source_tests_attempt02": read(OUT / "source-tests-attempt02.json")[1],
+    "canonical_D07_current_P_and_frozen_packets": "UNCHANGED",
+}, indent=2) + "\n").encode())
+print("Preserved genuine stale-antecedent SOURCE sealer rejection and current private code/test state.")

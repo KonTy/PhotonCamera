@@ -1,0 +1,145 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source82/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 2097152
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+manifest_raw, source_manifest = read(D + "source-manifest82.json")
+m = json.loads(manifest_raw)
+proof_raw, proof_pin = read(D + "independent-proof82.json")
+proof = json.loads(proof_raw)
+assert proof["manifest"] == source_manifest and proof["FIRST_pairs"] == 9
+assert proof["static_scope_did_not_execute_Source_or_use_providers"] is True
+failure_pin = proof["own_failures"][0]
+failure = json.loads(read(failure_pin["path"], failure_pin)[0])
+own_paths = [
+    F + "retained-helper82-sealing01.stdout.log", F + "retained-helper82-sealing01.stderr.log",
+    F + "retained-helper82-verification02.stdout.log", F + "retained-helper82-verification02.stderr.log",
+    F + "retained-helper82-failure-preservation01.stdout.log", F + "retained-helper82-failure-preservation01.stderr.log",
+    F + "verify_retained_helper82_02.py", F + "preserve_retained_helper82_verifier_failure01.py", __file__]
+allowed = {source_manifest["path"], proof_pin["path"], failure_pin["path"],
+           D + "final-manifest82.json", D + "final-readback82.json", *own_paths}
+allowed.update(pin["path"] for pin in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+for row in failure["rows"]:
+    allowed.update((row["current_original_after0400"]["path"], row["independent_wholebyte_archive"]["path"]))
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("FINITE_FINAL82_SOURCE_FIRST_OUTPUT_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "ctypes.", "socket.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("STATIC_FINAL82_ONLY_NO_LIVE_SOURCE_MODEL_OR_BUS")
+
+
+sys.addaudithook(audit)
+members = []
+for pin in [*m["members"], source_manifest, proof_pin, failure_pin]:
+    read(pin["path"], pin)
+    assert pin["mode"] == "0400"
+    members.append(pin)
+for pair in m["FIRST_pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+for row in failure["rows"]:
+    original = row["current_original_after0400"]
+    archive = row["independent_wholebyte_archive"]
+    assert read(original["path"], original)[0] == read(archive["path"], archive)[0]
+    members.extend((original, archive))
+mode_transports = []
+for path in own_paths:
+    raw, before = read(path)
+    if before["mode"] != "0400":
+        os.chmod(path, 0o400)
+    after_raw, after = read(path)
+    assert raw == after_raw
+    mode_transports.append({"before_seal": before, "current_after0400": after, "wholebyte_unchanged": True})
+    members.append(after)
+assert read(own_paths[1])[0] == read(own_paths[3])[0] == read(own_paths[5])[0] == b""
+assert json.loads(read(own_paths[0])[0])["manifest"] == source_manifest
+assert json.loads(read(own_paths[2])[0])["proof"] == proof_pin
+assert json.loads(read(own_paths[4])[0]) == failure_pin
+assert failure["exit"] == 1
+deduplicated = {pin["path"]: pin for pin in members}
+assert len(deduplicated) == len(members)
+final = emit("final-manifest82.json", {
+    "state": "SEALED_NEW_PRIVATE_OUTER_HELPER_SOURCE_AND_INDEPENDENT_STATIC_PROOF_NO_LIVE_QUALIFICATION",
+    "source_manifest": source_manifest, "independent_static_proof": proof_pin,
+    "FIRST": m["FIRST"], "FIRST_pair_count": 9,
+    "members": members, "member_count": len(members), "own_current_mode_transports": mode_transports,
+    "actual_operator_results": {"source_sealer01_exit": 0, "independent_verifier01_exit": 1,
+                               "failure_preserver01_exit": 0, "separate_corrective_verifier02_exit": 0},
+    "genuine_own_failed_verifier": failure_pin,
+    "correction_not_Source_fix": "PRELOAD_STDLIB_AST_UNPARSER_BEFORE_AUDIT_ONLY",
+    "official_sender_lifetime_is_not_installed_host_or_actual_retirement_proof": True,
+    "concrete_raw_bus_backend_owned_gate_clock_sink_and_host_Ref_support": "UNQUALIFIED_AND_UNISSUED",
+    "old78_false_flags_and80HELD": "UNCHANGED",
+    "helper_source_models_imports_binding_discovery_bus_references_service_compiler_native_device": 0,
+    "C79_consumption": 0, "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+for pin in members:
+    read(pin["path"], pin)
+read(final["path"], final)
+readback = emit("final-readback82.json", {
+    "state": "EXACT_FINITE_SOURCE82_POSTSEAL_READBACK_STATIC_ONLY",
+    "final_manifest": final, "source_manifest": source_manifest, "independent_proof": proof_pin,
+    "sources": m["sources"], "genuine_own_failed_verifier": failure_pin,
+    "members_verified": len(members), "FIRST_pairs_verified": 9, "postseal_all_current_members_exact": True,
+    "source_execution_or_models": 0, "live_qualification": False,
+    "concrete_transport_and_gate_backend": "UNISSUED",
+    "Sourcecopy": "HELD", "actual_after": None})
+read(readback["path"], readback)
+print(json.dumps({"final_manifest": final, "final_readback": readback, "independent_proof": proof_pin,
+                  "source_manifest": source_manifest, "members": len(members), "FIRST_pairs": 9,
+                  "own_verifier01_failure": failure_pin, "actual_after": None}, indent=2))

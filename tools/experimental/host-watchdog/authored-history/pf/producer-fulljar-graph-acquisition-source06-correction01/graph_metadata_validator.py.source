@@ -1,0 +1,49 @@
+"""Pure proposed replacement for existing discovery observation validation; no launcher."""
+
+
+def validate_graph_metadata(report, policy, token, source_sha, control_sha):
+    def require(condition, message):
+        if not condition:
+            raise ValueError(message)
+    require(report["token"] == token and report["mode"] == "discover" and
+            report["selectedTask"] == policy["selected_task"] == ":circularbarlib:createFullJarDebug" and
+            report["source_manifest_sha256"] == source_sha and
+            report["current_control_manifest_sha256"] == control_sha,
+            "CURRENT_GRAPH_CONTEXT_CHANGED")
+    require(report["taskExecution"] == "UNCONDITIONALLY_REFUSED" and
+            report["taskActionsExecuted"] == 0 and report["testsExecuted"] == 0 and
+            report["dynamicClosureComplete"] is False and
+            report["stop"] == "INTENTIONAL_PRE_ACTION_STOP" and report["metadataFailure"] is None and
+            report["outputExistence"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED" and
+            report["configurations"] == [] and report["unresolved"] == [],
+            "GRAPH_METADATA_NOT_COMPLETE_NO_ACTION_OBSERVATION")
+    rows = report["tasks"]
+    paths = [row["path"] for row in rows]
+    require(len(paths) == len(set(paths)) and policy["selected_task"] in paths and
+            report["observedTaskOrder"] == paths and report["observedTaskCount"] == len(paths),
+            "ACTUAL_GRAPH_ORDER_COUNT_OR_ROSTER_CHANGED")
+    blocked = []
+    for index, row in enumerate(rows):
+        name = row["path"].rsplit(":", 1)[-1].lower()
+        require(row["project"] in (":", ":app", ":circularbarlib") and
+                (row["path"].rsplit(":", 1)[0] or ":") == row["project"] and
+                row["observed_order"] == index and len(row["dependencies"]) == len(set(row["dependencies"])) and
+                set(row["dependencies"]) <= set(paths) and
+                row["implementation_member"] == row["implementation_class"].replace(".", "/") + ".class" and
+                row["implementation_location"] and row["type"] and
+                row["implementation_hash_qualification"] == "UNKNOWN_NOT_OPENED" and
+                row["output_existence"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+                "TASK_DESCRIPTOR_OR_DEPENDENCY_METADATA_CHANGED")
+        require(isinstance(row["action_types"], list) and isinstance(row["declared_outputs"], list),
+                "DECLARATION_SCHEMA_CHANGED")
+        require(type(row["is_test_task"]) is bool, "TASK_TEST_CLASSIFICATION_NOT_BOOLEAN")
+        if (row["is_test_task"] or
+                any(value in name for value in policy["forbidden_contains"]) or
+                any(name.startswith(value) for value in policy["forbidden_prefixes"])):
+            blocked.append(row["path"])
+    require(report["forbiddenTasks"] == blocked and report["graphState"] ==
+            ("REFUSED_FORBIDDEN_GRAPH" if blocked else "OBSERVED_ONLY"),
+            "FORBIDDEN_CLASSIFICATION_CHANGED")
+    return {"state": "GRAPH_METADATA_ONLY_NOT_EXECUTION_OR_INPUT_READINESS",
+            "observed_count": len(paths), "execution_authority": False, "outputs": "UNKNOWN",
+            "forbidden_graph": bool(blocked)}

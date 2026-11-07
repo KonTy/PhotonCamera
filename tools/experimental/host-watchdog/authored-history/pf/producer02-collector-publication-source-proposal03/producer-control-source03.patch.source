@@ -1,0 +1,455 @@
+--- frozen-P324/producer.init.gradle
++++ staged-source-proposal03/producer.init.gradle
+@@ -5,6 +5,7 @@
+ import org.gradle.api.attributes.Attribute
+ import org.gradle.api.tasks.compile.JavaCompile
+ import org.gradle.api.tasks.testing.Test
++import org.gradle.api.internal.project.ProjectInternal
+ import java.nio.file.Files
+ import java.nio.file.StandardCopyOption
+ import java.security.MessageDigest
+@@ -130,6 +131,45 @@
+ def emptySourceBefore = [:]
+ def outputDeclarationsBefore = [:]
+ def optionalOutputBefore = [:]
++def reviewedProjects = [:]
++def withProjectState = { String projectPath, Closure collect ->
++    def project = reviewedProjects[projectPath]
++    if (!(project instanceof ProjectInternal) || project.path != projectPath) {
++        throw new GradleException('COLLECTOR_PROJECT_NOT_EXACT_CONFIGURED_OWNER')
++    }
++    project.owner.applyToMutableState { mutableProject ->
++        if (!mutableProject.is(project)) {
++            throw new GradleException('COLLECTOR_MUTABLE_PROJECT_OWNER_CHANGED')
++        }
++        collect(mutableProject)
++    }
++}
++def metadataTest = null
++def collectionAttempted = false
++def collectionCompleted = false
++def collectBindings = null
++def failedFacet = { String phase, Throwable failure ->
++    def value = [phase: phase, failure: failureEvidence(failure)]
++    observation.collectionFailures.add(value)
++    if (observation.firstCollectionFailure == null) observation.firstCollectionFailure = value
++    observation.failure = observation.firstCollectionFailure.failure
++}
++def collectFacet = { String phase, Closure collect ->
++    def facet = [phase: phase, state: 'STARTED', failure: null]
++    observation.collectionFacets.add(facet)
++    writeReport('producer-observation.json', observation)
++    int failuresBefore = observation.collectionFailures.size()
++    try {
++        collect()
++        facet.state = observation.collectionFailures.size() == failuresBefore ?
++                'OBSERVED' : 'OBSERVED_WITH_FAILURES'
++    } catch (Exception failure) {
++        failedFacet(phase, failure)
++        facet.state = 'FAILED'
++        facet.failure = observation.collectionFailures.last().failure
++    }
++    writeReport('producer-observation.json', observation)
++}
+ def sourceObservation = { task, wanted ->
+     [declares_source_files: task.inputs.getHasSourceFiles(),
+      gradle_source_files: task.inputs.getSourceFiles().asFileTree.files*.absolutePath,
+@@ -147,6 +187,9 @@
+ gradle.beforeProject { project ->
+     if (!(project.path in [':', ':app', ':circularbarlib'])) {
+         throw new GradleException('UNREVIEWED_PROJECT')
++    }
++    if (reviewedProjects.put(project.path, project) != null) {
++        throw new GradleException('DUPLICATE_CONFIGURED_PROJECT_OWNER')
+     }
+     project.layout.buildDirectory.set(new File("${work}/build/${project.path == ':' ? 'root' : project.name}"))
+     project.tasks.withType(Test).configureEach {
+@@ -208,6 +251,12 @@
+             (!state.skipped || state.skipMessage != 'NO-SOURCE' || state.didWork)) {
+         throw new GradleException('SHADER_DID_NOT_SKIP_WITHOUT_ACTIONS')
+     }
++    if (graphValidated && startedTasks.size() == expected.size() &&
++            observation.taskEvents.size() == expected.size() &&
++            observation.taskEvents.every { it.failure == null }) {
++        // Read produced bindings before build-service teardown, never execute Test.
++        collectBindings()
++    }
+ }
+ gradle.taskGraph.whenReady { graph ->
+     if (graph.allTasks*.path.toSet() != expected.keySet() ||
+@@ -246,6 +295,16 @@
+     observation.state = 'GRAPH_VERIFIED_ACTIONS_NOT_YET_PRODUCED'
+     observation.mountInfo = new File('/proc/self/mountinfo').text
+     writeReport('producer-observation.json', observation)
++    collectFacet('testDebugUnitTest.realization') {
++      withProjectState(':app') { project ->
++        def candidate = project.tasks.named('testDebugUnitTest').get()
++        if (!(candidate instanceof Test) || candidate.path != ':app:testDebugUnitTest' ||
++                graph.allTasks.any { it.is(candidate) }) {
++            throw new GradleException('METADATA_TEST_NOT_EXACT_OR_PRESENT_IN_PRODUCER_GRAPH')
++        }
++        metadataTest = candidate
++      }
++    }
+     graphValidated = true
+ }
+ def appendBinding = { String label, collection ->
+@@ -256,76 +315,65 @@
+     observation.classpathBindings.add([label: label, files: collection.files*.absolutePath,
+                                       producerDependencies: dependencies])
+ }
+-gradle.buildFinished { result ->
+-    observation.failure = failureEvidence(result.failure)
+-    if (result.failure == null && graphValidated) {
+-        def failedFacet = { String phase, Throwable failure ->
+-            def value = [phase: phase, failure: failureEvidence(failure)]
+-            observation.collectionFailures.add(value)
+-            if (observation.firstCollectionFailure == null) observation.firstCollectionFailure = value
+-            observation.failure = observation.firstCollectionFailure.failure
+-        }
+-        def collectFacet = { String phase, Closure collect ->
+-            def facet = [phase: phase, state: 'STARTED', failure: null]
+-            observation.collectionFacets.add(facet)
+-            writeReport('producer-observation.json', observation)
+-            int failuresBefore = observation.collectionFailures.size()
+-            try {
+-                collect()
+-                facet.state = observation.collectionFailures.size() == failuresBefore ?
+-                        'OBSERVED' : 'OBSERVED_WITH_FAILURES'
+-            } catch (Exception failure) {
+-                failedFacet(phase, failure)
+-                facet.state = 'FAILED'
+-                facet.failure = observation.collectionFailures.last().failure
+-            }
+-            writeReport('producer-observation.json', observation)
+-        }
+-        def test = null
+-        collectFacet('testDebugUnitTest.realization') {
+-            test = gradle.rootProject.project(':app').tasks.named('testDebugUnitTest').get()
+-        }
++collectBindings = {
++        if (collectionAttempted) throw new GradleException('PRODUCER_BINDINGS_ALREADY_COLLECTED')
++        collectionAttempted = true
+         ['classpath', 'testClassesDirs'].each { property ->
+             def phase = "testDebugUnitTest.${property}"
+-            if (test == null) {
++            if (metadataTest == null) {
+                 observation.collectionFacets.add([phase: phase, state: 'UNREACHED_DEPENDENCY_FAILED',
+                         dependency: 'testDebugUnitTest.realization'])
+                 writeReport('producer-observation.json', observation)
+             } else {
+-                collectFacet(phase) { appendBinding(phase, test.getProperty(property)) }
++                collectFacet(phase) {
++                    withProjectState(':app') { project ->
++                        if (!metadataTest.project.is(project)) {
++                            throw new GradleException('METADATA_TEST_PROJECT_OWNER_CHANGED')
++                        }
++                        appendBinding(phase, metadataTest.getProperty(property))
++                    }
++                }
+             }
+         }
+         expected.values().findAll { it.implementation_class == 'org.gradle.api.tasks.compile.JavaCompile' }.each { wanted ->
+             collectFacet("${wanted.path}.classpath") {
+-                def task = gradle.rootProject.tasks.findByPath(wanted.path)
+-                appendBinding("${wanted.path}.classpath", task.classpath)
++                withProjectState(wanted.path.substring(0, wanted.path.lastIndexOf(':'))) { project ->
++                    def task = project.tasks.named(wanted.path.substring(wanted.path.lastIndexOf(':') + 1)).get()
++                    appendBinding("${wanted.path}.classpath", task.classpath)
++                }
+             }
+             collectFacet("${wanted.path}.annotationProcessorPath") {
+-                def task = gradle.rootProject.tasks.findByPath(wanted.path)
+-                if (task.options.annotationProcessorPath != null) {
+-                    appendBinding("${wanted.path}.annotationProcessorPath", task.options.annotationProcessorPath)
++                withProjectState(wanted.path.substring(0, wanted.path.lastIndexOf(':'))) { project ->
++                    def task = project.tasks.named(wanted.path.substring(wanted.path.lastIndexOf(':') + 1)).get()
++                    if (task.options.annotationProcessorPath != null) {
++                        appendBinding("${wanted.path}.annotationProcessorPath", task.options.annotationProcessorPath)
++                    }
+                 }
+             }
+         }
+         expected.values().findAll { it.implementation_class == 'org.jetbrains.kotlin.gradle.tasks.KotlinCompile' }.each { wanted ->
+             collectFacet("${wanted.path}.libraries") {
+-                def task = gradle.rootProject.tasks.findByPath(wanted.path)
+-                appendBinding("${wanted.path}.libraries", task.libraries)
++                withProjectState(wanted.path.substring(0, wanted.path.lastIndexOf(':'))) { project ->
++                    def task = project.tasks.named(wanted.path.substring(wanted.path.lastIndexOf(':') + 1)).get()
++                    appendBinding("${wanted.path}.libraries", task.libraries)
++                }
+             }
+         }
+         collectFacet('unitResourceArchive') {
+-            observation.unitResourceArchive = gradle.rootProject.project(':app')
+-                    .tasks.named('packageDebugUnitTestForUnitTest').get()
+-                    .apkForHostTest.get().asFile.absolutePath
++            withProjectState(':app') { project ->
++                observation.unitResourceArchive = project.tasks.named('packageDebugUnitTestForUnitTest').get()
++                        .apkForHostTest.get().asFile.absolutePath
++            }
+         }
+         [':app', ':circularbarlib', ':'].each { projectPath ->
+             plan.external_configurations.each { name ->
++              withProjectState(projectPath) { owningProject ->
+                 def phase = "${projectPath}:${name}"
+                 def project = null
+                 def configuration = null
+                 def configurationState = 'UNKNOWN'
+                 collectFacet("${phase}.configuration") {
+-                    project = gradle.rootProject.project(projectPath)
++                    project = owningProject
+                     configuration = project.configurations.findByName(name)
+                     configurationState = configuration != null && configuration.canBeResolved ?
+                             'RESOLVABLE' : 'ABSENT_OR_NOT_RESOLVABLE'
+@@ -386,6 +434,10 @@
+                                 spec.lenient = true
+                                 spec.attributes.attribute(Attribute.of('artifactType', String), requested.artifact_type)
+                             }
++                            def dependencies = view.artifacts.artifactFiles.buildDependencies.getDependencies(null)*.path
++                            if (!expected.keySet().containsAll(dependencies)) {
++                                throw new GradleException('TRANSFORM_VIEW_REQUIRES_UNREVIEWED_PRODUCER')
++                            }
+                             view.artifacts.failures.each { failure ->
+                                 observation.bindingFailures.add([project: project.path, requested: requested,
+                                         failure: failureEvidence(failure)])
+@@ -400,11 +452,19 @@
+                                             [(key.name): String.valueOf(artifact.variant.attributes.getAttribute(key))]
+                                         }, file: artifact.file.absolutePath])
+                             }
++                            }
+                           }
+                         }
+                 }
+             }
+         }
++        collectionCompleted = true
++}
++gradle.buildFinished { result ->
++    observation.buildFailure = failureEvidence(result.failure)
++    observation.failure = observation.firstCollectionFailure != null ?
++            observation.firstCollectionFailure.failure : observation.buildFailure
++    if (result.failure == null && graphValidated && collectionCompleted) {
+         observation.state = observation.collectionFailures.empty ?
+                 'PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE' : 'PRODUCER_BINDING_COLLECTION_FAILED'
+     } else {
+--- frozen-P324/producer_proof.py
++++ staged-source-proposal03/producer_proof.py
+@@ -1,5 +1,6 @@
+ """Bounded producer receipts and actual selected classpath bindings; never test readiness."""
+ import json
++import hashlib
+ import os
+ from pathlib import Path
+ import stat
+@@ -8,6 +9,66 @@
+ 
+ import control
+ from v3_helpers import write
++
++
++def read_owned_json(path):
++    from job import stat_identity
++    control.require(path.parent.resolve(strict=True) == path.parent and
++                    path.resolve(strict=True) == path, "EVIDENCE_JSON_REDIRECTED")
++    before = path.lstat()
++    control.require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
++                    before.st_uid == os.geteuid(), "EVIDENCE_JSON_NOT_OWNED_SINGLE_LINK_REGULAR")
++    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
++    try:
++        control.require(stat_identity(os.fstat(descriptor)) == stat_identity(before),
++                        "EVIDENCE_JSON_OPEN_CHANGED")
++        with os.fdopen(descriptor, "rb", closefd=False) as stream:
++            value = json.load(stream)
++        control.require(stat_identity(os.fstat(descriptor)) == stat_identity(before) and
++                        stat_identity(path.lstat()) == stat_identity(before),
++                        "EVIDENCE_JSON_CHANGED_WHILE_READING")
++        return value
++    finally:
++        os.close(descriptor)
++
++
++def publish_owned_evidence(work, name, value):
++    control.require(name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
++                            "partial-selected-artifact-hashes.json", "final.json") and
++                    work.resolve(strict=True) == work, "UNREVIEWED_FAILURE_EVIDENCE_DESTINATION")
++    raw = (json.dumps(value, indent=2) + "\n").encode()
++    parent = os.open(work, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
++    descriptor = None
++    try:
++        actual_parent = os.fstat(parent)
++        control.require((actual_parent.st_dev, actual_parent.st_ino) ==
++                        (work.lstat().st_dev, work.lstat().st_ino) and
++                        actual_parent.st_uid == os.geteuid(), "FAILURE_EVIDENCE_PARENT_CHANGED")
++        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
++                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
++        created = os.fstat(descriptor)
++        linked = os.stat(name, dir_fd=parent, follow_symlinks=False)
++        control.require(stat.S_ISREG(created.st_mode) and created.st_nlink == 1 and
++                        created.st_uid == os.geteuid() and
++                        (created.st_dev, created.st_ino) == (linked.st_dev, linked.st_ino),
++                        "FAILURE_EVIDENCE_NOT_EXCLUSIVE_OWNED_FILE")
++        with os.fdopen(descriptor, "wb", closefd=False) as stream:
++            stream.write(raw)
++            stream.flush()
++            os.fsync(descriptor)
++        os.fsync(parent)
++        control.require(work.resolve(strict=True) == work and
++                        (work.lstat().st_dev, work.lstat().st_ino) ==
++                        (actual_parent.st_dev, actual_parent.st_ino) and
++                        (os.stat(name, dir_fd=parent, follow_symlinks=False).st_dev,
++                         os.stat(name, dir_fd=parent, follow_symlinks=False).st_ino) ==
++                        (created.st_dev, created.st_ino), "FAILURE_EVIDENCE_PUBLICATION_PATH_CHANGED")
++    finally:
++        try:
++            if descriptor is not None:
++                os.close(descriptor)
++        finally:
++            os.close(parent)
+ 
+ 
+ def validate_command(plan, base):
+@@ -68,9 +129,10 @@
+             "tests_executed": 0, "nested_preflight_present": (work / "nested-launch-preflight.json").is_file(),
+         })
+         raise control.Hold("PRODUCER_OR_CONFIGURATION_REPORT_ABSENT_UNKNOWN")
+-    report = json.loads(path.read_text())
++    report = read_owned_json(path)
+     if report.get("state") == "PRODUCER_BINDING_COLLECTION_FAILED":
+         retain_failed_collection(work, report, code, token)
++        raise control.Hold("PRODUCER_BINDING_COLLECTION_FAILED_FIRST_FAILURE_RETAINED")
+     control.require(code == 0 and report["token"] == token and report["mode"] == "produce" and
+                     report["state"] == "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE" and
+                     report["testsExecuted"] == 0 and report["dynamicClosureComplete"] is False and
+@@ -302,6 +364,23 @@
+     validate_mounts(work, report["mountInfo"])
+     control.require(not (work / "reports/task-execution-refused.json").exists(),
+                     "PRODUCER_FORBIDDEN_TASK_ATTEMPT_RECORDED")
++    for name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
++                 "partial-selected-artifact-hashes.json"):
++        try:
++            (work / name).lstat()
++        except FileNotFoundError:
++            pass
++        else:
++            raise control.Hold("PARTIAL_EVIDENCE_ALREADY_PRESENT_NO_REPLAY:" + name)
++    report_sha256 = hashlib.sha256(json.dumps(
++        report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
++    publish_owned_evidence(work, "producer-collection-failure.json", {
++        "state": "FAIL_ORIGINAL_COLLECTION_NOT_ACCEPTANCE", "token": token,
++        "launcher_exit": code, "report_canonical_sha256": report_sha256,
++        "firstCollectionFailure": report["firstCollectionFailure"],
++        "collectionFailures": report["collectionFailures"],
++        "dynamic_closure_complete": False, "tests_executed": 0,
++    })
+     value = {"state": "FAILED_COLLECTION_PARTIAL_EVIDENCE_NOT_BINDING_ACCEPTANCE",
+              "token": token, "firstCollectionFailure": report["firstCollectionFailure"],
+              "collectionFacets": report["collectionFacets"], "collectionFailures": report["collectionFailures"],
+@@ -316,31 +395,34 @@
+              "observed_binding_failures": report["bindingFailures"],
+              "unit_resource_archive_returned": report["unitResourceArchive"],
+              "binding_metadata_status": "RAW_COLLECTION_FACTS_NOT_HOST02_INPUT_QUALIFICATION",
+-             "tests_executed": 0}
+-    write(work / "producer-partial-output-evidence.json", value)
++             "tests_executed": 0, "report_canonical_sha256": report_sha256,
++             "secondary_errors": []}
+     first_hash_failure = None
+     try:
+         output_rows, unresolved, _, _ = hash_output_rows(work, report)
+     except (control.Hold, OSError, ValueError) as error:
+         value.update(output_inventory_state="FAILED", output_inventory_failure=str(error))
++        value["secondary_errors"].append({"phase": "output_inventory", "type": type(error).__name__,
++                                          "message": str(error)})
+         first_hash_failure = error
+     else:
+         value.update(outputs=output_rows, output_refusals=unresolved,
+                      output_inventory_state="HASHED_TASK_OUTPUT_FACTS_ONLY_NOT_ACCEPTANCE")
+-    write(work / "producer-partial-output-evidence.json", value)
+     try:
+         selected = hash_selected_artifacts(work, report)
++        publish_owned_evidence(work, "partial-selected-artifact-hashes.json", selected)
+     except (control.Hold, OSError, ValueError) as error:
+         value.update(selected_originals_state="FAILED", selected_originals_failure=str(error))
++        value["secondary_errors"].append({"phase": "selected_originals", "type": type(error).__name__,
++                                          "message": str(error)})
+         if first_hash_failure is None:
+             first_hash_failure = error
+     else:
+-        write(work / "partial-selected-artifact-hashes.json", selected)
+         value.update(selected_originals_state="HASHED_RETURNED_OCCURRENCES_ONLY_NOT_CLOSURE",
+                      selected_originals_unresolved=selected["unresolved"])
+-    write(work / "producer-partial-output-evidence.json", value)
++    publish_owned_evidence(work, "producer-partial-output-evidence.json", value)
+     if first_hash_failure is not None:
+-        raise first_hash_failure
++        raise control.Hold("COLLECTION_FAILED_WITH_SECONDARY_HASH_FAILURE_RETAINED") from first_hash_failure
+ 
+ 
+ def hash_producer_evidence(work, report):
+--- frozen-P324/job.py
++++ staged-source-proposal03/job.py
+@@ -296,7 +296,7 @@
+             "dynamic_closure_complete": False}
+ 
+ 
+-def run(work):
++def run_production(work):
+     owner, budget = authorize_inner(work)
+     control.check()
+     plan = json.loads((control.BASE / "plan.json").read_text())
+@@ -331,7 +331,7 @@
+         code = child.wait(timeout=control.remaining(work, 100))
+         output.flush()
+         os.fsync(output.fileno())
+-    from producer_proof import validate_production, hash_producer_evidence
++    from producer_proof import validate_production, hash_producer_evidence, publish_owned_evidence
+     report = validate_production(work, code, owner["budget_sha256"])
+     selected = hash_selected_artifacts(work, report)
+     write(work / "selected-artifact-hashes.json", selected)
+@@ -340,7 +340,7 @@
+     for item in source["files"]:
+         control.require(control.digest(work / "source" / item["path"]) == item["sha256"],
+                         "POST_DISCOVERY_SOURCE_CHANGED")
+-    write(work / "final.json", {
++    publish_owned_evidence(work, "final.json", {
+         "child_exit": 0, "gradle_exit": code, "post_validation_complete": True,
+         "mode": "produce", "state": "PRODUCED_BINDINGS_ONLY_NOT_READINESS",
+         "graph_state": report["graphState"], "tests_executed": 0,
+@@ -357,6 +357,37 @@
+     })
+ 
+ 
++def run(work):
++    try:
++        run_production(work)
++    except Exception as error:
++        # Preserve the original exception even if failure diagnostics cannot publish.
++        try:
++            from producer_proof import publish_owned_evidence, read_owned_json
++            first = None
++            failure_path = work / "producer-collection-failure.json"
++            if failure_path.exists() or failure_path.is_symlink():
++                first = read_owned_json(failure_path)
++                report = read_owned_json(work / "reports/producer-observation.json")
++                owner = json.loads((work / "unit-binding.json").read_text())
++                control.require(first["token"] == owner["budget_sha256"] and
++                                first["state"] == "FAIL_ORIGINAL_COLLECTION_NOT_ACCEPTANCE" and
++                                first["report_canonical_sha256"] == canonical_sha(report) and
++                                first["firstCollectionFailure"] == report["firstCollectionFailure"] and
++                                first["collectionFailures"] == report["collectionFailures"],
++                                "FIRST_COLLECTION_FAILURE_FOREIGN_CONTEXT")
++            publish_owned_evidence(work, "final.json", {
++                "state": "FAIL_PRODUCER_JOB_NOT_READINESS", "child_exit": 1,
++                "post_validation_complete": False, "mode": "produce",
++                "tests_executed": 0, "dynamic_closure_complete": False,
++                "first_collection_failure": first,
++                "job_error": {"type": type(error).__name__, "message": str(error)},
++            })
++        except Exception as publication_error:
++            raise error from publication_error
++        raise
++
++
+ if __name__ == "__main__":
+     if len(sys.argv) != 3 or sys.argv[1] != "produce":
+         raise SystemExit("EXACT_RELEASED_PRODUCER_MODE_AND_WORK_REQUIRED")

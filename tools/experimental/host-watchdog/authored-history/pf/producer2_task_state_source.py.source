@@ -1,0 +1,36 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import urllib.request
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-02"
+url = "https://raw.githubusercontent.com/gradle/gradle/v8.11.1/subprojects/core-api/src/main/java/org/gradle/api/tasks/TaskState.java"
+with urllib.request.urlopen(url, timeout=30) as response:
+    data = response.read(15000)
+path = B / "empty-source-evidence/gradle/TaskState.java"
+with path.open("xb") as stream:
+    stream.write(data)
+    stream.flush()
+    os.fsync(stream.fileno())
+assert b"boolean getNoSource();" in data and b"failed or skipped tasks will also be considered executed" in data
+reference = {"path": str(path.relative_to(B)), "url": url,
+             "sha256": hashlib.sha256(data).hexdigest(),
+             "lines": [index + 1 for index, line in enumerate(data.decode().splitlines())
+                       if any(x in line for x in ("getNoSource()", "getExecuted()", "failed or skipped tasks"))]}
+evidence = json.loads((B / "empty-source-evidence.json").read_text())
+evidence["members"][reference["path"]] = reference
+policy = json.loads((B / "producer-policy.json").read_text())
+for rule in policy["absent_output_policies"].values():
+    rule["source_evidence"].append(reference)
+    rule["mandatory"].append("public TaskState.getNoSource()=true")
+contract = json.loads((B / "implementation-contract.json").read_text())
+contract["producer02_correction"]["permitted_cases"] = policy["absent_output_policies"]
+for name, value in (("empty-source-evidence.json", evidence), ("producer-policy.json", policy),
+                    ("implementation-contract.json", contract)):
+    with (B / name).open("w") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+print(json.dumps(reference))

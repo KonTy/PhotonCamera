@@ -1,0 +1,171 @@
+"""Seal the maintained02 path; historical sealed states remain reconstructible."""
+import ast
+import difflib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from unittest.mock import patch
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-02"
+H = B / "provenance/sealed-producer02"
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def save(name, value):
+    with (B / name).open("w") as stream:
+        stream.write(value if isinstance(value, str) else json.dumps(value, sort_keys=True, indent=2) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def functions(text):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)}
+
+
+assert not (B / "work").exists() and not list(B.rglob("attempt-budget.json"))
+assert not (F / "cooperative-retirement-producer-control-03").exists()
+assert sha(H / "reconstruction-index.json") == "3d473749de169bfb7f9ba05863212891cdf9bbdaedd76a72c6e3d34d865e4e79"
+index = json.loads((H / "reconstruction-index.json").read_text())
+assert index["original_control_records"] == 107 and len(index["files"]) == 109
+history = {row["path"]: row for row in index["files"]}
+for row in index["files"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    assert Path(row["origin"]).stat().st_size == row["bytes"]
+for name in ("control.py", "job.py"):
+    old = Path(history[name]["origin"]).read_text()
+    new = (B / name).read_text()
+    assert functions(old) == functions(new), name + " RUNTIME FUNCTIONS CHANGED"
+    bootstrap = f'''if __name__ == "__main__":
+    active = sys.modules[__name__]
+    if "{name[:-3]}" in sys.modules and sys.modules["{name[:-3]}"] is not active:
+        raise RuntimeError("DUPLICATE_{name[:-3].upper()}_MODULE_REFUSED")
+    sys.modules["{name[:-3]}"] = active
+
+'''
+    stripped = new.replace(bootstrap, "")
+    if name == "control.py":
+        stripped = stripped.replace("import subprocess\nimport sys\n", "import subprocess\n")
+    assert stripped == old, name + " NON-BOOTSTRAP SOURCE DELTA"
+unchanged = ["source-manifest.json", "producer_proof.py", "producer.init.gradle", "plan.json",
+    "producer-policy.json", "profile.json", "parent-policy.json", "cache-copy-inputs.json",
+    "implementation-origins.json", "transform-semantics.json", "required-release-contract.json",
+    "supervise.py", "nested_launch.py", "v3_helpers.py", "delegation.py",
+    "test_producer_controls.py", "test_private_copy.py", "test_nested_launch.py",
+    "test_artifact_occurrences.py", "test_absent_outputs.py"]
+for name in unchanged:
+    assert sha(B / name) == history[name]["sha256"], name
+source = json.loads((B / "source-manifest.json").read_text())["files"]
+assert len(source) == len({row["path"] for row in source}) == 1227
+for row in source:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    assert Path(row["origin"]).stat().st_size == row["bytes"]
+for path, expected in json.loads((B / "predecessor.json").read_text())["pins"].items():
+    assert sha(Path(path)) == expected, path
+for version, count in (("06", 21), ("07", 24)):
+    receipt = json.loads((F / f"cooperative-retirement-discovery-control-{version}/actual{version}-attempt-and-retirement.json").read_text())
+    assert len(receipt["raw_pins"]) == count
+    for path, expected in receipt["raw_pins"].items():
+        assert sha(Path(path)) == expected
+old01 = json.loads((F / "cooperative-retirement-producer-control-01/control-manifest.json").read_text())
+assert len(old01["files"]) == 97
+for row in old01["files"]:
+    assert sha(F / "cooperative-retirement-producer-control-01" / row["path"]) == row["sha256"]
+text = (B / "integrated-all-final.log").read_text()
+assert "Ran 92 tests" in text and text.rstrip().endswith("OK")
+assert "FileNotFoundError" in (B / "integrated-cli-first.log").read_text()
+assert "FAILED (failures=2)" in (B / "integrated-all-first.log").read_text()
+for path in B.glob("*.py"):
+    ast.parse(path.read_text())
+changed = ["control.py", "job.py", "implementation-contract.json", "predecessor.json"]
+diff = []
+for name in changed:
+    diff.extend(difflib.unified_diff(Path(history[name]["origin"]).read_text().splitlines(True),
+                                    (B / name).read_text().splitlines(True),
+                                    fromfile="SEALED02/" + name, tofile="CANONICAL02/" + name))
+save("delta.patch", "".join(diff))
+save("delta.json", {
+    "state": "INTEGRATED_CANONICAL_SOURCE_ONLY_DEFAULT_HOLD",
+    "canonical_path": str(B), "other_active_paths_created": [],
+    "old02_provenance_index": str(H / "reconstruction-index.json"),
+    "old02_provenance_sha256": sha(H / "reconstruction-index.json"),
+    "changed": {name: {"before_sha256": history[name]["sha256"], "after_sha256": sha(B / name)} for name in changed},
+    "production_change": "Only fail-closed __main__ alias bootstraps in control/job; all function ASTs byte-equivalent in meaning, no gate/cap/producer-proof/NO-SOURCE rule changes.",
+    "new_integrated_fixture": "test_integrated_cli.py",
+    "prior84_fixtures": "ALL_IDENTITIES_AND_BODIES_UNCHANGED",
+    "new8_fixtures": "Actual CLI/controller/job/shared helpers/proofs together under in-memory unit/Gradle/copy/host boundaries; supervisor/nested import identity checked; archived pre-fix bodies fail identity checks.",
+    "unqualified": "Mock raw finals, retirement, cgroups, output/class/resource/source bytes are synthetic; no supervisor/JVM/Gradle/Java71/runtime/full-closure acceptance.",
+    "test_history": [
+        {"log": "integrated-cli-first.log", "result": "FAIL_FIXTURE_MISSING_PROC_MOUNTINFO", "real_actions": 0},
+        {"log": "integrated-cli-second.log", "result": "PASS_TARGETED2", "real_actions": 0},
+        {"log": "integrated-all-first.log", "result": "FAIL_FIXTURE_ASSERTED_IDENTITY_AFTER_MODULE_CACHE_RESTORE", "real_actions": 0},
+        {"log": "integrated-all-final.log", "result": "PASS92", "real_actions": 0},
+    ],
+    "unchanged": {name: sha(B / name) for name in unchanged},
+    "inventory": {"path": "retained-copy-inventory.json", "sha256": sha(B / "retained-copy-inventory.json"),
+                  "binary_files_in_two_named_source_paths": 0, "deletions": 0, "system_cache_sweep": False},
+    "Host02_gate": "UNCHANGED", "full_closure": False,
+})
+rows = []
+for path in sorted(B.rglob("*")):
+    if path.is_file() and str(path.relative_to(B)) not in ("control-manifest.json", "source-seal.json"):
+        assert path.resolve(strict=True) == path and not path.is_symlink()
+        rows.append({"path": str(path.relative_to(B)), "sha256": sha(path),
+                     "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"state": "CANONICAL_INTEGRATED_SOURCE_ONLY_DEFAULT_HOLD",
+                               "dynamic_closure_complete": False, "files": rows})
+output = io.StringIO()
+with patch.dict(sys.modules), patch.object(sys, "path", [str(B), *sys.path]), \
+        patch.object(sys, "argv", [str(B / "control.py"), "check"]), patch("sys.stdout", output), \
+        patch("subprocess.Popen", side_effect=AssertionError("NO_DEFAULT_CLI_POPEN")), \
+        patch("subprocess.run", side_effect=AssertionError("NO_DEFAULT_CLI_COMMAND")):
+    for name in ("control", "job", "producer_proof", "supervise", "nested_launch"):
+        sys.modules.pop(name, None)
+    try:
+        runpy.run_path(str(B / "control.py"), run_name="__main__")
+    except SystemExit as error:
+        assert error.code == 2
+hold = json.loads(output.getvalue())
+assert hold["state"] == "HOLD" and hold["heavy_commands"] == hold["device_commands"] == hold["tests_executed"] == 0
+save("source-seal.json", {
+    "state": "SEALED_CANONICAL_INTEGRATED_SOURCE_ONLY_DEFAULT_HOLD_PENDING_PARENT_REVIEW",
+    "canonical_path": str(B), "no_additional_active_successor": True,
+    "control_records": len(rows), "control_manifest_sha256": sha(B / "control-manifest.json"),
+    "source_manifest_sha256": sha(B / "source-manifest.json"), "actual_source_refs_verified": 1227,
+    "original71_case_files": 7,
+    "unchanged_code_binding": "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6",
+    "unchanged_coverage_binding": "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239",
+    "preserved_old02_control_records": 107, "preserved_old01_control_records": 97,
+    "old02_seal_sha256": "edff510d7978ea59439791cc1b165c93c708f6258235fc9ee51448950045bad7",
+    "old02_reconstruction_index_sha256": sha(H / "reconstruction-index.json"),
+    "previous84_fixture_bodies": "UNCHANGED", "pure_integrated_total": 92,
+    "final_log_sha256": sha(B / "integrated-all-final.log"),
+    "delta_sha256": sha(B / "delta.json"), "delta_patch_sha256": sha(B / "delta.patch"),
+    "plan_sha256": sha(B / "plan.json"), "producer_policy_sha256": sha(B / "producer-policy.json"),
+    "sealer_sha256": sha(Path(__file__)), "actual_default_CLI_check": hold,
+    "physical_work_or_budget_created": False, "deleted_files": 0, "binary_copies_created": 0,
+    "systemd_supervisor_kernel_JVM_Gradle_compile_native_device_actions": 0,
+    "mocked_boundaries": "Unit/supervisor/cage/JVM/copy/host FS plus synthetic inputs/outputs/raw finals/retirement; not runtime qualification.",
+    "Java71": "UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "Host02_complete_input_gate": "UNCHANGED", "defaultOFF_min26": "UNCHANGED",
+    "full_dynamic_input_closure": False, "runtime_mount_use_transform_chain": "UNQUALIFIED_UNKNOWN",
+})
+descriptor = os.open(B, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+print(json.dumps({"directory": str(B), "seal_sha256": sha(B / "source-seal.json"),
+                  **json.loads((B / "source-seal.json").read_text())}, indent=2))

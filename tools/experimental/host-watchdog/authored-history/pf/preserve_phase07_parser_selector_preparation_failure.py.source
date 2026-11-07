@@ -1,0 +1,28 @@
+"""Preserve an inspector preparation failure before main/consumption/archive access."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+pres = json.loads((F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_text())
+pin = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+raw = Path(pin["path"]).read_bytes()
+assert hashlib.sha256(raw).hexdigest() == pin["sha256"]
+nodes = [node for node in ast.parse(raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+assert not (F / "producer-fulljar-static-task-provider07").exists()
+original, original_pin = read(F / "inspect_fulljar_task_provider07.py")
+archive = F / "phase07-parser-selector-preparation-failure-inspector.py.retained"
+publish(archive, original)
+publish(F / "phase07-parser-selector-preparation-failure.json", (json.dumps({
+    "state": "SOURCE_INSPECTOR_PREPARATION_FAILED_BEFORE_MAIN",
+    "error": "AssertionError: initial selector search also matched class annotation name tuple",
+    "failed_SOURCE": original_pin, "archive": read(archive)[1],
+    "authorization_consumed": False, "archive_access_started": False,
+    "output_directory_absent": True, "static_operation07": "STILL_UNUSED",
+}, indent=2) + "\n").encode())
+print("Preserved pre-consumption SOURCE preparation failure; operation07 remains unused.")

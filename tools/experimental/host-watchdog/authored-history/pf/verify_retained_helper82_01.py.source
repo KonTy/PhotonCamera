@@ -1,0 +1,194 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import ast
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source82/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 2097152
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if k in expected:
+                assert pin[k] == expected[k], (path, k)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+raw, manifest_pin = read(D + "source-manifest82.json", {
+    "sha256": "04ee6eba967c13958536864756d18aaa5b575c81052c0c225bae106753cee12f",
+    "bytes": 24776, "mode": "0400"})
+m = json.loads(raw)
+allowed = {manifest_pin["path"], __file__, D + "independent-proof82.json"}
+allowed.update(pin["path"] for pin in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+capture_paths = [F + "retained-helper82-sealing01.stdout.log", F + "retained-helper82-sealing01.stderr.log"]
+allowed.update(capture_paths)
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("FINITE_SOURCE82_FIRST_PUBLIC_SAVED_DATA_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "ctypes.", "socket.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("STATIC_ONLY_NO_BINDING_BUS_MODEL_NATIVE_SOURCE_EXECUTION")
+
+
+sys.addaudithook(audit)
+for pin in m["members"]:
+    assert pin["mode"] == "0400"
+    read(pin["path"], pin)
+assert len(m["FIRST_pairs"]) == 9
+for pair in m["FIRST_pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(m["FIRST_pairs"][0]["archive"]["path"], m["FIRST_pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in m["FIRST_pairs"][1:]] == scope["FIRST_metadata_reads"]
+source_texts = {pin["path"].rsplit("/", 1)[-1]: read(pin["path"], pin)[0].decode("utf-8", "strict")
+                for pin in m["sources"]}
+trees = {name: ast.parse(text, filename=name) for name, text in source_texts.items()}
+helper = trees["retained_helper.py"]
+binding = trees["persistent_reference.py"]
+functions = {node.name: node for node in ast.walk(helper) if isinstance(node, ast.FunctionDef)}
+binding_functions = {node.name: node for node in ast.walk(binding) if isinstance(node, ast.FunctionDef)}
+run = functions["run_retained_helper"]
+workflow = next(node for node in run.body if isinstance(node, ast.Try))
+try_text = ast.unparse(ast.Module(body=workflow.body, type_ignores=[]))
+steps = ["check_config(config)", "providers.verify_future_execution_grant(config)",
+         "providers.open_exclusive_user_bus(permit)", "manager.check_connection()",
+         "providers.require_exact_new_unit_absent", "providers.start_new_held_worker",
+         "check_prework(manager, config, before, worker)", "manager.acquire(",
+         "second == before and gate.identity() == worker", "manager.require_held(",
+         "gate.release_payload(config)", "gate.await_actual_outcomes(budget)",
+         "providers.await_terminal_snapshot(manager, before, budget)",
+         "sink.record_retirement_before_reference_release"]
+positions = [try_text.index(step) for step in steps]
+assert positions == sorted(positions)
+assert "after.invocation_id == before.invocation_id" in try_text
+assert "after.active == 'inactive'" in try_text and "after.sub == 'dead'" in try_text
+assert "type(after.main_pid) is int" in try_text and "after.main_pid == 0" in try_text
+finally_text = ast.unparse(ast.Module(body=workflow.finalbody, type_ignores=[]))
+assert "if not release_attempted:" in finally_text and "gate.abort_before_release()" in finally_text
+assert finally_text.index("gate.close_owned()") < finally_text.index("manager.release_owned(timeout(budget))")
+assert finally_text.index("manager.release_owned(timeout(budget))") < finally_text.index("manager.close_owned()")
+assert "manager.reference_acquired" in finally_text
+assert finally_text.count("secondary.append") == 4
+assert "manager.reference_pending or manager.reference_acquired" in ast.unparse(run)
+assert "sink.record_final_outcome(report)" in ast.unparse(run)
+acquire = ast.unparse(binding_functions["acquire"])
+assert acquire.count("next_timeout()") == 3
+assert acquire.index("self.reference_pending = True") < acquire.index("self._call('RefUnit'")
+assert acquire.index("reply.body == ()") < acquire.index("self.reference_acquired = True")
+release = ast.unparse(binding_functions["release_owned"])
+assert "self.reference_acquired" in release and release.count("'UnrefUnit'") == 1
+assert release.index("self.reference_acquired = False") < release.index("self._call('UnrefUnit'")
+rawcall = ast.unparse(binding_functions["_call"])
+assert rawcall.count("self.check_connection()") == 2
+assert "reply.sender == self.manager_owner" in rawcall and "reply.connection == self.permit.expected_connection" in rawcall
+assert "allow_interactive_authorization=False" in rawcall
+assert "member, 's', (unit,)" in rawcall
+assert "future installed transport/RefUnit/lifetime qualification is UNISSUED" in source_texts["retained_helper.py"]
+assert "min(remaining, 5000)" in ast.unparse(functions["timeout"])
+assert "type(remaining) is int" in ast.unparse(functions["timeout"])
+prework = ast.unparse(functions["check_prework"])
+for literal in ("536870912", "16777216", "60000000", "32", "19"):
+    assert literal in prework
+assert "worker.self_as" in prework and "worker.core_limit" in prework and "worker.isolated" in prework
+for tree in trees.values():
+    assert not any(isinstance(node, ast.Name) and node.id in ("exec", "eval", "compile", "__import__")
+                   for node in ast.walk(tree))
+    assert not any(isinstance(node, ast.Attribute) and node.attr in
+                   ("StopUnit", "ResetFailedUnit", "RestartUnit", "kill", "CDLL", "connect")
+                   for node in ast.walk(tree))
+assert isinstance(helper.body[0], ast.Import) and helper.body[0].names[0].name == "resource"
+assert all(isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and
+           isinstance(node.value.func, ast.Attribute) and node.value.func.attr == "setrlimit"
+           for node in helper.body[1:4])
+boundary_pin = next(pin for pin in m["members"] if pin["path"].endswith("/future-execution-boundary.json"))
+boundary = json.loads(read(boundary_pin["path"], boundary_pin)[0])
+assert boundary["transport_permit"] is boundary["future_execution_grant_sha256"] is boundary["payload_argv"] is None
+assert boundary["live_helper_build_load_model_compiler_bus_service_calls"] == 0
+public = {pin["path"].rsplit("/", 1)[-1]: read(pin["path"], pin)[0].decode()
+          for pin in m["members"] if pin["path"].endswith(("dbus-manager.c.data", "dbus-unit.c.data"))}
+assert 'SD_BUS_METHOD_WITH_ARGS("RefUnit",\n                                SD_BUS_ARGS("s", name),\n                                SD_BUS_NO_RESULT,' in public["dbus-manager.c.data"]
+assert 'SD_BUS_METHOD_WITH_ARGS("UnrefUnit",\n                                SD_BUS_ARGS("s", name),\n                                SD_BUS_NO_RESULT,' in public["dbus-manager.c.data"]
+assert "bus_unit_track_add_sender(u, message)" in public["dbus-unit.c.data"]
+assert "sd_bus_track_remove_sender(u->bus_track, m)" in public["dbus-unit.c.data"]
+assert "sd_bus_track_add_sender(u->bus_track, m)" in public["dbus-unit.c.data"]
+assert "unit_add_to_gc_queue(u)" in public["dbus-unit.c.data"]
+captured = []
+for path in capture_paths:
+    os.chmod(path, 0o400)
+    captured.append(read(path)[1])
+assert captured[1]["bytes"] == 0
+assert json.loads(read(capture_paths[0], captured[0])[0])["manifest"] == manifest_pin
+os.chmod(__file__, 0o400)
+proof = emit("independent-proof82.json", {
+    "state": "PRIVATE_OUTER_REFERENCE_HELPER_STATIC_SYNTAX_ORDER_OWNERSHIP_FIRST_VERIFIED_NO_LIVE_QUALIFICATION",
+    "manifest": manifest_pin, "sources": m["sources"], "verifier": read(__file__)[1],
+    "sealer_actual_captures": captured, "sealer_exit": 0, "FIRST_pairs": 9,
+    "first_wholebyte_original_private_modes_fullFD9_verified": True,
+    "static_main_gate_order": steps,
+    "source_control_flow": {
+        "missing_qualified_transport_refuses_before_factory_or_payload": True,
+        "persistent_same_connection_manager_owner_reply_bookends": True,
+        "RefUnit_s_empty_reply_before_payload_release": True,
+        "effective_caps_identity_bookends_before_release": True,
+        "fresh_remaining_budget_each_reference_call": True,
+        "inactive_dead_MainPID0_same_original_InvocationID": True,
+        "durable_capture_precedes_finally_owned_reference_release_connection_close": True,
+        "unref_only_acquired_once_pending_on_unknown_reply": True,
+        "one_owned_connection_close_primary_secondary_pending_preserved": True,
+        "no_fake_failure_or_keepalive_writer_or_active_exited_relabel": True},
+    "official_API_source_declarations_not_installed_host_proof": True,
+    "concrete_transport_backend_owned_gate_and_durable_sink": "UNISSUED_SEPARATE_FUTURE_QUALIFICATION_REQUIRED",
+    "static_scope_did_not_execute_Source_or_use_providers": True,
+    "installed_library_header_symbol_discovery": 0,
+    "binding_import_busconnect_reference_service_compiler_native_model_device_calls": 0,
+    "C79_consumption": 0, "old78flags_and80HELD": "UNCHANGED",
+    "own_failures": [], "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+read(proof["path"], proof)
+print(json.dumps({"proof": proof, "manifest": manifest_pin, "FIRST_pairs": 9,
+                  "helper_or_model_execution": 0}, indent=2))

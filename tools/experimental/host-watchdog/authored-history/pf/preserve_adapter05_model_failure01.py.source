@@ -1,0 +1,49 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source05/"
+os.mkdir(H + "model-preimages01", 0o700)
+records = []
+for index, path in enumerate([
+    F + "source11-adapter05-models.py", H + "adapter/linux_parent_visibility_adapter.py",
+    H + "adapter/qualified_capture_guard.py", H + "adapter/camera_parent_visibility_native.c"]):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    archive = H + "model-preimages01/%02d.retained" % index
+    fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        count = 0
+        while count < len(raw):
+            count += os.write(fd, raw[count:])
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    records.append({"source_path": path, "sha256": hashlib.sha256(raw).hexdigest(),
+                    "bytes": len(raw), "preimage_stat": key(before), "archive": archive})
+value = {"state": "GENUINE_FIRST_RUN_RUNNER_KEYERROR_PRESERVED_NO_MODEL_RESULT_ISSUED",
+         "failure": "case success branch indexed bundle.json after capture failure",
+         "tool_exit": 1, "raw_stderr": "NOT_CAPTURED_TO_FILE; TOOL_REPORTED_TRACEBACK_NOT_RECONSTRUCTED",
+         "failure_is_not_requalified": True, "records": records}
+fd = os.open(H + "model-preimages01/failure01.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    os.write(fd, raw)
+    os.fsync(fd)
+finally:
+    os.close(fd)
+os.chmod(__file__, 0o400)

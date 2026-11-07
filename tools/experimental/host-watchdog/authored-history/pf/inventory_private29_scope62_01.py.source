@@ -1,0 +1,309 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import stat
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+FIRST = F + "inert-private29-inventory62-FIRST01/FIRST62.json"
+H = F + "inert-private29-JSON-inventory62-01/"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        for name in ("FDpath9", "Root_FD9", "stat_before", "stat_after", "stat_path"):
+            if name in expected:
+                assert pin["FDpath9"] == expected[name], (path, name)
+    return raw, pin
+
+
+def emit(path, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2, ensure_ascii=True, allow_nan=False) + "\n").encode()
+    assert len(raw) <= 16777216
+    allowed.add(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+first_raw, first_pin = read(FIRST, {
+    "sha256": "c577b53a630d1dd266f390df560ae1320b43b2263bc8f0b3da2fc69706f7675e",
+    "bytes": 10228, "mode": "0400"})
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 9 and first["payload_JSON_parsing"] == 0
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+selections = scope["selected_private_payload_pairs"]
+assert len(selections) == 29 and scope["private_carrier_bytes"] == 1470929
+allowed = {FIRST, __file__}
+for pair in first["pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+allowed.update(pair["retained"]["path"] for pair in selections)
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("FINITE_INERT29_DECLARED_DATA_OPENS_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("INERT_JSON_NO_HELPER_SOURCE_IMPORT_ACTOR")
+
+
+sys.addaudithook(audit)
+os.mkdir(H, 0o700)
+FIELDS = ("path", "sha256", "bytes", "mode")
+OUTCOMES = ("state", "status", "reason", "error", "failure", "exit", "returncode")
+
+
+def pointer(base, key):
+    return base + "/" + str(key).replace("~", "~0").replace("/", "~1")
+
+
+def assess(row):
+    result = {}
+    for name in FIELDS:
+        if name not in row:
+            result[name] = {"present": False, "valid": False, "issues": ["MISSING"]}
+            continue
+        value = row[name]
+        issues = []
+        required = int if name == "bytes" else str
+        if type(value) is not required:
+            issues.append("EXACT_" + required.__name__.upper() + "_REQUIRED")
+        elif name == "bytes" and value < 0:
+            issues.append("NONNEGATIVE_BYTE_COUNT_REQUIRED")
+        elif name == "path":
+            if not value.startswith("/"):
+                issues.append("ABSOLUTE_PATH_DECLARATION_REQUIRED")
+            if "\x00" in value:
+                issues.append("NUL_IN_PATH")
+            if any(part in ("", ".", "..") for part in value.split("/")[1:]):
+                issues.append("EMPTY_DOT_OR_DOTDOT_COMPONENT")
+        elif name == "sha256" and (len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value)):
+            issues.append("LOWERCASE_64_HEX_SHA256_REQUIRED")
+        elif name == "mode" and (len(value) != 4 or any(ch not in "01234567" for ch in value)):
+            issues.append("FOUR_OCTAL_DIGITS_REQUIRED")
+        result[name] = {"present": True, "type": type(value).__name__, "value": value,
+                        "valid": not issues, "issues": issues}
+    return result
+
+
+class StrictJSON:
+    def __init__(self, text):
+        self.text, self.position = text, 0
+        self.decoder = json.JSONDecoder(parse_constant=self.constant)
+
+    def error(self, message, position=None):
+        raise json.JSONDecodeError(message, self.text, self.position if position is None else position)
+
+    def constant(self, token):
+        self.error("NONSTANDARD_CONSTANT:" + token)
+
+    def whitespace(self):
+        while self.position < len(self.text) and self.text[self.position] in " \t\r\n":
+            self.position += 1
+
+    def value(self, depth=0):
+        self.whitespace()
+        if depth > 512:
+            self.error("DECLARED_FINITE_JSON_DEPTH_EXCEEDED")
+        if self.position >= len(self.text):
+            self.error("Expecting value")
+        ch = self.text[self.position]
+        if ch == "{":
+            self.position += 1
+            row = {}
+            self.whitespace()
+            if self.position < len(self.text) and self.text[self.position] == "}":
+                self.position += 1
+                return row
+            while True:
+                self.whitespace()
+                key_position = self.position
+                if self.position >= len(self.text) or self.text[self.position] != '"':
+                    self.error("Expecting property name enclosed in double quotes")
+                key, self.position = self.decoder.raw_decode(self.text, self.position)
+                if key in row:
+                    self.error("DUPLICATE_OBJECT_KEY:" + repr(key), key_position)
+                self.whitespace()
+                if self.position >= len(self.text) or self.text[self.position] != ":":
+                    self.error("Expecting ':' delimiter")
+                self.position += 1
+                row[key] = self.value(depth + 1)
+                self.whitespace()
+                if self.position < len(self.text) and self.text[self.position] == "}":
+                    self.position += 1
+                    return row
+                if self.position >= len(self.text) or self.text[self.position] != ",":
+                    self.error("Expecting ',' delimiter")
+                self.position += 1
+        if ch == "[":
+            self.position += 1
+            values = []
+            self.whitespace()
+            if self.position < len(self.text) and self.text[self.position] == "]":
+                self.position += 1
+                return values
+            while True:
+                values.append(self.value(depth + 1))
+                self.whitespace()
+                if self.position < len(self.text) and self.text[self.position] == "]":
+                    self.position += 1
+                    return values
+                if self.position >= len(self.text) or self.text[self.position] != ",":
+                    self.error("Expecting ',' delimiter")
+                self.position += 1
+        value, end = self.decoder.raw_decode(self.text, self.position)
+        if type(value) is float and (value != value or value in (float("inf"), -float("inf"))):
+            self.error("NONFINITE_NUMBER_NOT_INERT_JSON")
+        self.position = end
+        return value
+
+    def parse(self):
+        result = self.value()
+        self.whitespace()
+        if self.position != len(self.text):
+            self.error("Extra data")
+        return result
+
+
+def rows_of(value, base=""):
+    if type(value) is dict:
+        candidate = "path" in value or "sha256" in value or ("bytes" in value and "mode" in value)
+        outcomes = [key for key in OUTCOMES if key in value]
+        if candidate or outcomes:
+            row = {"pointer": base, "whole_row": value, "candidate": candidate,
+                   "outcome_keys": outcomes, "declaration_authority": False}
+            if candidate:
+                fields = assess(value)
+                row.update({"fields": fields, "missing_fields": [k for k in FIELDS if k not in value],
+                            "invalid_fields": [k for k in FIELDS if k in value and not fields[k]["valid"]],
+                            "complete_present": all(k in value for k in FIELDS),
+                            "complete_lexically_valid": all(fields[k]["valid"] for k in FIELDS)})
+            yield row
+        for key, child in value.items():
+            yield from rows_of(child, pointer(base, key))
+    elif type(value) is list:
+        for index, child in enumerate(value):
+            yield from rows_of(child, pointer(base, index))
+
+
+carriers, declarations = [], []
+totals = {"carriers": 0, "bytes": 0, "parsed": 0, "parse_errors": 0,
+          "candidate_rows": 0, "outcome_rows": 0, "missing_field_occurrences": 0, "invalid_field_occurrences": 0}
+for index, selection in enumerate(selections):
+    expected = selection["retained"]
+    assert expected["mode"] == "0400" and expected["path"].endswith(".data")
+    assert selection["historical_descriptor"]["path"].endswith(".json")
+    raw, pin = read(expected["path"], expected)
+    record = {"index": index, "current_carrier": pin, "verbatim_origin_occurrence_history": selection,
+              "parse_state": None, "error": None, "rows": None}
+    totals["carriers"] += 1
+    totals["bytes"] += len(raw)
+    try:
+        text = raw.decode("utf-8", "strict")
+    except UnicodeDecodeError as error:
+        record["parse_state"] = "UTF8_ERROR"
+        record["error"] = {"type": type(error).__name__, "message": str(error),
+                           "byte_start": error.start, "byte_end": error.end, "reason": error.reason}
+    else:
+        try:
+            payload = StrictJSON(text).parse()
+        except json.JSONDecodeError as error:
+            message = error.msg
+            record["parse_state"] = ("DUPLICATE_KEY_ERROR" if message.startswith("DUPLICATE_OBJECT_KEY") else
+                                     "NONSTANDARD_CONSTANT_ERROR" if message.startswith("NONSTANDARD_CONSTANT") else
+                                     "JSON_ERROR")
+            record["error"] = {"type": type(error).__name__, "message": message,
+                               "char_offset": error.pos, "byte_offset": len(text[:error.pos].encode("utf-8")),
+                               "line": error.lineno, "column": error.colno}
+        else:
+            inventory = list(rows_of(payload))
+            record.update(parse_state="PARSED_INERT_JSON", rows=inventory, root_type=type(payload).__name__)
+            totals["parsed"] += 1
+            for row in inventory:
+                if row["candidate"]:
+                    totals["candidate_rows"] += 1
+                    totals["missing_field_occurrences"] += len(row["missing_fields"])
+                    totals["invalid_field_occurrences"] += len(row["invalid_fields"])
+                    declarations.append({"carrier": index, "pointer": row["pointer"],
+                                         "fields_literal": {name: row["whole_row"][name] for name in FIELDS
+                                                            if name in row["whole_row"]}})
+                if row["outcome_keys"]:
+                    totals["outcome_rows"] += 1
+    if record["error"] is not None:
+        totals["parse_errors"] += 1
+    report_pin = emit(H + "carrier-%02d.json" % index, record)
+    carriers.append({"index": index, "current_carrier": pin, "inventory": report_pin,
+                     "parse_state": record["parse_state"]})
+    read(expected["path"], expected)
+assert totals["carriers"] == 29 and totals["bytes"] == 1470929
+literal_groups, path_groups = {}, {}
+for declaration in declarations:
+    signature = json.dumps(declaration["fields_literal"], sort_keys=True, ensure_ascii=True, allow_nan=False)
+    literal_groups.setdefault(signature, []).append(declaration)
+    path_value = declaration["fields_literal"].get("path")
+    if type(path_value) is str:
+        path_groups.setdefault(path_value, {}).setdefault(signature, []).append(declaration)
+relations = emit(H + "literal-relations62.json", {
+    "state": "LITERAL_DECLARATION_DUPLICATES_AND_PATH_VARIANTS_METADATA_ONLY",
+    "duplicates": [{"literal_tuple": json.loads(key), "occurrences": rows} for key, rows in literal_groups.items()
+                   if len(rows) > 1],
+    "path_conflicts_or_partial_variants": [{"literal_path": path, "variants": [
+        {"literal_tuple": json.loads(key), "occurrences": occurrences} for key, occurrences in variants.items()]}
+        for path, variants in path_groups.items() if len(variants) > 1],
+    "normalization_fill_or_authority": False})
+os.chmod(__file__, 0o400)
+summary = emit(H + "inventory62.json", {
+    "state": "SEALED_FINITE_INERT_PRIVATE29_JSON_DECLARATION_OUTCOME_INVENTORY",
+    "FIRST": first_pin, "FIRST_pairs": first["pairs"], "carriers": carriers,
+    "literal_relations": relations, "totals": totals, "operator": read(__file__)[1],
+    "field_rules": {"path": "exact str absolute nonNUL nonempty nondot components; lexical only no filesystem lookup",
+                    "sha256": "exact str64 lowercase hexadecimal",
+                    "bytes": "exact int>=0,bool not int",
+                    "mode": "exact str four octal digits; mode declaration not authority"},
+    "pointer": "RFC6901 empty=root,~->~0,/->~1; exact array index",
+    "errors": "PER_CARRIER_ACTUAL_UTF8_JSON_DUPLICATE_KEY_CONSTANT_ERROR_NO_EMPTY_SUCCESS_FALLBACK",
+    "failed_actual14": "CONSUMED_FAILED_STATE_RETAINED_AS_INERT_OUTCOME_NO_RETRY",
+    "excluded": "ORIGINAL_ACTUAL14_38_REFERENCES_REMAINING9_J50_WATCHDOG30_READBACK62_SOURCE_HELPERS",
+    "contained_reference_opens": 0, "declarations_authority": False, "Source_counts_transfer": 0,
+    "actual_after": None, "Sourcecopy": "HELD", "runtime_current_canonical_device_authority": False})
+for pair in first["pairs"]:
+    read(pair["original"]["path"], pair["original"])
+    read(pair["archive"]["path"], pair["archive"])
+readback = emit(H + "readback62.json", {"inventory": summary, "totals": totals,
+                                      "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps({"inventory": summary, "readback": readback, "totals": totals}, indent=2))

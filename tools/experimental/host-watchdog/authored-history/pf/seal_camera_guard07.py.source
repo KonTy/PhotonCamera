@@ -1,0 +1,199 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+import difflib
+from pathlib import Path
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+H = F / "camera-source11-composition-source07"
+OLD = F / "camera-source11-composition-source06"
+
+
+def read(path, expected=None):
+    path = Path(path)
+    assert all(not stat.S_ISLNK(parent.lstat().st_mode) for parent in (path, *path.parents))
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(path.lstat())
+    finally:
+        os.close(fd)
+    pin = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": key(before)}
+    if expected:
+        assert all(pin[name] == value for name, value in expected.items() if name in pin), str(path)
+    return raw, pin
+
+
+def emit(path, value, raw=False):
+    data = value if raw else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(data) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    primary = secondary = None
+    try:
+        offset = 0
+        while offset < len(data):
+            count = os.write(fd, data[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    except BaseException as error:
+        primary = {"type": type(error).__name__, "message": str(error)}
+    try:
+        os.close(fd)
+    except BaseException as error:
+        secondary = {"type": type(error).__name__, "message": str(error)}
+    if primary or secondary:
+        raise RuntimeError(repr({"path": str(path), "primary": primary, "secondary": secondary,
+                                 "pending": "OUTPUT_RETAINED_NO_SILENT_CLEANUP"}))
+    return read(path)[1]
+
+
+p = json.loads(read(H / "preservation07.json")[0])
+pause = json.loads(read(p["watchdog_pause"]["path"], p["watchdog_pause"])[0])
+wd = json.loads(read(pause["preservation"]["path"], pause["preservation"])[0])
+pair_groups = {"predecessor_archive_pairs": p["pairs"],
+               **{key: p[key] for key in ("inherited_pairs06", "inherited_pairs05", "inherited_pairs04",
+                                         "inherited_pairs03", "inherited_pairs02")},
+               "watchdog_inherited_pairs01": wd["pairs"],
+               "watchdog_pause_partial_pairs": p["watchdog_partial_pairs"]}
+
+
+def verify():
+    for pin in p["direct_pins"]:
+        read(pin["path"], pin)
+    for pairs in pair_groups.values():
+        for pair in pairs:
+            assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    pair = p["held_Sourcecopy"]
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    try:
+        (F / "cooperative-retirement-discovery-current-11").lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("CANONICAL11_EXISTS")
+
+
+def methods(raw):
+    result = {}
+    for node in ast.parse(raw).body:
+        if isinstance(node, ast.FunctionDef):
+            result[node.name] = ast.dump(node, include_attributes=False)
+        elif isinstance(node, ast.ClassDef):
+            for child in node.body:
+                if isinstance(child, ast.FunctionDef):
+                    result[node.name + "." + child.name] = ast.dump(child, include_attributes=False)
+    return {name: hashlib.sha256(value.encode()).hexdigest() for name, value in result.items()}
+
+
+verify()
+models_raw, models_pin_before_mode = read(H / "guard-roster-models02.json")
+models = json.loads(models_raw)
+assert models["cases"] == models["passed"] == 171
+assert len(models["unpromoted_observations"]) == 2 and len(models["audit_denials"]) == 3
+assert all(row["pass"] for row in models["results"] + models["audit_denials"])
+for row in models["source_pins"]:
+    read(row["path"], {"path": row["path"], "sha256": row["sha256"], "bytes": row["bytes"]})
+failure_record = json.loads(read(H / "model-failure01/failure-preservation01.json")[0])
+for pair in failure_record["pairs"]:
+    raw, _ = read(pair["archive"]["path"], pair["archive"])
+    assert hashlib.sha256(raw).hexdigest() == pair["preimage"]["sha256"] and len(raw) == pair["preimage"]["bytes"]
+for path in (H / "stage").iterdir():
+    assert read(path)[0] == read(OLD / "stage" / path.name)[0]
+for name in ("run-camera-source11-graph-once-01.py", "discovery-control11.json"):
+    assert read(H / name)[0] == read(OLD / name)[0]
+for name in ("linux_parent_visibility_adapter.py", "camera_parent_visibility_native.c"):
+    assert read(H / "adapter" / name)[0] == read(OLD / "adapter" / name)[0]
+old_raw, old_pin = read(OLD / "adapter/qualified_capture_guard.py")
+new_raw, _ = read(H / "adapter/qualified_capture_guard.py")
+before, after = methods(old_raw), methods(new_raw)
+changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+assert changed == {"QualifiedCaptureGuard.claim_cap_descriptor"}
+compile(new_raw, str(H / "adapter/qualified_capture_guard.py"), "exec", dont_inherit=True)
+patch = emit(H / "qualified_capture_guard.py.source06-to-source07.patch",
+             "".join(difflib.unified_diff(old_raw.decode().splitlines(True), new_raw.decode().splitlines(True),
+                                         fromfile=str(OLD / "adapter/qualified_capture_guard.py"),
+                                         tofile=str(H / "adapter/qualified_capture_guard.py"))).encode(), True)
+tools = [F / "prepare_camera_guard07.py", F / "guard07-selected-models.py",
+         F / "preserve_guard07_models01.py", Path(__file__)]
+for path in [*H.rglob("*"), *tools]:
+    if path.is_file() and stat.S_IMODE(path.stat().st_mode) != 0o400:
+        os.chmod(path, 0o400)
+contract = emit(H / "guard-contract07.json", {
+    "state": "PRIVATE_SOURCE07_CURRENT_ROSTER_CLAIM_REFRESH_REQUIRES_FRESH_C_REVIEW",
+    "actual_after": None, "Sourcecopy": "HELD", "Source_acceptance": None,
+    "sole_product_change": "QualifiedCaptureGuard.claim_cap_descriptor; constructor/API/callers unchanged.",
+    "claim": "Keep original before-open exact bounded snapshot. AFTER open, BEFORE any cap fstat/read/close, call existing borrowed_descriptors again to exact-validate complete current <=64-row roster/required parent FD9s/shared-ledger types. Reject membership in either snapshot/current roster or current shared ledgers/cap ownership. Removal/replacement cannot erase original borrowed identity. No immutable-provider assumption.",
+    "refresh_refusal": "Any current-roster validation exception becomes explicit GuardFDRefused acquisition record, including exact returned type/safe integer value, reason, captured current_roster_failure type/message and unresolved pending ownership. No cap claim/use/close after refresh failure. Low/type/range primary reason stays and includes any simultaneous roster failure.",
+    "ownership_and_cleanup": "Existing acquired-vs-borrowed policies unchanged. Never use/close untrusted returned alias. Current cleanup roster refresh/live ledgers, primary+secondary failures, retained pending ownership and exactly-one owned close/no close(EINTR) retry unchanged.",
+    "typed_bookends": "Both9 exact-int vectors captured once before equality; preserved source exact06.",
+    "unchanged": "Root prelude/hash/startup/clock/task/argv/caps/deadline/consume-before-prefix/budget600/sourcecompile/noLoader/fourcore/release/currentcontext/retirement/authority, stage/control/job/bootstrap/protocol/wrapper/native/adapter whole bytes exact06. No live process/FD/provider/cgroup proof or observer/watchdog token.",
+    "caller_context_manifest_seams": "No new caller signature, context API, receipt identity or permission issuer. Source guard descriptor/method AST and refusal-record schema now differ; future external observer Source-manifest/review/native/bootstrap binding must name new exact Source07 guard. No current Source11 control/adoption/manifest/input hash is issued or reused.",
+    "future_regeneration": "Fresh scoped C07 conformance and Root postpins before any separate Source-copy decision; actual inode/mode FD9 metadata acquisition/regeneration, fresh source/current-input/release/admitting review and NEWUNUSED input independently required. No old1270/current6/C161/P104/C75/P73/129/261/66 credit.",
+    "watchdog": "New02 partial exact paths/bytes/modes/stats remain held and unexecuted as direct predecessors. Original watchdog01 exact06 pin unchanged. Any resumed implementation must use NEW exclusive successor paths, never mutate these pinned partials.",
+    "observations": "Contradictory duplicate FD9 and unrelated ledger overlap unchanged; fake observations only, not promoted findings or physical race/exploit/Root-admission claims.",
+    "source_models": "171 fresh selected7-method guard AST fake-IO cases +2 unpromoted observations+3 audited denied opens/imports; zero real fd/cgroup/clock/native/kernel/observer/actor/device execution. Parent prehook/native/prescript runtime closure remains unqualified.",
+    "own_failure": "Exact initial169/171 runner-oracle failure plus source/results/rawstdout/rawstderr preserved before OPEN_ERROR_NO_FD correction and stronger retry/compound checks; no product Source change made for oracle.",
+    "finite_C_transport": "Read frozen manifest and exact declared descriptors; use selected old06/new07 guard AST only under own512MiB before ingestion, per-file16MiB/exactSource<=262144 and deny-first outside opens/imports/actors. Rebind only finite OLD/NEW/OUT/F in copied fixture namespace after Source verification. Entire maintained modules/raw suites/canonical/current/SDK/cache/units/native/proc/clock/device execution excluded.",
+})
+scope = emit(H / "guard-deltas07.json", {
+    "state": "SOURCE07_EXACT_ONE_METHOD_DELTA",
+    "preimage": old_pin, "guard": read(H / "adapter/qualified_capture_guard.py")[1],
+    "changed_methods": sorted(changed), "old_methods": before, "new_methods": after,
+    "patch": patch, "contract": contract, "models": read(H / "guard-roster-models02.json")[1],
+    "selected_model_source_AST": models["source_pins"],
+    "own_model_failure": read(H / "model-failure01/failure-preservation01.json")[1],
+    "C06": p["C06"], "watchdog_pause": p["watchdog_pause"],
+    "all_other_adapter_stage_wrapper_native_bodies": "WHOLE_BYTES_EXACT06",
+    "actual_after": None, "Source_acceptance": None, "Sourcecopy": "HELD",
+})
+own = [read(path)[1] for path in tools]
+own.extend(read(path)[1] for path in sorted(H.rglob("*")) if path.is_file())
+manifest = emit(H / "source-manifest07.json", {
+    "state": "SOURCE07_FINITE_FROZEN_SOURCE_ONLY_ROSTER",
+    "files": own, "direct_predecessor_pins": p["direct_pins"], **pair_groups,
+    "held_Sourcecopy": p["held_Sourcecopy"]})
+verify()
+for pin in own:
+    read(pin["path"], pin)
+counts = {"direct_pins": len(p["direct_pins"]), "private_tool_members": len(own),
+          "archives": len(p["pairs"]), "fresh_selected_cases": 171, "passed": 171,
+          "observations": 2, "audit_denials": 3}
+packet = emit(H / "source-preparation07.json", {
+    "state": "PRIVATE_SOURCE07_GUARD_REFRESH_PENDING_C_NO_ACCEPTANCE",
+    "manifest": manifest, "preservation": read(H / "preservation07.json")[1], "scope": scope,
+    "contract": contract, "guard": read(H / "adapter/qualified_capture_guard.py")[1],
+    "adapter": read(H / "adapter/linux_parent_visibility_adapter.py")[1],
+    "native": read(H / "adapter/camera_parent_visibility_native.c")[1],
+    "wrapper": read(H / "run-camera-source11-graph-once-01.py")[1],
+    "models": read(H / "guard-roster-models02.json")[1],
+    "own_failure": read(H / "model-failure01/failure-preservation01.json")[1],
+    "C06": p["C06"], "watchdog_pause": p["watchdog_pause"], "counts": counts,
+    "actual_after": None, "Source_C_review": None, "Sourcecopy": "HELD",
+    "actual_runtime_watchdog_observer_native_clock_or_permission": False})
+verify()
+for pin in own:
+    read(pin["path"], pin)
+readback = emit(H / "final-readback07.json", {
+    "state": "SOURCE07_POSTSEAL_READBACK_NO_ACCEPTANCE_OR_RUNTIME",
+    "packet": packet, "manifest": manifest, "scope": scope, "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD", "canonical11": "ABSENT"})
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "scope": scope, "counts": counts, "guard": read(H / "adapter/qualified_capture_guard.py")[1],
+                  "models": read(H / "guard-roster-models02.json")[1]}, indent=2))

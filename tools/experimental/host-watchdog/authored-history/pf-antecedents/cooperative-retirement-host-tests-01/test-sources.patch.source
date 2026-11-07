@@ -1,0 +1,1082 @@
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/capture/CameraRetirementHandlerHostTest.java
+@@ -0,0 +1,182 @@
++package com.particlesdevs.photoncamera.capture;
++
++import android.app.Application;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Looper;
++import android.os.Message;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.LooperMode;
++
++import java.time.Duration;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++
++import qualified.retirement.ScopedRetirementTracker.Kind;
++
++import static org.junit.Assert.*;
++import static org.robolectric.Shadows.shadowOf;
++
++/** Host shadow-queue ordering only, never handset Looper/native drain or complete owner audit. */
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk = 35, manifest = Config.NONE, application = Application.class)
++@LooperMode(LooperMode.Mode.PAUSED)
++public class CameraRetirementHandlerHostTest {
++    private CameraRetirementHostFixture fixture;
++    private Handler handler;
++
++    @Before public void setup() throws Exception {
++        fixture = new CameraRetirementHostFixture();
++        handler = new Handler(Looper.getMainLooper());
++        assertSame(Handler.class, handler.getClass());
++    }
++    @After public void tearDown() throws Exception { if (fixture != null) fixture.close(); }
++
++    @Test public void acceptedPostIsHeldUntilActualDelegateReturn() {
++        AtomicBoolean returned = new AtomicBoolean();
++        Runnable body = () -> {
++            assertEquals(1, fixture.held());
++            returned.set(true);
++        };
++        assertTrue(CameraRetirementBridge.postDelayed(handler, body, 1000));
++        try {
++            assertFalse(returned.get());
++            assertEquals(1, fixture.held());
++            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
++            assertTrue(returned.get());
++            assertEquals(0, fixture.held());
++        } finally {
++            CameraRetirementBridge.removeCallbacks(handler, body);
++        }
++    }
++
++    @Test public void cancellationRetiresOnlyTheActuallyRemovedPendingWrapper() {
++        AtomicInteger calls = new AtomicInteger();
++        Runnable body = calls::incrementAndGet;
++        assertTrue(CameraRetirementBridge.postDelayed(handler, body, 1000));
++        CameraRetirementBridge.removeCallbacks(handler, body);
++        assertEquals(0, fixture.held());
++        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
++        assertEquals(0, calls.get());
++    }
++
++    @Test public void removingRunningCallbackCannotRetireItBeforeReturn() {
++        Runnable body = new Runnable() {
++            @Override public void run() {
++                CameraRetirementBridge.removeCallbacks(handler, this);
++                assertEquals(1, fixture.held());
++            }
++        };
++        assertTrue(CameraRetirementBridge.post(handler, body));
++        try {
++            shadowOf(Looper.getMainLooper()).idle();
++            assertEquals(0, fixture.held());
++        } finally {
++            CameraRetirementBridge.removeCallbacks(handler, body);
++        }
++    }
++
++    @Test public void heldCleanupPostOutlivesRootAndDoesNotAcquireFreshTicket() {
++        CameraRetirementBridge.Span root = CameraRetirementBridge.begin("ordinary_saver", Kind.EXTERNAL_OWNER);
++        AtomicBoolean closed = new AtomicBoolean();
++        Runnable close = () -> {
++            assertEquals(1, fixture.held());
++            closed.set(true);
++        };
++        int admissions = fixture.tickets.size();
++        assertTrue(CameraRetirementBridge.postWithinHeldOwner(root, handler, close));
++        try {
++            root.confirmedAfterReturn();
++            assertFalse(closed.get());
++            assertEquals(1, fixture.held());
++            shadowOf(Looper.getMainLooper()).idle();
++            assertTrue(closed.get());
++            assertEquals(admissions, fixture.tickets.size());
++            assertEquals(0, fixture.held());
++        } finally {
++            CameraRetirementBridge.removeCallbacks(handler, close);
++        }
++    }
++
++    @Test public void postedBodyFailureKeepsItsIdentityDespiteFailurePublication() {
++        RuntimeException primary = new IllegalArgumentException("Original posted body failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        Runnable body = () -> { throw primary; };
++        assertTrue(CameraRetirementBridge.post(handler, body));
++        fixture.tickets.get(1).failurePublication = publication;
++        try {
++            assertSame(primary, assertThrows(RuntimeException.class,
++                    () -> shadowOf(Looper.getMainLooper()).idle()));
++            assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++            assertEquals(1, fixture.held());
++        } finally {
++            CameraRetirementBridge.removeCallbacks(handler, body);
++        }
++    }
++
++    @Test public void heldCleanupPostAttemptsReturnAccountingDespitePublicationFailure() throws Exception {
++        CameraRetirementBridge.Span root = CameraRetirementBridge.begin("ordinary_saver", Kind.EXTERNAL_OWNER);
++        RuntimeException primary = new IllegalArgumentException("Original posted cleanup failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        fixture.boundary(root).failurePublication = publication;
++        Runnable close = () -> { throw primary; };
++        assertTrue(CameraRetirementBridge.postWithinHeldOwner(root, handler, close));
++        try {
++            assertSame(primary, assertThrows(RuntimeException.class,
++                    () -> shadowOf(Looper.getMainLooper()).idle()));
++            assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++            assertEquals(1, CameraRetirementHostFixture.heldReturns(root));
++            root.confirmedAfterReturn();
++            assertEquals(1, fixture.held());
++        } finally {
++            CameraRetirementBridge.removeCallbacks(handler, close);
++        }
++    }
++
++    @Test public void foreignHandlerIsRefusedBeforeItsPostingImplementationRuns() {
++        AtomicInteger sends = new AtomicInteger();
++        Handler foreign = new Handler(Looper.getMainLooper()) {
++            @Override public boolean sendMessageAtTime(Message message, long time) {
++                sends.incrementAndGet();
++                return super.sendMessageAtTime(message, time);
++            }
++        };
++        assertThrows(IllegalStateException.class, () ->
++                CameraRetirementBridge.post(foreign, () -> fail("Must not dispatch")));
++        assertEquals(0, sends.get());
++        assertTrue(fixture.admissionFault.get());
++        assertEquals(2, fixture.held());
++    }
++
++    @Test public void delayedCallbacksRequireExactThreadQuitJoinBeforeRegistryRetirement() throws Exception {
++        HandlerThread thread = new HandlerThread("RetirementHostOwnedLooper");
++        thread.start();
++        Handler background = new Handler(thread.getLooper());
++        AtomicInteger calls = new AtomicInteger();
++        Runnable body = calls::incrementAndGet;
++        try {
++            assertTrue(CameraRetirementBridge.postDelayed(background, body, 60000));
++            assertThrows(IllegalStateException.class, () ->
++                    CameraRetirementBridge.handlerThreadJoined(background));
++            assertEquals(1, fixture.held());
++            assertTrue(thread.quit());
++            assertEquals(1, fixture.held());
++            thread.join(5000);
++            assertFalse("The exact fixture thread must really terminate", thread.isAlive());
++            CameraRetirementBridge.handlerThreadJoined(background);
++            assertEquals(0, fixture.held());
++            assertEquals(0, calls.get());
++        } finally {
++            thread.quit();
++            thread.join(5000);
++            assertFalse("No fixture thread may escape", thread.isAlive());
++            CameraRetirementBridge.removeCallbacks(background, body);
++        }
++    }
++}
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/capture/CameraRetirementHostFixture.java
+@@ -0,0 +1,196 @@
++package com.particlesdevs.photoncamera.capture;
++
++import android.content.Context;
++import android.util.Log;
++
++import com.particlesdevs.photoncamera.BuildConfig;
++
++import org.mockito.MockedConstruction;
++import org.mockito.MockedStatic;
++
++import java.lang.reflect.Field;
++import java.lang.reflect.InvocationTargetException;
++import java.lang.reflect.Method;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.AbstractExecutorService;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++
++import qualified.retirement.ScopedRetirementTracker;
++import qualified.retirement.ScopedRetirementTracker.Kind;
++
++import static org.junit.Assert.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++/** Actual bridge code with a controlled Ticket boundary, not real journal/identity or app-idle evidence. */
++final class CameraRetirementHostFixture implements AutoCloseable {
++    final List<Boundary> tickets = new CopyOnWriteArrayList<>();
++    final Map<String, ScopedRetirementTracker.Owner> owners = new LinkedHashMap<>();
++    final AtomicBoolean admissionFault = new AtomicBoolean();
++    private final MockedStatic<Log> logs;
++    private final MockedConstruction<ScopedRetirementTracker> trackers;
++    private final Field instance;
++    private final Object installed;
++    volatile Throwable nextFailurePublication;
++
++    CameraRetirementHostFixture() throws Exception {
++        assertTrue("This separate test selection requires future approved enabled-bridge build inputs",
++                BuildConfig.CAMERA_COOPERATIVE_RETIREMENT);
++        assertEquals(GeneratedRetirementBindings.SOURCE_SHA256, BuildConfig.CAMERA_RETIREMENT_SOURCE_SHA256);
++        assertEquals(GeneratedRetirementBindings.COVERAGE_SHA256, BuildConfig.CAMERA_RETIREMENT_COVERAGE_SHA256);
++        instance = CameraRetirementBridge.class.getDeclaredField("instance");
++        instance.setAccessible(true);
++        assertNull("Never replace an existing application publisher", instance.get(null));
++        logs = mockStatic(Log.class);
++        trackers = mockConstruction(ScopedRetirementTracker.class, (tracker, context) -> {
++            assertEquals(4, context.arguments().size());
++            assertEquals(GeneratedRetirementBindings.SOURCE_SHA256, context.arguments().get(1));
++            assertEquals(GeneratedRetirementBindings.COVERAGE_SHA256, context.arguments().get(2));
++            when(tracker.registerOwner(anyString())).thenAnswer(call -> {
++                String name = call.getArgument(0);
++                assertFalse("Owner registered twice", owners.containsKey(name));
++                ScopedRetirementTracker.Owner owner = mock(ScopedRetirementTracker.Owner.class);
++                when(owner.begin(any(Kind.class))).thenAnswer(begin -> {
++                    if (admissionFault.get()) throw new IllegalStateException("Injected admission fault");
++                    Boundary boundary = new Boundary(name, begin.getArgument(0));
++                    boundary.failurePublication = nextFailurePublication;
++                    nextFailurePublication = null;
++                    tickets.add(boundary);
++                    return boundary.ticket;
++                });
++                owners.put(name, owner);
++                return owner;
++            });
++        });
++        CameraRetirementBridge.initialize(mock(Context.class));
++        installed = instance.get(null);
++        assertNotNull(installed);
++        assertEquals(1, trackers.constructed().size());
++        assertEquals(17, owners.size());
++    }
++
++    final class Boundary {
++        final String owner;
++        final Kind kind;
++        final ScopedRetirementTracker.Ticket ticket = mock(ScopedRetirementTracker.Ticket.class);
++        final AtomicBoolean retired = new AtomicBoolean();
++        final AtomicBoolean failed = new AtomicBoolean();
++        final AtomicInteger confirmations = new AtomicInteger();
++        volatile Throwable failurePublication;
++
++        Boundary(String owner, Kind kind) {
++            this.owner = owner;
++            this.kind = kind;
++            doAnswer(call -> {
++                if (retired.get()) throw new IllegalStateException("No held ticket");
++                return null;
++            }).when(ticket).assertHeldForCleanup();
++            doAnswer(call -> {
++                confirmations.incrementAndGet();
++                if (failed.get() || !retired.compareAndSet(false, true)) admissionFault.set(true);
++                return null;
++            }).when(ticket).retiredAfterConfirmation();
++            doAnswer(call -> {
++                failed.set(true);
++                admissionFault.set(true);
++                if (failurePublication != null) throw failurePublication;
++                return null;
++            }).when(ticket).retirementFailed();
++        }
++    }
++
++    Boundary boundary(CameraRetirementBridge.Span span) throws Exception {
++        Field field = CameraRetirementBridge.Span.class.getDeclaredField("ticket");
++        field.setAccessible(true);
++        Object ticket = field.get(span);
++        for (Boundary boundary : tickets) if (boundary.ticket == ticket) return boundary;
++        throw new AssertionError("Span did not use this fixture's ticket");
++    }
++
++    long held() {
++        return tickets.stream().filter(boundary -> !boundary.retired.get()).count();
++    }
++
++    void failFailureLogs(Throwable error) {
++        logs.when(() -> Log.e(anyString(), anyString(), any(Throwable.class))).thenThrow(error);
++    }
++
++    static int heldReturns(CameraRetirementBridge.Span span) throws Exception {
++        Field field = CameraRetirementBridge.Span.class.getDeclaredField("heldReturns");
++        field.setAccessible(true);
++        return field.getInt(span);
++    }
++
++    static void injectHeldReturns(CameraRetirementBridge.Span span, int value) throws Exception {
++        Field field = CameraRetirementBridge.Span.class.getDeclaredField("heldReturns");
++        field.setAccessible(true);
++        field.setInt(span, value);
++    }
++
++    static void spanMethod(CameraRetirementBridge.Span span, String name) throws Exception {
++        Method method = CameraRetirementBridge.Span.class.getDeclaredMethod(name);
++        method.setAccessible(true);
++        try {
++            method.invoke(span);
++        } catch (InvocationTargetException wrapped) {
++            Throwable cause = wrapped.getCause();
++            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
++            if (cause instanceof Error) throw (Error) cause;
++            throw new AssertionError(cause);
++        }
++    }
++
++    @Override public void close() throws Exception {
++        try {
++            for (ScopedRetirementTracker.Owner owner : owners.values())
++                verify(owner, never()).initializedAfterOwnerAudit();
++            ScopedRetirementTracker tracker = trackers.constructed().get(0);
++            verify(tracker, never()).sealCoverage();
++            verify(tracker, never()).sealTerminalAfterAdmissionsClosed();
++            Field posts = CameraRetirementBridge.class.getDeclaredField("POSTS");
++            posts.setAccessible(true);
++            assertTrue("Fixture callbacks must actually retire/remove; never clear the registry",
++                    ((Map<?, ?>) posts.get(null)).isEmpty());
++        } finally {
++            try {
++                assertSame("Dispose only this fixture's bridge", installed, instance.get(null));
++                instance.set(null, null);
++            } finally {
++                try { trackers.close(); }
++                finally { logs.close(); }
++            }
++        }
++    }
++
++    static class QueueExecutor extends AbstractExecutorService {
++        final List<Runnable> queue = new ArrayList<>();
++        private boolean shutdown;
++
++        @Override public void execute(Runnable command) {
++            if (shutdown) throw new java.util.concurrent.RejectedExecutionException("Fixture shutdown");
++            queue.add(command);
++        }
++        void runNext() {
++            assertFalse("No accepted work to dispatch", queue.isEmpty());
++            queue.remove(0).run();
++        }
++        @Override public void shutdown() { shutdown = true; }
++        @Override public List<Runnable> shutdownNow() {
++            shutdown = true;
++            List<Runnable> removed = new ArrayList<>(queue);
++            queue.clear();
++            return removed;
++        }
++        @Override public boolean isShutdown() { return shutdown; }
++        @Override public boolean isTerminated() { return shutdown && queue.isEmpty(); }
++        @Override public boolean awaitTermination(long timeout, TimeUnit unit) {
++            return isTerminated();
++        }
++    }
++}
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/capture/CameraRetirementQueueHostTest.java
+@@ -0,0 +1,142 @@
++package com.particlesdevs.photoncamera.capture;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++
++import java.util.List;
++import java.util.concurrent.Executor;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Future;
++import java.util.concurrent.LinkedBlockingQueue;
++import java.util.concurrent.RejectedExecutionException;
++import java.util.concurrent.ThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicInteger;
++
++import static org.junit.Assert.*;
++
++public class CameraRetirementQueueHostTest {
++    private CameraRetirementHostFixture fixture;
++
++    @Before public void setup() throws Exception { fixture = new CameraRetirementHostFixture(); }
++    @After public void tearDown() throws Exception { if (fixture != null) fixture.close(); }
++
++    @Test public void acceptedWorkRemainsOwnedThroughActualBodyReturn() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService owned = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        AtomicInteger calls = new AtomicInteger();
++        owned.execute(() -> {
++            assertEquals(1, fixture.held());
++            calls.incrementAndGet();
++        });
++        assertEquals(0, calls.get());
++        assertEquals(1, fixture.held());
++        queue.runNext();
++        assertEquals(1, calls.get());
++        assertEquals(0, fixture.held());
++    }
++
++    @Test public void cancelledFutureIsNotRetirementBeforeActualDequeue() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService owned = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        AtomicInteger calls = new AtomicInteger();
++        Future<?> future = owned.submit(() -> { calls.incrementAndGet(); });
++        assertTrue(future.cancel(false));
++        assertTrue(future.isCancelled());
++        assertEquals(1, fixture.held());
++        queue.runNext();
++        assertEquals(0, calls.get());
++        assertEquals(0, fixture.held());
++    }
++
++    @Test public void exactJdkAbortPolicyRejectionConfirmsNeverAcceptedTickets() throws Exception {
++        ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
++                new LinkedBlockingQueue<>(), new ThreadPoolExecutor.AbortPolicy());
++        try {
++            pool.shutdown();
++            Executor owned = CameraRetirementBridge.executor("ordinary_saver", pool);
++            AtomicInteger calls = new AtomicInteger();
++            assertThrows(RejectedExecutionException.class, () -> owned.execute(calls::incrementAndGet));
++            assertEquals(0, calls.get());
++            assertEquals(0, fixture.held());
++            assertFalse(fixture.admissionFault.get());
++        } finally {
++            pool.shutdownNow();
++            assertTrue("Actual JDK executor must terminate", pool.awaitTermination(5, TimeUnit.SECONDS));
++        }
++    }
++
++    @Test public void queueThenThrowKeepsUncertainSubmissionHeldEvenAfterWorkReturns() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        Executor foreign = body -> {
++            queue.execute(body);
++            throw new RejectedExecutionException("Accepted, then threw");
++        };
++        AtomicInteger calls = new AtomicInteger();
++        Executor owned = CameraRetirementBridge.executor("ordinary_saver", foreign);
++        assertThrows(RejectedExecutionException.class, () -> owned.execute(calls::incrementAndGet));
++        assertEquals(2, fixture.held());
++        assertTrue(fixture.admissionFault.get());
++        queue.runNext();
++        assertEquals(1, calls.get());
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void shutdownRemovedReplayMustAcquireFreshOwnerBeforeBody() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService owned = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        AtomicInteger calls = new AtomicInteger();
++        owned.execute(() -> {
++            assertEquals(1, fixture.held());
++            calls.incrementAndGet();
++        });
++        List<Runnable> removed = owned.shutdownNow();
++        assertEquals(1, removed.size());
++        assertEquals(0, fixture.held());
++        int previousAdmissions = fixture.tickets.size();
++        removed.get(0).run();
++        assertEquals(previousAdmissions + 1, fixture.tickets.size());
++        assertEquals(1, calls.get());
++        assertEquals(0, fixture.held());
++    }
++
++    @Test public void replayRefusesFreshWorkAfterFault() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService owned = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        AtomicInteger calls = new AtomicInteger();
++        owned.execute(calls::incrementAndGet);
++        Runnable replay = owned.shutdownNow().get(0);
++        int previousAdmissions = fixture.tickets.size();
++        fixture.admissionFault.set(true);
++        assertThrows(IllegalStateException.class, replay::run);
++        assertEquals(previousAdmissions, fixture.tickets.size());
++        assertEquals(0, calls.get());
++    }
++
++    @Test public void workRunPreservesBodyFailureAndHeldTicketOnPublicationFailure() {
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService owned = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        RuntimeException primary = new IllegalArgumentException("Original queued body failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        owned.execute(() -> { throw primary; });
++        fixture.tickets.get(1).failurePublication = publication;
++        assertSame(primary, assertThrows(RuntimeException.class, queue::runNext));
++        assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void inlineWorkAndSubmissionSecondaryFaultsPreserveOriginalError() {
++        Executor owned = CameraRetirementBridge.executor("ordinary_saver", Runnable::run);
++        AssertionError primary = new AssertionError("Original inline body Error");
++        RuntimeException workPublication = new IllegalStateException("Work fault publication");
++        RuntimeException submissionPublication = new IllegalStateException("Submission fault publication");
++        assertSame(primary, assertThrows(AssertionError.class, () -> owned.execute(() -> {
++            fixture.tickets.get(0).failurePublication = submissionPublication;
++            fixture.tickets.get(1).failurePublication = workPublication;
++            throw primary;
++        })));
++        assertArrayEquals(new Throwable[]{workPublication, submissionPublication}, primary.getSuppressed());
++        assertEquals(2, fixture.held());
++    }
++}
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/capture/CameraRetirementSpanHostTest.java
+@@ -0,0 +1,241 @@
++package com.particlesdevs.photoncamera.capture;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++
++import java.io.IOException;
++import java.io.OutputStream;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++import qualified.retirement.ScopedRetirementTracker.Kind;
++
++import static org.junit.Assert.*;
++import static org.mockito.Mockito.*;
++
++public class CameraRetirementSpanHostTest {
++    private CameraRetirementHostFixture fixture;
++
++    @Before public void setup() throws Exception { fixture = new CameraRetirementHostFixture(); }
++    @After public void tearDown() throws Exception { if (fixture != null) fixture.close(); }
++
++    private CameraRetirementBridge.Span root() {
++        return CameraRetirementBridge.begin("ordinary_saver", Kind.EXTERNAL_OWNER);
++    }
++
++    @Test public void rootWithoutChildrenConfirmsOnlyAfterActualReturnSignal() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++        root.confirmedAfterReturn();
++        assertEquals(0, fixture.held());
++        verify(boundary.ticket).retiredAfterConfirmation();
++    }
++
++    @Test public void retainedChildBlocksRetirementAfterRootReturn() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        CameraRetirementHostFixture.spanMethod(root, "retainCleanup");
++        root.confirmedAfterReturn();
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++        CameraRetirementHostFixture.spanMethod(root, "cleanupReturned");
++        assertEquals(0, fixture.held());
++        verify(boundary.ticket).assertHeldForCleanup();
++        verify(boundary.ticket).retiredAfterConfirmation();
++    }
++
++    @Test public void everyRetainedChildMustActuallyReturn() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.spanMethod(root, "retainCleanup");
++        CameraRetirementHostFixture.spanMethod(root, "retainCleanup");
++        root.confirmedAfterReturn();
++        CameraRetirementHostFixture.spanMethod(root, "cleanupReturned");
++        assertEquals(1, fixture.held());
++        CameraRetirementHostFixture.spanMethod(root, "cleanupReturned");
++        assertEquals(0, fixture.held());
++    }
++
++    @Test public void duplicateRootCannotRetireAStillHeldChild() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        CameraRetirementHostFixture.spanMethod(root, "retainCleanup");
++        root.confirmedAfterReturn();
++        assertThrows(IllegalStateException.class, root::confirmedAfterReturn);
++        assertTrue(boundary.failed.get());
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++        CameraRetirementHostFixture.spanMethod(root, "retainCleanup");
++        CameraRetirementHostFixture.spanMethod(root, "cleanupReturned");
++        CameraRetirementHostFixture.spanMethod(root, "cleanupReturned");
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++    }
++
++    @Test public void duplicateCleanupFaultsRatherThanDecrementingFailedTicket() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        root.failed(new IllegalStateException("Actual close failed"));
++        root.confirmedAfterReturn();
++        assertThrows(IllegalStateException.class,
++                () -> CameraRetirementHostFixture.spanMethod(root, "cleanupReturned"));
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++    }
++
++    @Test public void queuedCleanupChildOutlivesRootUntilBodyReturn() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        AtomicBoolean closed = new AtomicBoolean();
++        CameraRetirementBridge.executeWithinHeldOwner(root, queue, () -> {
++            assertEquals(1, fixture.held());
++            closed.set(true);
++        });
++        root.confirmedAfterReturn();
++        assertFalse(closed.get());
++        assertEquals(1, fixture.held());
++        queue.runNext();
++        assertTrue(closed.get());
++        assertEquals(0, fixture.held());
++    }
++
++    @Test public void failedHeldOwnerCanDrainThroughOwnedExecutorWithoutFreshAdmission() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        root.failed(new IllegalStateException("Publication or close fault"));
++        assertThrows(IllegalStateException.class,
++                () -> CameraRetirementBridge.begin("ordinary_saver", Kind.OTHER));
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        ExecutorService wrapped = CameraRetirementBridge.executorService("ordinary_saver", queue);
++        AtomicBoolean closed = new AtomicBoolean();
++        int admissions = fixture.tickets.size();
++        CameraRetirementBridge.executeWithinHeldOwner(root, wrapped, () -> closed.set(true));
++        root.confirmedAfterReturn();
++        queue.runNext();
++        assertTrue(closed.get());
++        assertEquals(admissions, fixture.tickets.size());
++        assertEquals(1, fixture.held());
++        verify(boundary.ticket).assertHeldForCleanup();
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++    }
++
++    @Test public void retiredParentCannotAuthorizeMoreCleanup() {
++        CameraRetirementBridge.Span root = root();
++        root.confirmedAfterReturn();
++        AtomicBoolean body = new AtomicBoolean();
++        assertThrows(IllegalStateException.class, () ->
++                CameraRetirementBridge.executeWithinHeldOwner(root, Runnable::run, () -> body.set(true)));
++        assertFalse(body.get());
++        assertEquals(1, fixture.tickets.size());
++    }
++
++    @Test public void bodyFailureRemainsPrimaryWhenFailurePublicationAlsoThrows() {
++        RuntimeException primary = new IllegalArgumentException("Original body failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        fixture.nextFailurePublication = publication;
++        RuntimeException actual = assertThrows(RuntimeException.class,
++                () -> CameraRetirementBridge.run("ordinary_saver", () -> { throw primary; }));
++        assertSame(primary, actual);
++        assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void cleanupFailureRemainsPrimaryWhenFailurePublicationAlsoThrows() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        RuntimeException primary = new IllegalArgumentException("Original cleanup failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        fixture.boundary(root).failurePublication = publication;
++        RuntimeException actual = assertThrows(RuntimeException.class, () ->
++                CameraRetirementBridge.executeWithinHeldOwner(root, Runnable::run, () -> { throw primary; }));
++        assertSame(primary, actual);
++        assertTrue(java.util.Arrays.asList(primary.getSuppressed()).contains(publication));
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void heldAccountingIsAttemptedDespiteFailurePublication() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        RuntimeException primary = new IllegalArgumentException("Original cleanup failure");
++        RuntimeException publication = new IllegalStateException("Publication failed");
++        fixture.boundary(root).failurePublication = publication;
++        CameraRetirementBridge.executeWithinHeldOwner(root, queue, () -> { throw primary; });
++        assertEquals(2, CameraRetirementHostFixture.heldReturns(root));
++        assertSame(primary, assertThrows(RuntimeException.class, queue::runNext));
++        assertEquals(1, CameraRetirementHostFixture.heldReturns(root));
++        root.confirmedAfterReturn();
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void multipleSecondaryFaultsDoNotReplaceCleanupThrowable() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        RuntimeException primary = new IllegalArgumentException("Original cleanup failure");
++        RuntimeException publication = new IllegalStateException("Publication failed");
++        RuntimeException logger = new IllegalStateException("Failure logger failed");
++        boundary.failurePublication = publication;
++        fixture.failFailureLogs(logger);
++        CameraRetirementHostFixture.QueueExecutor queue = new CameraRetirementHostFixture.QueueExecutor();
++        CameraRetirementBridge.executeWithinHeldOwner(root, queue, () -> { throw primary; });
++        CameraRetirementHostFixture.injectHeldReturns(root, 0);
++        assertSame(primary, assertThrows(RuntimeException.class, queue::runNext));
++        java.util.List<Throwable> suppressed = java.util.Arrays.asList(primary.getSuppressed());
++        assertTrue(suppressed.contains(publication));
++        assertTrue(suppressed.contains(logger));
++        assertTrue(suppressed.stream().anyMatch(error ->
++                "Cleanup confirmation repeated".equals(error.getMessage())));
++        assertTrue(boundary.failed.get());
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void originalErrorIdentityIsPreservedAsWellAsRuntimeException() {
++        AssertionError primary = new AssertionError("Original body Error");
++        RuntimeException publication = new IllegalStateException("Publication failed");
++        fixture.nextFailurePublication = publication;
++        assertSame(primary, assertThrows(AssertionError.class,
++                () -> CameraRetirementBridge.run("ordinary_saver", () -> { throw primary; })));
++        assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void publicationErrorIsSuppressedWithoutReplacingOriginalRuntimeException() {
++        RuntimeException primary = new IllegalArgumentException("Original body failure");
++        AssertionError publication = new AssertionError("Publication Error");
++        fixture.nextFailurePublication = publication;
++        assertSame(primary, assertThrows(RuntimeException.class,
++                () -> CameraRetirementBridge.run("ordinary_saver", () -> { throw primary; })));
++        assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void identicalPrimaryAndSecondaryCannotCauseSelfSuppression() {
++        RuntimeException primary = new IllegalArgumentException("Same original/publication object");
++        fixture.nextFailurePublication = primary;
++        assertSame(primary, assertThrows(RuntimeException.class,
++                () -> CameraRetirementBridge.run("ordinary_saver", () -> { throw primary; })));
++        assertEquals(0, primary.getSuppressed().length);
++        assertEquals(1, fixture.held());
++    }
++
++    @Test public void originalIoCloseFailureSurvivesPublicationAndCanDrainWithoutConfirmation() throws Exception {
++        CameraRetirementBridge.Span root = root();
++        CameraRetirementHostFixture.Boundary boundary = fixture.boundary(root);
++        IOException primary = new IOException("Original output close failure");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        boundary.failurePublication = publication;
++        OutputStream delegate = mock(OutputStream.class);
++        doThrow(primary).when(delegate).close();
++        OutputStream output = CameraRetirementBridge.output(delegate, root);
++        assertSame(primary, assertThrows(IOException.class, output::close));
++        assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++        int admissions = fixture.tickets.size();
++        doNothing().when(delegate).close();
++        output.close();
++        verify(delegate, times(2)).close();
++        verify(boundary.ticket, never()).retiredAfterConfirmation();
++        assertEquals(admissions, fixture.tickets.size());
++        assertEquals(1, fixture.held());
++    }
++}
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/capture/CameraRetirementThreadHostTest.java
+@@ -0,0 +1,108 @@
++package com.particlesdevs.photoncamera.capture;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicReference;
++
++import qualified.retirement.ScopedRetirementTracker.Kind;
++
++import static org.junit.Assert.*;
++
++/** Actual Java thread/body return, not native worker, Android reader or hardware-channel termination. */
++public class CameraRetirementThreadHostTest {
++    private CameraRetirementHostFixture fixture;
++
++    @Before public void setup() throws Exception { fixture = new CameraRetirementHostFixture(); }
++    @After public void tearDown() throws Exception { if (fixture != null) fixture.close(); }
++
++    @Test public void timeoutAndInterruptCannotRetireBlockedWorkerBody() throws Exception {
++        CountDownLatch entered = new CountDownLatch(1);
++        CountDownLatch interrupted = new CountDownLatch(1);
++        CountDownLatch release = new CountDownLatch(1);
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread worker = CameraRetirementBridge.thread("native_processing", () -> {
++            entered.countDown();
++            try {
++                assertTrue("Fixture must receive the interrupt", release.await(5, TimeUnit.SECONDS));
++            } catch (InterruptedException expected) {
++                interrupted.countDown();
++                try {
++                    assertTrue("Fixture release is required", release.await(5, TimeUnit.SECONDS));
++                } catch (InterruptedException unexpected) {
++                    throw new AssertionError(unexpected);
++                }
++            }
++        }, "RetirementHostBlockedWorker");
++        worker.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
++        assertEquals(1, fixture.held());
++        worker.start();
++        try {
++            assertTrue(entered.await(5, TimeUnit.SECONDS));
++            worker.join(1);
++            assertTrue(worker.isAlive());
++            assertEquals(1, fixture.held());
++            worker.interrupt();
++            assertTrue(interrupted.await(5, TimeUnit.SECONDS));
++            assertTrue(worker.isAlive());
++            assertEquals(1, fixture.held());
++            release.countDown();
++            worker.join(5000);
++            assertFalse(worker.isAlive());
++            assertNull(failure.get());
++            assertEquals(0, fixture.held());
++        } finally {
++            release.countDown();
++            worker.join(5000);
++            assertFalse("No fixture thread may escape", worker.isAlive());
++        }
++    }
++
++    @Test public void heldCleanupThreadCanRunAfterFaultWithoutFreshAdmission() throws Exception {
++        CameraRetirementBridge.Span root = CameraRetirementBridge.begin("ordinary_saver", Kind.EXTERNAL_OWNER);
++        root.failed(new IllegalStateException("Actual owner failure"));
++        int admissions = fixture.tickets.size();
++        CountDownLatch closed = new CountDownLatch(1);
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread cleanup = CameraRetirementBridge.threadWithinHeldOwner(root, closed::countDown,
++                "RetirementHostHeldCleanup");
++        cleanup.setUncaughtExceptionHandler((thread, error) -> failure.set(error));
++        cleanup.start();
++        try {
++            assertTrue(closed.await(5, TimeUnit.SECONDS));
++            cleanup.join(5000);
++            assertFalse(cleanup.isAlive());
++            assertNull(failure.get());
++            root.confirmedAfterReturn();
++            assertEquals(admissions, fixture.tickets.size());
++            assertEquals(1, fixture.held());
++        } finally {
++            cleanup.join(5000);
++            assertFalse("No fixture thread may escape", cleanup.isAlive());
++        }
++    }
++
++    @Test public void threadWorkPreservesOriginalErrorWhenFailurePublicationThrows() throws Exception {
++        AssertionError primary = new AssertionError("Original worker Error");
++        RuntimeException publication = new IllegalStateException("Failure publication failed");
++        fixture.nextFailurePublication = publication;
++        AtomicReference<Throwable> uncaught = new AtomicReference<>();
++        Thread worker = CameraRetirementBridge.thread("native_processing", () -> { throw primary; },
++                "RetirementHostFailedWorker");
++        worker.setUncaughtExceptionHandler((thread, error) -> uncaught.set(error));
++        worker.start();
++        try {
++            worker.join(5000);
++            assertFalse(worker.isAlive());
++            assertSame(primary, uncaught.get());
++            assertArrayEquals(new Throwable[]{publication}, primary.getSuppressed());
++            assertEquals(1, fixture.held());
++        } finally {
++            worker.join(5000);
++            assertFalse("No fixture thread may escape", worker.isAlive());
++        }
++    }
++}
+--- /dev/null
++++ b/app/src/test/java/qualified/retirement/RetirementPublicationHostTest.java
+@@ -0,0 +1,195 @@
++package qualified.retirement;
++
++import org.junit.Test;
++import org.mockito.MockedStatic;
++
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++import static org.junit.Assert.*;
++import static org.mockito.Mockito.*;
++
++/** Actual publication state machine with injected Storage calls, not Os/fsync/rename/device acceptance. */
++public class RetirementPublicationHostTest {
++    private static final byte[] BYTES = (
++            "{\"evidence_kind\":\"STATE_ONLY_NOT_PUBLICATION_PROOF\","
++                    + "\"sealed\":true,\"terminal\":true,\"failed_retirements\":0}")
++            .getBytes(StandardCharsets.UTF_8);
++
++    private static final class Storage implements RetirementPublication.Storage {
++        final List<String> steps = new ArrayList<>();
++        RetirementPublication publisher;
++        String fault;
++        Throwable primary;
++        Throwable cleanupFailure;
++        boolean mismatch;
++        byte[] staged;
++        byte[] visible;
++
++        private void step(String name) throws IOException {
++            steps.add(name);
++            if (publisher != null) {
++                assertEquals("PUBLISHING", publisher.acknowledgement().phase);
++                assertEquals("", publisher.acknowledgement().sha256);
++            }
++            if ("CLEANUP".equals(name) && cleanupFailure != null) raise(cleanupFailure);
++            if (name.equals(fault)) raise(primary != null ? primary : new IOException(name));
++        }
++        private static void raise(Throwable error) throws IOException {
++            if (error instanceof IOException) throw (IOException) error;
++            if (error instanceof RuntimeException) throw (RuntimeException) error;
++            if (error instanceof Error) throw (Error) error;
++            throw new AssertionError(error);
++        }
++        @Override public void writeAndSync(byte[] bytes) throws IOException {
++            step("WRITE");
++            staged = bytes.clone();
++        }
++        @Override public void rename() throws IOException {
++            step("RENAME");
++            visible = staged.clone();
++            step("AFTER_RENAME");
++        }
++        @Override public void syncDirectory() throws IOException { step("DIRECTORY_SYNC"); }
++        @Override public void closeDirectory() throws IOException { step("DIRECTORY_CLOSE"); }
++        @Override public byte[] readback() throws IOException {
++            step("READBACK");
++            return mismatch ? new byte[0] : visible.clone();
++        }
++        @Override public void cleanup() throws IOException { step("CLEANUP"); }
++    }
++
++    private static void failed(RetirementPublication publisher) {
++        assertEquals("FAILED", publisher.acknowledgement().phase);
++        assertEquals("", publisher.acknowledgement().sha256);
++        assertTrue(publisher.acknowledgement().failures > 0);
++    }
++
++    @Test public void commitRequiresEveryStorageStepIncludingReadbackAndCleanup() {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage storage = new Storage();
++        assertTrue(publisher.publish(BYTES, 7, storage));
++        assertEquals(Arrays.asList("WRITE", "RENAME", "AFTER_RENAME", "DIRECTORY_SYNC",
++                "DIRECTORY_CLOSE", "READBACK", "CLEANUP"), storage.steps);
++        assertEquals("COMMITTED", publisher.acknowledgement().phase);
++        assertEquals(7, publisher.acknowledgement().generation);
++        assertEquals(0, publisher.acknowledgement().failures);
++        assertEquals(64, publisher.acknowledgement().sha256.length());
++    }
++
++    @Test public void previousAckIsClearedBeforeAnyNewStorageCall() {
++        RetirementPublication publisher = new RetirementPublication();
++        assertTrue(publisher.publish(BYTES, 1, new Storage()));
++        Storage next = new Storage();
++        next.publisher = publisher;
++        assertTrue(publisher.publish(BYTES, 2, next));
++        assertEquals(2, publisher.acknowledgement().generation);
++    }
++
++    @Test public void checkedFaultsAtEveryStorageStepPreventCommit() {
++        for (String point : new String[]{"WRITE", "RENAME", "AFTER_RENAME", "DIRECTORY_SYNC",
++                "DIRECTORY_CLOSE", "READBACK", "CLEANUP"}) {
++            RetirementPublication publisher = new RetirementPublication();
++            Storage storage = new Storage();
++            storage.fault = point;
++            assertFalse(point, publisher.publish(BYTES, 3, storage));
++            failed(publisher);
++        }
++        RetirementPublication publisher = new RetirementPublication();
++        Storage mismatch = new Storage();
++        mismatch.mismatch = true;
++        assertFalse(publisher.publish(BYTES, 3, mismatch));
++        failed(publisher);
++    }
++
++    @Test public void postRenamePositiveDiskBytesAreNeverAckProofAfterFault() {
++        for (String point : new String[]{"AFTER_RENAME", "DIRECTORY_SYNC",
++                "DIRECTORY_CLOSE", "READBACK", "CLEANUP"}) {
++            RetirementPublication publisher = new RetirementPublication();
++            Storage storage = new Storage();
++            storage.fault = point;
++            assertFalse(publisher.publish(BYTES, 4, storage));
++            assertArrayEquals(BYTES, storage.visible);
++            failed(publisher);
++        }
++    }
++
++    @Test public void eachUncheckedFaultPreservesRuntimeExceptionOrErrorIdentity() {
++        for (String point : new String[]{"WRITE", "RENAME", "AFTER_RENAME", "DIRECTORY_SYNC",
++                "DIRECTORY_CLOSE", "READBACK", "CLEANUP"}) {
++            for (Throwable original : new Throwable[]{
++                    new IllegalStateException(point), new AssertionError(point)}) {
++                RetirementPublication publisher = new RetirementPublication();
++                Storage storage = new Storage();
++                storage.fault = point;
++                storage.primary = original;
++                Throwable actual = assertThrows(Throwable.class, () -> publisher.publish(BYTES, 5, storage));
++                assertSame(original, actual);
++                failed(publisher);
++            }
++        }
++    }
++
++    @Test public void checkedCleanupFailureIsSuppressedOnOriginalUncheckedFailure() {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage storage = new Storage();
++        AssertionError original = new AssertionError("Original after-rename failure");
++        IOException cleanup = new IOException("Cleanup failure");
++        storage.fault = "AFTER_RENAME";
++        storage.primary = original;
++        storage.cleanupFailure = cleanup;
++        assertSame(original, assertThrows(AssertionError.class, () -> publisher.publish(BYTES, 6, storage)));
++        assertArrayEquals(new Throwable[]{cleanup}, original.getSuppressed());
++        failed(publisher);
++    }
++
++    @Test public void uncheckedCleanupFailureDoesNotReplaceOriginalFailure() {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage storage = new Storage();
++        RuntimeException original = new IllegalStateException("Original after-rename failure");
++        AssertionError cleanup = new AssertionError("Cleanup Error");
++        storage.fault = "AFTER_RENAME";
++        storage.primary = original;
++        storage.cleanupFailure = cleanup;
++        assertSame(original, assertThrows(RuntimeException.class, () -> publisher.publish(BYTES, 8, storage)));
++        assertArrayEquals(new Throwable[]{cleanup}, original.getSuppressed());
++        failed(publisher);
++    }
++
++    @Test public void repeatedSameThrowableCannotTriggerSelfSuppressionReplacement() {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage storage = new Storage();
++        AssertionError original = new AssertionError("Same original and cleanup object");
++        storage.fault = "AFTER_RENAME";
++        storage.primary = original;
++        storage.cleanupFailure = original;
++        assertSame(original, assertThrows(AssertionError.class, () -> publisher.publish(BYTES, 9, storage)));
++        assertEquals(0, original.getSuppressed().length);
++        failed(publisher);
++    }
++
++    @Test public void digestFailureAfterCleanupStillCannotCommit() throws Exception {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage storage = new Storage();
++        AssertionError original = new AssertionError("Digest failure");
++        try (MockedStatic<MessageDigest> digests = mockStatic(MessageDigest.class)) {
++            digests.when(() -> MessageDigest.getInstance("SHA-256")).thenThrow(original);
++            assertSame(original, assertThrows(AssertionError.class, () -> publisher.publish(BYTES, 10, storage)));
++        }
++        assertEquals("CLEANUP", storage.steps.get(storage.steps.size() - 1));
++        failed(publisher);
++    }
++
++    @Test public void failureIsStickyEvenWhenLaterStorageReturnsSuccessfully() {
++        RetirementPublication publisher = new RetirementPublication();
++        Storage failedStorage = new Storage();
++        failedStorage.fault = "DIRECTORY_CLOSE";
++        assertFalse(publisher.publish(BYTES, 1, failedStorage));
++        assertFalse(publisher.publish(BYTES, 2, new Storage()));
++        failed(publisher);
++    }
++}

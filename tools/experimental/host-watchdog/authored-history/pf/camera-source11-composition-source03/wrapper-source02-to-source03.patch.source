@@ -1,0 +1,74 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/run-camera-source11-graph-once-01.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/run-camera-source11-graph-once-01.py
+@@ -203,9 +203,9 @@
+             "FRESH_WRAPPER_REVIEW_PACKET_RELATION_CHANGED")
+ 
+ 
+-def validate_release_metadata(release, auth, graph, plan, policy):
+-    graph.validate_scope(release)
+-    graph.validate_plan(plan, policy, BASE)
++def validate_release_metadata(release, auth, graph, plan, policy, current_context=None):
++    graph.validate_scope(release, current_context)
++    graph.validate_plan(plan, policy, BASE, current_context)
+     require(release["state"] == "RELEASED_DISCOVERY_ONLY" and release["issuer_session"] == ROOT.parent.name and
+             release["mode"] == "discover" and release["discovery_authority"] is True and
+             release["private_cache_setup_authority"] is True, "NO_EXACT_SEPARATE_DISCOVERY_RELEASE")
+@@ -250,7 +250,8 @@
+             "SEPARATE_PAYLOAD_AND_SDK_CONFIGURATION_READ_GRANT_MISSING")
+ 
+ 
+-def independent_closure(graph, evidence, release, root_owner, root_reap, stdout, stderr, cli_exit):
++def independent_closure(graph, evidence, release, root_owner, root_reap, stdout, stderr, cli_exit,
++                        current_context=None):
+     require(type(cli_exit) is int and cli_exit == 0 and stderr == b"" and
+             json.loads(stdout) == evidence["controller"], "ACTUAL_CONTROL_CLI_RAW_OR_REAP_MISMATCH")
+     require(root_reap["reaped"] is True and root_reap["returncode"] == cli_exit and
+@@ -280,7 +281,7 @@
+         evidence["final"], evidence["report"], evidence["budget_sha"], evidence["observation_sha"],
+         evidence["plan"], PLAN_SHA, evidence["policy"], evidence["controller"], evidence["retirement"],
+         evidence["retirement_sha"], budget, evidence["budget_sha"], evidence["binding"],
+-        evidence["binding_sha"], root_owner["pid"])
++        evidence["binding_sha"], root_owner["pid"], current_context)
+     return {"state": "INDEPENDENT_NO_ACTION_GRAPH_AND_RETIRED_PARENT_CLOSURE_NOT_READINESS",
+             "maintained_closure": value, "observed_task_count": evidence["report"]["observedTaskCount"],
+             "observed_task_order": evidence["report"]["observedTaskOrder"],
+@@ -549,11 +550,9 @@
+                     "SOURCE11_STARTUP_OBSERVATION_PATH_SCOPE_CHANGED")
+             startup_bootstrap.no_symlink_ancestry(str(prefix_path))
+             receipt, receipt_pin = self.json(receipt_path, record["receipt"])
+-            require(receipt["source_stats"] == expected_stats and
+-                    receipt["manifest_stat"] == manifest_pin["stat"] and
+-                    all(type(pin) is list and len(pin) == 9 and
+-                        all(type(item) is int for item in pin) for pin in receipt["source_stats"].values()),
+-                    "SOURCE11_STARTUP_SOURCE_CENSUS_OR_MANIFEST_POSTPIN_CHANGED")
++            self.contracts["graph_contract"].validate_namespace_owner(record, receipt, evidence["budget"]["boot_id"])
++            self.contracts["graph_contract"].validate_receipt_source_census(
++                receipt, record, expected_stats, manifest_pin["stat"])
+             before = nine(prefix_path.lstat())
+             fd = os.open(prefix_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+             try:
+@@ -735,7 +734,14 @@
+             (adoption, "SOURCE11_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+             (inputs, "SOURCE11_GRAPH_INPUT_ACCEPTED_FOR_LATER_SEPARATE_DECISION")):
+             graph.validate_parent_record(record, state, ROOT.parent.name, SOURCE_SHA, MANIFEST_SHA, PLAN_SHA, CACHE_SHA)
+-        validate_release_metadata(release, auth, graph, plan, policy)
++        current_context = {
++            "state": "SOURCE11_CAPTURED_CURRENT_CONTROL_BOUND_TO_REVIEWED_RELEASE",
++            "control_manifest": next(pin for pin in input_pins if pin["path"] == str(BASE / "control-manifest.json")),
++            "plan": plan_pin, "current_source_adoption": adoption_pin, "current_input_provenance": input_pin,
++            "release_control_manifest_sha256": release["control_manifest_sha256"],
++            "release_plan_sha256": release["plan_sha256"],
++        }
++        validate_release_metadata(release, auth, graph, plan, policy, current_context)
+         metadata_pins = [binding_pin, auth_pin, wrapper_pin, review_pin, packet_pin, release_pin, payload_pin, adoption_pin,
+                          input_pin, actual_pin, acceptance_pin, plan_pin, policy_pin] + current_metadata_pins
+         rt.publish(outputs["preimages"], {"metadata": metadata_pins, "Source11_current_input": input_pins,
+@@ -799,7 +805,7 @@
+         result["startup_composition"] = graph.validate_startup_composition(
+             startup, evidence["budget"], evidence["budget_sha"], evidence["binding"], owner)
+         result["independent_closure"] = independent_closure(
+-            graph, evidence, release, owner, root_reap, stdout, stderr, result["cli_exit"])
++            graph, evidence, release, owner, root_reap, stdout, stderr, result["cli_exit"], current_context)
+         rt.refuse_canonical_bytecode()
+         for pin in metadata_pins + startup_pins + list(evidence_pins.values()):
+             rt.bound(Path(pin["path"]), pin)

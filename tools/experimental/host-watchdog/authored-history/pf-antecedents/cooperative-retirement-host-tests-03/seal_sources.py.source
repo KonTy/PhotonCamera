@@ -1,0 +1,113 @@
+import difflib
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+OLD = F / "cooperative-retirement-bridge-6"
+NEW = F / "cooperative-retirement-bridge-7"
+PREV_TESTS = F / "cooperative-retirement-host-tests-02"
+HOST = F / "cooperative-retirement-host-control-02"
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+before = m.preserved()
+assert m.sha(OLD / "control.json") == "bfe391f235fcf4fa5e894752231e45978d686ee5c6464681f8b1a5d70c7943d4"
+assert m.sha(PREV_TESTS / "control.json") == "e4c0c3edd7a85a0d2a17a45f4e392dfbc4618808d3776474d6501c355dc14480"
+assert m.sha(HOST / "host-control.json") == "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2"
+for root in (OLD, PREV_TESTS):
+    m.verify(root, json.loads((root / "control.json").read_text())["pins"])
+for record in json.loads((HOST / "control-manifest.json").read_text())["files"]:
+    assert m.sha(HOST / record["path"]) == record["sha256"]
+old_manifest = json.loads((OLD / "source-manifest.json").read_text())["files"]
+old_tests = json.loads((PREV_TESTS / "test-sources.json").read_text())["files"]
+m.verify(OLD / "source", old_manifest)
+m.verify(PREV_TESTS / "test-src", old_tests)
+current_tests = m.manifest(ROOT / "test-src")
+assert all(current_tests[name] == value for name, value in old_tests.items())
+assert len(current_tests) == len(old_tests) + 1
+cases = []
+for name in current_tests:
+    tree = m.javalang.parse.parse((ROOT / "test-src" / name).read_text())
+    for cls in tree.types:
+        for method in cls.methods:
+            if any(a.name == "Test" for a in method.annotations):
+                cases.append({"class": tree.package.name + "." + cls.name, "method": method.name,
+                              "path": name, "line": method.position.line, "status": "UNRUN"})
+assert len(cases) == 71
+assert len({(c["class"], c["method"]) for c in cases}) == 71
+m.save(ROOT, "test-sources.json", {"files": current_tests, "execution": "UNRUN"})
+m.save(ROOT, "case-inventory.json", {"cases": cases, "count": 71, "retained": 51,
+                                    "new": 20, "execution": "UNRUN"})
+m.save(ROOT, "boundaries.json", {
+    "new20": "Real public ImageSaver.initProcess and intervalCaptureStarted reach actual private deliverIntervalImage/initIntervalImage and addImage catch. Real bridge acquisition/close/Span confirmation; no static bridge mocking or extracted production bodies.",
+    "controlled": ["Mockito SDK Image/ImageReader, no pixel/plane accesses",
+                   "Constructor-mocked DefaultSaver and ImageSaverSelector; addImage primary injected",
+                   "TunableInjector and app Log static mocks; Robolectric SDK35, not handset",
+                   "Existing fixture controlled Tracker/Owner/Ticket post-counter publisher fault, not actual Os journal",
+                   "Reflection sets only own interval name and continuousPrepared without file generation/preparation"],
+    "faults": "RuntimeException/Error primaries, RuntimeException/Error secondary publication after SDK close returned, exact object self-suppression, SDK close failure, consumer failure/multiple secondaries, no-fault behavior.",
+    "callback": "Consumer<RuntimeException> contract unchanged. Runtime primary delivered once. Fatal Error closes best-effort then rethrows without wrapper/callback.",
+    "cleanup": "SDK-close-failed cases explicitly perform one later successful SDK cleanup; failed ticket stays held, no confirmation or new admission. Post-close publication failure never retries close or confirmation.",
+    "qualification": "All71 UNRUN; no compiler/JVM acceptance. Shared06 confirmed public SDK36 O_DIRECTORY/Os.unlink blockers unchanged.",
+    "owners": "All17 UNSEALED_UNKNOWN; disk STATE_ONLY; no audits/seals/liveACK/bootstrap.",
+})
+coverage = json.loads((OLD / "coverage.json").read_text())
+coverage["source7_image_saver_primary"] = {
+    "sites": ["deliverIntervalImage", "initIntervalImage", "initProcess.addImage"],
+    "implementation": "Reuse existing preservePrimary across package boundary. Preserve original; suppress distinct SDK close/publication secondary. Original runtime consumer once; consumer failure also preserves original; fatal Error not wrapped.",
+    "confirmation": "No retry. Actual shared06 publication failure sticky; held0 not readiness.",
+    "shared06": "UNCHANGED_CONFIRMED_PUBLIC_SDK36_COMPILE_BLOCKERS",
+    "new20_and_retained51": "UNRUN",
+}
+future = json.loads((OLD / "future-tests.json").read_text())
+future["cases"].append({
+    "id": "image-saver-active-primary",
+    "requirement": "Actual three ImageSaver caller paths with RuntimeException/Error originals, successful SDK close then publication Error/runtime, same-object suppression, callback once and multiple faults; no confirmation retry and honest failed state.",
+})
+future["count"] = len(future["cases"])
+m.save(NEW, "merge.json", {
+    "source6_control_sha256": m.sha(OLD / "control.json"),
+    "source6_manifest_sha256": m.sha(OLD / "source-manifest.json"),
+    "predecessor_sha256": m.sha(NEW / "predecessor.json"),
+    "prepare_sha256": m.sha(F / "prepare_retirement_bridge7.py"),
+    "seal_sha256": m.sha(Path(__file__)),
+    "paired_host_test_inputs": {str(ROOT / n): m.sha(ROOT / n)
+                               for n in ("test-sources.json", "case-inventory.json", "boundaries.json")},
+    "shared06_compile_status": "KNOWN_FAILED_PUBLIC_SDK36_NOT_REPAIRED",
+    "runtime_authority": False,
+})
+prior = json.loads((m.INTERVAL / "source13-snapshot.json").read_text())["files"]
+result = m.seal(NEW, NEW / "source", prior, m.INTERVAL / "source13-snapshot",
+                coverage, future, {**before, "source6_control": m.sha(OLD / "control.json")}, True)
+current = json.loads((NEW / "source-manifest.json").read_text())["files"]
+delta = sorted(name for name, value in current.items() if old_manifest.get(name) != value)
+assert delta == sorted(["README.md", m.BINDING, m.JAVA + "capture/CameraRetirementBridge.java",
+                        m.JAVA + "processing/ImageSaver.java"]), delta
+patch = []
+for name in delta:
+    patch.extend(difflib.unified_diff((OLD / "source" / name).read_text().splitlines(True),
+                                    (NEW / "source" / name).read_text().splitlines(True),
+                                    fromfile="source6/" + name, tofile="source7/" + name))
+with (NEW / "6-to-7.patch").open("x") as stream:
+    stream.writelines(patch)
+m.save(ROOT, "control.json", {
+    "state": "SOURCE_ONLY_UNRUN_NOT_SETUP_OR_RELEASE",
+    "source7_control_sha256": m.sha(NEW / "control.json"),
+    "source6_preserved": m.sha(OLD / "control.json"),
+    "tests02_preserved": m.sha(PREV_TESTS / "control.json"),
+    "host02_preserved": m.sha(HOST / "host-control.json"),
+    "methods_UNRUN": 71, "retained_UNRUN": 51, "new_UNRUN": 20,
+    "required_future_inventory_UNRUN": future["count"],
+    "delta_paths": delta, "delta_sha256": m.sha(NEW / "6-to-7.patch"),
+    "shared06": "UNCHANGED_KNOWN_PUBLIC_SDK36_COMPILE_BLOCKERS",
+    "original156": "QUALIFICATION_UNCHANGED_DOES_NOT_QUALIFY_BRIDGE",
+    "pins": {n: m.sha(ROOT / n) for n in ("test-sources.json", "case-inventory.json",
+                                        "boundaries.json", "seal_sources.py")},
+})
+assert before == m.preserved()
+m.verify(OLD / "source", old_manifest)
+m.verify(PREV_TESTS / "test-src", old_tests)
+print(json.dumps({"source7": result, "test_control": m.sha(ROOT / "control.json"),
+                  "tests_UNRUN": 71, "delta": delta}, sort_keys=True))

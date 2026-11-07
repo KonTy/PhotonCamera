@@ -1,0 +1,87 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-concrete-allocator-loader-source-scope91.json",
+             "sha256": "27b4fbc8b780f60c55dd56f9fcd61de9e4d178cfc0e86c0070a63d4742e8730d",
+             "bytes": 10627, "mode": "0400"}
+first_pin = {"path": C + "native91-FIRST.json",
+             "sha256": "a73060b2720a12fa4d0fbcb153e9348cfd8b734cf6f5a145f5c9ce5f40246aba",
+             "bytes": 14320, "mode": "0400"}
+allowed = {scope_pin["path"], first_pin["path"]}
+paths = [C + "native91-header-" + format(index, "02d") + ".data" for index in range(8)]
+fds = [os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400) for path in paths]
+out = os.open(C + "native91-declarations.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert len(first["pairs"]) == 11 and first["Source_preparation_before_preservation"] == 0
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])])
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+routes = scope["bounded_installed_declaration_preflight"]["candidate_routes_metadata_first"]
+assert len(routes) == 8
+allowed.update(routes)
+metadata = []
+for path in routes:
+    try:
+        observed = os.stat(path, follow_symlinks=False)
+    except FileNotFoundError as error:
+        metadata.append({"path": path, "state": "ABSENT", "errno": error.errno, "body_read": False})
+    else:
+        role = stat.S_ISREG(observed.st_mode) and stat.S_IMODE(observed.st_mode) == 0o644 and observed.st_uid == 0 and observed.st_nlink == 1 and observed.st_size <= 1048576
+        metadata.append({"path": path, "state": "SELECTED_REQUIRED_DECLARATION" if role else "WRONG_ROLE_UNREAD",
+                         "Root_FD9": stamp(observed), "body_read": False})
+total = 0
+for index, row in enumerate(metadata):
+    if row["state"] != "SELECTED_REQUIRED_DECLARATION":
+        os.close(fds[index])
+        row["empty_private_carrier"] = paths[index]
+        continue
+    fd = os.open(row["path"], os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        assert stamp(os.fstat(fd)) == row["Root_FD9"]
+        chunks, size = [], 0
+        while True:
+            block = os.read(fd, min(65536, row["Root_FD9"][6] - size + 1))
+            assert size + len(block) <= row["Root_FD9"][6]
+            if not block:
+                break
+            chunks.append(block)
+            size += len(block)
+        assert stamp(os.fstat(fd)) == stamp(os.stat(row["path"], follow_symlinks=False)) == row["Root_FD9"]
+    finally:
+        os.close(fd)
+    raw = b"".join(chunks)
+    total += len(raw)
+    assert total <= 8388608 and len(raw) == row["Root_FD9"][6]
+    offset = 0
+    while offset < len(raw):
+        written = os.write(fds[index], raw[offset:])
+        assert written > 0
+        offset += written
+    os.fsync(fds[index])
+    os.close(fds[index])
+    carrier = {"path": paths[index], "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "mode": "0400"}
+    admit([carrier])
+    retained, carrier_stat = acquire(carrier)
+    assert raw == retained
+    carrier["Root_FD9"] = carrier_stat
+    row.update({"body_read": True, "carrier": carrier})
+pin = emit(out, C + "native91-declarations.json", {
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat},
+    "metadata_all_eight_before_any_body": True, "rows": metadata, "acquired_total_bytes": total,
+    "recursive_includes_or_other_routes": 0, "installed_ABI_or_preprocessor_qualification": "UNISSUED"})
+os.close(out)
+print(json.dumps(pin, sort_keys=True))

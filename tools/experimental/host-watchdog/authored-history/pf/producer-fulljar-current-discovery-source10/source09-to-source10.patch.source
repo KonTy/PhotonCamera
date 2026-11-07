@@ -1,0 +1,152 @@
+--- frozen-SOURCE09/control.py
++++ private-SOURCE10/control.py
+@@ -14,7 +14,7 @@
+ import retirement_provenance
+ 
+ BASE = Path(__file__).resolve().parent
+-INTENDED_BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07")
++INTENDED_BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10")
+ FILES = BASE.parent
+ SDK = Path("__PRIVATE_HOME__/Android/Sdk")
+ RETAINED_SDK = SDK
+--- frozen-SOURCE09/current-graph-source-contract.json
++++ private-SOURCE10/current-graph-source-contract.json
+@@ -1,7 +1,7 @@
+ {
+-  "state": "PRIVATE_SOURCE09_EXACT_ANTECEDENT_RECOVERY_REQUIRES_FRESH_C_REVIEW",
+-  "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07",
+-  "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/stage",
++  "state": "PRIVATE_SOURCE10_RELOCATION_NO_ADOPTION_CURRENT_INPUT_UNRUN",
++  "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++  "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
+   "no_new_launcher": true,
+   "current_source": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
+   "current_P_control": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
+@@ -174,5 +174,12 @@
+     ]
+   },
+   "original_control_filesystem_nine_stats": "UNKNOWN_NOT_RECOVERED",
+-  "historical_antecedents_complete_scope": "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY"
++  "historical_antecedents_complete_scope": "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY",
++  "historical_D07_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07",
++  "historical_D07_role": "PRESERVED_HISTORY_ONLY_NEVER_CURRENT_COPY_DESTINATION",
++  "SOURCE10_relocation_contract": "relocation-source-contract10.json",
++  "SOURCE10_tests": {
++    "prior33": "FROZEN_SOURCE09_PASS_LOGIC_BYTE_EXACT",
++    "additional6": "PROPOSED_SOURCE_ONLY_SEPARATE_RESULT_REQUIRED"
++  }
+ }
+--- frozen-SOURCE09/grammar.json
++++ private-SOURCE10/grammar.json
+@@ -81,5 +81,13 @@
+       1
+     ]
+   },
+-  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false,
++  "SOURCE10_layout": {
++    "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++    "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
++    "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
++    "adoption": "ABSENT",
++    "current_input": "UNRUN",
++    "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION"
++  }
+ }
+--- frozen-SOURCE09/plan.json
++++ private-SOURCE10/plan.json
+@@ -19,7 +19,7 @@
+     "-Pandroid.builder.sdkDownload=false",
+     "-Porg.gradle.java.installations.auto-download=false",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07/discovery.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10/discovery.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+--- frozen-SOURCE09/proof-shape.json
++++ private-SOURCE10/proof-shape.json
+@@ -57,5 +57,13 @@
+       1
+     ]
+   },
+-  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false,
++  "SOURCE10_layout": {
++    "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++    "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
++    "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
++    "adoption": "ABSENT",
++    "current_input": "UNRUN",
++    "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION"
++  }
+ }
+--- frozen-SOURCE09/pure-fixtures.json
++++ private-SOURCE10/pure-fixtures.json
+@@ -40,5 +40,13 @@
+       1
+     ]
+   },
+-  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false,
++  "SOURCE10_layout": {
++    "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++    "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
++    "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
++    "adoption": "ABSENT",
++    "current_input": "UNRUN",
++    "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION"
++  }
+ }
+--- frozen-SOURCE09/required-release-contract.json
++++ private-SOURCE10/required-release-contract.json
+@@ -86,5 +86,13 @@
+       1
+     ]
+   },
+-  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false,
++  "SOURCE10_layout": {
++    "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++    "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
++    "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
++    "adoption": "ABSENT",
++    "current_input": "UNRUN",
++    "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION"
++  }
+ }
+--- frozen-SOURCE09/run_current_source_tests.py
++++ private-SOURCE10/run_current_source_tests.py
+@@ -16,6 +16,7 @@
+ import test_graph_metadata_source
+ import test_current_graph_route_source
+ import test_recovered_antecedent_source
++import test_relocation_source
+ 
+ 
+ def denied(*args, **kwargs):
+@@ -41,6 +42,7 @@
+     unittest.defaultTestLoader.loadTestsFromModule(test_graph_metadata_source),
+     unittest.defaultTestLoader.loadTestsFromModule(test_current_graph_route_source),
+     unittest.defaultTestLoader.loadTestsFromModule(test_recovered_antecedent_source),
++    unittest.defaultTestLoader.loadTestsFromModule(test_relocation_source),
+ ))
+ stream = io.StringIO()
+ result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+--- frozen-SOURCE09/scope.json
++++ private-SOURCE10/scope.json
+@@ -71,5 +71,13 @@
+       1
+     ]
+   },
+-  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false,
++  "SOURCE10_layout": {
++    "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10",
++    "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source10/stage",
++    "historical_D07": "PRESERVED_NOT_A_CURRENT_DESTINATION",
++    "adoption": "ABSENT",
++    "current_input": "UNRUN",
++    "live_source_input_helper": "SHA_SIZE_ONLY_NOT_FD_PATH9_QUALIFICATION"
++  }
+ }

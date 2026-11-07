@@ -1,0 +1,90 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/graph_contract.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source04/stage/graph_contract.py
+@@ -1,5 +1,6 @@
+ """Shared current no-action graph contract for the maintained discovery route and parent closure."""
+ from pathlib import Path
++from parent_visibility_protocol import validate_parent_visibility
+ 
+ SCHEMA = "CURRENT_NO_ACTION_GRAPH_METADATA_V1"
+ SELECTED_TASK = ":circularbarlib:createFullJarDebug"
+@@ -205,14 +206,17 @@
+     require(matches == [host], "SOURCE11_VISIBLE_ID_NOT_MAPPED_TO_ACTUAL_HOST_ID")
+ 
+ 
+-def validate_namespace_owner(owner, receipt, boot):
++def validate_namespace_owner(owner, receipt, boot, visibility_context=None, role=None):
+     require(type(owner) is dict and type(receipt) is dict, "SOURCE11_OWNER_RECEIPT_TYPES")
+-    for key in ("host_pid", "host_parent_pid", "visible_pid", "visible_parent_pid"):
++    for key in ("host_pid", "host_parent_pid", "visible_pid"):
+         require(type(owner[key]) is int and owner[key] > 0, "SOURCE11_OWNER_PID_EXACT_INT:" + key)
++    require(type(owner["visible_parent_pid"]) is int and owner["visible_parent_pid"] >= 0,
++            "SOURCE11_OWNER_PPID_EXACT_INT")
+     for key in ("host_uid", "host_gid", "visible_uid", "visible_gid"):
+         require(type(owner[key]) is int and owner[key] >= 0, "SOURCE11_OWNER_ID_EXACT_INT:" + key)
+     for key in ("visible_pid", "visible_parent_pid"):
+-        require(type(receipt[key]) is int and receipt[key] > 0 and receipt[key] == owner[key],
++        require(type(receipt[key]) is int and receipt[key] >= (1 if key == "visible_pid" else 0) and
++                receipt[key] == owner[key],
+                 "SOURCE11_RECEIPT_OWNER_VISIBLE_PID_OR_PARENT:" + key)
+     for key in ("visible_uid", "visible_gid"):
+         require(type(receipt[key]) is int and receipt[key] >= 0 and receipt[key] == owner[key],
+@@ -250,13 +254,16 @@
+             status_numbers(parent["raw_host_status"], "Pid", 1) == [parent["host_pid"]] and
+             status_numbers(parent["raw_host_status"], "PPid", 1) == [parent["host_parent_pid"]],
+             "SOURCE11_PARENT_RAW_HOST_UID_GID_PID")
+-    for label, raw_map, host in (
+-        ("Uid", owner["raw_uid_map_to_host"], parent["host_uid"]),
+-        ("Gid", owner["raw_gid_map_to_host"], parent["host_gid"]),
+-    ):
+-        values = status_numbers(parent["raw_status_in_child_namespace"], label, 4)
+-        require(values == [values[0]] * 4, "SOURCE11_PARENT_CHILD_NAMESPACE_IDS_DIFFER")
+-        mapped_identity(raw_map, values[0], host)
++    visibility = validate_parent_visibility(owner, receipt, boot, visibility_context, role,
++                                            status_numbers, mapped_identity)
++    if visibility == "VISIBLE_SAME_NAMESPACE":
++        for label, raw_map, host in (
++            ("Uid", owner["raw_uid_map_to_host"], parent["host_uid"]),
++            ("Gid", owner["raw_gid_map_to_host"], parent["host_gid"]),
++        ):
++            values = status_numbers(parent["raw_status_in_child_namespace"], label, 4)
++            require(values == [values[0]] * 4, "SOURCE11_PARENT_CHILD_NAMESPACE_IDS_DIFFER")
++            mapped_identity(raw_map, values[0], host)
+     parent_fields = parent["raw_host_stat"].rsplit(") ", 1)[1].split()
+     require(parent["raw_host_stat"].split(" (", 1)[0] == str(parent["host_pid"]) and
+             int(parent_fields[1]) == parent["host_parent_pid"] and
+@@ -266,14 +273,18 @@
+     require(type(child_ns) is list and type(parent_ns) is list and
+             len(child_ns) == len(ids) and len(parent_ns) == len(parent_ids) and
+             all(type(item) is int and item > 0 for item in child_ns + parent_ns) and
+-            len(parent_ns) >= len(child_ns) and parent_ns[:len(child_ns)] == child_ns and
+-            parent_ids[0] == parent["host_pid"] and
+-            parent_ids[len(child_ns) - 1] == receipt["visible_parent_pid"],
++            parent_ids[0] == parent["host_pid"],
+             "SOURCE11_PARENT_NAMESPACE_VISIBLE_PPID_MAPPING_UNPROVEN")
+-    require(status_numbers(parent["raw_status_in_child_namespace"], "Pid", 1) ==
+-            [receipt["visible_parent_pid"]] and
+-            status_numbers(parent["raw_status_in_child_namespace"], "NSpid")[0] ==
+-            receipt["visible_parent_pid"], "SOURCE11_PARENT_CHILD_NAMESPACE_RAW_STATUS")
++    if visibility == "VISIBLE_SAME_NAMESPACE":
++        require(len(parent_ns) >= len(child_ns) and parent_ns[:len(child_ns)] == child_ns and
++                parent_ids[len(child_ns) - 1] == receipt["visible_parent_pid"] and
++                status_numbers(parent["raw_status_in_child_namespace"], "Pid", 1) ==
++                [receipt["visible_parent_pid"]] and
++                status_numbers(parent["raw_status_in_child_namespace"], "NSpid")[0] ==
++                receipt["visible_parent_pid"], "SOURCE11_PARENT_CHILD_NAMESPACE_RAW_STATUS")
++    else:
++        require(parent["raw_status_in_child_namespace"] is None,
++                "SOURCE11_OUTSIDE_PARENT_CONTRADICTORY_VISIBLE_STATUS")
+     return owner["host_uid"], owner["host_gid"]
+ 
+ 
+@@ -316,7 +327,8 @@
+     for role in sorted(roles):
+         receipt, observed, owner = startup["receipts"][role], startup["prefixes"][role], owner_map["roles"][role]
+         prefix = receipt["prefix"]
+-        host_uid, host_gid = validate_namespace_owner(owner, receipt, budget["boot_id"])
++        host_uid, host_gid = validate_namespace_owner(
++            owner, receipt, budget["boot_id"], startup["parent_visibility_context"], role)
+         require(exact_fd9(receipt["prefix_stat"]) and exact_fd9(observed["stat"]),
+                 "SOURCE11_RECEIPT_AND_OBSERVED_PREFIX_FD9_EXACT_INTS")
+         projected_stat = list(receipt["prefix_stat"])

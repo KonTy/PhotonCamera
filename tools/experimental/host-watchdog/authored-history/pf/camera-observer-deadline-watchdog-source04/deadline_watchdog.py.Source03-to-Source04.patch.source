@@ -1,0 +1,135 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source03/source/deadline_watchdog.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source04/source/deadline_watchdog.py
+@@ -133,16 +133,38 @@
+                 "EXACT_BORROWED_FD_SCOPE")
+         self.platform, self.borrowed = platform, borrowed
+         self.owned = {}
++        self.closing_fd = None
+         self.secondary = []
+         self.pending = []
+         self.platform.bind_descriptor_ledger(self)
+ 
++    def policy_valid(self):
++        return type(self.borrowed) is set and len(self.borrowed) <= 64 and \
++            all(type(fd) is int and 2 < fd <= 2147483647 for fd in self.borrowed) and \
++            type(self.owned) is dict and len(self.owned) <= 48 and \
++            all(type(fd) is int and 2 < fd <= 2147483647 and type(role) is str and role != ""
++                for fd, role in self.owned.items()) and not self.borrowed.intersection(self.owned) and \
++            (self.closing_fd is None or
++             (type(self.closing_fd) is int and 2 < self.closing_fd <= 2147483647 and
++              self.closing_fd not in self.borrowed and self.closing_fd not in self.owned))
++
++    def require_policy(self):
++        require(self.policy_valid(), "CURRENT_COMPLETE_DESCRIPTOR_POLICY_UNQUALIFIED")
++
++    def require_descriptor(self, fd, ownership):
++        self.require_policy()
++        require(type(fd) is int and 2 < fd <= 2147483647,
++                "EXACT_DESCRIPTOR_BEFORE_USE_OR_MUTATION")
++        require(ownership in ("owned", "borrowed", "either") and
++                ((ownership in ("owned", "either") and fd in self.owned) or
++                 (ownership in ("borrowed", "either") and fd in self.borrowed)),
++                "CURRENT_DESCRIPTOR_OWNERSHIP_BEFORE_USE")
++        return fd
++
+     def acquire(self, fd, role):
+-        policy_valid = type(self.borrowed) is set and len(self.borrowed) <= 64 and \
+-            all(type(item) is int and 2 < item <= 2147483647 for item in self.borrowed) and \
+-            type(self.owned) is dict and all(type(item) is int and 2 < item <= 2147483647 for item in self.owned)
++        policy_valid = self.policy_valid()
+         if not policy_valid or type(fd) is not int or not 2 < fd <= 2147483647 or fd in self.borrowed or fd in self.owned or \
+-                len(self.owned) >= 48:
++                len(self.owned) >= 48 or fd == self.closing_fd or type(role) is not str or role == "":
+             record = {"phase": "descriptor_acquisition", "type": type(fd).__name__,
+                       "fd": fd if type(fd) is int else None, "role": role,
+                       "live_policy_qualified": policy_valid,
+@@ -154,18 +176,30 @@
+         return fd
+ 
+     def close(self, fd):
+-        if fd not in self.owned or fd in self.borrowed:
+-            self.secondary.append({"phase": "close_ownership", "fd": fd,
++        if not self.policy_valid() or self.closing_fd is not None or type(fd) is not int or \
++                not 2 < fd <= 2147483647 or fd not in self.owned:
++            recorded_fd = fd if type(fd) is int else None
++            self.secondary.append({"phase": "close_ownership", "fd": recorded_fd,
++                                   "argument_type": type(fd).__name__,
+                                    "state": "LIVE_ALIAS_REFUSED_NOT_CLOSED"})
+-            self.pending.append({"fd": fd, "state": "UNRESOLVED_OWNERSHIP_NOT_CLOSED"})
++            self.pending.append({"fd": recorded_fd, "state": "UNRESOLVED_OWNERSHIP_NOT_CLOSED"})
+             return
+         role = self.owned.pop(fd)
++        self.closing_fd = fd
+         try:
+             self.platform.close_owned(fd)
+         except BaseException as error:
+             self.secondary.append(failure("close_once:" + role, error))
++            self.pending.append({"fd": fd, "role": role,
++                                 "state": "CLOSE_FAILURE_RETAINED_NO_RETRY_OR_OWNERSHIP_RECLAIM"})
++        finally:
++            self.closing_fd = None
+ 
+     def cleanup(self):
++        if not self.policy_valid():
++            self.secondary.append({"phase": "cleanup_ownership", "state": "CURRENT_COMPLETE_POLICY_UNQUALIFIED"})
++            self.pending.append({"state": "UNRESOLVED_LEDGER_RETAINED_NO_DESCRIPTOR_CLOSED"})
++            return
+         for fd in list(self.owned):
+             self.close(fd)
+ 
+@@ -262,13 +296,14 @@
+             self.fds.secondary.append(failure("native_pending_ownership", error))
+         for role, proof in (("observer", self.target), ("monitor", self.monitor)):
+             if proof is not None:
+-                candidates = [fd for fd, purpose in self.fds.owned.items() if purpose ==
+-                              ("received_atomic_observer_pidfd" if role == "observer" else "atomic_monitor_pidfd")]
+-                if candidates:
+-                    try:
++                try:
++                    self.fds.require_policy()
++                    candidates = [fd for fd, purpose in self.fds.owned.items() if purpose ==
++                                  ("received_atomic_observer_pidfd" if role == "observer" else "atomic_monitor_pidfd")]
++                    if candidates:
+                         self.platform.signal_owned_pidfd_only(candidates[0], proof, self.request, role)
+-                    except BaseException as error:
+-                        self.fds.secondary.append(failure("terminate_owned_" + role, error))
++                except BaseException as error:
++                    self.fds.secondary.append(failure("terminate_owned_" + role, error))
+         self.fds.cleanup()
+         raise WatchdogRejected(primary, list(self.fds.secondary), list(self.fds.pending))
+ 
+@@ -351,10 +386,11 @@
+                     raise ValueError("ROOT_MONITOR_CHANNEL_LOST")
+                 self.platform.recheck_source_caps_authority_and_identity(self.request, monitor, self.target)
+         except OriginalDeadlineExpired as error:
+-            if self.target is None or self.target_fd not in self.fds.owned:
++            if self.target is None:
+                 primary = failure("deadline_before_qualified_owned_target", error)
+             else:
+                 try:
++                    self.fds.require_descriptor(self.target_fd, "owned")
+                     self.platform.signal_owned_pidfd_only(self.target_fd, self.target, self.request, "observer")
+                     result = {"state": "DEADLINE_SIGKILL_REQUESTED_NOT_KERNEL_REAP_OR_CAPTURE_ACCEPTANCE"}
+                 except BaseException as stop_error:
+@@ -362,15 +398,16 @@
+                     self.fds.secondary.append(failure("deadline_terminate_owned_observer", stop_error))
+         except BaseException as error:
+             primary = failure("independent_monitor", error)
+-            try:
+-                self.platform.drain_native_pending_acquisitions()
+-            except BaseException as pending_error:
+-                self.fds.secondary.append(failure("native_pending_ownership", pending_error))
+-            if self.target is not None and self.target_fd in self.fds.owned:
++            if self.target is not None:
+                 try:
++                    self.fds.require_descriptor(self.target_fd, "owned")
+                     self.platform.signal_owned_pidfd_only(self.target_fd, self.target, self.request, "observer")
+                 except BaseException as stop_error:
+                     self.fds.secondary.append(failure("terminate_owned_observer", stop_error))
++        try:
++            self.platform.drain_native_pending_acquisitions()
++        except BaseException as pending_error:
++            self.fds.secondary.append(failure("native_pending_ownership", pending_error))
+         self.fds.cleanup()
+         if primary is not None or self.fds.secondary:
+             raise WatchdogRejected(primary, list(self.fds.secondary), list(self.fds.pending))

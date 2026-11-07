@@ -1,0 +1,414 @@
+"""Pure source/mock qualification only; no JVM, real Popen, copy, mount or budget."""
+import ast
+import copy
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+import zipfile
+
+import control
+import job
+import producer_proof as proof
+
+B = Path(__file__).parent
+OLD = B.parent / "cooperative-retirement-discovery-control-07"
+
+
+def load(name):
+    return json.loads((B / name).read_text())
+
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def graph():
+    rows = copy.deepcopy(load("producer-policy.json")["tasks"])
+    archives = load("implementation-origins.json")["archives"]
+    for row in rows:
+        member = row["implementation_class"].replace(".", "/") + ".class"
+        origin = next(item for item in archives if member in item["classes"])
+        row.update(implementation_verified=True, original_action_count=0, shader_source_files=[],
+                   implementation={"member": member, "sha256": origin["sha256"],
+                                   "class_sha256": origin["classes"][member]})
+    return rows
+
+
+class ReleaseFixtures(unittest.TestCase):
+    def test_no_release_no_unit_preflight_or_popen(self):
+        with patch.object(control, "delegation_preflight") as preflight, patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.launch("produce", None, None)
+            preflight.assert_not_called()
+            popen.assert_not_called()
+        self.assertTrue(not (B / "work").exists() or
+                        {path.name for path in (B / "work").iterdir()} == {"producer02-intermediates-01"})
+
+    def test_prior_discovery_authority_cannot_admit_producers(self):
+        with patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                control.validate_release({"state": "RELEASED_DISCOVERY_ONLY",
+                                          "issuer_session": control.PARENT}, "produce", 0)
+            popen.assert_not_called()
+
+    def test_every_new_producer_permission_is_explicit_and_no_test_closure_authority(self):
+        accepted = {"state": "RELEASED_UNIT_INTERMEDIATE_PRODUCERS_ONLY",
+                    "issuer_session": control.PARENT, "producer_authority": True,
+                    "private_cache_setup_authority": True,
+                    **{key: True for key in ("java_compile_authority", "kotlin_compile_authority",
+                        "unit_resource_archive_authority", "selected_artifact_transform_authority",
+                        "aapt2_resource_authority", "jdk_image_transform_authority")},
+                    "test_authority": False, "discovery_authority": False, "complete_dynamic_closure_claim": False}
+        for key in set(accepted) - {"state", "issuer_session"}:
+            with self.subTest(key=key), patch.object(control, "digest") as digest, \
+                    patch("subprocess.Popen") as popen:
+                with self.assertRaises(control.Hold):
+                    control.validate_release({**accepted, key: not accepted[key]}, "produce", 0)
+                digest.assert_not_called()
+                popen.assert_not_called()
+
+    def test_inner_refusal_precedes_setup_and_subprocess(self):
+        with patch.object(job, "authorize_inner", side_effect=control.Hold("unreleased")), \
+                patch.object(job, "copy_input") as copies, patch("subprocess.Popen") as popen:
+            with self.assertRaises(control.Hold):
+                job.run(Path("/synthetic/no-work"))
+            copies.assert_not_called()
+            popen.assert_not_called()
+
+
+class CommandGraphFixtures(unittest.TestCase):
+    def test_exact_roots_no_test_exclusions_private_source_readonly_and_dev(self):
+        plan = load("plan.json")
+        command = job.gradle_command(Path("/synthetic/work"), plan)
+        self.assertNotIn("--dry-run", command)
+        self.assertNotIn("--tests", command)
+        self.assertNotIn(":app:testDebugUnitTest", command)
+        self.assertIn("--dev", command)
+        self.assertIn("--ro-bind", command)
+        self.assertEqual(plan["requested_tasks"], load("producer-policy.json")["requested_tasks"])
+
+    def test_modified_flags_properties_roots_exclusions_all_refused(self):
+        for extra in ("--dry-run", "-x", "--exclude-task=compileDebugShaders", ":app:testDebugUnitTest",
+                      ":app:assembleDebug", ":app:packageDebug", ":app:externalNativeBuildDebug",
+                      "-PcameraRetirementSourceSha256=" + "0" * 64, "--init-script=foreign.gradle"):
+            candidate = load("plan.json")
+            candidate["gradle_argv"].append(extra)
+            with self.subTest(extra=extra), self.assertRaises(control.Hold):
+                proof.validate_command(candidate, B)
+        for flag in ("--offline", "--max-workers=1", "-Dorg.gradle.jvmargs=-Xmx1024m"):
+            candidate = load("plan.json")
+            candidate["gradle_argv"].remove(flag)
+            with self.subTest(flag=flag), self.assertRaises(control.Hold):
+                proof.validate_command(candidate, B)
+
+    def test_07_exact_graph_is_not_allowed_with_test_and_fiftynine_semantic_rows_pass(self):
+        rows = graph()
+        proof.validate_graph(rows, load("producer-policy.json"))
+        with self.assertRaises(control.Hold):
+            proof.validate_graph(load("observed07-graph.json")["tasks"], load("producer-policy.json"))
+        self.assertEqual({row["path"] for row in rows},
+                         {row["path"] for row in load("observed07-graph.json")["tasks"]} - {":app:testDebugUnitTest"})
+
+    def test_task_name_or_prefix_does_not_authorize_type_hash_or_unknown_graph(self):
+        for field, value in (("path", ":app:packageDebug"), ("type", "org.gradle.api.tasks.testing.Test_Decorated"),
+                             ("semantic_role", "arbitrary"), ("implementation_verified", False)):
+            rows = graph()
+            rows[0][field] = value
+            with self.subTest(field=field), self.assertRaises(control.Hold):
+                proof.validate_graph(rows, load("producer-policy.json"))
+        for field in ("sha256", "class_sha256", "member"):
+            rows = graph()
+            rows[0]["implementation"][field] = "unreviewed"
+            with self.subTest(field=field), self.assertRaises(control.Hold):
+                proof.validate_graph(rows, load("producer-policy.json"))
+
+    def test_unknown_missing_or_repeated_graph_members_refused(self):
+        rows = graph()
+        for bad in (rows[:-1], rows + [rows[0]], [rows[0], *rows[0:-1]]):
+            with self.assertRaises(control.Hold):
+                proof.validate_graph(bad, load("producer-policy.json"))
+
+    def test_shader_sources_and_anchor_actions_refused(self):
+        for execution, field, value in (("EMPTY_SHADER_SKIP_ONLY", "shader_source_files", ["new.comp"]),
+                                        ("NO_ACTION_ANCHOR", "original_action_count", 1)):
+            rows = graph()
+            next(row for row in rows if row["execution"] == execution)[field] = value
+            with self.assertRaises(control.Hold):
+                proof.validate_graph(rows, load("producer-policy.json"))
+
+    def test_formerly_forbidden_six_have_specific_reviewed_artifact_semantics_not_blanket_waiver(self):
+        policy = {row["path"]: row for row in load("producer-policy.json")["tasks"]}
+        prior = load("observed07-graph.json")["forbidden_tasks_discovery_scope"]
+        self.assertEqual(len(prior), 6)
+        for path in prior:
+            self.assertIn(path, policy)
+            self.assertTrue(policy[path]["source_evidence"])
+        archive = policy[":app:packageDebugUnitTestForUnitTest"]
+        self.assertEqual(archive["special_archive"], "UNIT_RESOURCE_ARCHIVE_NOT_DEPLOYABLE_APK")
+        self.assertNotIn(":app:packageDebug", policy)
+
+
+class ArchiveAndProofFixtures(unittest.TestCase):
+    def producer_fixture(self, *, missing=False, failed_configuration=False, unlinked=False, unbound_classpath=False):
+        work = Path("/synthetic/work")
+        archive = work / "build/app/unit/apk-for-local-test.ap_"
+        classes = work / "build/app/classes/classes.jar"
+        external = work / "gradle/transforms/library-api.jar"
+        original = {"files": [{"project": ":app", "configuration": "debugUnitTestCompileClasspath",
+                              "artifact": {"component": "example:library:1"}, "occurrence": 1}]}
+        report = {"token": "synthetic", "unitResourceArchive": str(archive),
+                  "taskEvents": [{"task": ":app:packageDebugUnitTestForUnitTest", "outputs": [str(archive)]},
+                                 {"task": ":app:compileDebugJavaWithJavac", "outputs": [str(classes)]}],
+                  "classpathBindings": [{"label": "testDebugUnitTest.classpath",
+                                         "files": [str(classes), str(external)]}],
+                  "transformedArtifacts": [{"project": ":app",
+                      "requested": {"configuration": "debugUnitTestCompileClasspath", "artifact_type": "android-classes-jar"},
+                      "component": "unlinked:component:1" if unlinked else "example:library:1",
+                      "artifact": "library.jar", "file": str(external)}],
+                  "configurations": [{"project": ":app", "name": "debugUnitTestCompileClasspath",
+                                      "unresolved": [{"state": "OFFLINE_FAILED"}] if failed_configuration else []}],
+                  "bindingFailures": []}
+        if unbound_classpath:
+            report["classpathBindings"][0]["files"].append(str(work / "gradle/unselected.jar"))
+        saved = {}
+        real_read = Path.read_text
+        real_open = Path.open
+        def read(path, *args, **kwargs):
+            return json.dumps(original) if path == work / "selected-artifact-hashes.json" else real_read(path, *args, **kwargs)
+        def opened(path, *args, **kwargs):
+            return io.BytesIO(b"synthetic archive stream") if path == archive else real_open(path, *args, **kwargs)
+        def stable(_, path, roots):
+            return {"path": str(path), "sha256": "synthetic", "bytes": 7,
+                    "stat_before": [1], "stat_after": [1]}
+        zip_mock = MagicMock()
+        zip_mock.__enter__.return_value = zip_mock
+        zip_mock.namelist.return_value = ["AndroidManifest.xml", "resources.arsc", "assets/model.bin"]
+        zip_mock.infolist.return_value = []
+        with patch.object(Path, "read_text", read), patch.object(Path, "open", opened), \
+                patch.object(Path, "exists", lambda path: not (missing and path == external)), \
+                patch.object(Path, "is_dir", return_value=False), \
+                patch.object(proof, "output_files", side_effect=lambda _, root: [root]), \
+                patch.object(proof, "stable_file", side_effect=stable), \
+                patch.object(proof, "validate_unsigned_zip"), patch.object(proof.zipfile, "ZipFile", return_value=zip_mock), \
+                patch.object(proof, "write", side_effect=lambda path, value: saved.update({path.name: value})), \
+                patch("subprocess.Popen") as popen:
+            if missing or failed_configuration or unlinked or unbound_classpath:
+                with self.assertRaises(control.Hold):
+                    proof.hash_producer_evidence(work, report)
+            else:
+                proof.hash_producer_evidence(work, report)
+            popen.assert_not_called()
+        return saved["producer-output-bindings.json"]
+
+    def test_actual_proof_helper_links_outputs_original_occurrences_and_classpath_without_real_io(self):
+        value = self.producer_fixture()
+        self.assertFalse(value["dynamic_closure_complete"])
+        self.assertEqual(value["unresolved"], [])
+        self.assertEqual(value["transformedArtifacts"][0]["original_selection_occurrences"], [1])
+        self.assertEqual(value["classpaths"][0]["entries"][1]["transformed_artifact_occurrences"], [1])
+        self.assertEqual(value["classpaths"][0]["entries"][0]["producer_tasks"], [":app:compileDebugJavaWithJavac"])
+
+    def test_missing_failed_configuration_or_unlinked_transform_retained_then_fail_not_fabricated(self):
+        for flag in ("missing", "failed_configuration", "unlinked", "unbound_classpath"):
+            with self.subTest(flag=flag):
+                value = self.producer_fixture(**{flag: True})
+                self.assertTrue(value["unresolved"])
+                self.assertFalse(value["dynamic_closure_complete"])
+
+    def test_output_traversal_error_propagates_not_empty_success(self):
+        root = Path("/synthetic/work/build/app/classes")
+        def walk(path, *, followlinks, onerror):
+            self.assertFalse(followlinks)
+            onerror(PermissionError("synthetic traversal refusal"))
+            return iter(())
+        with patch.object(Path, "resolve", return_value=root), \
+                patch.object(Path, "is_file", return_value=False), \
+                patch.object(Path, "is_dir", return_value=True), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(proof.os, "walk", side_effect=walk):
+            with self.assertRaises(PermissionError):
+                proof.output_files(Path("/synthetic/work"), root)
+
+    def test_unit_resource_names_not_deployable_dex_native_signatures_or_traversal(self):
+        names = ["AndroidManifest.xml", "resources.arsc", "assets/model.bin", "res/layout/camera.xml"]
+        proof.validate_unit_archive_names(names)
+        for name in ("classes.dex", "lib/arm64-v8a/libapp.so", "META-INF/CERT.RSA", "../escape",
+                     "/absolute", "assets/code.jar", "assets/hidden.dex", "res\\bad"):
+            with self.subTest(name=name), self.assertRaises(control.Hold):
+                proof.validate_unit_archive_names([*names, name])
+        with self.assertRaises(control.Hold):
+            proof.validate_unit_archive_names(names + [names[0]])
+        with self.assertRaises(control.Hold):
+            proof.validate_unit_archive_names(["AndroidManifest.xml"])
+
+    def test_unsigned_zip_and_apk_signing_block_checked_in_memory_only(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"synthetic")
+            archive.writestr("resources.arsc", b"synthetic")
+        proof.validate_unsigned_zip(data)
+        content = data.getvalue()
+        end = content.rfind(b"PK\x05\x06")
+        fields = list(struct.unpack("<4s4H2LH", content[end:end + 22]))
+        offset = fields[6]
+        fields[6] += 16
+        signed = content[:offset] + b"APK Sig Block 42" + content[offset:end] + struct.pack("<4s4H2LH", *fields)
+        with self.assertRaisesRegex(control.Hold, "SIGNING_BLOCK"):
+            proof.validate_unsigned_zip(io.BytesIO(signed))
+        with self.assertRaises(control.Hold):
+            proof.validate_unsigned_zip(io.BytesIO(b"not zip"))
+
+    def test_stable_file_rejects_outside_path_symlink_links_owner_and_identity_change(self):
+        def metadata(**changes):
+            return SimpleNamespace(**{**dict(st_dev=1, st_ino=2, st_mode=stat.S_IFREG | 0o600,
+                st_uid=os.geteuid(), st_gid=1000, st_size=5, st_mtime_ns=6, st_ctime_ns=7, st_nlink=1), **changes})
+        path = MagicMock()
+        path.is_absolute.return_value = True
+        path.is_relative_to.return_value = True
+        path.resolve.return_value = path
+        path.is_symlink.return_value = False
+        for change in ({"st_nlink": 2}, {"st_uid": os.geteuid() + 1}, {"st_mode": stat.S_IFDIR | 0o700}):
+            path.lstat.side_effect = None
+            path.lstat.return_value = metadata(**change)
+            with patch.object(control, "remaining"), patch.object(control, "digest") as digest:
+                with self.assertRaises(control.Hold):
+                    proof.stable_file(Path("/work"), path, [Path("/work/build")])
+                digest.assert_not_called()
+        path.lstat.side_effect = [metadata(), metadata(st_ino=3)]
+        with patch.object(control, "remaining"), patch.object(control, "digest", return_value="hash"):
+            with self.assertRaisesRegex(control.Hold, "CHANGED_WHILE_HASHING"):
+                proof.stable_file(Path("/work"), path, [Path("/work/build")])
+        path.is_symlink.return_value = True
+        with patch.object(control, "remaining"), patch.object(control, "digest") as digest:
+            with self.assertRaises(control.Hold):
+                proof.stable_file(Path("/work"), path, [Path("/work/build")])
+            digest.assert_not_called()
+
+    def test_absent_report_retains_unknown_evidence_not_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with self.assertRaisesRegex(control.Hold, "REPORT_ABSENT_UNKNOWN"):
+                proof.validate_production(work, 1, "synthetic")
+            value = json.loads((work / "producer-report-absent.json").read_text())
+            self.assertEqual(value["producer_outputs_and_classpaths"], "UNKNOWN")
+            self.assertFalse(value["dynamic_closure_complete"])
+
+    def test_graph_refusal_and_native_didwork_status_do_not_validate(self):
+        policy = load("producer-policy.json")
+        report = {"token": "synthetic", "mode": "produce",
+                  "state": "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE", "failure": None,
+                  "testsExecuted": 0, "dynamicClosureComplete": False, "excludedTasks": [],
+                  "tasks": graph(), "taskEvents": [
+                      {"task": row["path"], "failure": None, "skipped": True,
+                       "skipMessage": "NO-SOURCE", "didWork": False} for row in policy["tasks"]],
+                  "mountInfo": ""}
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "reports").mkdir()
+            for field, value in (("testsExecuted", 1), ("excludedTasks", ["compileDebugShaders"]),
+                                 ("dynamicClosureComplete", True), ("failure", {"message": "offline miss"})):
+                (work / "reports/producer-observation.json").write_text(json.dumps({**report, field: value}))
+                with self.subTest(field=field), self.assertRaises(control.Hold):
+                    proof.validate_production(work, 0, "synthetic")
+            row = next(item for item in report["taskEvents"] if "compileDebugShaders" in item["task"])
+            row.update(skipped=False, didWork=True)
+            (work / "reports/producer-observation.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(control.Hold, "SHADER_WAS_NOT_NO_SOURCE"):
+                proof.validate_production(work, 0, "synthetic")
+
+
+class SourceInvarianceFixtures(unittest.TestCase):
+    def test_graph_review_records_actions_and_checks_same_instances_before_task(self):
+        source = (B / "producer.init.gradle").read_text()
+        self.assertIn("actionSnapshots[task.path] = new ArrayList(task.actions)", source)
+        self.assertIn("actions[index].is(task.actions[index])", source)
+        self.assertIn("TASK_ACTIONS_CHANGED_AFTER_GRAPH_REVIEW", source)
+        self.assertLess(source.index("TASK_ACTIONS_CHANGED_AFTER_GRAPH_REVIEW"),
+                        source.index('writeReport("task-before-'))
+
+    def test_copy_advice_ownership_original_clock_and_gate_helpers_ast_exact(self):
+        old_job, new_job = functions(OLD / "job.py"), functions(B / "job.py")
+        changed = {"authorize_inner", "gradle_command", "run"}
+        self.assertEqual(set(old_job), set(new_job))
+        for name in old_job.keys() - changed:
+            self.assertEqual(old_job[name], new_job[name], name)
+        old, new = functions(OLD / "control.py"), functions(B / "control.py")
+        for name in ("remaining", "pre_popen", "stop_owned", "final_evidence", "delegation_preflight",
+                     "owner_matches", "kernel_owner_contract", "kernel_owner_matches"):
+            self.assertEqual(old[name], new[name], name)
+        for name in ("v3_helpers.py", "delegation.py", "profile.json", "parent-policy.json",
+                     "cache-copy-inputs.json", "test_private_copy.py", "test_nested_launch.py",
+                     "test_artifact_occurrences.py"):
+            self.assertEqual((OLD / name).read_bytes(), (B / name).read_bytes(), name)
+
+    def test_supervisor_only_mode_string_changes_and_actual_caps_final_protocol_unchanged(self):
+        old = (OLD / "supervise.py").read_text()
+        self.assertEqual(old.replace('final["mode"] == "discover"', 'final["mode"] == "produce"'),
+                         (B / "supervise.py").read_text())
+        self.assertEqual(hashlib.sha256((B / "profile.json").read_bytes()).hexdigest(),
+                         "c5af53e89b4daf7d641d6b08ce9fba06ec95570adb8fd55a3a7bac02f13fefaf")
+        for name in ("control.py", "supervise.py", "job.py"):
+            tree = ast.parse((B / name).read_text())
+            popens = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and
+                      isinstance(node.func, ast.Attribute) and node.func.attr == "Popen"]
+            self.assertEqual(len(popens), 1)
+            text = (B / name).read_text()
+            self.assertLess(text.index("pre_popen(work,"), text.index("subprocess.Popen("))
+
+    def test_bridge8_exact_composition_and_original_tests_new_build_pins_defaults(self):
+        rows = load("source-manifest.json")["files"]
+        origins = json.loads((B.parent / "cooperative-retirement-bridge-8/source-origins.json").read_text())["files"]
+        old_rows = json.loads((OLD / "source-manifest.json").read_text())["files"]
+        self.assertEqual(len(rows), 1227)
+        actual = {row["path"]: row for row in rows}
+        for name, value in origins.items():
+            self.assertEqual(actual[name]["sha256"], value["sha256"])
+            self.assertEqual(actual[name]["origin"], value["path"])
+        tests = [row for row in old_rows if row["path"] not in origins]
+        self.assertEqual(len(tests), 7)
+        for row in tests:
+            self.assertEqual(actual[row["path"]], row)
+        args = load("plan.json")["gradle_argv"]
+        self.assertIn("-PcameraRetirementSourceSha256=fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0", args)
+        self.assertIn("-PcameraRetirementCoverageSha256=25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956", args)
+        text = Path(actual["app/build.gradle"]["origin"]).read_text()
+        self.assertIn("minSdkVersion 26", text)
+        self.assertIn("gradleProperty('cameraCooperativeRetirement').getOrElse('false')", text)
+
+    def test_source_has_type_hash_output_boundaries_native_action_backup_and_no_tests_or_exclusions(self):
+        text = (B / "producer.init.gradle").read_text()
+        self.assertLess(text.index("gradle.beforeProject"), text.index("gradle.taskGraph.beforeTask"))
+        self.assertIn("project.layout.buildDirectory.set", text)
+        self.assertIn("maxParallelForks = 1", text)
+        self.assertIn("maxHeapSize = '512m'", text)
+        self.assertIn("options.fork = false", text)
+        self.assertIn("task instanceof Test", text)
+        self.assertIn("NATIVE_SHADER_ACTION_FORBIDDEN", text)
+        self.assertIn("IMPLEMENTATION_ARCHIVE_OR_CLASS_HASH_UNREVIEWED", text)
+        self.assertIn("privateOutputs(task)", text)
+        self.assertIn("stream.getFD().sync()", text)
+        for forbidden in ("setEnabled", "excludeTask", "setActions", "tasks.remove", ".execute()", "--tests"):
+            self.assertNotIn(forbidden, text)
+        self.assertIn("'transform_action_chain'", (B / "producer_proof.py").read_text().replace('"', "'"))
+        self.assertFalse(load("transform-semantics.json")["dynamic_closure_complete"])
+
+    def test_no_packet_setup_or_release_and_every_python_source_parses(self):
+        self.assertTrue(not (B / "work").exists() or
+                        {path.name for path in (B / "work").iterdir()} == {"producer02-intermediates-01"})
+        self.assertFalse(list(B.glob("*budget*")))
+        for path in B.glob("*.py"):
+            ast.parse(path.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

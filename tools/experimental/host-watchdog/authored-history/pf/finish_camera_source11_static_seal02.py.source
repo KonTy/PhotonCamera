@@ -1,0 +1,185 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
+import os
+import hashlib
+from pathlib import Path
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+first = F / "seal_camera_source11_composition01.py"
+os.chmod(first, 0o400)
+fd = os.open(first, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+try:
+    before = os.fstat(fd)
+    body = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        body += block
+    after = os.fstat(fd)
+    identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                          s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert identity(before) == identity(after) == identity(first.stat()) and before.st_nlink == 1
+finally:
+    os.close(fd)
+tool = {"__name__": "private_metadata_sealer_definitions_only", "__file__": str(first)}
+exec(compile(body, str(first), "exec", dont_inherit=True), tool)
+read, emit, publish, core = (tool[name] for name in ("read", "emit", "publish", "core"))
+require, methods, absent = (tool[name] for name in ("require", "methods", "absent"))
+json = tool["json"]
+HERE, OLD, BASE, ROOT, STARTUP = (tool[name] for name in ("HERE", "OLD", "BASE", "ROOT", "STARTUP"))
+raw, preservation_pin = read(HERE / "preservation01.json")
+preservation = json.loads(raw)
+tool["verify_preservation"](preservation)
+absent()
+allowed = {pin["path"]: pin for pin in preservation["direct_pins"]}
+
+failure_dir = HERE / "static-seal-failure01"
+failure_dir.mkdir(mode=0o700)
+failure_sources = [first, *sorted((HERE / "stage").iterdir()),
+                   *sorted(HERE.glob("*.patch")),
+                   HERE / "run-camera-source11-graph-once-01.py",
+                   HERE / "composition-contract01.json"]
+failure_pairs = []
+for index, path in enumerate(failure_sources):
+    source, pin = read(path)
+    archive = publish(failure_dir / f"{index:03d}-{path.name}.retained", source)
+    failure_pairs.append({"source_snapshot": pin, "archive": archive,
+                          "source_snapshot_FD9": "Historical first attempt; later private mode0400 sealing is explicit, not frozen predecessor mutation"})
+failure = emit(failure_dir / "failure01.json", {
+    "state": "FIRST_STATIC_SEAL_REFUSAL_RETAINED_NO_MODEL_EXECUTION",
+    "exit_code": 1, "reason": "AssertionError: startup census must be11",
+    "cause": "First sealer selected all stage *.py, including unchanged retained test Source, rather than exact11 operational helpers",
+    "correction": "Continuation selects exact11 runtime files only; does not weaken bootstrap11-file census or execute models",
+    "source_and_output_preimages": failure_pairs,
+    "first_script_full_sha256": hashlib.sha256(body).hexdigest()})
+
+old_manifest = json.loads(read(OLD / "control-manifest.json", allowed[str(OLD / "control-manifest.json")])[0])
+supplemental, deltas = [], []
+for row in old_manifest["files"]:
+    name = row["path"]
+    original, original_pin = read(OLD / name, allowed[str(OLD / name)])
+    archive, archive_pin = read(HERE / "metadata-preimages" / (name + ".retained"))
+    require(original == archive, "metadata original/archive changed")
+    supplemental.append({"original": original_pin, "archive": archive_pin})
+    proposed, _ = read(HERE / "stage" / name)
+    if name == "plan.json":
+        expected = json.loads(original)
+        index = expected["gradle_argv"].index("-I") + 1
+        expected["gradle_argv"][index] = str(BASE / "discovery.init.gradle")
+        expected["current_control_manifest_sha256"] = None
+        expected["current_control_manifest_binding"] = "EXACT_SOURCE11_RELEASE_AND_ADOPTION_MANIFEST_REQUIRED"
+        require(json.loads(proposed) == expected, "unexpected plan delta")
+    if proposed != original:
+        deltas.append({"path": name, "preimage": original_pin,
+                       "exact_bytes_change": "Retained whole preimage and proposed Source; startup/path/schema only"})
+
+names = {"control.py", "supervise.py", "job.py", "nested_launch.py", "delegation.py",
+         "graph_contract.py", "graph_metadata_validator.py", "retirement_provenance.py",
+         "v3_helpers.py", "startup_bootstrap.py", "root_startup_prelude.py"}
+source_rows, ast_changes = [], []
+for name in sorted(names):
+    path = HERE / "stage" / name
+    proposed, pin = read(path)
+    compile(proposed, str(path), "exec", dont_inherit=True)
+    source_rows.append({**core(pin, name), "mode": "0400"})
+    old = STARTUP / name
+    old_methods = {}
+    if str(old) in allowed:
+        old_methods = methods(read(old, allowed[str(old)])[0])
+    new_methods = methods(proposed)
+    ast_changes.append({
+        "path": str(path), "preimage": allowed.get(str(old)),
+        "methods": {key: {"old": old_methods.get(key), "new": new_methods.get(key),
+                          "unchanged": old_methods.get(key) == new_methods.get(key)}
+                    for key in sorted(old_methods.keys() | new_methods.keys())}})
+wrapper_path = HERE / "run-camera-source11-graph-once-01.py"
+wrapper_body, wrapper_pin = read(wrapper_path)
+compile(wrapper_body, str(wrapper_path), "exec", dont_inherit=True)
+old_wrapper = F / "camera-source10-graph-wrapper-source03/run-camera-source10-graph-once-01.py"
+old_methods = methods(read(old_wrapper, allowed[str(old_wrapper)])[0])
+new_methods = methods(wrapper_body)
+wrapper_delta = {
+    "preimage": allowed[str(old_wrapper)],
+    "methods": {key: {"old": old_methods.get(key), "new": new_methods.get(key),
+                      "unchanged": old_methods.get(key) == new_methods.get(key)}
+                for key in sorted(old_methods.keys() | new_methods.keys())},
+    "exact_patch": read(HERE / "wrapper-source03-to-source11.patch")[1]}
+startup_manifest = emit(HERE / "stage/startup-source-manifest.json", {
+    "state": "PRIVATE_CAMERA_STARTUP_SOURCE_MANIFEST_V1", "files": source_rows,
+    "Root_wrapper": {**core(wrapper_pin, str(ROOT / wrapper_path.name)), "mode": "0400"},
+    "source_text_only_no_runtime_authority": True})
+# Final modes are part of proposed layout. Preimage source stats above remain historical.
+for path in [*sorted((HERE / "stage").iterdir()), wrapper_path, HERE / "composition-contract01.json"]:
+    os.chmod(path, 0o400)
+source_rows = [core(read(HERE / "stage" / name)[1], name) for name in sorted(names)]
+require(json.loads(read(startup_manifest["path"], startup_manifest)[0])["files"] ==
+        [{**row, "mode": "0400"} for row in source_rows], "startup descriptors need final0400 modes")
+stage = [read(path)[1] for path in sorted((HERE / "stage").iterdir())]
+control_manifest = emit(HERE / "stage/control-manifest.json", {
+    "state": "PRIVATE_SOURCE11_CONTROL_MANIFEST_NO_ADOPTION",
+    "files": [core(pin, Path(pin["path"]).name) for pin in stage]})
+stage.append(control_manifest)
+layout = json.loads(read(HERE / "stage/source11-layout.json")[0])
+descriptor = emit(HERE / "discovery-control11.json", {
+    **layout, "control_manifest": core(control_manifest, str(BASE / "control-manifest.json")),
+    "control_file_count": len(stage) - 1,
+    "prospective_current_input_count": 1227 + len(stage),
+    "canonical_manifest_FD9": None, "runtime_authority": False,
+    "current_input": "UNRUN_NO_INHERITED1270", "adoption_review": None})
+scope = emit(HERE / "composition-deltas01.json", {
+    "state": "EXACT_PRIVATE_SOURCE11_PREIMAGES_AND_DELTA_ROSTER",
+    "metadata_preimages": supplemental, "metadata_and_control_changes": deltas,
+    "source_method_comparisons": ast_changes, "wrapper_method_comparison": wrapper_delta,
+    "first_static_seal_failure": failure, "unchanged_original66": "Preserved bytes; NOT_EXECUTED for Source11",
+    "budget_mode_delta": "captured_file defaults0400; original attempt-budget600 explicitly permitted only at newbudget-source acquisition",
+    "namespace_delta": "Independent actual same-unit rawhost parent bridges <=8 from job to supervisor plus nested->job; fresh owner observer unissued",
+    "census_delta": "11 helpers; runtime rechecks receipt Source/root-prefix/manifest FD9s against newcurrentSource11 bytes, no module-use claim",
+    "Root_probe_66a2": "Advisory narrower child-dependency result; not acquired/reused/no Source11 credit",
+    "tooling": "Ordinary parent metadata-tool stdlib and captured metadata-sealer definitions under512MiB selfcap; not qualified child/bootstrap closure; no production helpers or tests imported"})
+os.chmod(__file__, 0o400)
+own = [read(first)[1], read(__file__)[1]]
+for path in sorted(HERE.rglob("*")):
+    if path.is_file():
+        own.append(read(path)[1])
+manifest = emit(HERE / "source-manifest01.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION_SOURCE_MANIFEST_NO_ACCEPTANCE",
+    "files": own, "original_direct_pins": preservation["direct_pins"],
+    "original_archive_pairs": preservation["records"], "additional_pairs": supplemental,
+    "static_failure_preimages": failure_pairs})
+for pin in own:
+    read(pin["path"], pin)
+tool["verify_preservation"](preservation)
+absent()
+packet = emit(HERE / "source-preparation01.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION_STATIC_IMPLEMENTED_MODELS_NOT_EXECUTED",
+    "preservation": preservation_pin, "manifest": manifest, "wrapper": read(wrapper_path)[1],
+    "contract": read(HERE / "composition-contract01.json")[1], "scope": scope,
+    "startup_manifest": startup_manifest,
+    "private_binding_descriptor": descriptor, "control_manifest": control_manifest,
+    "direct_original_count": len(preservation["direct_pins"]),
+    "original_archive_pairs": len(preservation["records"]), "additional_pairs": len(supplemental),
+    "static_failure_preimages": len(failure_pairs), "private_members_before_packet": len(own) + 1,
+    "syntax_compile_no_execution": {"startup_modules": 11, "Root_wrapper": 1},
+    "first_sealer_source_compilation": "Also parsed unchanged historical test Source; no execution",
+    "destination": str(BASE), "destination_lstat": "ABSENT_NOT_CREATED", "actual_after": None,
+    "models": "NOT_EXECUTED", "bootstrap_currentinput_observation_admission": "UNISSUED",
+    "C_review": None, "runtime_or_copy_authority": False})
+tool["verify_preservation"](preservation)
+for pin in own:
+    read(pin["path"], pin)
+read(packet["path"], packet)
+absent()
+readback = emit(HERE / "final-readback01.json", {
+    "state": "PRIVATE_SOURCE11_STATIC_SEAL_READBACK_NO_SOURCE_OR_RUNTIME_ACCEPTANCE",
+    "packet": packet, "manifest": manifest, "contract": read(HERE / "composition-contract01.json")[1],
+    "scope": scope, "wrapper": read(wrapper_path)[1],
+    "fresh_original_pins": len(preservation["direct_pins"]),
+    "fresh_original_archive_pairs": len(preservation["records"]),
+    "additional_pairs": len(supplemental), "static_failure_preimages": len(failure_pairs),
+    "models": "NOT_EXECUTED", "actual_after": None, "destination": "ABSENT_NOT_CREATED"})
+read(readback["path"], readback)
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "scope": scope, "contract": read(HERE / "composition-contract01.json")[1],
+                  "wrapper": read(wrapper_path)[1], "startup_manifest": startup_manifest,
+                  "private_binding_descriptor": descriptor}, indent=2))

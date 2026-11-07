@@ -1,0 +1,99 @@
+"""Independent source/artifact checks only, not live input-use or JVM qualification."""
+import ast
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+
+F = Path(__file__).resolve().parent
+OLD = F / "cooperative-retirement-host-control-01"
+NEW = F / "cooperative-retirement-host-control-02"
+SIX = F / "cooperative-retirement-bridge-6"
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+def read(path):
+    return json.loads(path.read_text())
+
+expected = {
+    OLD / "host-control.json": "64bfb824f6b403dbf38dfd084e537d44765a6eda936638af5535af5554669823",
+    NEW / "host-control.json": "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2",
+    NEW / "control-manifest.json": "4f9ecb686345f6e196e4121b3a90ae05c22fafb2f4105f58319aa7b38389d7f8",
+    NEW / "retained-input-inventory.json": "aa91bb01097ab991137583afba4780099e9f3f50f3c135fccac0edc7665102db",
+    SIX / "control.json": "bfe391f235fcf4fa5e894752231e45978d686ee5c6464681f8b1a5d70c7943d4",
+}
+for path, value in expected.items():
+    assert sha(path) == value
+for root in (OLD, NEW):
+    for row in read(root / "control-manifest.json")["files"]:
+        path = root / row["path"]
+        assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+        assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+for row in read(NEW / "source-manifest.json")["files"]:
+    assert sha(OLD / "source" / row["path"]) == row["sha256"]
+assert len(read(NEW / "source-manifest.json")["files"]) == 1225
+assert sha(NEW / "source-manifest.json") == sha(OLD / "source-manifest.json")
+assert sha(NEW / "profile.json") == sha(OLD / "profile.json")
+assert sha(NEW / "parent-policy.json") == sha(OLD / "parent-policy.json")
+for name in ("control.py", "job.py", "supervise.py"):
+    tree = ast.parse((NEW / name).read_text())
+    found = 0
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list):
+            continue
+        for index, statement in enumerate(body):
+            if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+                continue
+            target = statement.value.func
+            if not isinstance(target, ast.Attribute) or not isinstance(target.value, ast.Name) or \
+                    target.value.id != "subprocess" or target.attr != "Popen":
+                continue
+            prior = body[index - 1]
+            assert isinstance(prior, ast.Expr) and isinstance(prior.value, ast.Call)
+            func = prior.value.func
+            assert (func.id if isinstance(func, ast.Name) else func.attr) == "pre_popen"
+            found += 1
+    assert found == 1
+assert sha(NEW / "junit_contract.py") == read(NEW / "predecessor.json")["e09_strict_junit_source_sha256"]
+assert "suite_contract(root)" in (NEW / "job.py").read_text()
+assert read(NEW / "pure-fixtures.json")["cases"] == 10
+assert read(NEW / "pure-fixtures.json")["result"] == "PASS"
+inventory = read(NEW / "retained-input-inventory.json")
+assert sha(NEW / "retained-input-records.jsonl") == inventory["records_sha256"]
+assert inventory["records"] == 141981 and inventory["unique_inode_versions_hashed"] == 104256
+assert read(NEW / "offline-inputs.json")["complete_closure"] is False
+host = read(NEW / "host-control.json")
+assert host["complete_closure"] is False and host["verified_host_repair"] is None and \
+       host["fresh_parent_release"] is None
+assert not (OLD / "work").exists() and not (NEW / "work").exists()
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+preserved = m.preserved()
+m.verify(SIX, read(SIX / "control.json")["pins"])
+m.verify(SIX / "source", read(SIX / "source-manifest.json")["files"])
+result = {
+    "scope": "INDEPENDENT_SOURCE_AND_SEALED_OBSERVATION_CHECK_NOT_RUNTIME",
+    "controls": {str(path): value for path, value in expected.items()},
+    "verifier_sha256": sha(Path(__file__)),
+    "source_popen_sites_gated": 3, "pure_XML_clock_fixtures": 10,
+    "E09_XML_helper_exact": True, "profile_source_policy_source1225_unchanged": True,
+    "original156_defaultOFF_and29_raw_pins": "UNCHANGED",
+    "input_observations": {"entries": 141981, "unique_inode_versions_hashed": 104256,
+                           "initial_out_of_scope_JDK_links": 4},
+    "not_complete_dynamic_closure": True, "repair": None, "release": None,
+    "source6_java51": "UNRUN", "owners17": "UNAUDITED_UNSEALED_UNKNOWN",
+    "actual_actions": "Read-only inventory, source checks and pure synthetic/mock fixtures only",
+    "preserved": preserved,
+}
+path = NEW / "independent-source-check.json"
+with path.open("x") as stream:
+    json.dump(result, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+print(json.dumps({"receipt_sha256": sha(path), "host_control02": sha(NEW / "host-control.json")}))

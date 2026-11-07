@@ -1,0 +1,59 @@
+"""Preserve startup02 before a Source-only composition with fresh unadopted layout."""
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OLD = F / "camera-startup-isolation-source02"
+OUT = F / "camera-source11-composition-source01"
+DEST = F / "cooperative-retirement-discovery-current-11"
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    require_absent(DEST)
+    raw, packet_pin = read(OLD / "source-preparation02.json")
+    assert packet_pin["sha256"] == "c1d310332961dd17d5fb80a9d1983f3647d93fa13704a597db60e2bd6c69d16a"
+    pins = {row["path"]: row for row in json.loads(raw)["direct_pins"]}
+    for path in (OLD / "source-preparation02.json", OLD / "final-readback02.json",
+                 F / "camera-startup-isolation-source02-review-appendix01/review-scope-transport01.json",
+                 F / "camera-startup-isolation-source02-review-appendix01/descriptor-roster01.json",
+                 F / "camera-startup-isolation-source02-review-appendix01/final-readback01.json",
+                 Path(__file__).resolve()):
+        pins[str(path)] = read(path)[1]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    (OUT / "preimages").mkdir(mode=0o700)
+    (OUT / "stage").mkdir(mode=0o700)
+    records = []
+    for path in sorted({path for path in OLD.rglob("*") if path.is_file()} | {
+            Path(pin["path"]) for pin in pins.values() if Path(pin["path"]).parent ==
+            F / "camera-startup-isolation-source02-review-appendix01"} | {Path(__file__).resolve()}):
+        raw, pin = read(path)
+        archive = OUT / "preimages" / f"{len(records):03d}-{path.name}.retained"
+        publish(archive, raw)
+        records.append({**pin, "archive": read(archive)[1]})
+    publish(OUT / "preservation01.json", json_bytes({
+        "state": "STARTUP02_SOURCE03_CANONICAL10_AND_APPENDIX_PRESERVED_BEFORE_PRIVATE_SOURCE11_COMPOSITION",
+        "direct_pins": list(pins.values()), "records": records,
+        "destination": str(DEST), "destination_lstat": "ABSENT_NOT_CREATED",
+        "copy_or_input_or_runtime_authority": False}))
+    for path in sorted((OLD / "startup").glob("*.py")):
+        publish(OUT / "stage" / path.name, read(path)[0])
+        (OUT / "stage" / path.name).chmod(0o600)
+    publish(OUT / "run-camera-source11-graph-once-01.py",
+            read(OLD / "run-camera-source10-graph-once-01.py")[0])
+    (OUT / "run-camera-source11-graph-once-01.py").chmod(0o600)
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(DEST)
+    print(json.dumps({"preservation": read(OUT / "preservation01.json")[1],
+                      "direct": len(pins), "pairs": len(records)}))
+
+
+if __name__ == "__main__":
+    main()

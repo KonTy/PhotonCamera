@@ -1,0 +1,234 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import time
+
+os.umask(0o077)
+FILES = Path(__file__).resolve().parent
+SCRATCH = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14")
+NAMES = ("canonical-native-build-1", "canonical-native-build-27222")
+SCOPES = (
+    "source/app/build", "source/circularbarlib/build", "source/build",
+    "source/.gradle", "source/app/.cxx",
+    "gradle/caches/8.11.1", "gradle/caches/jars-9", "gradle/caches/journal-1",
+)
+OUT = FILES / "canonical-native-build-output-cleanup-2"
+started = time.monotonic()
+
+
+def deadline():
+    if time.monotonic() - started > 240:
+        raise TimeoutError("Finite cleanup deadline exceeded")
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def consumers():
+    hits = []
+    denied = []
+    unrelated_protected_services = []
+    zombies = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal() or int(proc.name) == os.getpid():
+            continue
+        deadline()
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            references = []
+            for entry in ("cwd", "exe", "root"):
+                try:
+                    references.append(os.readlink(proc / entry))
+                except FileNotFoundError:
+                    pass
+            for descriptor in (proc / "fd").iterdir():
+                try:
+                    references.append(os.readlink(descriptor))
+                except FileNotFoundError:
+                    pass
+            references.extend((proc / "maps").read_text().splitlines())
+            command = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+            for name in NAMES:
+                root = str(SCRATCH / name)
+                if any(root in value for value in references) or root in command:
+                    hits.append({"pid": int(proc.name), "root": root})
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            try:
+                status = (proc / "status").read_text()
+                command = (proc / "cmdline").read_bytes()
+                comm = (proc / "comm").read_text().strip()
+                if "\nState:\tZ " in status:
+                    zombies.append(int(proc.name))
+                elif (comm, command) in {
+                    ("systemd", b"/usr/lib/systemd/systemd\0--user\0--deserialize=54\0"),
+                    ("(sd-pam)", b"(sd-pam)\0"),
+                    ("gpg-agent", b"gpg-agent\0--homedir\0__PRIVATE_HOME__/.repoconfig/gnupg\0--use-standard-socket\0--daemon\0"),
+                    ("scdaemon", b"scdaemon\0--multi-server\0--homedir\0__PRIVATE_HOME__/.repoconfig/gnupg\0"),
+                }:
+                    unrelated_protected_services.append({"pid": int(proc.name), "comm": comm,
+                                                         "cmdline": command.replace(b"\0", b" ").decode()})
+                else:
+                    denied.append(int(proc.name))
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+    return {"hits": hits, "same_uid_permission_denied": denied,
+            "unrelated_protected_services_without_fd_inspection": unrelated_protected_services,
+            "zombies_without_live_fd_table": zombies,
+            "scope": "Targeted consumers plus operator confirmations; not whole-host forensic exclusion"}
+
+
+def regular(path):
+    assert path.is_relative_to(SCRATCH)
+    current = path
+    while current != SCRATCH.parent:
+        assert not current.is_symlink(), str(current)
+        current = current.parent
+    assert stat.S_ISREG(path.lstat().st_mode), str(path)
+
+
+def is_text(path):
+    data = path.read_bytes()
+    try:
+        return b"\0" not in data and bool(data.decode("utf-8") or not data)
+    except UnicodeDecodeError:
+        return False
+
+
+def files_below(root):
+    if not root.exists():
+        return
+    assert not root.is_symlink()
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(directory) / name).is_symlink()]
+        for name in sorted(files):
+            path = Path(directory) / name
+            if path.is_symlink():
+                continue
+            regular(path)
+            yield path
+
+
+mode = sys.argv[1]
+assert mode in ("prepare", "delete")
+if mode == "prepare":
+    OUT.mkdir(mode=0o700)
+    observed = consumers()
+    save(OUT / "consumers-before.json", json.dumps(observed, indent=2).encode() + b"\n")
+    assert not observed["hits"] and not observed["same_uid_permission_denied"], observed
+    manifest = []
+    preserved = []
+    receipt_pins = {}
+    source_pins = {}
+    for name in NAMES:
+        work = SCRATCH / name
+        artifact = FILES / name
+        receipt_pins[name] = sha(artifact / "receipt.json")
+        receipt = json.loads((artifact / "receipt.json").read_text())
+        source_pins[name] = json.loads((artifact / "integrated-source.json").read_text())["files"]
+        for relative, expected in receipt["work_evidence"].items():
+            path = work / relative
+            regular(path)
+            assert path.stat().st_size == expected["bytes"] and sha(path) == expected["sha256"]
+            if is_text(path):
+                copy = OUT / "retained-text" / name / relative
+                save(copy, path.read_bytes())
+                assert sha(copy) == expected["sha256"]
+                preserved.append([name, relative, str(copy.relative_to(OUT)), expected])
+        for scope in SCOPES:
+            for path in files_below(work / scope):
+                deadline()
+                relative = str(path.relative_to(work))
+                generated_binary_suffix = path.suffix in {
+                    ".apk", ".o", ".so", ".a", ".class", ".dex", ".jar", ".aar",
+                    ".zip", ".flat", ".ap_", ".bin", ".png", ".webp", ".jpg",
+                    ".jpeg", ".hprof", ".exec", ".prof",
+                }
+                if not generated_binary_suffix and is_text(path):
+                    continue
+                # Query/model/provenance text is retained even with a .bin suffix.
+                if path.suffix == ".bin" and is_text(path):
+                    continue
+                metadata = path.stat()
+                manifest.append([name, relative, metadata.st_size, sha(path),
+                                 metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns])
+    assert len({(row[0], row[1]) for row in manifest}) == len(manifest)
+    save(OUT / "dry-run.json", json.dumps({
+        "root_names": NAMES, "exact_output_scopes": SCOPES, "files": manifest,
+        "source_pins": source_pins, "historical_receipts": receipt_pins,
+        "pinned_text_retained": preserved,
+        "excluded": ["all source inputs", "gradle/caches/modules-2", "shared Gradle caches",
+                     "root logs and reports", "all other scratch and session roots"],
+    }, separators=(",", ":"), sort_keys=True).encode() + b"\n")
+    print(json.dumps({"dry_run_files": len(manifest),
+                      "apparent_bytes": sum(row[2] for row in manifest),
+                      "pinned_text_copies": len(preserved),
+                      "dry_run_sha256": sha(OUT / "dry-run.json"),
+                      "consumers": observed}))
+else:
+    plan = json.loads((OUT / "dry-run.json").read_text())
+    observed = consumers()
+    save(OUT / "consumers-at-delete.json", json.dumps(observed, indent=2).encode() + b"\n")
+    assert not observed["hits"] and not observed["same_uid_permission_denied"], observed
+    assert not (OUT / "deletions.jsonl").exists()
+    for name, receipt_hash in plan["historical_receipts"].items():
+        assert sha(FILES / name / "receipt.json") == receipt_hash
+    for name, relative, relocated, expected in plan["pinned_text_retained"]:
+        assert sha(OUT / relocated) == expected["sha256"]
+    removed = 0
+    total = 0
+    with (OUT / "deletions.jsonl").open("x") as journal:
+        for name, relative, size, expected, dev, ino, mtime in plan["files"]:
+            deadline()
+            path = SCRATCH / name / relative
+            regular(path)
+            metadata = path.stat()
+            assert (metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns, metadata.st_size) == (
+                dev, ino, mtime, size), str(path)
+            assert sha(path) == expected, str(path)
+            journal.write(json.dumps(["intent", name, relative, size, expected], separators=(",", ":")) + "\n")
+            journal.flush()
+            os.fsync(journal.fileno())
+            path.unlink()
+            assert not path.exists()
+            journal.write(json.dumps(["deleted", name, relative], separators=(",", ":")) + "\n")
+            journal.flush()
+            removed += 1
+            total += size
+        os.fsync(journal.fileno())
+    for name, entries in plan["source_pins"].items():
+        for relative, expected in entries.items():
+            assert sha(SCRATCH / name / "source" / relative) == expected
+    for name, relative, relocated, expected in plan["pinned_text_retained"]:
+        assert sha(OUT / relocated) == expected["sha256"]
+        assert sha(SCRATCH / name / relative) == expected["sha256"]
+    for name, expected in plan["historical_receipts"].items():
+        assert sha(FILES / name / "receipt.json") == expected
+    result = {
+        "deleted_files": removed, "apparent_bytes_removed": total,
+        "all_planned_outputs_absent": True, "all_2406_source_files_unchanged": True,
+        "all_pinned_text_still_at_original_paths_and_retained_copy": True,
+        "historical_receipts_unchanged": plan["historical_receipts"],
+        "historical_binary_paths_intentionally_absent": True,
+        "dry_run_sha256": sha(OUT / "dry-run.json"),
+        "deletion_journal_sha256": sha(OUT / "deletions.jsonl"),
+        "no_whole_directory_deletion_or_symlink_following": True,
+        "no_shared_cache_or_dependency_input_cleanup": True,
+    }
+    save(OUT / "completion.json", json.dumps(result, indent=2, sort_keys=True).encode() + b"\n")
+    print(json.dumps(result, sort_keys=True))

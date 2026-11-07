@@ -1,0 +1,206 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import ast
+import difflib
+import sys
+ast.unparse(ast.Constant(value=None))
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source96/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    p = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+         "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k, v in expected.items():
+            assert p[k] == v, (path, k)
+    return raw, p
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            n = os.write(fd, raw[offset:])
+            assert n > 0
+            offset += n
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(D + name)[0] == raw
+    return read(D + name)[1]
+
+
+raw, manifest = read(D + "source-manifest96.json", {
+    "sha256": "37853bd5327cb3787d12bb509f9eb677a28f07c70b339ea6851982935af11c63",
+    "bytes": 46589, "mode": "0400"})
+m = json.loads(raw)
+captures = [F + "retained-helper96-sealing01.stdout.log", F + "retained-helper96-sealing01.stderr.log"]
+allowed = {manifest["path"], __file__, D + "independent-proof96.json", *captures}
+allowed.update(p["path"] for p in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("SOURCE96_FINITE_FIRST_SOURCE_PATCH_CAPTURES_ONLY_NO_REFERENCES")
+    if event == "import" or event.startswith(("subprocess.", "ctypes.", "socket.", "os.exec",
+                                              "os.spawn", "os.fork", "os.system", "os.kill")):
+        raise PermissionError("NO_HELPER_MODEL_LIBRARY_OR_LIVE_OPERATION")
+
+
+sys.addaudithook(audit)
+for p in m["members"]:
+    assert p["mode"] == "0400"
+    read(p["path"], p)
+pairs = m["FIRST_pairs"]
+assert len(pairs) == 15
+for pair in pairs:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(pairs[0]["archive"]["path"], pairs[0]["archive"])[0])
+assert [p["declared"] for p in pairs[1:]] == scope["FIRST_metadata_reads"]
+for i in range(3):
+    assert read(m["sources"][i]["path"], m["sources"][i])[0] == read(pairs[i + 1]["archive"]["path"], pairs[i + 1]["archive"])[0]
+old_runner = read(pairs[4]["archive"]["path"], pairs[4]["archive"])[0].decode()
+new_runner = read(m["sources"][3]["path"], m["sources"][3])[0].decode()
+old_tree, new_tree = ast.parse(old_runner), ast.parse(new_runner)
+old_authority = read(pairs[5]["archive"]["path"], pairs[5]["archive"])[0].decode()
+new_authority = read(m["sources"][4]["path"], m["sources"][4])[0].decode()
+old_fields = {n.targets[0].id: ast.literal_eval(n.value) for n in ast.parse(old_authority).body if isinstance(n, ast.Assign)}
+new_fields = {n.targets[0].id: ast.literal_eval(n.value) for n in ast.parse(new_authority).body if isinstance(n, ast.Assign)}
+assert new_fields == {**old_fields, "SOURCES": m["sources"][:4]}
+assert new_fields["EXECUTION_GRANT"] is None and new_fields["QUALIFICATION"] is None
+assert old_authority.replace("SOURCES = " + repr(old_fields["SOURCES"]),
+                             "SOURCES = " + repr(new_fields["SOURCES"]), 1) == new_authority
+for index, (old, new, name) in enumerate(((old_runner, new_runner, "runner.py"),
+                                         (old_authority, new_authority, "authority.py"))):
+    expected = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
+                                          "Source89/" + name, "Source96/" + name)).encode()
+    patch = m["deltas"][index]["patch"]
+    assert read(patch["path"], patch)[0] == expected
+
+
+def node(tree, name, owner=None):
+    root = tree if owner is None else next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == owner)
+    return next(n for n in ast.walk(root) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def code(name, owner=None):
+    return ast.unparse(node(new_tree, name, owner))
+
+
+for name in ("failure", "strict_worker", "verify_prework", "main"):
+    assert ast.dump(node(old_tree, name)) == ast.dump(node(new_tree, name))
+assert ast.dump(next(n for n in old_tree.body if isinstance(n, ast.ClassDef) and n.name == "Providers")) == ast.dump(
+    next(n for n in new_tree.body if isinstance(n, ast.ClassDef) and n.name == "Providers"))
+for name in ("release", "abort_unreleased"):
+    assert ast.dump(node(old_tree, name, "Gate")) == ast.dump(node(new_tree, name, "Gate"))
+close = node(new_tree, "close_once", "CaptureWriter")
+text = ast.unparse(close)
+first = close.body[0]
+assert isinstance(first, ast.If) and isinstance(first.body[0], ast.Return)
+assert "self.state != 'OPEN'" in ast.unparse(first.test)
+assert text.count("os.close(") == 1 and "os.close(fd)" in text
+positions = [text.index(token) for token in ("type(fd) is int", "self.state = 'CLOSE_ATTEMPTED'",
+                                             "self.close_attempted = True", "os.close(fd)",
+                                             "self.state = 'CLOSE_AMBIGUOUS'", "self.state = 'CLOSED'")]
+assert positions == sorted(positions)
+attempt = next(n for n in close.body if isinstance(n, ast.Try) and "os.close(fd)" in ast.unparse(n.body[0]))
+assert isinstance(attempt.handlers[0].body[-1], ast.Raise)
+assert "self.fd = None" in text[:text.index("os.close(fd)")]
+assert "self.state = 'OWNERSHIP_AMBIGUOUS'" in text and "self.error = failure(error)" in text
+assert "original_fd" not in text
+capture_loop = code("close_capture_writers", "Gate")
+assert "if handle.state == 'OPEN':" in capture_loop and capture_loop.count("handle.close_once()") == 1
+assert "handle.state != 'CLOSED'" in capture_loop and "ExceptionGroup" in capture_loop
+assert "numeric FD retry" in capture_loop
+retire = code("retire_capture_writers", "Gate")
+assert retire.index("actual owned launcher wait/reap retirement") < retire.index("self.close_capture_writers()")
+assert "self.launch.returncode == self.launch_wait_exit == self.launch.poll()" in retire
+assert "identity(os.getpid()) == self.launch_parent" in retire and "NOT_OBSERVED_NOT_INFERRED" in retire
+assert "len(self.handles) == 4" in retire and "handle.state == 'CLOSED' and handle.fd is None" in retire
+assert "close_owned" not in retire and "UnrefUnit" not in retire and "channel.close" not in retire
+init = code("__init__", "Gate")
+assert init.index("self.launch_parent = identity(os.getpid())") < init.index("subprocess.Popen(")
+assert init.index("self.launch_pid = self.launch.pid") < init.index("self.launch.wait(") < init.index("self.launch_wait_exit = code")
+assert "stdout=self.handles[0].fd" in init and "stderr=self.handles[1].fd" in init
+assert "actual-gate-acquisition-cleanup.json" in init
+owned = code("close_owned", "Gate")
+assert "self.close_capture_writers()" in owned and "os.close(" not in owned
+run = node(new_tree, "run")
+workflow = next(n for n in run.body if isinstance(n, ast.Try))
+body = ast.unparse(ast.Module(body=workflow.body, type_ignores=[]))
+order = ["bus.method('RefUnit'", "gate.release()", "providers.retirement(before, gate.worker)",
+         "gate.retire_capture_writers()", "seal_capture(", "sink.write('retirement-while-ref-held.json'"]
+cursor = 0
+for token in order:
+    cursor = body.index(token, cursor) + len(token)
+assert "outer_writer_and_launcher_retirement" in body
+cleanup = ast.unparse(ast.Module(body=workflow.finalbody, type_ignores=[]))
+assert "gate.close_owned()" in cleanup and "report['outer_capture_writers']" in cleanup and "report['launcher_retirement']" in cleanup
+assert cleanup.index("gate.close_owned()") < cleanup.index("bus.method('UnrefUnit'") < cleanup.index("bus.close()")
+assert "budget = Deadline(grant['original_deadline_ns'])" in ast.unparse(run)
+assert not any(isinstance(n, ast.Attribute) and n.attr in ("kill", "terminate", "killpg") for n in ast.walk(new_tree))
+for source in m["sources"]:
+    ast.parse(read(source["path"], source)[0].decode(), filename=source["path"])
+capture_pins = []
+for path in captures:
+    raw, before = read(path)
+    os.chmod(path, 0o400)
+    after_raw, after = read(path)
+    assert raw == after_raw
+    capture_pins.append({"before_seal": before, "current_after0400": after, "wholebyte_unchanged": True})
+assert capture_pins[1]["current_after0400"]["bytes"] == 0
+assert json.loads(read(captures[0])[0])["manifest"] == manifest
+os.chmod(__file__, 0o400)
+proof = emit("independent-proof96.json", {
+    "state": "SOURCE96_STATIC_NORMAL_FAILURE_AMBIGUOUS_CLOSE_ORDER_AND_EXACT_DELTA_VERIFIED",
+    "source_manifest": manifest, "FIRST_pairs": 15, "all_current_original_private_fullbyte_fullFD9_modes_verified": True,
+    "sources": m["sources"], "exact_deltas_verified": m["deltas"],
+    "byteexact89_common_raw_bus_worker": True, "authority_changes_only_successor_Source_paths_pins": True,
+    "static_branch_review_NOT_EXECUTED_CASES": [
+        {"branch": "normal", "proof": "owned launch wait/reap + unit retirement + four CLOSED/fdNone writers precede seal/durable record; gate/ref retained"},
+        {"branch": "launcher unresolved or parent bookend mismatch", "proof": "require before writer retire/seal; no acceptance or foreign signal"},
+        {"branch": "invalid descriptor ownership", "proof": "exactint3..INTMAX refusal; fdNone OWNERSHIP_AMBIGUOUS; no close or retry"},
+        {"branch": "close raises or interrupted", "proof": "fd token consumed/CLOSE_ATTEMPTED before call; CLOSE_AMBIGUOUS retained; group raised before seal; finally skips nonOPEN"},
+        {"branch": "BaseException during close", "proof": "CLOSE_ATTEMPTED/fdNone already prevents future numeric retry; unresolved state blocks retirement acceptance"},
+        {"branch": "normal final cleanup", "proof": "CLOSED handles skipped, sockets closed at ordinary final cleanup, normal unref remains after durable record"}],
+    "launcher_proof_distinct_from_unit_cgroup": "owned Popen child actual wait/reap plus unchanged parent PID/start/boot; no fabricated child start ticks",
+    "old_genuine_failure_records_and_historical89_assertions": "UNCHANGED_FIRST_PRESERVED_NOT_REQUALIFIED_OR_RETROPASS",
+    "EXECUTION_GRANT": None, "QUALIFICATION": None,
+    "future_live_qualification": "DISTINCT_EXPLICIT_BOOTSTRAP_GRANT_ONLY",
+    "sealer_actual_exit": 0, "sealer_actual_captures": capture_pins, "verifier": read(__file__)[1],
+    "header_library_discovery_rehash_load_compiler_helper_model_FD_bus_service_native_device_calls": 0,
+    "case_credit_transfer_or_runtime_retirement_credit": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+read(proof["path"], proof)
+print(json.dumps({"proof": proof, "source_manifest": manifest, "FIRST_pairs": 15,
+                  "executed_Source_models_FD_operations": 0}, indent=2))

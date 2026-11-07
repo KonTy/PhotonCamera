@@ -1,0 +1,186 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import ast
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source89/"
+H = F + "retained-helper89-installed01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    p = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+         "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k, v in expected.items():
+            assert p[k] == v, (path, k)
+    return raw, p
+
+
+def write(name, raw):
+    raw = raw if type(raw) is bytes else (json.dumps(raw, indent=2) + "\n").encode()
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(D + name)[0] == raw
+    return read(D + name)[1]
+
+
+raw, first = read(F + "retained-helper89-FIRST01/FIRST89.json",
+                  {"sha256": "279933b375ff89313f2eb216f845f451ae4517a6dd3b4d29927ae421b4e6e013",
+                   "bytes": 14388, "mode": "0400"})
+first_body = json.loads(raw)
+pairs = first_body["pairs"]
+assert len(pairs) == 9
+for pair in pairs:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(pairs[0]["archive"]["path"], pairs[0]["archive"])[0])
+assert [p["declared"] for p in pairs[1:]] == scope["FIRST_metadata_reads"]
+raw, preflight = read(H + "installed-declarations89.json")
+pre = json.loads(raw)
+assert pre["FIRST"] == first and pre["state"] == "INSTALLED_DECLARATIONS_PREFLIGHT_ONLY" and pre["errors"] == []
+routes = json.loads(read(pre["route_metadata"]["path"], pre["route_metadata"])[0])["routes"]
+assert [r["path"] for r in routes] == scope["installed_metadata_routes"]
+header_pins = []
+contents = {}
+for header in pre["headers"]:
+    installed = header["installed"]
+    assert installed["mode"] == "0644" and installed["Root_FD9"][3:5] == [0, 0]
+    raw, copied = read(header["private_wholebyte_copy"]["path"], header["private_wholebyte_copy"])
+    assert copied["mode"] == "0400" and installed["sha256"] == copied["sha256"] and installed["bytes"] == copied["bytes"]
+    assert vec(os.lstat(installed["path"])) == installed["Root_FD9"]
+    contents[os.path.basename(installed["path"])] = raw.decode("utf-8", "strict")
+    header_pins.extend((copied, header["before_body_metadata"]))
+    read(header["before_body_metadata"]["path"], header["before_body_metadata"])
+library = pre["library"]
+assert library["binary_copies"] == 0 and library["loaded_or_symbols_observed"] is False
+for row in library["chain"]:
+    assert vec(os.lstat(row["path"])) == row["Root_FD9"]
+    if row["symlink_target_text"] is not None:
+        assert os.readlink(row["path"]) == row["symlink_target_text"]
+assert library["bytes"] <= 8388608
+source_pins = []
+sources = {}
+for name in ("common.py", "raw_bus.py", "worker.py", "runner.py"):
+    path = D + name
+    raw, before = read(path)
+    text = raw.decode("utf-8", "strict")
+    tree = ast.parse(text, filename=path)
+    assert not any(isinstance(node, ast.Name) and node.id in ("eval", "exec", "__import__") for node in ast.walk(tree))
+    assert not any(isinstance(node, ast.Name) and node.id == "Protocol" for node in ast.walk(tree))
+    os.chmod(path, 0o400)
+    source_pins.append(read(path)[1])
+    sources[name] = text
+old_controller = read(pairs[7]["archive"]["path"], pairs[7]["archive"])[0].decode()
+prefix = "\n".join(old_controller.splitlines()[:4])
+assert sources["runner.py"].startswith(prefix) and sources["worker.py"].startswith(prefix)
+assert "photon-native-syntax78-p251ba4b5-01.service" not in "".join(sources.values())
+assert "compiler-version" not in "".join(sources.values())
+binding_tree = ast.parse(sources["raw_bus.py"])
+bind = next(n for n in ast.walk(binding_tree) if isinstance(n, ast.FunctionDef) and n.name == "bind")
+specs = next(n.value for n in bind.body if isinstance(n, ast.Assign) and
+             any(isinstance(t, ast.Name) and t.id == "specs" for t in n.targets))
+symbols = [n.value for n in specs.keys]
+api = contents["sd-bus.h"]
+macros = contents["_sd-common.h"]
+protocol = contents["sd-bus-protocol.h"]
+for symbol in symbols:
+    if symbol == "sd_bus_message_unref":
+        assert "_SD_DECLARE_TRIVIAL_REF_UNREF_FUNC(sd_bus_message);" in api
+        assert "name* name##_unref(name *p)" in macros
+    else:
+        assert symbol + "(" in api, symbol
+assert "const char *name;" in protocol and "const char *message;" in protocol and "int _need_free;" in protocol
+canonical = {"path": library["canonical_path"], "sha256": library["sha256"], "bytes": library["bytes"],
+             "mode": library["mode"], "Root_FD9": library["Root_FD9"], "chain": library["chain"]}
+authority = (
+    "# Populating these fixed authority slots requires a separate issued Root grant.\n"
+    "EXECUTION_GRANT = None\nQUALIFICATION = None\n"
+    "SOURCES = " + repr(source_pins) + "\nLIBRARY = " + repr(canonical) + "\n"
+).encode()
+authority_pin = write("authority.py", authority)
+ast.parse(authority.decode(), filename=authority_pin["path"])
+source_pins.append(authority_pin)
+public_pins = []
+for name in ("retained-helper89-public-fetch01-failure.json",
+             "retained-helper89-public-fetch01-rendered-response.data", "retained-helper89-public-observations.json"):
+    path = F + name
+    raw, before = read(path)
+    os.chmod(path, 0o400)
+    after = read(path)[1]
+    public_pins.append({"before_seal": before, "current_after0400": after, "wholebyte_unchanged": True})
+failure = json.loads(read(public_pins[0]["current_after0400"]["path"])[0])
+assert failure["exit"] == 1 and failure["successful_body_fetches"] == 0 and failure["unchanged_original_tool_history"]
+boundary = write("concrete-source-boundary89.json", {
+    "state": "COMPLETE_CONCRETE_SOURCE_WIRING_STATIC_ONLY_NO_EXECUTION",
+    "concrete": ["RawBus", "Providers", "Gate", "Deadline", "Sink", "worker.main", "runner.main"],
+    "fixed_authority": authority_pin,
+    "execution_and_host_qualification_records": "UNISSUED_FIXED_NONE_SLOTS_REFUSE_BEFORE_BUS_OR_WORK",
+    "future_issued_binding": "Separate Root-qualified authority successor/binding grant required; not caller digest or boolean",
+    "future_qualification_requires": ["exact exported symbols and error/pointer/ucred ABI",
+        "exact broker user/PID/start/boot and bus authentication", "RefUnit permissions on persistent own connection",
+        "InvocationID persistence while referenced", "owned gate/caps/clock/PID/cgroup and durable-output behavior"],
+    "old_Source82_is_preserved_facade_not_live_or_implemented_transport_credit": True,
+    "controller78_derivation": {"wholebyte_original": pairs[7]["original"],
+        "retained": ["limits before imports", "fixed delegated unit properties", "real proc/cgroup cap checks", "actual captures"],
+        "replaced": ["expired unit namespace", "compiler/header discovery", "old FIRST inputs", "postexit one-shot observation"],
+        "new": ["fixed admission", "held worker", "persistent outer bus RefUnit", "same-ID retirement and independent absence"]},
+    "all_payload_invocations_models_source_imports_binding_loads_bus_service_clock_probes_native_calls": 0,
+    "C86_consumption": 0, "Sourcecopy": "HELD", "actual_after": None})
+declarations = write("installed-binding-declarations89.json", {
+    "state": "EXACT_INSTALLED_HEADER_DECLARATION_AND_OWNERSHIP_SOURCE_EVIDENCE_NOT_SYMBOL_OBSERVATION",
+    "preflight": preflight, "private_header_pins": header_pins, "selected_library": canonical,
+    "functions_with_explicit_ctypes_signature_source": symbols,
+    "sd_bus_error_fields": ["const char *name", "const char *message", "int _need_free"],
+    "fd_possession": "official sd_bus_set_fd; one original owned socket transferred after successful setter",
+    "reply_strings": "copied before owned message unref; no borrowed Unix FD decoding",
+    "method_timeout": "one nonzero relative usec bounded by original remaining; no retry/default",
+    "public_source": public_pins[2]["current_after0400"],
+    "library_body_hashes": 1, "library_binary_copies": 0, "header_recursive_include_reads": 0,
+    "installed_symbols_ABI_authentication_actual_lifetime": "UNQUALIFIED"})
+os.chmod(__file__, 0o400)
+manifest = write("source-manifest89.json", {
+    "state": "SEALED_PRIVATE_CONCRETE_RETAINED_HELPER_SOURCE_PENDING_INDEPENDENT_STATIC_REVIEW",
+    "FIRST": first, "FIRST_pairs": pairs, "sources": source_pins, "boundary": boundary,
+    "installed_preflight": preflight, "declarations": declarations,
+    "members": [*source_pins, first, preflight, pre["route_metadata"], *header_pins,
+                library["before_hash_metadata"], boundary, declarations,
+                *[p["archive"] for p in pairs], *[p["current_after0400"] for p in public_pins],
+                read(__file__)[1]],
+    "public_capture_mode_transports": public_pins,
+    "genuine_own_failure": public_pins[0]["current_after0400"],
+    "raw_failure_capture_kind": "CLI_RENDERED_RESPONSE_DATA_WITH_UNCHANGED_ORIGINAL_TOOL_HISTORY_NOT_REDIRECTED_FDS",
+    "Source_import_model_runtime_clock_binding_bus_service_compiler_native_device_calls": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+print(json.dumps({"manifest": manifest, "sources": source_pins, "declarations": declarations,
+                  "boundary": boundary, "FIRST_pairs": 9, "native_helper_or_models": 0}, indent=2))

@@ -1,0 +1,625 @@
+"""Denied synthetic models through wrapper orchestration and exact retained pure graph contracts."""
+import ast
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "prior-art"))
+import graph_contract
+import retirement_provenance
+
+spec = importlib.util.spec_from_file_location("camera_graph_wrapper", HERE / "run-camera-source10-graph-once-01.py")
+wrapper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wrapper)
+
+
+def metadata(name):
+    preservation = json.loads((HERE / "preservation01.json").read_text())
+    row = next(row for row in preservation["records"]
+               if Path(row["path"]).parent == wrapper.BASE and Path(row["path"]).name == name)
+    return json.loads(Path(row["archive"]["path"]).read_text())
+
+
+def fixtures(count=2):
+    policy = metadata("task-policy.json")
+    raw = (HERE / "preimages/test_graph_metadata_source.py.fixture-source").read_text()
+    node = next(node for node in ast.parse(raw).body if isinstance(node, ast.FunctionDef) and node.name == "fixture")
+    namespace = {"policy": policy}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "retained-pure-fixture", "exec"), namespace)
+    report = namespace["fixture"](count)
+    release = {
+        "state": "RELEASED_DISCOVERY_ONLY", "issuer_session": wrapper.ROOT.parent.name,
+        "mode": "discover", "discovery_authority": True, "private_cache_setup_authority": True,
+        "graph_schema": graph_contract.SCHEMA, "graph_metadata_only": True,
+        "selected_task": graph_contract.SELECTED_TASK, "source_inputs_count": 1227,
+        "source_manifest_sha256": wrapper.SOURCE_SHA, "current_P_control_manifest_sha256": graph_contract.P_CONTROL_SHA,
+        "control_manifest_sha256": wrapper.MANIFEST_SHA, "plan_sha256": wrapper.PLAN_SHA,
+        "cache_copy_manifest_sha256": wrapper.CACHE_SHA,
+        "current_source_adoption_path": str(wrapper.ADOPTION), "current_source_adoption_sha256": wrapper.ADOPTION_SHA,
+        "current_input_provenance_path": str(wrapper.INPUT), "current_input_provenance_sha256": wrapper.INPUT_SHA,
+        "current_SOURCE_C_review_sha256": "9de3e5e1161ff318a50ffabc3d00db953cb5d4bfc0edc6411cbfe90787247bcc",
+        "reviewed_SOURCE_packet_sha256": "38e0bd707254bcff15947854f5b8d54bdaa3462cf371d021df25d32ec19d98a0",
+        "deadline_monotonic": 200, "boot_id": "synthetic-boot", "release_id": "synthetic",
+    }
+    release.update({key: False for key in wrapper.DENIED})
+    release.update({key: wrapper.LIMITS[key] for key in
+                    ("whole_clock_seconds", "memory_max_bytes", "swap_max_bytes", "cpus", "nice", "pids_max")})
+    budget = {"start_monotonic": 1, "deadline_monotonic": 200, "boot_id": "synthetic-boot",
+              "unit": "photon-retirement-discovery01-synthetic.service", "release_sha256": "a" * 64,
+              "release_canonical_sha256": hashlib.sha256(json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+    budget_sha = "synthetic-budget"
+    report.update(token=budget_sha, source_manifest_sha256=wrapper.SOURCE_SHA,
+                  current_control_manifest_sha256=graph_contract.P_CONTROL_SHA, requiredProjectOutputs=[])
+    report["tasks"][-1].update(implementation_class=graph_contract.SELECTED_IMPLEMENTATION,
+                              implementation_member=graph_contract.SELECTED_IMPLEMENTATION.replace(".", "/") + ".class")
+    final = {
+        "state": "OBSERVATION_ONLY_NOT_READINESS", "mode": "discover", "graph_schema": graph_contract.SCHEMA,
+        "graph_metadata_only": True, "child_exit": 0, "gradle_exit": 1, "post_validation_complete": True,
+        "task_actions_executed": 0, "tests_executed": 0, "dynamic_closure_complete": False,
+        "input_readiness": False, "output_readiness": False, "budget_sha256": budget_sha,
+        "observation_sha256": "synthetic-observation", "plan_sha256": wrapper.PLAN_SHA,
+        "source_manifest_sha256": wrapper.SOURCE_SHA, "current_P_control_manifest_sha256": graph_contract.P_CONTROL_SHA,
+        "graph_state": report["graphState"], "observed_task_count": count, "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+    }
+    unit = budget["unit"]
+    group = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit
+    binding = {"budget_sha256": budget_sha, "boot_id": "synthetic-boot", "exact_cgroup_path": group,
+               "actual_unit": {"ControlGroup": group.removeprefix("/sys/fs/cgroup"), "ExecMainPID": "33"}}
+    def owner(pid, parent):
+        fields = ["S", str(parent)] + ["0"] * 17 + ["99"]
+        return {"pid": pid, "parent_pid": parent, "parent_uid": 1000, "start_ticks": "99", "boot_id": "synthetic-boot",
+                "raw_boot": "synthetic-boot\n", "raw_stat": str(pid) + " (synthetic-cli) " + " ".join(fields),
+                "stat_path": f"/proc/{pid}/stat", "ownership": "EXACT_ACQUIRED_POPEN_CHILD"}
+    root_owner = owner(44, 11)
+    properties = dict(LoadState="not-found", ActiveState="inactive", SubState="dead", Description="",
+                      InvocationID="", ExecMainPID="0", ExecMainStartTimestampMonotonic="0", ControlGroup="")
+    retirement = {
+        "state": "CAPTURED_SAME_QUERY_COMPLETE_NOT_ATOMIC_KERNEL_OBSERVATION",
+        "unit": unit, "release_id": "synthetic", "direct_owner": owner(22, 44),
+        "budget_sha256": budget_sha, "binding_sha256": "synthetic-binding", "reaped": True,
+        "reaped_returncode": 0,
+        "argv": ["systemctl", "--user", "show", unit, "--no-pager",
+                 *[arg for key in properties for arg in ("-p", key)]],
+        "stdout": "".join(key + "=" + value + "\n" for key, value in properties.items()), "stderr": "",
+        "query_returncode": 1, "properties": properties, "post_query_boot": "synthetic-boot",
+        "direct_cli_absent": True, "supervisor_absent": True, "bound_cgroup_absent": True,
+        "query_started_monotonic": 5, "query_finished_monotonic": 10,
+    }
+    controller = {"state": "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS",
+                  "parent_retirement_raw_sha256": "synthetic-retirement", "cli_exit": 0,
+                  "original_deadline_monotonic": 200, "finished_monotonic": 11, "errors": []}
+    evidence = {"controller": controller, "supervisor": {"state": "PASS"}, "budget": budget, "binding": binding,
+                "retirement": retirement, "final": final, "report": report,
+                "plan": metadata("plan.json"), "policy": policy,
+                "budget_sha": budget_sha, "binding_sha": "synthetic-binding", "retirement_sha": "synthetic-retirement",
+                "observation_sha": "synthetic-observation", "release_sha256": "a" * 64}
+    root_reap = {"pid": 44, "root_parent_pid": 11, "reaped": True, "returncode": 0,
+                 "raw_boot": "synthetic-boot\n", "direct_cli_absent": True, "finished_monotonic": 12}
+    return release, evidence, root_owner, root_reap
+
+
+def authorization():
+    def future(path):
+        return {"path": str(path), "sha256": "a" * 64, "bytes": 1, "mode": "0400"}
+    auth = {
+        "state": "ROOT_ONE_USE_CAMERA_GRAPH_AUTHORIZATION_V1", "issuer_session": wrapper.ROOT.parent.name,
+        "attempt": "01", "wrapper_sha256": "a" * 64,
+        "wrapper_review": future(wrapper.C_FILES / "UNISSUED-synthetic-review.json"),
+        "reviewed_wrapper_packet": future(HERE / "UNISSUED-synthetic-packet.json"),
+        "release": future(wrapper.ROOT / "UNISSUED-synthetic-release.json"),
+        "payload_read_grant": future(wrapper.ROOT / "UNISSUED-synthetic-payload-grant.json"),
+        "Root_independently_verified_fresh_wrapper_C_review": True,
+        "limits": copy.deepcopy(wrapper.LIMITS), "heavy_lane_lock_path": str(wrapper.ROOT / "host-heavy-lane.lock"),
+        "original_deadline_monotonic": 200,
+    }
+    auth.update({key: False for key in wrapper.DENIED})
+    auth.update({key: True for key in ("host_only_no_action_graph_authority", "clock_authority",
+                                      "resource_authority", "current_source_rehash_authority", "globally_shared_heavy_lane_lock")})
+    auth["argv"] = ["/usr/bin/python3", "-B", str(wrapper.BASE / "control.py"), "discover",
+                    "--release", auth["release"]["path"], "--release-sha256", auth["release"]["sha256"]]
+    return auth
+
+
+class Stream(io.BytesIO):
+    def __init__(self, rt, name):
+        super().__init__()
+        self.rt, self.name = rt, name
+    def fileno(self):
+        return 999
+    def flush(self):
+        self.rt.event("flush_" + self.name)
+        super().flush()
+    def close(self):
+        if self.closed:
+            return
+        self.rt.files[str(wrapper.output_paths()[self.name])] = self.getvalue()
+        try:
+            self.rt.event("close_" + self.name)
+        finally:
+            super().close()
+
+
+class FakeRuntime:
+    """Every future host observation is synthetic; this never imports a canonical checker."""
+    def __init__(self, fail=(), mutation=None):
+        self.fail = set(fail)
+        self.events, self.files, self.metadata = [], {}, {}
+        self.auth = authorization()
+        self.release, self.observation, self.owner, self.reap = fixtures()
+        if mutation:
+            mutation(self.observation)
+        self.metadata[str(wrapper.AUTHORIZATION)] = self.auth
+        self.metadata[self.auth["release"]["path"]] = self.release
+        self.metadata[self.auth["wrapper_review"]["path"]] = {"result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS"}
+        self.metadata[self.auth["reviewed_wrapper_packet"]["path"]] = {"synthetic": True}
+        self.metadata[self.auth["payload_read_grant"]["path"]] = {
+            "state": "ROOT_EXACT_CAMERA_GRAPH_PAYLOAD_READ_GRANT_V1", "issuer_session": wrapper.ROOT.parent.name,
+            "release_sha256": "a" * 64, "wrapper_sha256": "a" * 64, "cache_copy_manifest_sha256": wrapper.CACHE_SHA,
+            "cache_manifest_rows": 15372, "retained_cache_body_read_and_private_copy_authority": True,
+            "existing_SDK_and_configuration_read_authority": True, "downloads_or_installation_authority": False,
+            "source_input_manifest_sha256": wrapper.SOURCE_SHA}
+        for path, state in ((wrapper.ADOPTION, "CURRENT_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+                            (wrapper.INPUT, "CURRENT_GRAPH_INPUT_PROVENANCE_ACCEPTED_FOR_LATER_SEPARATE_DECISION")):
+            self.metadata[str(path)] = {
+                "state": state, "issuer_session": wrapper.ROOT.parent.name, "source_only": True, "runtime_authority": False,
+                "source_manifest_sha256": wrapper.SOURCE_SHA, "control_manifest_sha256": wrapper.MANIFEST_SHA,
+                "plan_sha256": wrapper.PLAN_SHA, "cache_copy_manifest_sha256": wrapper.CACHE_SHA,
+                "actual_input_C_review": {"path": "/synthetic/actual-C.json"},
+                "Root_actual_input_acceptance": {"path": "/synthetic/actual-parent.json"},
+                "current_metadata_pins": {}}
+        self.metadata["/synthetic/actual-C.json"] = {"synthetic": True}
+        self.metadata["/synthetic/actual-parent.json"] = {"actual_input_state": "PASS_CAMERA_INPUT_ADMISSION_ONLY_NO_DISCOVERY_AUTHORITY"}
+        self.metadata[str(wrapper.BASE / "plan.json")] = metadata("plan.json")
+        self.metadata[str(wrapper.BASE / "task-policy.json")] = metadata("task-policy.json")
+        self.process = types.SimpleNamespace(pid=44, returncode=None)
+    def event(self, name):
+        self.events.append(name)
+        if name in self.fail:
+            raise RuntimeError("synthetic failure:" + name)
+    def pin(self, path, raw=b""):
+        return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "mode": "0400",
+                "stat": [0, 0, 0, 0, 0, 1, len(raw), 0, 0]}
+    def json(self, path, expected=None):
+        self.event("json:" + str(path))
+        value = self.metadata[str(path)]
+        return value, self.pin(path, wrapper.json_bytes(value))
+    def bound(self, path, expected=None):
+        self.event("bound:" + str(path))
+        raw = self.files.get(str(path), b"synthetic")
+        pin = self.pin(path, raw)
+        if "wrong_raw_length" in self.fail and str(path) == str(wrapper.output_paths()["stdout"]):
+            pin["bytes"] += 1
+        return raw, pin
+    def publish(self, path, value):
+        self.event("publish:" + path.name)
+        raw = wrapper.json_bytes(value)
+        if str(path) in self.files:
+            raise FileExistsError(path)
+        self.files[str(path)] = raw
+        return self.pin(path, raw)
+    def require_absent(self, paths):
+        self.event("absence")
+    def raw_stream(self, path, name, result):
+        self.event("create_" + name)
+        result["raw_presence"][name].update(created=True, creation_before_wrapper=True)
+        self.files[str(path)] = b""
+        self.event("buffer_" + name)
+        return Stream(self, name)
+    def begin_deadline(self, release, result):
+        self.event("begin_clock")
+        result["original_deadline_monotonic"] = release["deadline_monotonic"]
+    def current_inputs(self, review):
+        self.event("current1270")
+        return [self.pin(Path("/synthetic/current-origin.java"), b"synthetic")], {"files": []}
+    def load_contracts(self, controls):
+        self.event("load_pure_contracts")
+        return graph_contract
+    def preflight(self, auth, release, result):
+        self.event("actual_preflight")
+    def acquire(self, auth, streams):
+        self.event("acquire")
+        streams["stdout"].write(wrapper.json_bytes(self.observation["controller"]))
+        return self.process
+    def capture_owner(self, process, release):
+        self.event("capture_owner")
+        return self.owner
+    def wait(self, process):
+        self.event("wait")
+        process.returncode = 0
+        return 0
+    def cleanup(self, process, release, owner):
+        self.event("cleanup")
+        process.returncode = 0
+    def evidence(self, release):
+        self.event("evidence")
+        return self.observation, {}
+    def root_reap(self, process, owner, release):
+        self.event("root_reap")
+        return self.reap
+    def close(self):
+        self.event("close_runtime")
+        return []
+
+
+class WrapperSourceTests(unittest.TestCase):
+    def run_synthetic(self, rt):
+        with mock.patch.object(wrapper, "__file__", str(wrapper.CANONICAL)), \
+                mock.patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kw: path), \
+                mock.patch.object(wrapper.os, "fsync", return_value=None):
+            return wrapper.invocation(*(["a" * 64] * 4), runtime=rt)
+
+    def test_default_hold_touches_no_runtime_or_clock(self):
+        result, code = wrapper.invocation(runtime=mock.Mock())
+        self.assertEqual(code, 2)
+        self.assertEqual(result["state"], "HOLD")
+        self.assertEqual(result["heavy_commands"], 0)
+
+    def test_private_placement_refuses_even_four_synthetic_hashes_before_runtime(self):
+        rt = mock.Mock()
+        with self.assertRaisesRegex(wrapper.Refused, "PRIVATE_GRAPH_WRAPPER"):
+            wrapper.invocation(*(["a" * 64] * 4), runtime=rt)
+        rt.assert_not_called()
+
+    def test_exact_auth_rejects_authority_expansion_heap_CPU_or_argv_and_missing_future_pin(self):
+        auth = authorization()
+        wrapper.validate_authorization(auth, *(["a" * 64] * 3))
+        for key in wrapper.DENIED:
+            changed = copy.deepcopy(auth)
+            changed[key] = True
+            with self.subTest(key=key), self.assertRaises(wrapper.Refused):
+                wrapper.validate_authorization(changed, *(["a" * 64] * 3))
+        for mutation in ("argv", "memory", "review", "payload", "lane"):
+            changed = copy.deepcopy(auth)
+            if mutation == "argv":
+                changed["argv"].append("--tests")
+            elif mutation == "memory":
+                changed["limits"]["memory_max_bytes"] += 1
+            elif mutation == "review":
+                changed["Root_independently_verified_fresh_wrapper_C_review"] = False
+            elif mutation == "payload":
+                changed["payload_read_grant"]["sha256"] = "UNISSUED"
+            else:
+                changed["heavy_lane_lock_path"] = "/synthetic/unshared.lock"
+            with self.subTest(mutation=mutation), self.assertRaises(wrapper.Refused):
+                wrapper.validate_authorization(changed, *(["a" * 64] * 3))
+
+    def test_consumption_and_raw_presence_precede_clock_preflight_and_acquisition(self):
+        rt = FakeRuntime()
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 0, result["errors"])
+        consume = rt.events.index("publish:" + wrapper.output_paths()["consumption"].name)
+        for name in ("begin_clock", "actual_preflight", "current1270", "acquire"):
+            self.assertLess(consume, rt.events.index(name))
+        for name in ("stdout", "stderr"):
+            self.assertTrue(result["raw_presence"][name]["creation_before_wrapper"])
+            self.assertIn(name, result["raw_final"])
+        self.assertEqual(result["input_after"], "EXACT_CURRENT1270_FULLBYTES_MODE_FD_PATH9_UNCHANGED")
+        self.assertFalse(result["input_or_runtime_readiness"])
+        self.assertFalse(result["produce59_original9_upgrade"])
+
+    def test_buffer_failure_retains_created_raw_stream_and_never_acquires(self):
+        rt = FakeRuntime(fail={"buffer_stderr"})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        self.assertTrue(result["raw_presence"]["stderr"]["created"])
+        self.assertEqual(result["raw_final"]["stderr"]["bytes"], 0)
+        self.assertNotIn("acquire", rt.events)
+        self.assertTrue(result["errors"])
+
+    def test_primary_and_cleanup_failure_remain_separate_and_nonadmitting(self):
+        rt = FakeRuntime(fail={"wait", "cleanup"})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        phases = [row["phase"] for row in result["errors"]]
+        self.assertIn("primary", phases)
+        self.assertIn("acquired_only_cleanup", phases)
+        self.assertEqual(result["independent_closure"], "UNKNOWN")
+
+    def test_owner_acquisition_failure_still_runs_acquired_only_cleanup(self):
+        rt = FakeRuntime(fail={"capture_owner"})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        self.assertIn("cleanup", rt.events)
+        self.assertIsNone(result["acquired_owner"])
+
+    def test_pre_actor_permission_or_preflight_failure_does_not_cleanup_unacquired_actor(self):
+        for fault in ("actual_preflight", "current1270", "begin_clock", "acquire"):
+            rt = FakeRuntime(fail={fault})
+            result, code = self.run_synthetic(rt)
+            with self.subTest(fault=fault):
+                self.assertEqual(code, 1)
+                self.assertNotIn("cleanup", rt.events)
+                self.assertEqual(result["independent_closure"], "UNKNOWN")
+
+    def test_flush_close_raw_SHA_length_and_publication_failures_cannot_promote(self):
+        faults = (
+            "flush_stdout", "wrong_raw_length",
+            "publish:" + wrapper.output_paths()["presence"].name,
+            "publish:" + wrapper.output_paths()["raw-final"].name,
+            "publish:" + wrapper.output_paths()["result"].name,
+            "publish:" + wrapper.output_paths()["readback"].name,
+        )
+        for fault in faults:
+            rt = FakeRuntime(fail={fault})
+            result, code = self.run_synthetic(rt)
+            with self.subTest(fault=fault):
+                self.assertEqual(code, 1)
+                self.assertTrue(result["errors"])
+                self.assertEqual(result["state"], "FAIL_OR_UNKNOWN_GRAPH_NO_ACTION_NOT_READINESS")
+
+    def test_independent_graph_validator_uses_real_count_order_dependency_and_typed_Test(self):
+        for count in (1, 2, 61):
+            release, evidence, owner, reap = fixtures(count)
+            result = wrapper.independent_closure(graph_contract, evidence, release, owner, reap,
+                                                 wrapper.json_bytes(evidence["controller"]), b"", 0)
+            self.assertEqual(result["observed_task_count"], count)
+            self.assertEqual(len(result["observed_tasks"]), count)
+            if count > 1:
+                evidence["report"]["tasks"][0]["is_test_task"] = True
+                evidence["report"]["forbiddenTasks"] = [evidence["report"]["tasks"][0]["path"]]
+                evidence["report"]["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+                evidence["final"]["graph_state"] = "REFUSED_FORBIDDEN_GRAPH"
+                result = wrapper.independent_closure(graph_contract, evidence, release, owner, reap,
+                                                     wrapper.json_bytes(evidence["controller"]), b"", 0)
+                self.assertTrue(result["maintained_closure"]["forbidden_graph"])
+
+    def test_wrong_owner_root_parent_budget_reap_SAME_raw_or_deadline_refuse(self):
+        for mutation in ("parent", "root-reap", "foreign-unit", "budget", "raw", "absence", "late", "controller", "stdout"):
+            release, evidence, owner, reap = fixtures()
+            stdout = wrapper.json_bytes(evidence["controller"])
+            if mutation == "parent":
+                evidence["retirement"]["direct_owner"]["parent_pid"] = 11
+            elif mutation == "root-reap":
+                reap["reaped"] = False
+            elif mutation == "foreign-unit":
+                evidence["retirement"]["release_id"] = "foreign"
+            elif mutation == "budget":
+                evidence["budget"]["deadline_monotonic"] += 1
+            elif mutation == "raw":
+                evidence["retirement"]["stdout"] += "unexpected=1\n"
+            elif mutation == "absence":
+                evidence["retirement"]["bound_cgroup_absent"] = False
+            elif mutation == "late":
+                reap["finished_monotonic"] = 201
+            elif mutation == "controller":
+                evidence["controller"]["errors"] = [{"primary": "failed"}]
+                stdout = wrapper.json_bytes(evidence["controller"])
+            else:
+                stdout = b"{}"
+            with self.subTest(mutation=mutation), self.assertRaises((wrapper.Refused, ValueError)):
+                wrapper.independent_closure(graph_contract, evidence, release, owner, reap, stdout, b"", 0)
+
+    def test_supervisor_pass_and_CLI_zero_are_not_independent_graph_closure(self):
+        for key in ("implementation", "outputs", "actions", "count", "dependency"):
+            rt = FakeRuntime()
+            if key == "implementation":
+                rt.observation["report"]["tasks"][-1]["implementation_class"] = "synthetic.NotFullJar"
+            elif key == "outputs":
+                rt.observation["report"]["outputExistence"] = "EXISTS"
+            elif key == "actions":
+                rt.observation["report"]["taskActionsExecuted"] = 1
+            elif key == "count":
+                rt.observation["report"]["observedTaskCount"] = 60
+            else:
+                rt.observation["report"]["tasks"][-1]["dependencies"] = [":foreign:task"]
+            result, code = self.run_synthetic(rt)
+            with self.subTest(key=key):
+                self.assertEqual(code, 1)
+                self.assertEqual(result["cli_exit"], 0)
+                self.assertEqual(result["input_after"], "UNKNOWN_NOT_REACHED")
+
+    def test_metadata_fresh_source_rehash_failure_and_evidence_read_failure_stay_failed(self):
+        for fault in ("evidence", "bound:" + str(wrapper.ADOPTION), "bound:/synthetic/current-origin.java"):
+            rt = FakeRuntime(fail={fault})
+            result, code = self.run_synthetic(rt)
+            with self.subTest(fault=fault):
+                self.assertEqual(code, 1)
+                self.assertEqual(result["input_after"], "UNKNOWN_NOT_REACHED")
+
+    def test_clock_and_capacity_limits_are_gates_not_current_observations(self):
+        rt = wrapper.Runtime()
+        rt.deadline = 100
+        with mock.patch.object(wrapper.time, "monotonic", return_value=99):
+            with self.assertRaisesRegex(wrapper.Refused, "DEADLINE_EXHAUSTED"):
+                rt.remaining(2)
+        auth = authorization()
+        auth["limits"]["fresh_memory_bytes"] = 9663676416
+        with self.assertRaisesRegex(wrapper.Refused, "ROOT_OVERHEAD"):
+            wrapper.validate_authorization(auth, *(["a" * 64] * 3))
+        self.assertEqual(wrapper.LIMITS["fresh_memory_bytes"], 9 * 1024**3 + 512 * 1024**2)
+        self.assertEqual(wrapper.LIMITS["reserve_bytes"], 5 * 1024**3)
+
+    def test_payload_permission_separate_from_genuine_input_acceptance(self):
+        rt = FakeRuntime()
+        grant = rt.metadata[rt.auth["payload_read_grant"]["path"]]
+        wrapper.validate_payload_grant(grant, rt.auth)
+        for key in ("retained_cache_body_read_and_private_copy_authority", "existing_SDK_and_configuration_read_authority"):
+            bad = dict(grant, **{key: False})
+            with self.subTest(key=key), self.assertRaises(wrapper.Refused):
+                wrapper.validate_payload_grant(bad, rt.auth)
+
+    def test_release_limits_wrong_boot_context_or_nonfinite_deadline_refuse(self):
+        auth = authorization()
+        release, evidence, _, _ = fixtures()
+        wrapper.validate_release_metadata(release, auth, graph_contract, evidence["plan"], evidence["policy"])
+        for key, value in (("deadline_monotonic", float("nan")), ("memory_max_bytes", True),
+                           ("current_input_provenance_sha256", "stale"), ("cpus", [1, 2])):
+            changed = dict(release, **{key: value})
+            with self.subTest(key=key), self.assertRaises(wrapper.Refused):
+                wrapper.validate_release_metadata(changed, auth, graph_contract, evidence["plan"], evidence["policy"])
+
+    def test_boolean_CPU_or_worker_values_do_not_equal_typed_integer_limits(self):
+        auth = authorization()
+        for key, value in (("cpus", [False, True]), ("workers", True)):
+            changed = copy.deepcopy(auth)
+            changed["limits"][key] = value
+            with self.subTest(key=key), self.assertRaises(wrapper.Refused):
+                wrapper.validate_authorization(changed, *(["a" * 64] * 3))
+        release, evidence, _, _ = fixtures()
+        release["cpus"] = [False, True]
+        with self.assertRaises(wrapper.Refused):
+            wrapper.validate_release_metadata(release, auth, graph_contract, evidence["plan"], evidence["policy"])
+
+    def test_current1270_entrypoint_streams_exact_retained_metadata_set_and_rejects_mismatch(self):
+        preservation = json.loads((HERE / "preservation01.json").read_text())
+        archived = next(row["archive"]["path"] for row in preservation["records"]
+                        if Path(row["path"]).name == "camera-source10-actual-input01-review.json")
+        review = json.loads(Path(archived).read_text())
+        class ModelInputs(wrapper.Runtime):
+            def __init__(self):
+                super().__init__()
+                self.calls = []
+                self.bad_mode = False
+            def json(self, path, expected=None):
+                return metadata(path.name), {}
+            def bound(self, path, expected=None):
+                self.calls.append((str(path), expected))
+                pin = {key: expected[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+                if self.bad_mode:
+                    pin["mode"] = "0777"
+                return b"", pin
+        rt = ModelInputs()
+        pins, controls = rt.current_inputs(review)
+        self.assertEqual(len(pins), 1270)
+        self.assertEqual(len(controls["files"]), 42)
+        self.assertTrue(all(expected["retain_bytes"] is False for _, expected in rt.calls))
+        bad = copy.deepcopy(review)
+        bad["C_fresh_current_observation"]["observations"][0]["C_current_nine_FD_path_stat"][0] += 1
+        with self.assertRaises(wrapper.Refused):
+            ModelInputs().current_inputs(bad)
+        rt.bad_mode = True
+        with self.assertRaises(wrapper.Refused):
+            rt.current_inputs(review)
+
+    def test_bound_reader_retains_raw_bytes_and_streaming_mode_counts_exact_length(self):
+        raw = b"synthetic raw output"
+        info = types.SimpleNamespace(st_dev=1, st_ino=2, st_mode=0o100400,
+                                     st_uid=1000, st_gid=1000, st_nlink=1,
+                                     st_size=len(raw), st_mtime_ns=3, st_ctime_ns=4)
+        path = Path("/synthetic/output")
+        def read_chunks():
+            return mock.patch.object(wrapper.os, "read", side_effect=[raw, b""])
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kw: path), \
+                mock.patch.object(Path, "lstat", return_value=info), \
+                mock.patch.object(wrapper.os, "open", return_value=999), \
+                mock.patch.object(wrapper.os, "close", return_value=None), \
+                mock.patch.object(wrapper.os, "fstat", return_value=info), \
+                mock.patch.object(wrapper.os, "getuid", return_value=1000):
+            with read_chunks():
+                result, pin = wrapper.Runtime().bound(path)
+            self.assertEqual(result, raw)
+            self.assertEqual(pin["bytes"], len(raw))
+            with read_chunks():
+                streamed, _ = wrapper.Runtime().bound(path, {"retain_bytes": False})
+            self.assertEqual(streamed, b"")
+            with mock.patch.object(wrapper.os, "read", side_effect=[raw[:-1], b""]):
+                with self.assertRaisesRegex(wrapper.Refused, "FD_PATH9_CHANGED"):
+                    wrapper.Runtime().bound(path)
+
+    def test_raw_fd_is_owned_by_builtin_wrapper_not_closed_twice_on_construction_failure(self):
+        source = (HERE / "run-camera-source10-graph-once-01.py").read_text()
+        tree = ast.parse(source)
+        runtime = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Runtime")
+        raw_stream = next(node for node in runtime.body if isinstance(node, ast.FunctionDef) and node.name == "raw_stream")
+        text = ast.get_source_segment(source, raw_stream)
+        self.assertIn('"x+b", opener=opener', text)
+        self.assertIn("os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC", text)
+        self.assertNotIn("os.fdopen", text)
+        self.assertNotIn("os.close", text)
+        self.assertLess(text.index('["creation_before_wrapper"] = True'), text.index('return open('))
+
+    def test_root512_actual_cap_denies_unbounded_or_swap_root_without_kernel_actions(self):
+        rt = wrapper.Runtime()
+        for maximum, swap, valid in (("536870912", "0", True), ("max", "0", False),
+                                     ("1073741824", "0", False), ("536870912", "1", False)):
+            def read_text(path, *args, **kwargs):
+                if str(path) == "/proc/self/cgroup":
+                    return "0::/user.slice/synthetic.scope\n"
+                if path.name == "memory.max":
+                    return maximum
+                if path.name == "memory.swap.max":
+                    return swap
+                raise AssertionError("UNEXPECTED_SYNTHETIC_KERNEL_PATH")
+            with self.subTest(maximum=maximum, swap=swap), mock.patch.object(Path, "read_text", read_text):
+                if valid:
+                    result = {}
+                    rt.root_cap(result)
+                    self.assertEqual(result["root_actual_cap"]["memory_max"], maximum)
+                else:
+                    with self.assertRaises(wrapper.Refused):
+                        rt.root_cap({})
+
+    def test_cleanup_only_signals_acquired_pidfd_and_keeps_missing_unit_binding_failure(self):
+        rt = wrapper.Runtime()
+        rt.pidfd = 888
+        rt.deadline = 200
+        rt.json = mock.Mock(side_effect=FileNotFoundError("synthetic missing budget"))
+        rt.remaining = mock.Mock(return_value=30)
+        process = mock.Mock()
+        process.pid = 44
+        process.poll.return_value = None
+        process.wait.side_effect = [wrapper.subprocess.TimeoutExpired("synthetic", 10), 0]
+        release, _, _, _ = fixtures()
+        release["_raw_sha256"] = "a" * 64
+        with mock.patch.object(wrapper.signal, "pidfd_send_signal", return_value=None) as sent:
+            with self.assertRaisesRegex(wrapper.Refused, "UNIT_CLEANUP_UNKNOWN"):
+                rt.cleanup(process, release, None)
+        sent.assert_called_once_with(888, wrapper.signal.SIGTERM)
+        self.assertEqual(process.wait.call_count, 2)
+
+    def test_raw_close_error_survives_even_if_both_readbacks_and_CLI_exit_succeed(self):
+        rt = FakeRuntime(fail={"close_stderr"})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["cli_exit"], 0)
+        self.assertIn("raw_stderr_close", [row["phase"] for row in result["errors"]])
+
+    def test_consumption_publication_failure_preserves_presence_without_clock_or_acquisition(self):
+        rt = FakeRuntime(fail={"publish:" + wrapper.output_paths()["consumption"].name})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["state"], "FAILED_CONSUMPTION_PUBLICATION_NO_PREFLIGHT_OR_ACTOR")
+        self.assertIn(str(wrapper.output_paths()["presence"]), rt.files)
+        self.assertFalse(any(row["created"] for row in result["raw_presence"].values()))
+        self.assertNotIn("begin_clock", rt.events)
+        self.assertNotIn("acquire", rt.events)
+
+    def test_owned_close_preserves_primary_and_secondary_as_typed_boundary_failure(self):
+        with mock.patch.object(wrapper.os, "close", side_effect=OSError("synthetic close failure")):
+            with self.assertRaises(wrapper.BoundaryFailure) as captured:
+                try:
+                    raise ValueError("synthetic primary failure")
+                finally:
+                    wrapper.close_owned(999, "synthetic_secondary_close")
+        self.assertEqual(captured.exception.errors[0]["type"], "ValueError")
+        self.assertEqual(captured.exception.errors[1]["type"], "OSError")
+        self.assertEqual(captured.exception.errors[1]["phase"], "synthetic_secondary_close")
+
+    def test_primary_cleanup_flush_and_publication_errors_all_survive_one_failed_attempt(self):
+        rt = FakeRuntime(fail={"wait", "cleanup", "flush_stdout",
+                              "publish:" + wrapper.output_paths()["presence"].name})
+        result, code = self.run_synthetic(rt)
+        self.assertEqual(code, 1)
+        phases = {row["phase"] for row in result["errors"]}
+        self.assertTrue({"primary", "acquired_only_cleanup", "raw_stdout_flush", "raw_presence_publication"} <= phases)
+        self.assertEqual(result["input_after"], "UNKNOWN_NOT_REACHED")
+
+    def test_canonical_helpers_require_bytecode_disabled_before_any_import_or_pin_read(self):
+        rt = wrapper.Runtime()
+        rt.bound = mock.Mock(side_effect=AssertionError("IMPORT_OR_PIN_READ_BEFORE_BYTECODE_GUARD"))
+        with mock.patch.object(wrapper.sys, "dont_write_bytecode", False):
+            with self.assertRaisesRegex(wrapper.Refused, "MUST_NOT_WRITE_BYTECODE"):
+                rt.load_contracts({"files": []})
+        rt.bound.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

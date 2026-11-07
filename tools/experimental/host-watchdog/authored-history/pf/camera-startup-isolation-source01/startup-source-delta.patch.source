@@ -1,0 +1,145 @@
+--- preserved-Source10/control.py
++++ private-startup-prototype/control.py
+@@ -1,5 +1,16 @@
+ #!/usr/bin/env python3
+ """Separate configuration-only discovery; no execution without exact discovery release."""
++import sys
++
++_startup = getattr(sys, "_photon_startup_isolation", {})
++if not (type(_startup) is dict and
++        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
++        _startup.get("role") in ("root", "control", "supervise", "job", "nested_launch") and
++        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
++        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
++    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
++import startup_bootstrap
++
+ import argparse
+ import hashlib
+ import json
+@@ -392,6 +403,8 @@
+         write(work / "attempt-budget.json", budget)
+         ACTIVE_BUDGET_SHA = hashlib.sha256((work / "attempt-budget.json").read_bytes()).hexdigest()
+         write(work / "release.json", release)
++        startup_parent = work / "python-startup"
++        startup_parent.mkdir(mode=0o700)
+         description = "Photon retirement immutable budget SHA256 " + digest(work / "attempt-budget.json")
+         initial = unit_properties(unit, min(5, remaining(work, 90)))
+         require(initial.get("LoadState") == "not-found" and not initial.get("InvocationID"),
+@@ -405,9 +418,11 @@
+                    "-p", "MemoryAccounting=yes", "-p", "KillMode=control-group", "-p", "OOMPolicy=kill",
+                    "-p", "AllowedCPUs=0,1", "-p", "CPUAffinity=0 1", "-p", "Nice=19",
+                    "-p", "TasksMax=256", "-p", "RuntimeMaxSec=" + str(int(remaining(work, 60))),
+-                   "-p", "TimeoutStopSec=15", "-p", "SendSIGKILL=yes",
+-                   "/usr/bin/taskset", "-c", "0,1", "/usr/bin/python3", "-B",
+-                   str(BASE / "supervise.py"), str(work), ACTIVE_BUDGET_SHA]
++                   "-p", "TimeoutStopSec=15", "-p", "SendSIGKILL=yes"]
++        for name, value in startup_bootstrap.environment({}, "supervise", startup_parent).items():
++            command.append("--setenv=" + name + "=" + value)
++        command.extend(["/usr/bin/taskset", "-c", "0,1",
++                        *startup_bootstrap.command("supervise", startup_parent, [str(work), ACTIVE_BUDGET_SHA])])
+         write(work / "launch-command.json", {"argv": command, "description": description})
+         with (work / "controller.log").open("xb") as log:
+             pre_popen(work, 60)
+--- preserved-Source10/supervise.py
++++ private-startup-prototype/supervise.py
+@@ -1,5 +1,16 @@
+ #!/usr/bin/env python3
+ """Released leader: catchable-path counters only; SIGKILL/OOM evidence may be UNKNOWN."""
++import sys
++
++_startup = getattr(sys, "_photon_startup_isolation", {})
++if not (type(_startup) is dict and
++        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
++        _startup.get("role") == "supervise" and
++        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
++        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
++    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
++import startup_bootstrap
++
+ import json
+ import os
+ from pathlib import Path
+@@ -161,10 +172,14 @@
+                    "--die-with-parent", "--ro-bind", "/", "/", "--bind", str(work), str(work)]
+         for name in ("attempt-budget.json", "release.json", "unit-binding.json", "unit-startup.json"):
+             command.extend(["--ro-bind", str(work / name), str(work / name)])
+-        command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv",
+-                   "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
+-                   "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--chdir", str(work),
+-                   "/usr/bin/python3", "-B", str(BASE / "job.py"), release["mode"], str(work)])
++        command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--clearenv"])
++        startup_parent = work / "python-startup"
++        environment = startup_bootstrap.environment(
++            {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "job", startup_parent)
++        for name, value in environment.items():
++            command.extend(["--setenv", name, value])
++        command.extend(["--chdir", str(work),
++                        *startup_bootstrap.command("job", startup_parent, [release["mode"], str(work)])])
+         write(work / "inner-cage-command.json", {"argv": command, "filesystem_root_bound_readonly": True})
+         with (work / "cage.log").open("xb") as log, (work / "resource-samples.jsonl").open("x") as samples:
+             control.pre_popen(work, 120)
+--- preserved-Source10/job.py
++++ private-startup-prototype/job.py
+@@ -1,4 +1,15 @@
+ """Future exact-release-only offline Gradle configuration discovery. Never tests."""
++import sys
++
++_startup = getattr(sys, "_photon_startup_isolation", {})
++if not (type(_startup) is dict and
++        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
++        _startup.get("role") in ("job", "nested_launch") and
++        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
++        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
++    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
++import startup_bootstrap
++
+ import hashlib
+ from contextlib import contextmanager
+ import json
+@@ -177,8 +188,9 @@
+     return ["/usr/bin/bwrap", "--die-with-parent", "--ro-bind", "/", "/",
+             "--bind", str(work), str(work), "--ro-bind", str(work / "source"),
+             str(work / "source"), "--dev", "/dev", "--chdir", str(work / "source"), "--",
+-            "/usr/bin/python3", "-B", str(control.BASE / "nested_launch.py"), str(work), "--",
+-            *argv, "--project-cache-dir", str(work / "project-cache")]
++            *startup_bootstrap.command("nested_launch", work / "python-startup",
++                                       [str(work), "--", *argv,
++                                        "--project-cache-dir", str(work / "project-cache")])]
+ 
+ 
+ def forbidden_tasks(paths, policy):
+@@ -329,6 +341,7 @@
+         "PHOTON_DISCOVERY_WORK": str(work), "PHOTON_DISCOVERY_PACKET": str(control.BASE),
+         "PHOTON_DISCOVERY_TOKEN": owner["budget_sha256"],
+     }
++    environment = startup_bootstrap.environment(environment, "nested_launch", work / "python-startup")
+     command = gradle_command(work, plan)
+     write(work / "exact-gradle-command.json", {"argv": command, "environment": environment})
+     write(work / "pre-gradle-mounts.json", {"mountinfo": Path("/proc/self/mountinfo").read_text(),
+--- preserved-Source10/nested_launch.py
++++ private-startup-prototype/nested_launch.py
+@@ -1,4 +1,15 @@
+ """Inside nested private cage: bounded null metadata/access evidence, then exec."""
++import sys
++
++_startup = getattr(sys, "_photon_startup_isolation", {})
++if not (type(_startup) is dict and
++        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
++        _startup.get("role") == "nested_launch" and
++        sys.flags.no_site == 1 and sys.dont_write_bytecode is True and
++        type(sys.pycache_prefix) is str and sys.pycache_prefix == _startup.get("prefix")):
++    raise RuntimeError("STARTUP_REQUIRED_BEFORE_MAINTAINED_HELPER_IMPORTS")
++import startup_bootstrap
++
+ import json
+ import os
+ from pathlib import Path
+@@ -69,6 +80,7 @@
+         record["state"] = "PREFLIGHT_RETURNED_READY_TO_EXEC_NOT_JVM_ACCEPTANCE"
+         write(work / "nested-launch-preflight.json", record)
+         control.remaining(work, 100)
++        startup_bootstrap.validate_prefix(sys._photon_startup_isolation)
+         os.execvpe(argv[0], argv, dict(os.environ))
+         raise control.Hold("NESTED_EXEC_UNEXPECTEDLY_RETURNED")
+     except BaseException as error:

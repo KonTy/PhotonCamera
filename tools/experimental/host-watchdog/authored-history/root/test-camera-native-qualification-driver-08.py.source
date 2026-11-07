@@ -1,0 +1,153 @@
+import dis
+import importlib.util
+import json
+from pathlib import Path
+import stat
+import types
+import unittest
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location(
+    "driver08", Path(__file__).with_name("camera-native-fixture-qualification-driver-08.py"))
+driver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(driver)
+PLAN = {"descriptor_sha256": "a" * 64, "private_count": 80, "private_bytes": 1000000}
+
+
+def identity(info):
+    return [info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+class DriverTests(unittest.TestCase):
+    def setUp(self):
+        self.module = driver.load_driver()
+
+    def test_new_namespace_scope_preserves_sdk_and_runtime(self):
+        self.assertEqual(self.module.WINDOW.name, "camera-native-window-08")
+        qualifier = self.module.load(PLAN)
+        values = [item.argval for item in dis.get_instructions(qualifier.qualify)]
+        for value in (80, 1000000, 224310310, 24, 223310310,
+                      "camera-native-platform-fixture-work-04"):
+            self.assertIn(value, values)
+        self.assertNotIn("camera-native-platform-fixture-work-02", values)
+        self.assertEqual(qualifier.DESCRIPTORS.name,
+                         "camera-native-platform-fixture-admission-inputs-06.json")
+        self.assertEqual(qualifier.DESCRIPTOR_SHA, PLAN["descriptor_sha256"])
+
+    def test_exact_plan_and_bool_bounds_preserved(self):
+        for changed in (dict(PLAN, private_count=True), dict(PLAN, private_bytes=True),
+                        dict(PLAN, private_count=129), dict(PLAN, private_bytes=4194305),
+                        dict(PLAN, unexpected=True)):
+            with self.subTest(plan=changed), \
+                    mock.patch.object(self.module, "read", return_value=json.dumps(changed).encode()):
+                with self.assertRaises(RuntimeError):
+                    self.module.configuration("b" * 64)
+        with mock.patch.object(self.module, "read", return_value=json.dumps(PLAN).encode()) as read:
+            self.assertEqual(self.module.configuration("b" * 64), PLAN)
+        self.assertEqual(read.call_args.args[0].name, "qualification-plan-08.json")
+
+    def witnesses(self):
+        infos = {}
+        witnesses = {}
+        for number in (2, 3):
+            path = self.module.LEAD / ("camera-native-platform-fixture-work-%02d" % number)
+            info = types.SimpleNamespace(st_dev=1, st_ino=number, st_mode=stat.S_IFDIR | 0o700,
+                                         st_uid=1000, st_gid=1000, st_size=4096,
+                                         st_mtime_ns=10, st_ctime_ns=11)
+            infos[path] = info
+            witnesses["consumed_work%02d" % number] = {
+                "path": str(path), "resolved": str(path),
+                "state": "CONSUMED_OWNED_NOT_ABSENCE_OR_REUSE_AUTHORITY",
+                "uid": 1000, "mode": "0700", "identity": identity(info)}
+        consumer = types.SimpleNamespace(DESCRIPTORS=self.module.LEAD / "private-inputs.json",
+                                         DESCRIPTOR_SHA="a" * 64, identity=identity,
+                                         private_bytes=mock.Mock(
+                                             return_value=(json.dumps(witnesses).encode(), None)))
+        return infos, witnesses, consumer
+
+    def test_two_directories_each_lease_stepped_without_runtime_budget_widening(self):
+        infos, _, consumer = self.witnesses()
+        lease = mock.Mock()
+        paths = []
+
+        def observed(path):
+            self.assertEqual(lease.step.call_count, len(paths) + 1)
+            paths.append(path)
+            return infos[path]
+
+        with mock.patch.object(Path, "lstat", autospec=True, side_effect=observed):
+            self.module.check_consumed_directory(consumer, lease)
+        self.assertEqual(paths, list(infos))
+        self.assertEqual(lease.step.call_count, 2)
+        consumer.private_bytes.assert_called_once()
+
+    def test_each_consumed_directory_changed_identity_mode_or_uid_refuses(self):
+        for number in (2, 3):
+            for field, value in (("st_ino", 999), ("st_mode", stat.S_IFDIR | 0o755),
+                                 ("st_uid", 999), ("st_ctime_ns", 12)):
+                infos, _, consumer = self.witnesses()
+                path = self.module.LEAD / ("camera-native-platform-fixture-work-%02d" % number)
+                setattr(infos[path], field, value)
+                with self.subTest(directory=number, field=field), \
+                        mock.patch.object(Path, "lstat", autospec=True, side_effect=infos.__getitem__):
+                    with self.assertRaisesRegex(RuntimeError, "CONSUMED_DIRECTORY_CHANGED"):
+                        self.module.check_consumed_directory(consumer, mock.Mock())
+
+    def test_lookup_errors_and_missing_witness_are_not_absence(self):
+        for exception in (PermissionError("MOCK"), FileNotFoundError("MOCK")):
+            _, _, consumer = self.witnesses()
+            with self.subTest(error=type(exception).__name__), \
+                    mock.patch.object(Path, "lstat", side_effect=exception):
+                with self.assertRaises(type(exception)):
+                    self.module.check_consumed_directory(consumer, mock.Mock())
+        _, witnesses, consumer = self.witnesses()
+        del witnesses["consumed_work03"]
+        consumer.private_bytes.return_value = (json.dumps(witnesses).encode(), None)
+        info = self.witnesses()[0]
+        with mock.patch.object(Path, "lstat", autospec=True, side_effect=info.__getitem__):
+            with self.assertRaises(KeyError):
+                self.module.check_consumed_directory(consumer, mock.Mock())
+
+    def test_each_actor_uses_original_lease_before_output_rebinding(self):
+        for actor in ("parent", "lead"):
+            for stage in ("before", "after"):
+                module = self.module
+                lease = mock.Mock()
+                close = module.WINDOW / "camera-native-platform-fixture-window-close-04.json"
+
+                qualifier = types.SimpleNamespace()
+
+                def qualify(which, path, digest):
+                    self.assertEqual(which, stage)
+                    expected = module.WINDOW if actor == "parent" else module.LEAD / "camera-native-window-08"
+                    self.assertEqual(qualifier.BASE, expected)
+                    self.assertEqual(qualifier.CLOSE, close)
+                    self.assertIs(qualifier.Lease(path, digest), lease)
+
+                def correct_construct(path, digest):
+                    self.assertEqual(qualifier.BASE, module.WINDOW)
+                    self.assertEqual(qualifier.CLOSE, close)
+                    self.assertEqual(path, module.WINDOW / "camera-native-platform-fixture-window-grant-04.json")
+                    self.assertEqual(digest, "c" * 64)
+                    return lease
+
+                qualifier.Lease = correct_construct
+                qualifier.qualify = qualify
+                info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=1000)
+                with self.subTest(actor=actor, stage=stage), \
+                        mock.patch.object(module, "configuration", return_value=PLAN), \
+                        mock.patch.object(module, "load", return_value=qualifier), \
+                        mock.patch.object(module, "check_consumed_directory"), \
+                        mock.patch.object(Path, "lstat", return_value=info):
+                    module.run(actor, stage, "b" * 64, "c" * 64)
+
+    def test_bad_actor_refuses_before_frozen_source_read(self):
+        with mock.patch.object(driver, "load_driver") as loaded:
+            with self.assertRaisesRegex(RuntimeError, "EXACT_ACTOR_STAGE"):
+                driver.run("foreign", "before", "b" * 64, "c" * 64)
+        loaded.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

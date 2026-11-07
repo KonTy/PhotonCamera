@@ -1,0 +1,128 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source96/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    p = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+         "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k, v in expected.items():
+            assert p[k] == v, (path, k)
+    return raw, p
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            n = os.write(fd, raw[offset:])
+            assert n > 0
+            offset += n
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(D + name)[0] == raw
+    return read(D + name)[1]
+
+
+raw, manifest = read(D + "source-manifest96.json")
+m = json.loads(raw)
+raw, proof_pin = read(D + "independent-proof96.json")
+proof = json.loads(raw)
+assert proof["source_manifest"] == manifest and proof["FIRST_pairs"] == 15
+extra = [F + "verify_retained_helper96_01.py", __file__,
+         F + "retained-helper96-sealing01.stdout.log", F + "retained-helper96-sealing01.stderr.log",
+         F + "retained-helper96-verification01.stdout.log", F + "retained-helper96-verification01.stderr.log"]
+allowed = {manifest["path"], proof_pin["path"], *extra, D + "final-manifest96.json", D + "final-readback96.json"}
+allowed.update(p["path"] for p in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("FINITE_SOURCE96_FINAL_FIRST_MEMBERS_ONLY")
+    if event == "import" or event.startswith(("ctypes.", "subprocess.", "socket.", "os.exec",
+                                              "os.spawn", "os.fork", "os.system", "os.kill")):
+        raise PermissionError("NO_HELPER_MODEL_LIBRARY_OR_LIVE_OPERATION")
+
+
+sys.addaudithook(audit)
+members = {p["path"]: p for p in m["members"]}
+assert len(members) == len(m["members"])
+for p in m["members"]:
+    read(p["path"], p)
+    assert p["mode"] == "0400"
+for pair in m["FIRST_pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+members[manifest["path"]] = manifest
+members[proof_pin["path"]] = proof_pin
+transports = []
+for path in extra:
+    raw, before = read(path)
+    if before["mode"] != "0400":
+        os.chmod(path, 0o400)
+    after_raw, after = read(path)
+    assert raw == after_raw
+    transports.append({"before_seal": before, "current_after0400": after, "wholebyte_unchanged": True})
+    members[path] = after
+assert read(extra[3])[0] == read(extra[5])[0] == b""
+assert json.loads(read(extra[2])[0])["manifest"] == manifest
+assert json.loads(read(extra[4])[0])["proof"] == proof_pin
+final = emit("final-manifest96.json", {
+    "state": "SEALED_PRIVATE_MINIMAL_CAPTURE_WRITER_SUCCESSOR_WITH_INDEPENDENT_STATIC_PROOF",
+    "source_manifest": manifest, "independent_proof": proof_pin, "FIRST": m["FIRST"], "FIRST_count": 15,
+    "sources": m["sources"], "deltas": m["deltas"], "boundary": m["boundary"],
+    "members": list(members.values()), "member_count": len(members), "capture_mode_transports": transports,
+    "actual_local_operator_exits": {"sealer01": 0, "independent_static_verifier01": 0},
+    "old_sources_histories_and_genuine_failures": "UNCHANGED_FIRST_WHOLEBYTE_PRESERVED_REFERENCES_INERT",
+    "remaining_admission": {"EXECUTION_GRANT": None, "QUALIFICATION": None},
+    "later_live_qualification": "DISTINCT_EXPLICIT_BOOTSTRAP_EXPERIMENT_REQUIRES_NEW_GRANT",
+    "static_only_not_observed_mutation_or_Source06_allegation": True,
+    "library_header_discovery_rehash_load_compiler_helper_model_FD_bus_service_native_device": 0,
+    "runtime_retirement_or_historical_case_credit": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+for p in members.values():
+    read(p["path"], p)
+read(final["path"], final)
+readback = emit("final-readback96.json", {
+    "state": "EXACT_FINITE_SOURCE96_POSTSEAL_STATIC_READBACK",
+    "final_manifest": final, "source_manifest": manifest, "independent_proof": proof_pin,
+    "sources": m["sources"], "FIRST_pairs_verified": 15, "members_verified": len(members),
+    "all_member_fullFD9_sha_bytes_modes_exact": True,
+    "no_Source_helper_model_FD_operation_or_library_access": True,
+    "EXECUTION_GRANT": None, "QUALIFICATION": None, "Sourcecopy": "HELD", "actual_after": None})
+read(readback["path"], readback)
+print(json.dumps({"final_manifest": final, "final_readback": readback, "source_manifest": manifest,
+                  "independent_proof": proof_pin, "sources": m["sources"], "deltas": m["deltas"],
+                  "members": len(members), "FIRST_pairs": 15}, indent=2))

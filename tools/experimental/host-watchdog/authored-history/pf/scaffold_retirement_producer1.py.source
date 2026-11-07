@@ -1,0 +1,122 @@
+"""Scaffold small source controls, not project/cache copies or an execution budget."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-01"
+OLD = F / "cooperative-retirement-discovery-control-07"
+
+
+def save(name, value):
+    with (B / name).open("x") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+
+
+for name in ("control.py", "supervise.py", "job.py", "nested_launch.py", "v3_helpers.py",
+             "delegation.py", "profile.json", "parent-policy.json", "cache-copy-inputs.json",
+             "test_private_copy.py", "test_nested_launch.py", "test_artifact_occurrences.py"):
+    assert not (B / name).exists()
+    shutil.copy2(OLD / name, B / name)
+roles = {
+    "CheckKotlinGradlePluginConfigurationErrors": "Kotlin configuration diagnostics, not test execution",
+    "DefaultTask": "Exact no-action lifecycle anchor only",
+    "AndroidVariantTask": "Exact no-action variant lifecycle anchor only",
+    "DataBindingMergeDependencyArtifactsTask": "Data-binding dependency metadata merge",
+    "GenerateResValues": "Generated res-value XML",
+    "ValidateResourcesTask": "Resource validation",
+    "MergeResources": "Library resource merge or app merged resources, no deployable packaging",
+    "DataBindingGenBaseClassesTask": "Data-binding generated Java/base classes",
+    "DataBindingTriggerTask": "Data-binding annotation-processing trigger source",
+    "GenerateBuildConfig": "Generated BuildConfig source with exact bridge8 bindings",
+    "MergeSourceSetFolders": "Exact resources/assets/shaders/model folder merge only",
+    "GenerateMlModelClass": "ML model wrapper source generation, no model execution",
+    "AarMetadataTask": "Library AAR compatibility metadata only, not AAR archive",
+    "CheckAarMetadataTask": "Dependency SDK/AAR metadata checks",
+    "MapSourceSetPathsTask": "Resource source-set path metadata",
+    "CompatibleScreensManifest": "Manifest fragments only",
+    "ExtractDeepLinksTask": "Navigation/deep-link metadata extraction",
+    "ProcessLibraryManifest": "Library merged manifest only",
+    "ProcessApplicationManifest": "App merged manifest only, no APK",
+    "ProcessMultiApkApplicationManifest": "Manifest split metadata only, no APK",
+    "ProcessPackagedManifestTask": "Packaged-manifest intermediate only, no APK",
+    "CompileLibraryResourcesTask": "AAPT2 library resource compilation, no C/C++/GLSL compilation",
+    "ParseLibraryResourcesTask": "Library resource symbol parsing",
+    "GenerateLibraryRFileTask": "Compiled library R-class jar and symbol metadata",
+    "LinkApplicationAndroidResourcesTask": "AAPT2 linked resource .ap_ and R classes, not production APK",
+    "KotlinCompile": "Exact debug/main or unit-test Kotlin class producer, no test execution",
+    "JavaPreCompileTask": "Java annotation-processor discovery metadata",
+    "JavaCompile": "Exact debug/main or unit-test Java class/annotation-processing producer",
+    "BundleLibraryClassesJar": "COMPILE_LIBRARY_CLASSES_JAR or RUNTIME_LIBRARY_CLASSES_JAR only",
+    "BundleAllClasses": "COMPILE_APP_CLASSES_JAR or RUNTIME_APP_CLASSES_JAR only",
+    "ShaderCompile": "Traversal only if sourceFiles empty; native glslc action always refused",
+    "PackageForHostTest": "APK_FOR_LOCAL_TEST apk-for-local-test.ap_: linked resources+assets, no code/signing",
+    "GenerateTestConfig": "UNIT_TEST_CONFIG_DIRECTORY/com/android/tools/test_config.properties",
+    "ProcessJavaResTask": "Java resource directory merge/copy only",
+}
+graph = json.loads((B / "observed07-graph.json").read_text())["tasks"]
+source_evidence = json.loads((B / "agp-source-evidence.json").read_text())
+source_text = {name: (B / "agp-source" / name).read_text() for name in source_evidence["members"]}
+tasks = []
+for row in graph:
+    if row["path"] == ":app:testDebugUnitTest":
+        continue
+    type_name = row["type"].removesuffix("_Decorated")
+    simple = type_name.rsplit(".", 1)[-1]
+    assert simple in roles
+    evidence = [name for name, text in source_text.items() if
+                ("class " + simple) in text and name.rsplit("/", 1)[-1].split(".")[0] in
+                (simple, "BundleLibraryClasses", "PackageForUnitTest")]
+    tasks.append({**row, "implementation_class": type_name, "semantic_role": roles[simple],
+                  "source_evidence": evidence,
+                  "execution": "EMPTY_SHADER_SKIP_ONLY" if simple == "ShaderCompile" else
+                               "NO_ACTION_ANCHOR" if simple in ("DefaultTask", "AndroidVariantTask") else
+                               "EXACT_INTERMEDIATE_PRODUCER",
+                  "output_root": "build/" + row["path"].split(":")[1],
+                  "special_archive": "UNIT_RESOURCE_ARCHIVE_NOT_DEPLOYABLE_APK" if simple == "PackageForHostTest" else None})
+assert len(tasks) == 59
+roots = [":app:compileDebugUnitTestJavaWithJavac", ":app:compileDebugUnitTestKotlin",
+         ":app:bundleDebugClassesToRuntimeJar", ":app:bundleDebugClassesToCompileJar",
+         ":app:processDebugJavaRes", ":app:processDebugUnitTestJavaRes",
+         ":circularbarlib:bundleLibRuntimeToJarDebug", ":circularbarlib:processDebugJavaRes",
+         ":app:generateDebugUnitTestConfig"]
+save("producer-policy.json", {
+    "mode": "produce", "tasks": tasks, "requested_tasks": roots,
+    "expected_graph": "EXACT_59_ROSTER_EQUALS_OBSERVED07_MINUS_TEST_REVALIDATE_NOT_ASSUME_ON_BRIDGE8",
+    "test_task_observed_not_executed": ":app:testDebugUnitTest",
+    "all_other_tasks": "REFUSED_BEFORE_ANY_ACTION", "exclusions": [],
+    "transformed_views": [
+        {"configuration": name, "artifact_type": kind}
+        for name in ("debugCompileClasspath", "debugRuntimeClasspath",
+                     "debugUnitTestCompileClasspath", "debugUnitTestRuntimeClasspath")
+        for kind in ("android-classes-jar", "android-java-res")],
+    "transform_scope": "Exact pinned plugin registrations reachable for selected resource/Java/Kotlin inputs only; no global transform enablement or claimed public per-action intercept.",
+    "transform_chain_execution_attribution": "UNKNOWN_PUBLIC_API_DOES_NOT_EXPOSE_EXECUTED_CHAIN",
+    "allowed_host_tools": ["AAPT2_RESOURCE_COMPILER_LINKER", "JAVA_KOTLIN_ANNOTATION_PROCESSING",
+                           "JDK_IMAGE_JAVAC_JMOD_JLINK"],
+    "forbidden_app_native_tools": ["CMake", "Ninja", "clang", "ndk-build", "glslc"],
+    "dynamic_closure_complete": False, "host02_complete_input_gate": "UNCHANGED",
+})
+plan = json.loads((OLD / "plan.json").read_text())
+old_args = plan["gradle_argv"]
+args = old_args[:old_args.index(":app:testDebugUnitTest")]
+args.remove("--dry-run")
+args[args.index("-I") + 1] = str(B / "producer.init.gradle")
+args = [arg.replace("2f0a37b0259dc897e3418bf38630dbf35940cc81fc1a1fbfae0f85496fee2c1b",
+                    "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6").replace(
+                    "7abab521d768586a38cab59e3eec65cc6b3cc1ec060dbeb7ca1e12d085f9d353",
+                    "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239") for arg in args]
+save("plan.json", {**plan, "mode": "produce", "gradle_argv": args + roots,
+                  "requested_tasks": roots, "source_inputs_count": 1227,
+                  "selected_methods_UNRUN": 71,
+                  "inputs": "Bridge8 composed1220 + exact7 original test files; no fabricated prebuilt outputs.",
+                  "setup": "Fresh separate exact release only, same accounted copy and resource protocols.",
+                  "dynamic_closure_complete": False})
+save("scope.json", {"state": "SOURCE_ONLY_DEFAULT_HOLD", "source": "BRIDGE8_1220_PLUS_UNCHANGED7_TESTS",
+                   "unit_resource_archive": "Only PackageForHostTest .ap_, not production APK",
+                   "tests": "71_UNRUN", "requirements": "50_UNRUN", "owners": "17_UNSEALED_UNKNOWN",
+                   "default_enabled": False, "minSdk": 26, "no_runtime_qualification": True,
+                   "no_release_work_budget_cachecopy_mount_JVM_task_device": True})
+print(str(B))

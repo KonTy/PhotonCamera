@@ -1,0 +1,363 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import sys
+import json
+from pathlib import Path
+
+# Only the sealed sibling source directory is admitted; no site/user search path.
+sys.path.insert(0, str(Path(__file__).parent))
+from common import admission, Deadline, Sink, Refusal, require, identity, exact_text, read_pin, fd9, send_frame, receive_frame
+
+UNIT_INTERFACE = "org.freedesktop.systemd1.Unit"
+SERVICE_INTERFACE = "org.freedesktop.systemd1.Service"
+PROPERTIES = {
+    "Id": (UNIT_INTERFACE, "s"), "InvocationID": (UNIT_INTERFACE, "ay"),
+    "ActiveState": (UNIT_INTERFACE, "s"), "SubState": (UNIT_INTERFACE, "s"),
+    "ControlGroup": (SERVICE_INTERFACE, "s"), "Delegate": (SERVICE_INTERFACE, "b"),
+    "MemoryMax": (SERVICE_INTERFACE, "t"), "MemorySwapMax": (SERVICE_INTERFACE, "t"),
+    "TasksMax": (SERVICE_INTERFACE, "t"), "AllowedCPUs": (SERVICE_INTERFACE, "ay"),
+    "MainPID": (SERVICE_INTERFACE, "u"), "ControlPID": (SERVICE_INTERFACE, "u"),
+    "RuntimeMaxUSec": (SERVICE_INTERFACE, "t"), "Nice": (SERVICE_INTERFACE, "i"),
+    "Result": (SERVICE_INTERFACE, "s"), "ExecMainCode": (SERVICE_INTERFACE, "i"),
+    "ExecMainStatus": (SERVICE_INTERFACE, "i"),
+}
+
+
+def failure(error):
+    row = {"kind": type(error).__name__, "message": str(error)[:512]}
+    if isinstance(error, BaseExceptionGroup):
+        row["compound"] = [failure(e) for e in error.exceptions]
+    return row
+
+
+class Providers:
+    def __init__(self, grant, qualification, library, budget, sink):
+        self.grant, self.qualification, self.library = grant, qualification, library
+        self.budget, self.sink = budget, sink
+
+    def open_exclusive_user_bus(self, budget):
+        require(budget is self.budget, "same original connector budget")
+        budget.seconds()
+        from raw_bus import RawBus
+        return RawBus(self.library, self.qualification, budget)
+
+    def snapshot(self, bus):
+        self.budget.seconds()
+        unit = self.grant["new_unit"]
+        path = bus.method("GetUnit", unit, "o")
+        require(type(path) is str and path.startswith("/org/freedesktop/systemd1/unit/"), "exact unit path")
+        before_pid = bus.property(path, SERVICE_INTERFACE, "MainPID", "u")
+        values = {name: bus.property(path, interface, name, signature)
+                  for name, (interface, signature) in PROPERTIES.items()}
+        require(before_pid == values["MainPID"] and bus.method("GetUnit", unit, "o") == path and
+                values["Id"] == unit and len(values["InvocationID"]) == 16 and any(values["InvocationID"]),
+                "snapshot unit/PID/InvocationID/path bookend")
+        return {"path": path, "values": values, "manager_owner": bus.owner, "client_unique_name": bus.client}
+
+    def require_new_unit(self, bus):
+        from raw_bus import BusError
+        try:
+            bus.method("GetUnit", self.grant["new_unit"], "o")
+        except BusError as error:
+            require(error.name == "org.freedesktop.systemd1.NoSuchUnit", "only explicit NoSuchUnit is new-unit admission")
+            self.sink.write("actual-new-unit-absence.json", failure(error))
+        else:
+            raise Refusal("exact proposed unit already exists; never recreate")
+
+    def retirement(self, before, worker):
+        require(exact_text("/proc/sys/kernel/random/boot_id").strip() == worker["boot"], "original boot bookend")
+        try:
+            current = identity(worker["pid"])
+        except FileNotFoundError:
+            process = {"state": "EXACT_PID_PATH_ABSENT", "original": worker}
+        else:
+            require(current["start_ticks"] != worker["start_ticks"], "exact worker identity still live")
+            process = {"state": "PID_REUSED_ORIGINAL_START_IDENTITY_ABSENT", "original": worker, "current": current}
+        group_path = before["values"]["ControlGroup"]
+        require(group_path.startswith("/") and ".." not in group_path.split("/") and
+                group_path.endswith("/" + self.grant["new_unit"]), "exact own retired group path")
+        group = "/sys/fs/cgroup" + group_path
+        try:
+            s = os.lstat(group)
+        except FileNotFoundError:
+            cgroup = {"state": "EXACT_OWN_CGROUP_PATH_ABSENT", "path": group}
+        else:
+            require(fd9(s)[:2] == worker["cgroup_FD9"][:2], "same owned cgroup identity, not a recreated path")
+            procs = exact_text(group + "/cgroup.procs").strip()
+            events = exact_text(group + "/cgroup.events").strip()
+            require(procs == "" and "populated 0" in events.splitlines(), "actual cgroup not retired")
+            require(fd9(os.lstat(group)) == fd9(s), "retirement cgroup identity bookend")
+            cgroup = {"state": "EXACT_OWN_CGROUP_EMPTY_UNPOPULATED", "path": group,
+                      "Root_FD9": fd9(s), "cgroup.procs": procs, "cgroup.events": events}
+        require(exact_text("/proc/sys/kernel/random/boot_id").strip() == worker["boot"], "retirement boot stable")
+        return {"owned_worker_absence": process, "cgroup_retirement": cgroup,
+                "boot_before_after": worker["boot"]}
+
+
+class Gate:
+    def __init__(self, providers, bus):
+        import socket
+        import subprocess
+        self.providers, self.bus = providers, bus
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+        self.listener.setblocking(False)
+        self.channel = None
+        self.launch = None
+        self.release_attempted = False
+        self.closed = False
+        self.handles = []
+        self.worker = None
+        self.directory = str(providers.sink.directory)
+        try:
+            providers.budget.seconds()
+            self.listener.bind(self.directory + "/gate.sock")
+            self.listener.listen(1)
+            plan = providers.sink.write("run-plan.json", {
+                "grant": providers.grant, "deadline_ns": providers.budget.end_ns,
+                "boot": providers.qualification["boot"], "directory": self.directory})
+            grant = providers.grant
+            for name in ("launch.stdout", "launch.stderr", "controller.stdout", "controller.stderr"):
+                self.handles.append(os.open(self.directory + "/" + name,
+                                           os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+            argv = [
+                grant["systemd_run_executable"]["path"], "--user", "--no-block", "--unit=" + grant["new_unit"],
+                "--property=Type=exec", "--property=Delegate=yes", "--property=MemoryMax=536870912",
+                "--property=MemorySwapMax=0", "--property=TasksMax=32", "--property=AllowedCPUs=0,1",
+                "--property=CPUAffinity=0,1", "--property=Nice=19", "--property=RuntimeMaxSec=60",
+                "--property=UMask=0077", "--property=LimitCORE=0", "--property=LimitFSIZE=16777216",
+                "--property=WorkingDirectory=" + self.directory,
+                "--property=StandardOutput=append:" + self.directory + "/controller.stdout",
+                "--property=StandardError=append:" + self.directory + "/controller.stderr",
+                grant["env_executable"]["path"], "-i", "PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C",
+                grant["python_executable"]["path"], "-I", "-S", "-B", str(Path(__file__)),
+                "worker", json.dumps(plan, separators=(",", ":"))]
+            env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+                   "XDG_RUNTIME_DIR": f"/run/user/{providers.qualification['uid']}",
+                   "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{providers.qualification['uid']}/bus"}
+            providers.sink.write("actual-launch-arguments.json", {"argv": argv, "environment": env})
+            providers.budget.seconds()
+            self.launch = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
+                                           stdout=self.handles[0], stderr=self.handles[1], close_fds=True)
+            code = self.launch.wait(timeout=providers.budget.seconds())
+            providers.sink.write("actual-launch-exit.json", {"exit": code})
+            require(code == 0, "actual systemd-run launch failure")
+            providers.budget.wait(readers=(self.listener,))
+            self.channel, address = self.listener.accept()
+            self.channel.setblocking(False)
+            import struct
+            require(providers.qualification["abi"]["ucred_format"] == "3i" and
+                    providers.qualification["abi"]["ucred_size"] == struct.calcsize("3i"), "qualified gate credential ABI")
+            pid, uid, gid = struct.unpack("3i", self.channel.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+            require(uid == providers.qualification["uid"], "actual gate peer uid")
+            frame = receive_frame(self.channel, providers.budget)
+            require(type(frame) is dict and set(frame) == {"identity", "record"} and
+                    strict_worker(frame["identity"]) and frame["identity"]["pid"] == pid and
+                    identity(pid) == {k: frame["identity"][k] for k in ("pid", "start_ticks", "boot")} and
+                    read_pin(frame["record"]) == (json.dumps(frame["identity"], indent=2) + "\n").encode(),
+                    "actual exact gate peer identity and durable worker record")
+            self.worker = frame["identity"]
+        except Exception as primary:
+            errors = [primary]
+            try:
+                providers.sink.write("actual-gate-acquisition-failure.json", {
+                    "unit": providers.grant["new_unit"], "primary": failure(primary),
+                    "launch_exit": self.launch.poll() if self.launch is not None else None,
+                    "qualified_worker": self.worker, "payload_release_attempted": False,
+                    "unqualified_or_unreported_worker": self.worker is None,
+                    "no_PID_signal_or_unit_stop": True})
+            except Exception as error:
+                errors.append(error)
+            try:
+                self.close_owned()
+            except Exception as error:
+                errors.append(error)
+            raise ExceptionGroup("held-worker acquisition/owned cleanup; no foreign signal", errors)
+
+    def release(self):
+        require(not self.release_attempted and self.worker is not None, "one acquired held-worker release")
+        self.providers.budget.seconds()
+        self.release_attempted = True
+        send_frame(self.channel, {"decision": "RELEASE"}, self.providers.budget)
+
+    def abort_unreleased(self):
+        require(not self.release_attempted, "never abort a released/ambiguous payload writer")
+        if self.channel is not None:
+            send_frame(self.channel, {"decision": "ABORT"}, self.providers.budget)
+
+    def close_owned(self):
+        require(not self.closed, "one owned gate close")
+        self.closed = True
+        errors = []
+        for obj in (self.channel, self.listener):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception as error:
+                    errors.append(error)
+        for fd in self.handles:
+            try:
+                os.close(fd)
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("own gate descriptor cleanup", errors)
+
+
+def strict_worker(worker):
+    return type(worker) is dict and type(worker.get("pid")) is int and type(worker.get("start_ticks")) is int
+
+
+def verify_prework(before, worker, grant):
+    v = before["values"]
+    require(v["MainPID"] == worker["pid"] and v["ControlPID"] == 0 and v["ActiveState"] == "active" and
+            v["SubState"] == "running" and v["ControlGroup"] == worker["control_group"] and
+            worker["unit"] == grant["new_unit"], "actual held worker/unit identity")
+    require(v["Delegate"] is True and v["MemoryMax"] == 536870912 and v["MemorySwapMax"] == 0 and
+            v["TasksMax"] == 32 and v["Nice"] == 19 and v["RuntimeMaxUSec"] == 60000000 and
+            v["AllowedCPUs"] and v["AllowedCPUs"][0] == 3 and all(x == 0 for x in v["AllowedCPUs"][1:]),
+            "actual unit effective512/swap0/tasks32/CPU01/nice19/RuntimeMax60")
+    require(worker["caps"]["memory.max"] == "536870912" and worker["caps"]["memory.swap.max"] == "0" and
+            worker["caps"]["pids.max"] == "32" and worker["caps"]["cpuset.cpus.effective"] == "0-1" and
+            worker["affinity"] == [0, 1] and worker["nice"] == 19 and worker["isolated"] == worker["no_site"] == 1,
+            "actual independent worker cap admission")
+    require(worker["self_AS"] == [536870912, 536870912] and worker["file_limit"] == [16777216, 16777216] and
+            worker["core_limit"] == [0, 0] and all(type(x) is int for x in
+            worker["self_AS"] + worker["file_limit"] + worker["core_limit"] + worker["affinity"]),
+            "exact independent held worker isolation limits")
+
+
+def run():
+    grant, qualification, library = admission("outer")
+    require(identity(os.getpid()) == grant["outer_identity"], "exact issued outer PID/start/boot")
+    budget = Deadline(grant["original_deadline_ns"])
+    budget.seconds()
+    parent = Path(grant["output_parent"])
+    require(parent == Path(__file__).parent / "runs", "fixed controlled run parent")
+    s = os.lstat(parent)
+    import stat
+    require(stat.S_ISDIR(s.st_mode) and stat.S_IMODE(s.st_mode) == 0o700 and s.st_uid == os.getuid(),
+            "issued owned controlled parent")
+    require(fd9(s) == grant["output_parent_Root_FD9"], "complete current issued controlled-parent identity")
+    directory = parent / grant["run_component"]
+    os.mkdir(directory, 0o700)
+    sink = Sink(str(directory))
+    providers = Providers(grant, qualification, library, budget, sink)
+    bus = gate = None
+    ref_acquired = ref_pending = False
+    report = {"observer": "REFUSED_OR_FAILED", "payload": None, "controller": None, "unit": None,
+              "primary": None, "secondary": [], "retirement_record": None}
+    phase = "original_budget_connection_acquisition"
+    try:
+        bus = providers.open_exclusive_user_bus(budget)
+        phase = "new_unit"
+        providers.require_new_unit(bus)
+        phase = "held_worker"
+        gate = Gate(providers, bus)
+        before = providers.snapshot(bus)
+        verify_prework(before, gate.worker, grant)
+        sink.write("outer-before-ref.json", {"snapshot": before, "worker": gate.worker})
+        phase = "RefUnit"
+        ref_pending = True
+        bus.method("RefUnit", grant["new_unit"])
+        ref_acquired, ref_pending = True, False
+        second = providers.snapshot(bus)
+        require(second == before, "post-reference snapshot/cap identity changed")
+        require(identity(gate.worker["pid"]) == {k: gate.worker[k] for k in ("pid", "start_ticks", "boot")},
+                "post-reference exact worker identity")
+        bus.check()
+        phase = "payload_release"
+        gate.release()
+        phase = "terminal_observation"
+        while True:
+            budget.seconds()
+            after = providers.snapshot(bus)
+            report["unit"] = after
+            if after["values"]["ActiveState"] in ("inactive", "failed"):
+                break
+            budget.wait(cap=0.02)
+        v = after["values"]
+        require(after["path"] == before["path"] and v["InvocationID"] == before["values"]["InvocationID"] and
+                v["ActiveState"] == "inactive" and v["SubState"] == "dead" and
+                v["MainPID"] == v["ControlPID"] == 0, "same InvocationID/path inactive/dead MainPID0 ControlPID0")
+        absence = providers.retirement(before, gate.worker)
+        result_path = str(directory / "worker-result.json")
+        s = os.lstat(result_path)
+        require(s.st_size <= 16777216 and stat.S_IMODE(s.st_mode) == 0o400, "sealed actual worker result")
+        fd = os.open(result_path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            raw = os.read(fd, 16777217)
+            require(fd9(s) == fd9(os.fstat(fd)) == fd9(os.lstat(result_path)), "actual worker result bookend")
+        finally:
+            os.close(fd)
+        from common import strict_json, seal_capture
+        outcomes = strict_json(raw)
+        report["payload"] = {k: outcomes[k] for k in ("payload_exit", "payload_running", "state")}
+        report["controller"] = {"declared_exit": outcomes["controller_exit"],
+                                "actual_code": v["ExecMainCode"], "actual_status": v["ExecMainStatus"]}
+        require(not outcomes["payload_running"] and type(outcomes["payload_exit"]) is int and
+                v["ExecMainCode"] == 1 and v["ExecMainStatus"] == outcomes["controller_exit"],
+                "actual distinct controller/payload outcomes")
+        require(outcomes["capture_paths"] == [str(directory / "payload.stdout"), str(directory / "payload.stderr")] and
+                outcomes["capture_state"] == "UNSEALED_UNTIL_WHOLE_OWN_CGROUP_RETIRED", "actual fixed capture paths")
+        actual_captures = [seal_capture(str(directory / name)) for name in
+                           ("launch.stdout", "launch.stderr", "controller.stdout", "controller.stderr",
+                            "payload.stdout", "payload.stderr")]
+        bus.check()
+        phase = "durable_retirement_while_reference_held"
+        require(ref_acquired, "exact outer-owned reference remains acquired")
+        report["retirement_record"] = sink.write("retirement-while-ref-held.json", {
+            "before": before, "after": after, "independent_absence": absence, "worker": gate.worker,
+            "outcomes": outcomes, "actual_controller_launch_captures": actual_captures,
+            "outer": bus.outer, "client": bus.client, "manager": bus.owner})
+        bus.check()
+        report["observer"] = "RETIREMENT_CAPTURED"
+    except Exception as error:
+        report["primary"] = {"phase": phase, **failure(error)}
+    finally:
+        if gate is not None:
+            if not gate.release_attempted:
+                try:
+                    gate.abort_unreleased()
+                except Exception as error:
+                    report["secondary"].append({"phase": "abort_own_unreleased_gate", **failure(error)})
+            try:
+                gate.close_owned()
+            except Exception as error:
+                report["secondary"].append({"phase": "close_own_gate", **failure(error)})
+        if bus is not None:
+            if ref_acquired:
+                ref_acquired, ref_pending = False, True
+                try:
+                    bus.method("UnrefUnit", grant["new_unit"])
+                    ref_pending = False
+                except Exception as error:
+                    report["secondary"].append({"phase": "UnrefUnit_once", **failure(error)})
+            try:
+                bus.close()
+            except Exception as error:
+                report["secondary"].append({"phase": "close_own_bus_once", **failure(error)})
+        report["reference_pending"] = ref_pending
+        report["payload_release_attempted"] = gate.release_attempted if gate is not None else None
+        if report["primary"] or report["secondary"] or ref_pending:
+            report["observer"] = "REFUSED_OR_FAILED"
+        sink.write("observer-result.json", report)
+        sink.close()
+    return 0 if report["observer"] == "RETIREMENT_CAPTURED" else 3
+
+
+def main():
+    if sys.argv[1:] == []:
+        return run()
+    require(len(sys.argv) == 3 and sys.argv[1] == "worker", "fixed outer/worker entry points only")
+    admission("worker")
+    from common import strict_json
+    from worker import main as worker_main
+    return worker_main(strict_json(sys.argv[2].encode()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

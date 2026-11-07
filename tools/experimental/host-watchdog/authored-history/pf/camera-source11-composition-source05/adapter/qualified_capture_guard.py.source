@@ -1,0 +1,126 @@
+"""Finite observer guard, requiring independently qualified bootstrap and deadline enforcement."""
+
+
+def guard_need(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+class QualifiedCaptureGuard:
+    def __init__(self, os_provider, sys_provider, clock_provider, qualifications, original_budget):
+        self.os = os_provider
+        self.sys = sys_provider
+        self.clock = clock_provider
+        self.qualifications = qualifications
+        self.original_budget = original_budget
+        self.request = None
+        self.bindings = None
+
+    def require_remaining_original_deadline(self):
+        deadline = self.original_budget["deadline_monotonic"]
+        guard_need(type(deadline) in (int, float) and deadline == deadline and 0 < deadline < 1e100,
+                   "ORIGINAL_ABSOLUTE_DEADLINE_TYPE")
+        observed = self.clock.monotonic()
+        guard_need(type(observed) in (int, float) and observed == observed and observed < deadline,
+                   "ORIGINAL_DEADLINE_EXHAUSTED")
+        # A separately qualified external watchdog must bound blocking syscalls too.
+        self.qualifications.require_live_original_deadline_watchdog(self.original_budget)
+
+    def read_cap(self, name):
+        parent = self.bindings["original_cgroup"]["fd"]
+        flags = self.os.O_RDONLY | self.os.O_NOFOLLOW | self.os.O_CLOEXEC
+        fd = self.retry(self.os.open, name, flags, dir_fd=parent)
+        primary = None
+        secondary = None
+        result = None
+        try:
+            before = self.retry(self.os.fstat, fd)
+            raw = b""
+            while True:
+                block = self.retry(self.os.read, fd, 65 - len(raw))
+                guard_need(type(block) is bytes and len(raw) + len(block) <= 64, "CGROUP_CAP_READ_LIMIT")
+                if not block:
+                    break
+                raw += block
+            after = self.retry(self.os.fstat, fd)
+            names = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+                     "st_size", "st_mtime_ns", "st_ctime_ns")
+            guard_need(all(type(getattr(before, key)) is int and
+                           getattr(before, key) == getattr(after, key) for key in names),
+                       "CGROUP_CAP_FD_CHANGED")
+            result = raw.decode("ascii").strip()
+        except BaseException as error:
+            primary = {"type": type(error).__name__, "message": str(error)}
+        try:
+            self.os.close(fd)
+        except BaseException as error:
+            secondary = {"type": type(error).__name__, "message": str(error)}
+        if primary is not None or secondary is not None:
+            raise ValueError(repr({"phase": "cgroup_cap_read", "primary": primary, "secondary": secondary}))
+        return result
+
+    def retry(self, operation, *args, **kwargs):
+        for attempt in range(4):
+            self.require_remaining_original_deadline()
+            try:
+                return operation(*args, **kwargs)
+            except OSError as error:
+                if error.errno != 4 or attempt == 3:
+                    raise
+        raise ValueError("UNREACHABLE_GUARD_EINTR_EXHAUSTION")
+
+    def require_qualified_bootstrap_original_caps_and_deadline(self, request, bindings):
+        guard_need(self.request is None, "GUARD_ONE_USE")
+        self.qualifications.require_exact_bound_source_native_and_preimport_closure(request, bindings)
+        guard_need(type(self.sys.pycache_prefix) is str and
+                   type(bindings["startup_prefix"]) is str and
+                   self.sys.pycache_prefix == bindings["startup_prefix"] and
+                   self.sys.flags.isolated == 1 and self.sys.flags.no_site == 1 and
+                   self.sys.dont_write_bytecode is True, "EXACT_PREIMPORT_ISOLATED_PREFIX")
+        self.qualifications.require_owned_empty_0500_prefix_and_exact_startup_receipt(bindings)
+        guard_need(type(request["original_deadline_monotonic"]) is type(self.original_budget["deadline_monotonic"]) and
+                   request["original_deadline_monotonic"] == self.original_budget["deadline_monotonic"] and
+                   type(request["budget_sha256"]) is str and
+                   request["budget_sha256"] == self.original_budget["sha256"],
+                   "EXACT_ORIGINAL_BUDGET_NOT_RESET")
+        self.request, self.bindings = request, bindings
+        self.require_caps()
+
+    def require_caps(self):
+        self.require_remaining_original_deadline()
+        row = self.bindings["original_cgroup"]
+        self.qualifications.require_exact_original_cgroup_fd_and_process_membership(row, self.original_budget)
+        guard_need(self.read_cap("memory.max") == "536870912" and
+                   self.read_cap("memory.swap.max") == "0" and
+                   self.read_cap("pids.max") == self.original_budget["Root_pids_max"] and
+                   self.read_cap("cpuset.cpus.effective") == self.original_budget["Root_cpus_effective"],
+                   "ORIGINAL_ROOT512_SWAP0_PIDS_CPU_CAPS_CHANGED")
+        self.require_remaining_original_deadline()
+
+    def require_physical_observer_identity_and_privilege(self, authority, bindings):
+        self.qualifications.require_actual_observer_boot_start_uid_gid_namespace_and_permission(
+            authority, bindings, self.original_budget)
+        guard_need(type(bindings["observer_euid"]) is int and type(bindings["observer_egid"]) is int and
+                   self.os.geteuid() == bindings["observer_euid"] and
+                   self.os.getegid() == bindings["observer_egid"], "OBSERVER_UID_GID_CHANGED")
+        if bindings["observer_euid"] == 0:
+            self.qualifications.require_explicit_pkexec_privileged_observer_authority(authority, bindings)
+        self.require_caps()
+
+    def require_publication_authority_and_original_budget(self, request, bindings):
+        guard_need(request is self.request and bindings is self.bindings, "PUBLICATION_SAME_AUTHORIZED_CAPTURE")
+        self.qualifications.require_exact_unused_output_names_and_owner_authority(request, bindings)
+        self.require_caps()
+
+    def require_explicit_publication_chown_authority(self, request, bindings):
+        guard_need(request is self.request and bindings is self.bindings and
+                   self.os.geteuid() == 0, "CHOWN_NOT_AUTOMATIC")
+        self.qualifications.require_explicit_single_output_chown_authority(request, bindings)
+
+    def require_output_parent_after_publication(self, before, after, request, bindings):
+        guard_need(request is self.request and bindings is self.bindings and
+                   type(before) is list and type(after) is list and
+                   len(before) == len(after) == 9 and
+                   all(type(value) is int for value in before + after) and
+                   before[:6] == after[:6], "OUTPUT_PARENT_IDENTITY_OWNER_MODE_CHANGED")
+        self.require_caps()

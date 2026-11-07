@@ -1,0 +1,448 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import ast
+import json
+import hashlib
+from types import SimpleNamespace
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source02/"
+ENGINE = H + "source/deadline_watchdog.py"
+PLATFORM = H + "source/linux_watchdog_platform.py"
+NATIVE = H + "source/watchdog_native.c"
+OUT = H + "models01.json"
+ALLOWED = {ENGINE, PLATFORM, NATIVE, OUT}
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in ALLOWED):
+        raise PermissionError("FINITE_WATCHDOG_SOURCE_OPEN_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec", "os.spawn",
+                                              "os.fork", "os.kill", "os.system")):
+        raise PermissionError("NO_REAL_NATIVE_CLOCK_PIDFD_ACTOR_OR_IMPORT")
+
+
+sys.addaudithook(audit)
+pins = []
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 262144
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    return raw
+
+
+scope = {"__builtins__": __builtins__}
+for path in (ENGINE, PLATFORM):
+    raw = read(path)
+    tree = ast.parse(raw)
+    nodes = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+    module = ast.Module(body=nodes, type_ignores=[])
+    assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(module))
+    exec(compile(module, path + ":DENIED_SELECTED_SOURCE_DEFINITIONS", "exec"), scope)
+    pins.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "selected": [node.name for node in nodes],
+                 "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest()})
+native_raw = read(NATIVE)
+pins.append({"path": NATIVE, "sha256": hashlib.sha256(native_raw).hexdigest(), "bytes": len(native_raw),
+             "execution": "NONE_STATIC_SOURCE_ONLY"})
+
+
+def request():
+    descriptor = {"path": "/synthetic/qualified", "sha256": "a" * 64, "bytes": 10, "mode": "0400"}
+    return {"state": "ROOT_PROSPECTIVE_PIDFD_WATCHDOG_REQUEST_V1",
+            "authority": dict(descriptor), "source_manifest": dict(descriptor),
+            "original_budget_descriptor": dict(descriptor),
+            "original_budget": {"sha256": "a" * 64, "deadline_monotonic": 60.0,
+                                "Root_pids_max": "32", "Root_cpus_effective": "0-1"},
+            "boot_id": "synthetic-boot-not-physical", "issuer_host_pid": 101,
+            "observer_uid": 1000, "observer_gid": 1000,
+            "pid_namespace_identity": [7, 88, 0x20000000],
+            "target_lifetime": "ATOMIC_MONITOR_CHILD_PIDFD_WITH_KERNEL_PDEATHSIG9"}
+
+
+def proof(pid=102, parent=101):
+    return {"host_pid": pid, "host_parent_pid": parent, "start_ticks": str(pid * 10),
+            "boot_id": "synthetic-boot-not-physical", "uid": 1000, "gid": 1000,
+            "pid_namespace_identity": [7, 88, 0x20000000],
+            "pidfd_stat": [7, pid, 0o600, 1000, 1000, 1, 0, 1, 1],
+            "proc_directory_stat": [7, pid + 100, 0o40700, 1000, 1000, 2, 0, 1, 1]}
+
+
+class FakeOS:
+    O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC = 0, 1, 2, 4
+
+    def __init__(self):
+        self.operations = []
+        self.closed = []
+        self.next_fd = 30
+        self.read_data = b"source\n"
+        self.read_offset = 0
+        self.open_result = None
+        self.open_errors = []
+        self.close_error = None
+        self.on_open = None
+        self.read_error = None
+        self.stat_mutation = None
+        self.stat_count = 0
+        self.parent = 101
+        self.pid = 102
+
+    def getpid(self):
+        return self.pid
+
+    def getppid(self):
+        return self.parent
+
+    def open(self, name, flags, *, dir_fd):
+        self.operations.append(("open", name, dir_fd))
+        if self.open_errors:
+            error = self.open_errors.pop(0)
+            if error:
+                raise OSError(error, "SYNTHETIC_OPEN")
+        if self.on_open:
+            self.on_open()
+        self.read_offset = 0
+        if self.open_result is not None:
+            return self.open_result
+        self.next_fd += 1
+        return self.next_fd
+
+    def fstat(self, fd):
+        self.operations.append(("fstat", fd))
+        values = [7, fd, 0o100400, 1000, 1000, 1, 0, 1, 1]
+        self.stat_count += 1
+        if self.stat_mutation:
+            self.stat_mutation(values, self.stat_count)
+        fields = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+                  "st_size", "st_mtime_ns", "st_ctime_ns")
+        return SimpleNamespace(**dict(zip(fields, values)))
+
+    def read(self, fd, size):
+        self.operations.append(("read", fd, size))
+        if self.read_error:
+            raise OSError(self.read_error, "SYNTHETIC_READ")
+        data = self.read_data[self.read_offset:self.read_offset + min(size, 2)]
+        self.read_offset += len(data)
+        return data
+
+    def close(self, fd):
+        self.operations.append(("close", fd))
+        self.closed.append(fd)
+        if self.close_error:
+            raise OSError(self.close_error, "SYNTHETIC_CLOSE")
+
+
+class FakeNative:
+    def __init__(self):
+        self.now = 1000000000
+        self.death_signal = 9
+        self.events = [0]
+        self.operations = []
+        self.on_clock = None
+        self.receive_data = (b"{}", [101, 1000, 1000], [], 0)
+
+    def monotonic_ns(self):
+        if self.on_clock:
+            self.on_clock()
+        return self.now
+
+    def get_parent_death_signal(self):
+        self.operations.append("GET_SELF_PDEATHSIG_FAKE")
+        return self.death_signal
+
+    def poll_fds(self, fds, timeout):
+        self.operations.append(("FAKE_POLL", fds, timeout))
+        return list(self.events)
+
+    def receive_packet(self, fd, timeout, box):
+        raw, credentials, received, flags = self.receive_data
+        box[:4] = len(received).to_bytes(4, "little")
+        for index, acquired in enumerate(received):
+            if type(acquired) is int:
+                box[16 + index * 4:20 + index * 4] = acquired.to_bytes(4, "little", signed=True)
+        return raw, credentials, received, flags
+
+
+class FakeQualifications:
+    METHODS = {
+        "require_exact_watchdog_source_native_preimport_authority",
+        "require_original_root_caps_membership_and_task_headroom",
+        "require_acquired_initial_pid_user_namespaces_and_proc_mount",
+        "require_preexec_postexec_unchanged_credentials_fd_exec_proof",
+        "require_same_actual_parent_thread_boot_start_namespace_bookends",
+    }
+
+    def __init__(self):
+        self.missing = None
+        self.called = []
+
+    def __getattr__(self, name):
+        if name not in self.METHODS:
+            raise AttributeError("UNISSUED_FAKE_QUALIFICATION_METHOD:" + name)
+        def check(*args):
+            self.called.append(name)
+            if self.missing == name:
+                raise ValueError("SYNTHETIC_MISSING_OR_UNISSUED_PROOF:" + name)
+        return check
+
+
+def platform():
+    fake_os, native, qualifications = FakeOS(), FakeNative(), FakeQualifications()
+    functions = tuple(scope[name] for name in ("require", "vector", "same_typed", "identity",
+                                               "timeout_ms", "snapshot"))
+    bindings = {"self_lifetime": {"creator_thread_fd": 12, "creator_host_pid": 101}}
+    p = scope["LinuxWatchdogPlatform"](fake_os, native, SimpleNamespace(
+        encode_exact_json_bytes=lambda data: json.dumps(data).encode(),
+        decode_exact_json_bytes=lambda raw: json.loads(raw)), qualifications, bindings, functions)
+    req = scope["validate_request"](request())
+    p.bind_original_request(req)
+    ledger = scope["OwnedDescriptors"](p, {8, 9, 10, 11, 12})
+    p.request = req
+    return p, ledger, req
+
+
+results = []
+
+
+def test(name, action, expected="PASS"):
+    error = None
+    try:
+        details = action()
+    except BaseException as caught:
+        error = {"type": type(caught).__name__, "message": str(caught)}
+        details = None
+    passed = (error is None) if expected == "PASS" else error is not None
+    results.append({"name": name, "expected": expected, "pass": passed, "error": error, "details": details})
+
+
+test("exact_request_and_original_budget", lambda: scope["validate_request"](request()))
+for field in ("issuer_host_pid", "observer_uid", "observer_gid"):
+    for label, value in (("bool", True), ("float", 101.0), ("subclass", type("I", (int,), {})(101))):
+        def invalid(field=field, value=value):
+            req = request()
+            req[field] = value
+            return scope["validate_request"](req)
+        test(field + "_" + label, invalid, "REFUSE")
+for index in range(3):
+    for label, transform in (("bool", bool), ("float", float), ("subclass", type("I", (int,), {}))):
+        def bad_ns(index=index, transform=transform):
+            req = request()
+            req["pid_namespace_identity"][index] = transform(req["pid_namespace_identity"][index])
+            return scope["validate_request"](req)
+        test("request_namespace_" + str(index) + "_" + label, bad_ns, "REFUSE")
+for label, deadline in (("bool", True), ("NaN", float("nan")), ("infinity", float("inf")), ("negative", -1)):
+    def bad_deadline(deadline=deadline):
+        req = request()
+        req["original_budget"]["deadline_monotonic"] = deadline
+        return scope["validate_request"](req)
+    test("deadline_type_" + label, bad_deadline, "REFUSE")
+for field, value in (("state", None), ("target_lifetime", "ATTACH_EXISTING_PID"),
+                     ("source_manifest", {}), ("authority", None)):
+    def absent(field=field, value=value):
+        req = request()
+        req[field] = value
+        return scope["validate_request"](req)
+    test("unissued_or_wrong_request_" + field, absent, "REFUSE")
+
+
+def timeout(mutation=None):
+    p, ledger, req = platform()
+    if mutation:
+        mutation(p, req)
+    return scope["timeout_ms"](p, req)
+
+
+test("original_deadline_remaining_not_reset", lambda: timeout())
+test("elapsed_original_deadline", lambda: timeout(lambda p, r: setattr(p.native, "now", 60000000000)), "REFUSE")
+test("submillisecond_timeout_floors_to_zero", lambda: timeout(lambda p, r: setattr(p.native, "now", 59999999999)))
+test("request_deadline_mutation_refused", lambda: timeout(
+    lambda p, r: r["original_budget"].update(deadline_monotonic=120.0)), "REFUSE")
+test("clock_time_is_exact_integer", lambda: timeout(lambda p, r: setattr(p.native, "now", 1.0)), "REFUSE")
+test("clock_callback_cannot_extend_original_budget", lambda: timeout(
+    lambda p, r: setattr(p.native, "on_clock", lambda: r["original_budget"].update(deadline_monotonic=120.0))), "REFUSE")
+for field in ("host_pid", "host_parent_pid", "uid", "gid"):
+    for label, transform in (("bool", bool), ("float", float), ("subclass", type("I", (int,), {}))):
+        def wrong_identity(field=field, transform=transform):
+            value = proof()
+            value[field] = transform(value[field])
+            return scope["identity"](value, request(), 101)
+        test("identity_" + field + "_" + label, wrong_identity, "REFUSE")
+for field in ("pidfd_stat", "proc_directory_stat"):
+    for index in range(9):
+        for label, transform in (("float", float), ("bool", bool), ("subclass", type("I", (int,), {}))):
+            def wrong_vector(field=field, index=index, transform=transform):
+                value = proof()
+                value[field][index] = transform(value[field][index])
+                return scope["identity"](value, request(), 101)
+            test(field + "_" + str(index) + "_" + label, wrong_vector, "REFUSE")
+for field, value in (("boot_id", "wrong-boot"), ("host_parent_pid", 999), ("start_ticks", "0"),
+                     ("start_ticks", 1020), ("pid_namespace_identity", [7, 99, 0x20000000])):
+    def mismatch(field=field, value=value):
+        p = proof()
+        p[field] = value
+        return scope["identity"](p, request(), 101)
+    test("identity_mismatch_" + field + "_" + str(value), mismatch, "REFUSE")
+test("exact_identity", lambda: scope["identity"](proof(), request(), 101))
+
+
+def acquired(fd, mutate=None):
+    p, ledger, req = platform()
+    if mutate:
+        mutate(p, ledger)
+    ledger.acquire(fd, "synthetic")
+    ledger.cleanup()
+    assert p.os.closed == [fd] and not ledger.owned
+    return {"closed": p.os.closed}
+
+
+test("safe_owned_descriptor_closed_once", lambda: acquired(17))
+for fd in (0, 1, 2, True, 17.0, type("I", (int,), {})(17), None, -1, 2147483648, 8, 12):
+    test("untrusted_or_borrowed_fd_" + type(fd).__name__ + "_" + str(fd), lambda fd=fd: acquired(fd), "REFUSE")
+
+
+def close_eintr():
+    p, ledger, req = platform()
+    ledger.acquire(17, "safe")
+    p.os.close_error = 4
+    ledger.cleanup()
+    assert p.os.closed == [17] and not ledger.owned and len(ledger.secondary) == 1
+    return ledger.secondary
+
+
+test("close_EINTR_never_retried", close_eintr)
+
+
+def live_alias():
+    p, ledger, req = platform()
+    ledger.acquire(17, "safe")
+    ledger.borrowed.add(17)
+    ledger.cleanup()
+    assert p.os.closed == [] and 17 in ledger.owned and ledger.pending and ledger.secondary
+    return ledger.pending
+
+
+test("live_borrowed_alias_retains_pending_without_close", live_alias)
+
+
+def read_leaf(mutation=None):
+    p, ledger, req = platform()
+    if mutation:
+        mutation(p)
+    value = p.read_proc(8, "stat", req, 64)
+    assert value == "source\n" and len(p.os.closed) == 1
+    return {"operations": p.os.operations}
+
+
+test("actual_platform_descriptor_relative_short_reads", read_leaf)
+test("actual_platform_open_EINTR_then_safe", lambda: read_leaf(
+    lambda p: p.os.open_errors.extend([4, 0])))
+for value in (0, 1, 2, 8, 17.0, True):
+    test("actual_platform_untrusted_open_" + str(value), lambda value=value: read_leaf(
+        lambda p: setattr(p.os, "open_result", value)), "REFUSE")
+test("actual_platform_leaf_size_growth_refusal", lambda: read_leaf(
+    lambda p: setattr(p.os, "read_data", b"x" * 65)), "REFUSE")
+test("actual_platform_read_EPERM", lambda: read_leaf(lambda p: setattr(p.os, "read_error", 1)), "REFUSE")
+for index in range(9):
+    test("actual_platform_stat_float_" + str(index), lambda index=index: read_leaf(
+        lambda p: setattr(p.os, "stat_mutation", lambda values, count: values.__setitem__(index, float(values[index])))),
+         "REFUSE")
+
+
+def postexec(mutation=None):
+    p, ledger, req = platform()
+    if mutation:
+        mutation(p)
+    p.verify_self_postexec_lifetime(req)
+    return p.native.operations
+
+
+test("actual_platform_prepostexec_parent_thread_gate", postexec)
+for label, mutation in (
+        ("signal_cleared", lambda p: setattr(p.native, "death_signal", 0)),
+        ("signal_float", lambda p: setattr(p.native, "death_signal", 9.0)),
+        ("wrong_parent", lambda p: setattr(p.os, "parent", 999)),
+        ("parent_float", lambda p: setattr(p.os, "parent", 101.0)),
+        ("creator_thread_exited_before_arm", lambda p: setattr(p.native, "events", [1])),
+        ("credential_or_filecap_proof_unissued", lambda p: setattr(p.qualifications, "missing",
+            "require_preexec_postexec_unchanged_credentials_fd_exec_proof")),
+        ("boot_start_namespace_bookends_unissued", lambda p: setattr(p.qualifications, "missing",
+            "require_same_actual_parent_thread_boot_start_namespace_bookends"))):
+    test("postexec_" + label, lambda mutation=mutation: postexec(mutation), "REFUSE")
+for method in sorted(FakeQualifications.METHODS - {
+        "require_preexec_postexec_unchanged_credentials_fd_exec_proof",
+        "require_same_actual_parent_thread_boot_start_namespace_bookends"}):
+    def unissued(method=method):
+        p, ledger, req = platform()
+        p.qualifications.missing = method
+        p.before(req, "synthetic_role")
+    test("missing_native_bootstrap_headroom_namespace_" + method, unissued, "REFUSE")
+
+
+def receive(data):
+    p, ledger, req = platform()
+    p.native.receive_data = data
+    return scope["receive_owned"](p, ledger, 20, req, "synthetic_received", 1)
+
+
+test("received_fd_claimed_before_json_decode", lambda: receive((b"{}", [101, 1000, 1000], [17], 0)))
+for label, data in (
+        ("extra", (b"{}", [101, 1000, 1000], [17, 18], 0)),
+        ("borrowed", (b"{}", [101, 1000, 1000], [8], 0)),
+        ("low", (b"{}", [101, 1000, 1000], [0], 0)),
+        ("truncated", (b"{}", [101, 1000, 1000], [17], 8)),
+        ("malformed_json", (b"{", [101, 1000, 1000], [17], 0))):
+    test("received_" + label, lambda data=data: receive(data), "REFUSE")
+
+
+def pending_on_native_allocation_failure():
+    p, ledger, req = platform()
+    def allocation_failure(box):
+        box[:4] = (1).to_bytes(4, "little")
+        box[16:20] = (17).to_bytes(4, "little", signed=True)
+        raise MemoryError("SYNTHETIC_NATIVE_RESULT_ALLOCATION_FAILURE")
+    try:
+        p.native_call(allocation_failure)
+    except MemoryError:
+        p.drain_native_pending_acquisitions()
+    ledger.cleanup()
+    assert p.os.closed == [17] and not ledger.owned
+    return {"closed": p.os.closed}
+
+
+test("native_acquired_fd_survives_fallible_result_allocation", pending_on_native_allocation_failure)
+report = {"state": "WATCHDOG_SOURCE02_FINITE_SELECTED_AST_FAKE_PLATFORM_MODELS",
+          "cases": len(results), "passed": sum(row["pass"] for row in results), "results": results,
+          "source_pins": pins, "qualification_issuer": "SYNTHETIC_ONLY_NOT_ROOT_PERMISSION",
+          "native_C": "READ_STATIC_SOURCE_NEVER_BUILT_LOADED_OR_EXECUTED",
+          "all_prior_suite_or_C_model_transfer": 0,
+          "actual_clock_proc_pidfd_signal_namespace_observer_kernel_or_device": "NOT_EXECUTED"}
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(report, indent=2) + "\n").encode()
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": report["cases"], "passed": report["passed"],
+                  "failed": [row for row in results if not row["pass"]]}))
+assert report["cases"] == report["passed"]

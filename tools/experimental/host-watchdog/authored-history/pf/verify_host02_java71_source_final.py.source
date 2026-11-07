@@ -1,0 +1,144 @@
+"""Independent metadata/source/preimage readback only; never run either controller."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+HOST = F / "cooperative-retirement-host-control-02"
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+INDEX = F / "host02-before-java71-source-adoption/reconstruction-index.json"
+GUARD_INDEX = F / "host02-java71-before-copy-guard-correction/reconstruction-index.json"
+OUT = F / "host02-java71-source-final-readback.json"
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def regular(path, expected, size=None, mode=None):
+    assert not path.is_symlink() and path.resolve(strict=True) == path
+    before = path.stat()
+    assert sha(path) == expected
+    if size is not None:
+        assert before.st_size == size
+    if mode is not None:
+        assert f"{before.st_mode & 0o7777:04o}" == mode
+    after = path.stat()
+    assert (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_ctime_ns) == (
+        after.st_dev, after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
+
+
+def pin(path):
+    return {"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size,
+            "mode": f"{path.stat().st_mode & 0o7777:04o}"}
+
+
+def functions(text):
+    return {node.name: ast.get_source_segment(text, node) for node in ast.parse(text).body
+            if isinstance(node, ast.FunctionDef)}
+
+
+assert not OUT.exists()
+regular(HOST / "java71-host-control.json", "f28f2706ced52442d0eedb8a1c63a17e2559e83765611a8aa68a4c41b4b1fafb")
+regular(INDEX, "4755421786b9264ebb68532db76c7bd922dba75bba82d6559482c4c9cad63632", mode="0400")
+regular(GUARD_INDEX, "347464138d329e55f43b8d71cef38c89087f946946bd65f726495593fa470e41", mode="0400")
+index = json.loads(INDEX.read_text())
+old = {row["path"]: row for row in index["records"] if row["scope"] == "HOST02_PREIMAGE"}
+for receipt in (index, json.loads(GUARD_INDEX.read_text())):
+    for row in receipt["records"]:
+        regular(Path(row["origin"]), row["sha256"], row["bytes"], "0400")
+for row in index["historical_source_context"]:
+    regular(Path(row["origin"]), row["sha256"], row["bytes"])
+for row in index["records"]:
+    if row["scope"] == "CURRENT_FROZEN_CONTEXT":
+        regular(Path(row["original_path"]), row["sha256"], row["bytes"], row["original_mode"])
+for name in old.keys() - {"control.py", "job.py", "plan.json", "source-manifest.json"}:
+    regular(HOST / name, old[name]["sha256"], old[name]["bytes"], old[name]["original_mode"])
+for name, changed in (("control.py", {"check", "validate_release"}), ("job.py", {"run"})):
+    previous = functions(Path(old[name]["origin"]).read_text())
+    current = functions((HOST / name).read_text())
+    assert previous.keys() <= current.keys()
+    for method in previous.keys() - changed:
+        assert previous[method] == current[method], method
+manifest_counts = {}
+for label, root, filename in (("Host02_current", HOST, "java71-control-manifest.json"),
+                               ("P_frozen", P, "control-manifest.json"),
+                               ("B8_frozen", B8, "control-manifest.json")):
+    rows = json.loads((root / filename).read_text())["files"]
+    manifest_counts[label] = len(rows)
+    for row in rows:
+        regular(root / row["path"], row["sha256"], row["bytes"], row["mode"])
+regular(P / "source-seal.json", "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0")
+regular(B8 / "control.json", "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915")
+regular(HOST / "source-manifest.json", "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8")
+assert (HOST / "source-manifest.json").read_bytes() == (P / "source-manifest.json").read_bytes()
+source = json.loads((HOST / "source-manifest.json").read_text())["files"]
+assert len(source) == len({row["path"] for row in source}) == 1227
+for row in source:
+    regular(Path(row["origin"]), row["sha256"], row["bytes"], row["mode"])
+test_root = F / "cooperative-retirement-host-tests-03"
+tests = json.loads((test_root / "test-sources.json").read_text())["files"]
+assert len(tests) == 7
+for name, expected in tests.items():
+    regular(test_root / "test-src" / name, expected)
+cases = json.loads((test_root / "case-inventory.json").read_text())["cases"]
+plan = json.loads((HOST / "plan.json").read_text())
+assert plan["expected_test_identities"] == [[row["class"], row["method"]] for row in cases]
+assert len(cases) == 71 and len({row["class"] for row in cases}) == 6
+bindings = json.loads((B8 / "binding.json").read_text())
+assert plan["current_binding"] == bindings
+assert bindings["source_sha256"] == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert bindings["coverage_sha256"] == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+old_plan = json.loads(Path(old["plan.json"]["origin"]).read_text())
+for key in ("mode", "robolectric_inputs", "warm_copy_only", "warm_reuse", "original156"):
+    assert old_plan[key] == plan[key]
+old_prefix = old_plan["gradle_argv"][:old_plan["gradle_argv"].index("--tests")]
+prefix = plan["gradle_argv"][:plan["gradle_argv"].index("--tests")]
+assert len(old_prefix) == len(prefix)
+assert sum(left != right for left, right in zip(old_prefix, prefix)) == 2
+predecessor = json.loads((P / "predecessor.json").read_text())
+for path, expected in predecessor["pins"].items():
+    regular(Path(path), expected)
+host_refs = {path: expected for path, expected in predecessor["pins"].items()
+             if Path(path).is_relative_to(HOST)}
+assert host_refs == {str(HOST / "host-control.json"): "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2"}
+assert not any(Path(row["origin"]).is_relative_to(HOST) for row in source)
+adoption = json.loads((HOST / "java71-source-adoption.json").read_text())
+assert adoption["selected_test_graph_state"] == "UNKNOWN_NOT_ADOPTED" and adoption["runtime_authority"] is False
+assert sha(HOST / "offline-inputs.json") == old["offline-inputs.json"]["sha256"]
+assert sha(HOST / "host.init.gradle") == old["host.init.gradle"]["sha256"]
+assert sha(HOST / "test_pure_controls.py") == old["test_pure_controls.py"]["sha256"]
+log = (HOST / "java71-copy-guard-source-pure.log").read_text()
+assert "Ran 22 tests in 2.263s" in log and log.rstrip().endswith("OK")
+value = {
+    "state": "INDEPENDENT_HOST02_JAVA71_SOURCE_ADOPTION_READBACK_PASS_PENDING_C_PARENT_REVIEW",
+    "source_rows": 1227, "original_java_files": 7, "suites": 6, "java_identities": 71,
+    "pure_source_fixtures": 22, "pure_seconds": 2.263,
+    "manifest_counts": manifest_counts, "changed_original_controls": ["control.py", "job.py", "plan.json", "source-manifest.json"],
+    "historical25_preimages": "ALL_PRESERVED_BYTE_MODE_STAT", "historical1225_sources": "UNCHANGED_NOT_COPIED",
+    "original10_fixture_file": "BYTE_EXACT", "original71_bodies": "UNCHANGED_UNRUN",
+    "P_Host02_predecessor_refs": host_refs,
+    "preservations": [pin(INDEX), pin(GUARD_INDEX)],
+    "pins": [pin(HOST / name) for name in (
+        "java71-host-control.json", "java71-control-manifest.json", "java71-copy-guard-source-completion.json",
+        "source-manifest.json", "plan.json", "control.py", "job.py", "java71-source-adoption.json",
+        "java71-predecessor-boundary.json", "java71-copy-guard-delta.json", "java71-copy-guard.patch",
+        "java71-copy-guard-source-pure.log", "test_source_adoption.py", "host-control.json", "control-manifest.json")],
+    "runtime_authority": False, "SDK_offline_input_admission_JVM_device_clock_resource_actions": 0,
+    "remaining": adoption["remaining_blockers"], "no_E_input_gate_transfer": True,
+    "no_adversarial_parent_swap_safety_or_live_input_closure_claim": True,
+}
+with OUT.open("x") as stream:
+    json.dump(value, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+OUT.chmod(0o400)
+print(json.dumps({"report": str(OUT), "sha256": sha(OUT), "counts": manifest_counts}, sort_keys=True))

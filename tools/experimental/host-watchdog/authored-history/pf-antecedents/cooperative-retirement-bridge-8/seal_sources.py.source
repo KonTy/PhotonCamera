@@ -1,0 +1,238 @@
+"""Seal preserved, exact E shared-source adoption in the maintained B8 overlay."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent
+F = ROOT.parent
+OLD = F / "cooperative-retirement-bridge-7"
+TESTS = F / "cooperative-retirement-host-tests-03"
+assert sys.argv[1:] in ([], ["--correct-core"], ["--authoring-guard-only"], ["--authoring-guard-final"]), "UNREVIEWED_SOURCE_SEAL_MODE"
+GUARD_FINAL = sys.argv[1:] == ["--authoring-guard-final"]
+GUARD_ONLY = GUARD_FINAL or sys.argv[1:] == ["--authoring-guard-only"]
+CORRECTION = GUARD_ONLY or sys.argv[1:] == ["--correct-core"]
+PRESERVATION = F / (
+    "bridge8-first-shared-adoption-provenance/reconstruction-index.json" if CORRECTION else
+    "bridge8-before-shared-adoption-provenance/reconstruction-index.json")
+PRESERVATION_SHA = ("3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07" if CORRECTION else
+                    "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc")
+INPUTS_NAME = "shared-correction-inputs.json" if CORRECTION else "shared-adoption-inputs.json"
+BINDING_RECEIPT_NAME = ("shared-correction-binding-completion.json" if CORRECTION else
+                        "shared-adoption-binding-completion.json")
+PATCH_NAME = "shared-correction.patch" if CORRECTION else "shared-adoption.patch"
+LOG_NAME = "shared-correction-fixtures.log" if CORRECTION else "shared-source-fixtures.log"
+COMPLETION = ROOT / ("shared-correction-source-completion.json" if CORRECTION else
+                     "shared-adoption-source-completion.json")
+GUARD_INDEX = F / "shared-authoring-guard-before-correction/reconstruction-index.json"
+GUARD_SHA = "2e16b7454206f36864586f4a98d792ba60a16c171ace258d9958744c47aafd75"
+if GUARD_ONLY:
+    COMPLETION = ROOT / "shared-authoring-guard-source-completion.json"
+    PATCH_NAME = "shared-authoring-guard.patch"
+    LOG_NAME = "shared-authoring-guard-fixtures.log"
+if GUARD_FINAL:
+    COMPLETION = ROOT / "shared-authoring-guard-final-source-completion.json"
+    PATCH_NAME = "shared-authoring-guard-final.patch"
+    LOG_NAME = "shared-authoring-guard-final-fixtures.log"
+sys.path.insert(0, str(ROOT))
+from authoring_io import open_authoring_target, validate_authoring_target
+sys.path.insert(0, "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-06/python-parser-deps")
+import javalang
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(name, value):
+    with open_authoring_target(ROOT / name, name in {
+            "shared-adoption.patch", "shared-correction.patch", "shared-authoring-guard.patch", "shared-authoring-guard-final.patch",
+            "shared-correction-fixture-provenance.json", "shared-authoring-guard-fixture-provenance.json"}) as stream:
+        stream.write((json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not COMPLETION.exists(), "SHARED_SOURCE_SEAL_ALREADY_PUBLISHED"
+if GUARD_ONLY:
+    assert sha(GUARD_INDEX) == GUARD_SHA
+    guard_history = {str(Path(row["original_path"]).relative_to(ROOT)): row
+                     for row in json.loads(GUARD_INDEX.read_text())["records"] if row["scope"] == "B8"}
+    for row in guard_history.values():
+        assert sha(Path(row["origin"])) == row["sha256"]
+    for name in ("binding.json", "code-inputs.json", "coverage-inputs.json", "coverage.json",
+                 "source-manifest.json", "source-origins.json", "paired-test-inputs.json",
+                 "integration-limits.json", "shared-correction-binding-completion.json"):
+        assert sha(ROOT / name) == guard_history[name]["sha256"], "GUARD_ONLY_BINDING_CHANGED:" + name
+    for name in ("control.json", "control-manifest.json", "grammar.json", "source-fixtures.json"):
+        validate_authoring_target(ROOT / name)
+    if GUARD_FINAL:
+        intermediate_index = F / "shared-authoring-guard-intermediate42/reconstruction-index.json"
+        assert sha(intermediate_index) == "080db4f3f714aa2f1d4bb27c0801eaa1ab809838f9ba43ba1f4d13ded6b33dce"
+        for row in json.loads(intermediate_index.read_text())["records"]:
+            assert sha(Path(row["origin"])) == row["sha256"]
+assert sha(PRESERVATION) == PRESERVATION_SHA
+preserved = json.loads(PRESERVATION.read_text())
+history = {row["path"]: row for row in preserved["records"]}
+for row in history.values():
+    assert sha(Path(row["origin"])) == row["sha256"]
+    assert Path(row["origin"]).stat().st_mode & 0o7777 == 0o400
+adoption = json.loads((ROOT / INPUTS_NAME).read_text())
+binding_receipt = json.loads((ROOT / BINDING_RECEIPT_NAME).read_text())
+assert binding_receipt["adoption_inputs_sha256"] == sha(ROOT / INPUTS_NAME)
+assert binding_receipt["preservation_sha256"] == sha(PRESERVATION)
+if CORRECTION:
+    assert binding_receipt["authoring_mode"] == "EXPLICIT_CORE_CORRECTION"
+    assert binding_receipt["supersedes_E_handoff"] == preserved["original_E_handoff"]
+    assert sha(ROOT / "shared-adoption-source-completion.json") == preserved["completion_sha256"]
+for name, expected in binding_receipt["pins"].items():
+    assert sha(ROOT / name) == expected
+manifest = json.loads((ROOT / "source-manifest.json").read_text())["files"]
+origins = json.loads((ROOT / "source-origins.json").read_text())["files"]
+assert len(manifest) == len(origins) == 1220
+for name, row in origins.items():
+    assert sha(Path(row["path"])) == manifest[name] == row["sha256"]
+    assert Path(row["path"]).stat().st_size == row["bytes"]
+    if GUARD_ONLY and row["path"].startswith(str(ROOT) + "/"):
+        relative = str(Path(row["path"]).relative_to(ROOT))
+        assert sha(Path(row["path"])) == guard_history[relative]["sha256"], "GUARD_ONLY_CORE_REIMPORT"
+for name, row in adoption["imports"].items():
+    assert sha(Path(row["path"])) == row["sha256"]
+    assert manifest["app/src/main/java/qualified/retirement/" + name] == row["sha256"]
+    if CORRECTION:
+        target = ROOT / "source-overlay/app/src/main/java/qualified/retirement" / name
+        assert f"{target.stat().st_mode & 0o7777:04o}" == row["mode"]
+for pin in adoption["authority_pins"]:
+    assert sha(Path(pin["path"])) == pin["sha256"]
+    if CORRECTION:
+        assert Path(pin["path"]).stat().st_size == pin["bytes"]
+        assert f"{Path(pin['path']).stat().st_mode & 0o7777:04o}" == pin["mode"]
+old_origins = json.loads(Path(history["source-origins.json"]["origin"]).read_text())["files"]
+delta = []
+for name, row in origins.items():
+    if old_origins.get(name, {}).get("sha256") == row["sha256"]:
+        continue
+    old = old_origins.get(name)
+    if old is None:
+        before = ""
+    elif old["path"].startswith(str(ROOT / "source-overlay") + "/"):
+        before = Path(history[str(Path(old["path"]).relative_to(ROOT))]["origin"]).read_text()
+    else:
+        before = Path(old["path"]).read_text()
+    delta.extend(difflib.unified_diff(before.splitlines(True), Path(row["path"]).read_text().splitlines(True),
+                                    fromfile="PRESERVED_B8/" + name, tofile="MAINTAINED_B8/" + name))
+if GUARD_ONLY:
+    delta = []
+    for name in ("bind_sources.py", "seal_sources.py", "test_shared_binding.py", "authoring_io.py"):
+        before = Path(guard_history[name]["origin"]).read_text() if name in guard_history else ""
+        delta.extend(difflib.unified_diff(before.splitlines(True), (ROOT / name).read_text().splitlines(True),
+                                        fromfile="PRESERVED37/" + name, tofile="MAINTAINED_B8/" + name))
+with open_authoring_target(ROOT / PATCH_NAME, True) as stream:
+    stream.write("".join(delta).encode())
+    stream.flush()
+    os.fsync(stream.fileno())
+grammar = {}
+for path in sorted((ROOT / "source-overlay").rglob("*.java")):
+    javalang.parse.parse(path.read_text())
+    grammar[str(path.relative_to(ROOT))] = sha(path)
+for path in ROOT.glob("*.py"):
+    ast.parse(path.read_text())
+pins = json.loads((TESTS / "test-sources.json").read_text())["files"]
+assert len(pins) == 7
+methods = []
+for name, expected in pins.items():
+    path = TESTS / "test-src" / name
+    assert sha(path) == expected
+    tree = javalang.parse.parse(path.read_text())
+    for kind in tree.types:
+        methods.extend((tree.package.name + "." + kind.name, method.name) for method in kind.methods
+                       if any(annotation.name == "Test" for annotation in method.annotations))
+assert len(methods) == len(set(methods)) == 71
+assert sha(ROOT / "future-tests.json") == history["future-tests.json"]["sha256"]
+fixture_log = (ROOT / LOG_NAME).read_text()
+fixture_count = 15 if GUARD_ONLY else 14
+assert f"Ran {fixture_count} tests" in fixture_log and fixture_log.rstrip().endswith("OK")
+save("grammar.json", {"scope": "SOURCE_GRAMMAR_NOT_JAVA_COMPILER_OR_PLATFORM",
+                      "changed_java": grammar, "original71_methods": "BYTE_EXACT_UNRUN"})
+save("source-fixtures.json", {"state": "SOURCE_PURE_ONLY_PASS", "python_tests": fixture_count,
+                              "log_sha256": sha(ROOT / LOG_NAME),
+                              "original71": "UNRUN", "Android": "UNRUN", "requirements50": "UNRUN"})
+if CORRECTION:
+    original_index = F / "bridge8-before-shared-adoption-provenance/reconstruction-index.json"
+    assert sha(original_index) == "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc"
+    original_records = {row["path"]: row for row in json.loads(original_index.read_text())["records"]}
+    fixture_provenance = []
+    for filename in ("test_source_contract.py", "test_shared_binding.py"):
+        current = (ROOT / filename).read_text()
+        current_methods = {(owner.name, node.name): ast.get_source_segment(current, node)
+                           for owner in ast.parse(current).body if isinstance(owner, ast.ClassDef)
+                           for node in owner.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+        for label, records in (("ORIGINAL_B8", original_records), ("WITHDRAWN_A521", history)):
+            if filename not in records:
+                continue
+            previous = Path(records[filename]["origin"]).read_text()
+            previous_methods = {(owner.name, node.name): ast.get_source_segment(previous, node)
+                                for owner in ast.parse(previous).body if isinstance(owner, ast.ClassDef)
+                                for node in owner.body if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+            assert previous_methods.keys() <= current_methods.keys()
+            assert set(current_methods) - set(previous_methods) <= {
+                ("SharedBindingFixtures", "test_actual_authoring_guard_refuses_matching_hash_symlink_before_any_write")}
+            for identity, before in previous_methods.items():
+                after = current_methods[identity]
+                fixture_provenance.append({"predecessor": label, "file": filename,
+                    "class": identity[0], "method": identity[1],
+                    "before_body_sha256": hashlib.sha256(before.encode()).hexdigest(),
+                    "after_body_sha256": hashlib.sha256(after.encode()).hexdigest(),
+                    "changed": before != after})
+    save("shared-authoring-guard-fixture-provenance.json" if GUARD_ONLY else "shared-correction-fixture-provenance.json", {
+        "scope": "EXACT_SOURCE_FIXTURE_BODY_PROVENANCE_NOT_ORIGINAL71_EXECUTION",
+        "original_B8_index_sha256": sha(original_index), "withdrawn_index_sha256": sha(PRESERVATION),
+        "comparisons": fixture_provenance})
+records = []
+for path in sorted(ROOT.rglob("*")):
+    if path.is_file() and path.name not in ("control.json", "control-manifest.json",
+                                           COMPLETION.name):
+        assert not path.is_symlink()
+        records.append({"path": str(path.relative_to(ROOT)), "sha256": sha(path),
+                        "bytes": path.stat().st_size, "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"state": "SHARED_ADOPTION_SOURCE_ONLY", "files": records})
+binding = json.loads((ROOT / "binding.json").read_text())
+save("control.json", {
+    "status": "SOURCE_ADOPTION_ONLY_PENDING_PARENT_REVIEW",
+    "preserved_original_B8_sha256": sha(PRESERVATION), "original_C11": "IMMUTABLE",
+    "authoring_mode": "AUTHORING_GUARD_ONLY" if GUARD_ONLY else (
+        "EXPLICIT_CORE_CORRECTION" if CORRECTION else "FIRST_SHARED_IMPORT"),
+    "supersedes_E_handoff": preserved.get("original_E_handoff") if CORRECTION else None,
+    "withdrawn_B8_completion_sha256": preserved.get("completion_sha256") if CORRECTION else None,
+    "authoring_guard_only": GUARD_ONLY,
+    "authoring_guard_preservation_sha256": GUARD_SHA if GUARD_ONLY else None,
+    "preserved37_control_sha256": guard_history["control.json"]["sha256"] if GUARD_ONLY else None,
+    "preserved37_completion_sha256": guard_history["shared-correction-source-completion.json"]["sha256"] if GUARD_ONLY else None,
+    "intermediate42_preservation_sha256": sha(intermediate_index) if GUARD_FINAL else None,
+    "source_files": 1220, "source_overlay_files": 7,
+    "source_binding": binding["source_sha256"], "coverage_binding": binding["coverage_sha256"],
+    "imports": adoption["imports"], "authority_pins": adoption["authority_pins"],
+    "control_manifest_sha256": sha(ROOT / "control-manifest.json"),
+    "pins": {name: sha(ROOT / name) for name in ("control-manifest.json", "source-manifest.json",
+        "source-origins.json", "code-inputs.json", "coverage-inputs.json", "coverage.json", "binding.json",
+        "paired-test-inputs.json", "future-tests.json", "integration-limits.json", "grammar.json",
+        "source-fixtures.json", INPUTS_NAME, BINDING_RECEIPT_NAME, PATCH_NAME)},
+    "methods71": "BYTE_EXACT_UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "default_enabled": False, "minSdk": 26, "full_dynamic_closure": False,
+    "SDK_seed_runtime_JVM_Gradle_Test_device_requalification": False})
+completion = {"state": "SOURCE_ONLY_READBACK_COMPLETE", "control_sha256": sha(ROOT / "control.json"),
+              "control_manifest_sha256": sha(ROOT / "control-manifest.json"), "records": len(records),
+              "source_binding": binding["source_sha256"], "coverage_binding": binding["coverage_sha256"],
+              "runtime_authority": False}
+with COMPLETION.open("x") as stream:
+    json.dump(completion, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+for row in records:
+    assert sha(ROOT / row["path"]) == row["sha256"]
+assert json.loads(COMPLETION.read_text()) == completion
+print(json.dumps({**completion, "completion_sha256": sha(COMPLETION)}, sort_keys=True))

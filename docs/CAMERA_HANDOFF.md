@@ -70,11 +70,22 @@ Exact original private copies, patches, merge candidates and capture records
 remain on the source disk at
 `/mnt/code/copilot-preserved/PhotonCamera/consolidation-20261107`.
 
-Another 646 original authored experimental text files, totaling 7,050,724 bytes,
-are preserved privately in `experimental-authored-source02` beneath that same
-directory. This includes original unqualified operators and earlier Source
-variants, not binaries, signing keys or copied media. Do not execute archived
-operators or treat an archive's new file identity as historical qualification.
+The remaining authored experiment-code recovery gap is closed in
+`tools/experimental/host-watchdog/authored-history/code-index.json`. It maps
+881 source/patch occurrences: all 646 original PF texts, 176 shallow cooperative
+host/native antecedents, 43 Root ABI/host helpers and 16 reviewer native91/decoder
+sources. After reusing existing and duplicate source bodies, 470 missing inert
+portable bodies were added (7,823,380 bytes). This includes native91's six
+C/header implementations and Root's ABI probe/worker/controller variants.
+Imported SDK/dependency bodies, binaries, signing keys, media and raw execution
+receipts were not collected.
+
+The selected source/patch snapshots are now redundant for code recovery; Git
+holds the portable logic and indexes its original hashes. Path normalization
+invalidates old authority and execution bindings. This is not permission to
+delete an entire mixed archive: unselected unique authored work, user data and
+still-required provenance remain separate cleanup checks. Do not execute
+archived operators or treat preserved source as runtime qualification.
 
 ## Runtime and cleanup boundary
 
@@ -88,7 +99,8 @@ No build, test, install, device operation, push, reset, git-clean, worktree
 removal or session deletion was performed by this consolidation session. Build outputs
 are disposable; media, settings, signing keys, data backups and unique source
 are not. Session/artifact deletion is coordinator-owned and requires verified
-preservation and the exact pending user confirmation.
+preservation under the user's cleanup condition. This source task performs no
+deletion; the coordinator retains removal ownership.
 
 For the next coding session: inspect current clean/dirty state and confirm the
 integrated ancestry before cleanup. The supplied local camera histories are now

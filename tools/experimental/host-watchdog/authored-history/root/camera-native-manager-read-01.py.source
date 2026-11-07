@@ -1,0 +1,332 @@
+import ast
+import base64
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import selectors
+import stat
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+BASE = Path(__file__).parent
+LEAD = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+HELPER = Path("__PRIVATE_SESSION_STATE__/2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c/files/esim-standalone/lpa-diagnostic-01/execute_sealed_switcher_trial_v5_r3.py")
+HELPER_SHA = "88ea38577c7691ef5ee6518987d1c05365fb7dc6672eb260d9a83f44fa1195d8"
+PROPOSAL = LEAD / "camera-native-platform-manager-read-proposal-01.json"
+PROPOSAL_SHA = "e8fbc035d2269fdd19506ad1b9c42577a2ff7cc592e0cbd30a33780e66057b93"
+TOOL = Path("/usr/bin/busctl")
+TOOL_SHA = "37e2862597d54c8148ebaa8ae048c1635c647a7cc4e2f73011835489a0308bd0"
+RUNTIME = ("/", "/run", "/run/user", "/run/user/1000", "/run/user/1000/bus")
+READ_GRANT = BASE / "camera-native-manager-read-window-grant-01.json"
+EXEC_GRANT = BASE / "camera-native-manager-get-execute-grant-01.json"
+BEFORE = BASE / "camera-native-manager-before-01.json"
+OUTCOME = BASE / "camera-native-manager-outcome-01.json"
+ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11,
+           "\\": 92, '"': 34, "'": 39}
+
+
+def identity(info):
+    return [info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def private_read(path, expected=None, limit=1048576):
+    logical = path.lstat()
+    resolved = path.resolve(strict=True)
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            raise RuntimeError("REGULAR_FILE_OR_READ_BOUND")
+        data = stream.read(limit + 1)
+        if identity(os.fstat(stream.fileno())) != identity(before):
+            raise RuntimeError("OPENED_INPUT_CHANGED")
+    if len(data) != before.st_size or len(data) > limit:
+        raise RuntimeError("INPUT_SIZE_CHANGED")
+    if path.resolve(strict=True) != resolved or identity(path.lstat()) != identity(logical):
+        raise RuntimeError("INPUT_PATH_CHANGED")
+    digest = hashlib.sha256(data).hexdigest()
+    if expected is not None and digest != expected:
+        raise RuntimeError("INPUT_SHA256_MISMATCH")
+    return data, {"path": str(path), "resolved": str(resolved), "bytes": len(data),
+                  "sha256": digest, "identity": identity(before),
+                  "logical_identity": identity(logical)}
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("DUPLICATE_JSON_KEY")
+        result[key] = value
+    return result
+
+
+def read_json(path):
+    data, pin = private_read(path)
+    return json.loads(data, object_pairs_hook=unique_object), pin
+
+
+def publish(path, value):
+    data = (json.dumps(value, ensure_ascii=True, indent=2) + "\n").encode()
+    if len(data) > 262144:
+        raise RuntimeError("PARENT_ARTIFACT_BYTE_BOUND")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        if stream.write(data) != len(data):
+            raise RuntimeError("PARENT_ARTIFACT_SHORT_WRITE")
+        stream.flush()
+        os.fsync(stream.fileno())
+    return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def active_window():
+    grant, pin = read_json(READ_GRANT)
+    remaining = (datetime.fromisoformat(grant["deadline_utc"]) - datetime.now(timezone.utc)).total_seconds()
+    if (grant["authority"] != "PARENT_ONLY_READ_WINDOW" or grant["status"] != "ACTIVE"
+            or not 0 < remaining <= 300 or os.getuid() != 1000 or os.geteuid() != 1000):
+        raise RuntimeError("READ_WINDOW_OR_UID_NOT_ADMITTED")
+    return grant, pin
+
+
+def runtime_snapshot():
+    result = {}
+    for name in RUNTIME:
+        info = os.lstat(name)
+        if name == "/run/user/1000":
+            valid = stat.S_ISDIR(info.st_mode) and info.st_uid == 1000 and stat.S_IMODE(info.st_mode) == 0o700
+        elif name == "/run/user/1000/bus":
+            valid = stat.S_ISSOCK(info.st_mode) and info.st_uid == 1000
+        else:
+            valid = stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+        if not valid:
+            raise RuntimeError("RUNTIME_PATH_POLICY_FAILED:" + name)
+        result[name] = identity(info)
+    return result
+
+
+def tool_pin():
+    ancestors = {}
+    for name in ("/", "/usr", "/usr/bin"):
+        info = os.lstat(name)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RuntimeError("TOOL_ANCESTOR_POLICY")
+        ancestors[name] = identity(info)
+    alias = Path("/bin")
+    info = alias.lstat()
+    if info.st_uid != 0 or alias.resolve(strict=True) != Path("/usr/bin"):
+        raise RuntimeError("TOOL_ALIAS_POLICY")
+    if not stat.S_ISLNK(info.st_mode) and (not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022):
+        raise RuntimeError("TOOL_ALIAS_TYPE_OR_MODE")
+    ancestors["/bin"] = identity(info)
+    data, pin = private_read(TOOL, TOOL_SHA, 16 * 1024 * 1024)
+    if len(data) != 91184 or pin["identity"][3] != 0 or pin["identity"][2] & 0o022:
+        raise RuntimeError("TOOL_FILE_POLICY")
+    alias_data, alias_pin = private_read(Path("/bin/busctl"), TOOL_SHA, 16 * 1024 * 1024)
+    if alias_data != data or alias_pin["identity"] != pin["identity"]:
+        raise RuntimeError("TOOL_ALIAS_TARGET")
+    return {"tool": pin, "alias": alias_pin, "ancestors": ancestors}
+
+
+def encode_cescape(data):
+    inverse = {value: key for key, value in ESCAPES.items()}
+    return "".join("\\" + inverse[value] if value in inverse else
+                   "\\%03o" % value if value < 32 or value >= 127 else chr(value)
+                   for value in data)
+
+
+def decode_reply(text):
+    if type(text) is not str or len(text.encode("utf-8")) > 8192:
+        raise ValueError("MANAGER_REPLY_BOUND_OR_TYPE")
+    if not text.startswith('v s "') or not text.endswith('"\n') or text.count("\n") != 1:
+        raise ValueError("MANAGER_REPLY_SINGLE_VARIANT_STRING_LINE")
+    body = text[5:-2]
+    result = bytearray()
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char != "\\":
+            if not 32 <= ord(char) < 127 or char == '"':
+                raise ValueError("MANAGER_REPLY_LITERAL")
+            result.append(ord(char))
+            index += 1
+        else:
+            index += 1
+            if index == len(body):
+                raise ValueError("MANAGER_REPLY_ESCAPE_TAIL")
+            char = body[index]
+            if char in ESCAPES:
+                result.append(ESCAPES[char])
+                index += 1
+            else:
+                digits = body[index:index + 3]
+                if len(digits) != 3 or digits[0] not in "0123" or any(c not in "01234567" for c in digits):
+                    raise ValueError("MANAGER_REPLY_OCTAL")
+                result.append(int(digits, 8))
+                index += 3
+        if len(result) > 4096:
+            raise ValueError("MANAGER_REPLY_DECODED_BOUND")
+    if not result or 0 in result or encode_cescape(result) != body:
+        raise ValueError("MANAGER_REPLY_EMPTY_NUL_OR_NONCANONICAL")
+    return bytes(result).decode("utf-8")
+
+
+def self_test():
+    for data in (b"262.1-1-arch", b"+SECCOMP -SELINUX", b'a"b\\c\'d', "é".encode(), b"a\nb"):
+        assert decode_reply('v s "' + encode_cescape(data) + '"\n').encode() == data
+    for text in ("", 'v s ""\n', 's "x"\n', 'v u 1\n', 'v s "x"\nextra',
+                 'v s "\\000"\n', 'v s "\\x41"\n', 'v s "\\101"\n', 'v s "\\400"\n',
+                 'v s "x"\n\n', 'v s "x" "y"\n', 'v s "\\377"\n',
+                 'v s "' + "x" * 4097 + '"\n'):
+        try:
+            decode_reply(text)
+        except (ValueError, UnicodeDecodeError):
+            pass
+        else:
+            raise AssertionError("INVALID_MANAGER_REPLY_ACCEPTED")
+    return {"pure_decoder_cases": 18, "runtime_tool_or_bus_access": False}
+
+
+def qualify():
+    grant, grant_pin = active_window()
+    _, proposal_pin = private_read(PROPOSAL, PROPOSAL_SHA)
+    _, helper_pin = private_read(HELPER, HELPER_SHA)
+    _, controller_pin = private_read(Path(__file__))
+    value = {"status": "QUALIFIED_READS_ONLY", "read_grant": grant_pin,
+             "deadline_utc": grant["deadline_utc"], "proposal": proposal_pin,
+             "helper": helper_pin, "controller": controller_pin,
+             "tool": tool_pin(), "runtime": runtime_snapshot(), "runtime_policy_lstats": 5}
+    return publish(BEFORE, value)
+
+
+def capture_once(argv, helper_data):
+    owned = []
+    spawn_attempted = False
+    raw = {"stdout": bytearray(), "stderr": bytearray()}
+    descriptors = {}
+
+    def tracked_popen(command, **kwargs):
+        nonlocal spawn_attempted
+        if owned or command != argv or set(kwargs) != {"stdout", "stderr"}:
+            raise RuntimeError("UNADMITTED_CAPTURE_SPAWN")
+        spawn_attempted = True
+        process = subprocess.Popen(command, **kwargs)
+        owned.append(process)
+        descriptors.update({process.stdout.fileno(): "stdout", process.stderr.fileno(): "stderr"})
+        return process
+
+    def tracked_read(fd, maximum):
+        if fd not in descriptors or not 0 < maximum <= 8193:
+            raise RuntimeError("UNOWNED_CAPTURE_READ")
+        data = os.read(fd, maximum)
+        room = 8192 - sum(map(len, raw.values()))
+        raw[descriptors[fd]].extend(data[:room])
+        return data
+
+    tree = ast.parse(helper_data)
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name in ("stop_client", "bounded_capture")]
+    if {node.name for node in nodes} != {"stop_client", "bounded_capture"}:
+        raise RuntimeError("FROZEN_CAPTURE_FUNCTIONS_ABSENT")
+    namespace = {"subprocess": SimpleNamespace(Popen=tracked_popen, TimeoutExpired=subprocess.TimeoutExpired,
+                                              PIPE=subprocess.PIPE),
+                 "os": SimpleNamespace(read=tracked_read, set_blocking=os.set_blocking),
+                 "selectors": selectors, "time": time, "base64": base64, "STATUS_LIMIT": 262144}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(HELPER), "exec"), namespace)
+    value = {"result": None, "exception": None}
+    try:
+        value["result"] = namespace["bounded_capture"](argv, limit=8192, timeout=3)
+    except BaseException as error:
+        value["exception"] = {"type": type(error).__name__, "message": str(error)[:1024]}
+    value["owned_clients"] = [{"pid": process.pid, "return_code": process.poll(),
+                               "terminal": process.returncode is not None} for process in owned]
+    value["spawn_attempted"] = spawn_attempted
+    value["spawn_creation_unknown"] = spawn_attempted and not owned
+    value["raw_base64"] = {name: base64.b64encode(data).decode("ascii") for name, data in raw.items()}
+    value["raw_bytes"] = sum(map(len, raw.values()))
+    return value
+
+
+def execute():
+    _, read_pin = active_window()
+    grant, _ = read_json(EXEC_GRANT)
+    before, _ = read_json(BEFORE)
+    proposal_data, proposal_pin = private_read(PROPOSAL, PROPOSAL_SHA)
+    proposal = json.loads(proposal_data, object_pairs_hook=unique_object)
+    helper_data, helper_pin = private_read(HELPER, HELPER_SHA)
+    _, controller_pin = private_read(Path(__file__))
+    if (grant["authority"] != "PARENT_TWO_FIXED_GETS_ONCE"
+            or grant["read_grant_sha256"] != read_pin["sha256"]
+            or grant["controller_sha256"] != controller_pin["sha256"]
+            or grant["argv"] != proposal["argv"] or before["read_grant"] != read_pin
+            or before["controller"] != controller_pin or before["proposal"] != proposal_pin
+            or before["helper"] != helper_pin):
+        raise RuntimeError("EXECUTION_BINDING_NOT_ADMITTED")
+    value = {"status": "FAILED", "captures": [], "before": before, "runtime_policy_lstats": 5,
+             "remaining_calls_after_failure": 0, "manager_identity_authenticated": False}
+    try:
+        for number, argv in enumerate(proposal["argv"], 1):
+            active_window()
+            if tool_pin() != before["tool"]:
+                raise RuntimeError("TOOL_CHANGED_BEFORE_CALL")
+            snapshot = runtime_snapshot()
+            value["runtime_policy_lstats"] += 5
+            if snapshot != before["runtime"]:
+                raise RuntimeError("RUNTIME_CHANGED_BEFORE_CALL")
+            publish(BASE / f"camera-native-manager-get-consumed-{number}-01.json",
+                    {"slot": number, "argv": argv, "read_grant_sha256": read_pin["sha256"]})
+            capture = capture_once(argv, helper_data)
+            entry = {"slot": number, "argv": argv, "runtime_before": snapshot, "capture": capture}
+            value["captures"].append(entry)
+            result = capture["result"]
+            if (capture["exception"] is not None or result is None
+                    or type(result["return_code"]) is not int or result["return_code"] != 0
+                    or result["error_enum"] is not None or result["abort"] is not None
+                    or capture["spawn_creation_unknown"]
+                    or len(capture["owned_clients"]) != 1
+                    or not all(client["terminal"] for client in capture["owned_clients"])):
+                raise RuntimeError("CAPTURE_FAILED_OR_CLIENT_PENDING")
+            entry["decoded_self_report"] = decode_reply(result["stdout"])
+            publish(BASE / f"camera-native-manager-get-capture-{number}-01.json", entry)
+        value["status"] = "TWO_SELF_REPORTED_STRINGS_OBSERVED_NOT_AUTHENTICATED"
+    except BaseException as error:
+        value["failure"] = {"type": type(error).__name__, "message": str(error)[:1024]}
+    finally:
+        try:
+            value["after_tool"] = tool_pin()
+            value["after_runtime"] = runtime_snapshot()
+            value["runtime_policy_lstats"] += 5
+            _, value["after_helper"] = private_read(HELPER, HELPER_SHA)
+            _, value["after_proposal"] = private_read(PROPOSAL, PROPOSAL_SHA)
+            _, value["after_controller"] = private_read(Path(__file__), controller_pin["sha256"])
+            if (value["after_tool"] != before["tool"] or value["after_runtime"] != before["runtime"]
+                    or value["after_helper"] != helper_pin or value["after_proposal"] != proposal_pin
+                    or value["after_controller"] != controller_pin):
+                raise RuntimeError("AFTER_INPUT_OR_POLICY_WITNESS_CHANGED")
+        except BaseException as error:
+            value["status"] = "FAILED_AFTER_QUALIFICATION"
+            value["after_failure"] = {"type": type(error).__name__, "message": str(error)[:1024]}
+        value["all_created_clients_terminal"] = all(
+            not entry["capture"]["spawn_creation_unknown"]
+            and all(client["terminal"] for client in entry["capture"]["owned_clients"])
+            for entry in value["captures"])
+        try:
+            value["artifact"] = publish(OUTCOME, value)
+        except BaseException as error:
+            value["status"] = "FAILED_PARENT_ARTIFACT_PERSISTENCE"
+            value["persistence_failure"] = {"type": type(error).__name__, "message": str(error)[:1024]}
+    return value
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("self-test", "qualify", "execute"):
+        raise SystemExit("Exactly one approved stage is required")
+    action = {"self-test": self_test, "qualify": qualify, "execute": execute}[sys.argv[1]]
+    result = action()
+    print(json.dumps(result, ensure_ascii=True))
+    if sys.argv[1] == "execute" and result["status"] != "TWO_SELF_REPORTED_STRINGS_OBSERVED_NOT_AUTHENTICATED":
+        raise SystemExit(1)

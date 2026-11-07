@@ -1,0 +1,87 @@
+"""Preserve changed sealed text as non-runnable provenance, not another active variant."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-02"
+H = B / "provenance/sealed-producer02"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert sha(B / "source-seal.json") == "edff510d7978ea59439791cc1b165c93c708f6258235fc9ee51448950045bad7"
+assert sha(B / "control-manifest.json") == "8a5dc9ea68c18c1bc708f0274ac954dfdf7bdd13af5c538c57ef78e17c5631d0"
+assert not H.exists() and not (B / "work").exists()
+manifest = json.loads((B / "control-manifest.json").read_text())
+assert len(manifest["files"]) == 107
+changed = {"control.py", "job.py", "implementation-contract.json", "predecessor.json",
+           "delta.json", "delta.patch", "control-manifest.json", "source-seal.json"}
+rows = list(manifest["files"])
+for name in ("control-manifest.json", "source-seal.json"):
+    path = B / name
+    rows.append({"path": name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+index = []
+for row in rows:
+    original = B / row["path"]
+    assert sha(original) == row["sha256"]
+    origin = original
+    if row["path"] in changed:
+        origin = H / "objects" / (row["sha256"] + ".source")
+        save(origin, original.read_bytes())
+        origin.chmod(0o400)
+    index.append({**row, "origin": str(origin), "original_path": str(original),
+                  "original_mode": row["mode"], "archived_changed_text": row["path"] in changed})
+save(H / "reconstruction-index.json", (json.dumps({
+    "state": "IMMUTABLE_SOURCE_PROVENANCE_NOT_AN_ACTIVE_CONTROL_OR_APP_COPY",
+    "original_seal_sha256": sha(B / "source-seal.json"), "original_control_records": 107,
+    "original_manifest_sha256": sha(B / "control-manifest.json"),
+    "files": index,
+    "maintenance_rule": "Before editing any live origin referenced here, preserve its original bytes as a source object and rebind provenance under a separately retained index; never silently lose historical bytes.",
+}, sort_keys=True, indent=2) + "\n").encode())
+save(B / "canonical-state.json", (json.dumps({
+    "state": "SOURCE_ONLY_CANONICAL_INTEGRATION_IN_PROGRESS_DEFAULT_HOLD",
+    "maintained_path": str(B), "other_active_producer_paths": [],
+    "logical_source": "Single composed bridge8/common-core1220 + unchanged7 case files =1227; no primary-checkout modification or alternate installed app.",
+    "historical_producer01": {"path": str(F / "cooperative-retirement-producer-control-01"),
+                               "status": "SEALED_WITHHELD_HISTORICAL_PROVENANCE_NOT_MAINTAINED"},
+    "historical_producer02": {"index": str(H / "reconstruction-index.json"),
+                               "status": "SEALED_SOURCE_STATE_RECONSTRUCTIBLE_NO_SECOND_ACTIVE_PATH"},
+    "runtime_authority": False, "Host02_gate": "UNCHANGED", "dynamic_closure_complete": False,
+}, sort_keys=True, indent=2) + "\n").encode())
+binary_suffixes = {".jar", ".aar", ".apk", ".aab", ".class", ".dex", ".so", ".pyc", ".zip"}
+inventory = []
+for path, status in (
+    (B, "ONE_MAINTAINED_CANONICAL_SOURCE"),
+    (F / "cooperative-retirement-producer-control-01", "HISTORICAL_SEALED_WITHHELD_PROVENANCE"),
+):
+    binaries = [str(file) for file in path.rglob("*") if file.is_file() and file.suffix in binary_suffixes]
+    inventory.append({"path": str(path), "status": status, "binary_files": binaries,
+                      "work_exists": (path / "work").exists(),
+                      "deletion": "NONE; precursor inputs/pins and unique source retained"})
+cache = json.loads((B / "cache-copy-inputs.json").read_text())
+save(B / "retained-copy-inventory.json", (json.dumps({
+    "scope": "NAMED_PRODUCER_SOURCE_PATHS_AND_EXISTING_RETAINED_MANIFEST_ONLY_NO_SYSTEM_CACHE_SCAN",
+    "paths": inventory,
+    "old_discovery06_07": "All actual raw/source/report evidence retained; no work/cache traversal, deletion, or authority inferred from historical retirement.",
+    "external_retained_input_references": {"manifest_sha256": sha(B / "cache-copy-inputs.json"),
+        "records": len(cache["files"]), "planned_bytes": sum(row["bytes"] for row in cache["files"]),
+        "status": "REFERENCED_INPUTS_NOT_OBSOLETE_BY_INFERENCE; no copies made, no live-cache inventory/deletion"},
+    "cleanup_candidates": "Producer01 executable maintenance role is superseded; its immutable source/provenance remains referenced and is not deletable under this message. No redundant app or binary created here.",
+    "deletions": 0, "liveness_and_unique_data_cleanup": "NOT_REQUALIFIED; no live/recent/unique authored work or user data touched",
+}, sort_keys=True, indent=2) + "\n").encode())
+print(json.dumps({"canonical": str(B), "historical_control_records": 107,
+                  "changed_text_objects": len(changed), "reconstruction_sha256": sha(H / "reconstruction-index.json"),
+                  "inventoried_paths": inventory, "deletions": 0}))

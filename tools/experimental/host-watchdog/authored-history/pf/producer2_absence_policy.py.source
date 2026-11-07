@@ -1,0 +1,76 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-02"
+
+
+def save(name, value):
+    with (B / name).open("w") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def source(path, needles):
+    data = (B / path).read_bytes()
+    lines = data.decode().splitlines()
+    return {"path": path, "sha256": hashlib.sha256(data).hexdigest(),
+            "lines": [index + 1 for index, line in enumerate(lines) if any(x in line for x in needles)]}
+
+
+inputs = source("empty-source-evidence/gradle/TaskInputs.java",
+                ("getHasSourceFiles", "getSourceFiles", "A task is skipped"))
+shader = source("agp-source/com/android/build/gradle/tasks/ShaderCompile.java",
+                ("@SkipWhenEmpty", "getSourceFiles", "@OutputDirectory", "getOutputDir", "glslcLocation"))
+kotlin = source("tool-source/kotlin/org/jetbrains/kotlin/gradle/tasks/KotlinCompile.kt",
+                ("@get:SkipWhenEmpty", "scriptSources", "skipCondition", "classpathSnapshotDir", "@get:OutputDirectory"))
+kotlin_abstract = source("empty-source-evidence/kotlin/org/jetbrains/kotlin/gradle/tasks/AbstractKotlinCompile.kt",
+                ("@get:OutputDirectory", "taskBuildCacheableOutputDirectory", "skipCondition()", "No Kotlin files"))
+kotlin_tool = source("empty-source-evidence/kotlin/org/jetbrains/kotlin/gradle/tasks/AbstractKotlinCompileTool.kt",
+                ("override val sources:", "sourceFiles.asFileTree"))
+policy = json.loads((B / "producer-policy.json").read_text())
+rules = {}
+for implementation, identifier, semantics, references in (
+    ("com.android.build.gradle.tasks.ShaderCompile", "SHADER_DECLARED_OUTPUT_NO_SOURCE_V1",
+     "Exact two ShaderCompile tasks: @SkipWhenEmpty filtered sourceFiles, @OutputDirectory outputDir; NO-SOURCE skips glslc action and may leave declared output absent.",
+     [inputs, shader]),
+    ("org.jetbrains.kotlin.gradle.tasks.KotlinCompile", "KOTLIN_DECLARED_OUTPUT_NO_SOURCE_V1",
+     "Exact three KotlinCompile tasks only when actual Gradle NO-SOURCE and both public Kotlin sources and Gradle skip-source union are empty before/after. Declared outputs include internal cacheable and optional snapshot directories. No hidden/internal getter is invoked.",
+     [inputs, kotlin, kotlin_abstract, kotlin_tool]),
+):
+    tasks = [row["path"] for row in policy["tasks"] if row["implementation_class"] == implementation]
+    rules[identifier] = {
+        "implementation_class": implementation, "tasks": tasks, "semantics": semantics,
+        "source_evidence": references,
+        "output_scope": "Exact observed declared output list, identical graph/before/after; not a path-prefix waiver.",
+        "mandatory": ["executed=true completion (not action proof)", "failure=null", "skipped=true",
+                      "skipMessage=NO-SOURCE", "didWork=false",
+                      "before/after declares_source_files=true and gradle_source_files=[]",
+                      "Kotlin additionally before/after public sources=[]",
+                      "full59 graph task/type/archive/class proof", "no selected required binding in absent root"],
+    }
+    for row in policy["tasks"]:
+        if row["path"] in tasks:
+            row["absent_output_policy"] = identifier
+assert len(rules["SHADER_DECLARED_OUTPUT_NO_SOURCE_V1"]["tasks"]) == 2
+assert len(rules["KOTLIN_DECLARED_OUTPUT_NO_SOURCE_V1"]["tasks"]) == 3
+policy["absent_output_policies"] = rules
+policy["all_other_absent_outputs"] = "REQUIRED_OR_UNPROVEN_FAIL; @Optional alone is not blanket permission."
+save("producer-policy.json", policy)
+contract = json.loads((B / "implementation-contract.json").read_text())
+contract["producer02_correction"] = {
+    "precursor": "Producer01 sealed97records preserved and pinned; no01 runtime grant.",
+    "permitted_cases": rules,
+    "required_inputs": "Missing required classpaths/test classes/archive/transforms remain FAIL, including a path under an otherwise eligible absent output. No path is created or counted produced.",
+    "Kotlin_internal_return": "AbstractKotlinCompile.executeImpl can return for non-incremental skipCondition without an actual Gradle NO-SOURCE skip. That alone, SKIPPED/UP-TO-DATE, didWork, logs or @Optional do NOT qualify. Such cases remain required/unproven if absent.",
+    "Java_unit": "JavaCompile has source-empty semantics but no absence waiver is granted here: selected original71 Java case sources/classes remain required. No Java @SkipWhenEmpty or lifecycle-name blanket waiver.",
+    "ordered_facts": "Every present/absent output gets task-event/output occurrence indices. Allowed absence retains exact completion/evidence/output declarations/policy hash/implementation/source refs with files=[] and produced=false. Original binding file arrays/order remain intact.",
+    "counts": "job.final task_completion_events counts completion receipts only; per-action task_action_count=UNKNOWN. No interceptor added.",
+    "retained": "1227/code/coverage/defaultOFF/min26/71UNRUN/50UNRUN/17UNKNOWN, Host02 gate and full-closure false; original resource/copy/clock/raw-final/owner protocols unchanged.",
+}
+save("implementation-contract.json", contract)
+print(json.dumps({"allowed_absence_tasks": {name: row["tasks"] for name, row in rules.items()},
+                  "all_other_absences": policy["all_other_absent_outputs"]}))

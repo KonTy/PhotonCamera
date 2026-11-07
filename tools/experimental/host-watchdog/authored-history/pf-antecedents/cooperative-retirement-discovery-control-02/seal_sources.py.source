@@ -1,0 +1,137 @@
+"""Narrow SOURCE02 seal: init-scope Test callback correction; no runtime/setup."""
+import ast
+import difflib
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-01"
+spec = importlib.util.spec_from_file_location(
+    "source_only", BASE.parent / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def method_map(path):
+    tree = ast.parse(path.read_text())
+    return {(node.name, method.name): ast.dump(method, include_attributes=False)
+            for node in tree.body if isinstance(node, ast.ClassDef)
+            for method in node.body if isinstance(method, ast.FunctionDef)}
+
+
+assert sha(OLD / "discovery-control.json") == "5664467810632134b5b895332ed6771e098e0146f06e6dcc4edcd666b85cf42b"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery2.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "job.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name), name
+callback = ("gradle.beforeProject { project ->\n"
+            "    project.tasks.withType(Test).configureEach {\n"
+            "        maxParallelForks = 1\n"
+            "        maxHeapSize = '512m'\n"
+            "    }\n"
+            "}\n")
+nested = "".join("    " + line for line in callback.splitlines(True))
+old_script = (OLD / "discovery.init.gradle").read_text()
+assert old_script.count(nested) == 1
+expected_script = old_script.replace(nested, "").replace("def writeReport =", callback + "def writeReport =", 1)
+assert (BASE / "discovery.init.gradle").read_text() == expected_script
+old_plan = json.loads((OLD / "plan.json").read_text())
+new_plan = json.loads((BASE / "plan.json").read_text())
+index = old_plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))
+old_plan["gradle_argv"][index] = str(BASE / "discovery.init.gradle")
+assert old_plan == new_plan
+old_scope = json.loads((OLD / "scope.json").read_text())
+new_scope = json.loads((BASE / "scope.json").read_text())
+assert "source02_correction" in new_scope
+assert {key: value for key, value in new_scope.items() if key != "source02_correction"} == old_scope
+old_methods = method_map(OLD / "test_pure_controls.py")
+new_methods = method_map(BASE / "test_pure_controls.py")
+assert all(new_methods[name] == value for name, value in old_methods.items())
+added = set(new_methods) - set(old_methods)
+assert added == {("CommandFixtures",
+                  "test_test_bounds_listener_is_init_scope_before_configuration_not_in_report_writer")}
+sys.path.insert(0, str(BASE))
+import test_pure_controls
+test_pure_controls.assert_test_bounds_at_init_scope(expected_script)
+try:
+    test_pure_controls.assert_test_bounds_at_init_scope(old_script)
+except AssertionError:
+    pass
+else:
+    raise AssertionError("Actual01 nested regression was not refused")
+grammar = {}
+for path in sorted(BASE.glob("*.py")):
+    ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+m.save(BASE, "grammar.json", {"python": grammar,
+                             "Groovy": "SOURCE_NESTING_AND_EXACT_MOVE_ONLY_NOT_COMPILATION_OR_LIFECYCLE"})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 24 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+m.save(BASE, "pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 24, "prior23_method_bodies_exact": True,
+    "new_regression": "Init-scope brace depth/order and actual01/synthetic nesting refusal",
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "actual_Popen_JVM_Gradle_unit_compile_test_native_device": "NOT_RUN",
+    "Gradle_late_listener_behavior": "NOT_CLAIMED_UNQUALIFIED",
+})
+patch = []
+for name in ("discovery.init.gradle", "test_pure_controls.py", "plan.json", "scope.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery01/" + name, tofile="discovery02/" + name))
+with (BASE / "01-to-02.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+m.save(BASE, "control-manifest.json", {"files": rows})
+m.save(BASE, "discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_DISCOVERY_INIT_CALLBACK_SUCCESSOR",
+    "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json",
+              "profile.json", "plan.json", "scope.json", "required-release-contract.json",
+              "pure-fixtures.json", "grammar.json", "predecessor.json", "01-to-02.patch")},
+    "source01_control_preserved": sha(OLD / "discovery-control.json"),
+    "exact_runtime_control_bytes_preserved": list(unchanged),
+    "source_delta": ["discovery.init.gradle", "test_pure_controls.py", "plan.json", "scope.json"],
+    "source_inputs": 1226, "cache_references_not_copied": 15372,
+    "pure_mock_fixtures": 24, "future_discovery_executed": False,
+    "release": None, "attempt_budget": None, "work_setup": None,
+    "tests71": "UNRUN", "requirements50": "UNRUN",
+    "original156": "PRIOR_ACCEPTANCE_UNCHANGED_NOT_RERUN",
+    "all17owners": "UNSEALED_UNKNOWN", "dynamic_input_closure_complete": False,
+    "preserved": prior["pins"],
+})
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+print(json.dumps({
+    "discovery02_control_sha256": sha(BASE / "discovery-control.json"),
+    "manifest_sha256": sha(BASE / "control-manifest.json"),
+    "patch_sha256": sha(BASE / "01-to-02.patch"),
+    "records": len(rows), "pure_fixtures": 24, "release": None,
+    "dynamic_closure_complete": False,
+}, sort_keys=True))

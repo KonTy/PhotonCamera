@@ -1,0 +1,409 @@
+#include "native91-runtime.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+struct N91Report n91_report = {.version=91, .row_count=N91_ROWS};
+static PyObject *module_root, *functions[11], *argument_frame;
+static PyObject *owned_nodes[N91_NODE_LIMIT], *quarantine[12];
+static PyObject *row_frames[N91_ROWS], *expected_errors[N91_ROWS];
+static unsigned char zeros[97];
+static int begin_attempted, authority_valid;
+
+static int pipe_matches(int fd, const struct N91Pin *pin, int write_end, int acquisition) {
+    struct stat s;
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fstat(fd, &s) || !S_ISFIFO(s.st_mode) || s.st_size != 0 ||
+        s.st_mtim.tv_sec < 0 || s.st_ctim.tv_sec < 0 ||
+        (uint64_t)s.st_mtim.tv_sec > (UINT64_MAX-999999999)/1000000000 ||
+        (uint64_t)s.st_ctim.tv_sec > (UINT64_MAX-999999999)/1000000000 ||
+        s.st_mtim.tv_nsec < 0 || s.st_mtim.tv_nsec > 999999999 ||
+        s.st_ctim.tv_nsec < 0 || s.st_ctim.tv_nsec > 999999999) return 0;
+    return (flags & O_ACCMODE) == (write_end ? O_WRONLY : O_RDONLY) &&
+        (flags & O_NONBLOCK) &&
+        (uint64_t)s.st_dev == pin->dev && (uint64_t)s.st_ino == pin->ino &&
+        (uint64_t)s.st_mode == pin->mode && (uint64_t)s.st_uid == pin->uid &&
+        (uint64_t)s.st_gid == pin->gid && (uint64_t)s.st_nlink == pin->nlink &&
+        (!acquisition ||
+         ((uint64_t)s.st_mtim.tv_sec*1000000000+(uint64_t)s.st_mtim.tv_nsec == pin->mtime_ns &&
+          (uint64_t)s.st_ctim.tv_sec*1000000000+(uint64_t)s.st_ctim.tv_nsec == pin->ctime_ns));
+}
+int n91_validate_transport(void) {
+    return n91_admission_present() &&
+        pipe_matches(3, &n91_admission.report_pipe, 1, 1) &&
+        pipe_matches(4, &n91_admission.retirement_pipe, 0, 1);
+}
+static int owned_clock(uint64_t *out) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC,&now) || now.tv_sec < 0 ||
+        (uint64_t)now.tv_sec > (UINT64_MAX-999999999)/1000000000 ||
+        now.tv_nsec < 0 || now.tv_nsec > 999999999) return 0;
+    *out=(uint64_t)now.tv_sec*1000000000+(uint64_t)now.tv_nsec;
+    return 1;
+}
+static void be32(unsigned char *out, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) out[i] = (unsigned char)(value >> ((3-i)*8));
+}
+static void be64(unsigned char *out, uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i) out[i] = (unsigned char)(value >> ((7-i)*8));
+}
+int n91_write_report(void) {
+    unsigned char frame[304] = {0};
+    size_t offset = 0;
+    n91_report.allocator = n91_snapshot();
+    be32(frame+offset, n91_report.version); offset+=4;
+    be32(frame+offset, n91_report.row_count); offset+=4;
+    for (unsigned i=0; i<N91_ROWS; ++i) { be32(frame+offset,n91_report.rows[i]); offset+=4; }
+    be32(frame+offset,n91_report.result); offset+=4;
+    be32(frame+offset,n91_report.errno_value); offset+=4;
+    be32(frame+offset,n91_report.output_unknown); offset+=4;
+    be32(frame+offset,n91_report.lifetime_unknown); offset+=4;
+    be32(frame+offset,n91_report.retirement_reason); offset+=4;
+    be32(frame+offset,(uint32_t)n91_report.allocator.phase); offset+=4;
+    be32(frame+offset,(uint32_t)n91_report.allocator.fault); offset+=4;
+    be32(frame+offset,n91_report.allocator.measurements_valid); offset+=4;
+    be32(frame+offset,n91_report.allocator.epoch_started); offset+=4;
+    be64(frame+offset,n91_report.allocator.cumulative); offset+=8;
+    be64(frame+offset,n91_report.allocator.live_blocks); offset+=8;
+    be64(frame+offset,n91_report.allocator.live_bytes); offset+=8;
+    be64(frame+offset,n91_report.allocator.startup_bytes); offset+=8;
+    be64(frame+offset,n91_report.allocator.startup_blocks); offset+=8;
+    for (unsigned i=0;i<N91_DOMAINS;++i) { be64(frame+offset,n91_report.allocator.domain_bytes[i]); offset+=8; }
+    for (unsigned i=0;i<N91_DOMAINS;++i) { be64(frame+offset,n91_report.allocator.domain_blocks[i]); offset+=8; }
+    be64(frame+offset,n91_admission.invocation); offset+=8;
+    if (offset != sizeof(frame) || !pipe_matches(3, &n91_admission.report_pipe, 1, 0)) {
+        n91_report.output_unknown = 1;
+        return 0;
+    }
+    offset = 0;
+    unsigned interrupted = 0;
+    while (offset < sizeof(frame)) {
+        ssize_t count = write(3, frame+offset, sizeof(frame)-offset);
+        if (count < 0 && errno == EINTR && interrupted++ < 4) continue;
+        if (count <= 0) {
+            n91_report.errno_value = (uint32_t)errno;
+            n91_report.output_unknown = 1;
+            return 0;
+        }
+        offset += (size_t)count;
+    }
+    return 1;
+}
+_Noreturn void n91_wait_for_retirement(void) {
+    unsigned char token[32] = {0};
+    size_t offset = 0;
+    n91_hold();
+    n91_report.lifetime_unknown = 1;
+    n91_report.retirement_reason=4;
+    n91_write_report();
+    unsigned interrupted = 0;
+    /* Authority binds token, original absolute deadline and fail-stop retirement policy. */
+    while (authority_valid && pipe_matches(4, &n91_admission.retirement_pipe, 0, 0) &&
+           offset < sizeof(token)) {
+        uint64_t now;
+        if (!owned_clock(&now)) {
+            n91_report.retirement_reason=3;
+            n91_report.errno_value=(uint32_t)errno;
+            break;
+        }
+        if (now >= n91_admission.absolute_root_deadline_ns) {
+            n91_report.retirement_reason=2;
+            break;
+        }
+        uint64_t remaining=n91_admission.absolute_root_deadline_ns-now;
+        if (remaining > UINT64_C(60000000000)) break;
+        struct timespec timeout={(time_t)(remaining/1000000000),(long)(remaining%1000000000)};
+        struct pollfd control={4,POLLIN|POLLHUP,0};
+        int ready=ppoll(&control,1,&timeout,NULL);
+        if (ready < 0 && errno == EINTR && interrupted++ < 4) continue;
+        if (ready <= 0) {
+            n91_report.retirement_reason=ready == 0 ? 2 : 4;
+            if (ready < 0) n91_report.errno_value=(uint32_t)errno;
+            break;
+        }
+        ssize_t count = read(4, token+offset, sizeof(token)-offset);
+        if (count < 0 && errno == EINTR && interrupted++ < 4) continue;
+        if (count <= 0) {
+            if (count < 0) n91_report.errno_value=(uint32_t)errno;
+            break;
+        }
+        offset += (size_t)count;
+    }
+    if (authority_valid && offset == sizeof(token) &&
+        memcmp(token, n91_admission.retirement_token, sizeof(token)) == 0) {
+        n91_report.retirement_reason=1;
+        n91_write_report();
+        _Exit(78);
+    }
+    /* Fault/timeout is also an authorized failure retirement, never disposal PASS. */
+    if (offset == sizeof(token)) n91_report.retirement_reason=5;
+    n91_write_report();
+    _Exit(78);
+}
+static void capture_failure(PyObject *error) {
+    unsigned slot = quarantine[2] ? 4 : 2;
+    if (error) {
+        quarantine[slot] = error;
+        PyObject *traceback = PyException_GetTraceback(error);
+        quarantine[slot+1] = traceback;
+        if (PyErr_Occurred()) {
+            quarantine[8] = PyErr_GetRaisedException();
+            if (quarantine[8]) quarantine[9] = PyException_GetTraceback(quarantine[8]);
+            if (PyErr_Occurred()) quarantine[10] = PyErr_GetRaisedException();
+            n91_report.lifetime_unknown = 1;
+        }
+    }
+    quarantine[1] = argument_frame;
+    n91_hold();
+}
+static int bind_functions(void) {
+    if (!module_root || !PyModule_CheckExact(module_root) || PyErr_Occurred()) return 0;
+    PyObject *dictionary = PyModule_GetDict(module_root);
+    for (unsigned i=0;i<11;++i) {
+        PyObject *function = PyDict_GetItemString(dictionary, n91_exports[i]);
+        if (!function || !PyCFunction_CheckExact(function) ||
+            PyCFunction_GetFlags(function) != n91_dispatch[i] ||
+            PyCFunction_GetSelf(function) != module_root || !PyCFunction_GetFunction(function))
+            return 0;
+        Py_INCREF(function);
+        functions[i] = function;
+    }
+    return !PyErr_Occurred();
+}
+static int node_domain_valid(const struct N91Node *node) {
+    switch (node->kind) {
+        case N91_NONE: return node->value == 0 && node->length == 0;
+        case N91_BOOL: return (node->value == 0 || node->value == 1) && node->length == 0;
+        case N91_INT: return node->value >= -1 && node->value <= 5 && node->length == 0;
+        case N91_FLOAT: return node->value == 0 && node->length == 0;
+        case N91_UNICODE: return node->length <= 1 && node->value >= 0 && node->value <= 1114111 &&
+            !(node->value >= 55296 && node->value <= 57343);
+        case N91_BYTES: case N91_BYTEARRAY: return node->value == 0 && node->length <= 97;
+        case N91_LIST: case N91_TUPLE: return node->value == 0 && node->length <= 3;
+    }
+    return 0;
+}
+static PyObject *construct(unsigned index, unsigned depth) {
+    if (index >= n91_node_count || index >= N91_NODE_LIMIT || depth > N91_MAX_DEPTH ||
+        owned_nodes[index] || !node_domain_valid(&n91_nodes[index])) return NULL;
+    const struct N91Node *node = &n91_nodes[index];
+    PyObject *value = NULL;
+    switch (node->kind) {
+        case N91_NONE: value = Py_NewRef(Py_None); break;
+        case N91_BOOL: value = PyBool_FromLong(node->value); break;
+        case N91_INT: value = PyLong_FromLong(node->value); break;
+        case N91_FLOAT: value = PyFloat_FromDouble(0.0); break;
+        case N91_UNICODE: {
+            Py_UCS4 codepoint = (Py_UCS4)node->value;
+            value = PyUnicode_FromKindAndData(PyUnicode_4BYTE_KIND, &codepoint, (Py_ssize_t)node->length);
+            break;
+        }
+        case N91_BYTES: value = PyBytes_FromStringAndSize((const char *)zeros,(Py_ssize_t)node->length); break;
+        case N91_BYTEARRAY: value = PyByteArray_FromStringAndSize((const char *)zeros,(Py_ssize_t)node->length); break;
+        case N91_LIST: value = PyList_New((Py_ssize_t)node->length); break;
+        case N91_TUPLE: value = PyTuple_New((Py_ssize_t)node->length); break;
+    }
+    if (!value) return NULL;
+    owned_nodes[index] = value;
+    if (node->kind == N91_LIST || node->kind == N91_TUPLE) {
+        for (unsigned i=0;i<node->length;++i) {
+            if (node->children[i] >= index) return NULL;
+            PyObject *child = construct(node->children[i],depth+1);
+            if (!child) return NULL;
+            Py_INCREF(child);
+            if (node->kind == N91_LIST) PyList_SET_ITEM(value,i,child);
+            else PyTuple_SET_ITEM(value,i,child);
+        }
+    }
+    return value;
+}
+static int prepare_row(const struct N91Row *row, unsigned index) {
+    if (index >= N91_ROWS || row != &n91_rows[index] || row->export_index >= 11 ||
+        row->arity < 1 || row->arity > 8 || row->dispatch == METH_NOARGS ||
+        row->dispatch != n91_dispatch[row->export_index] ||
+        (row->dispatch == METH_O && row->arity != 1) ||
+        (row->dispatch != METH_O && row->dispatch != METH_VARARGS) ||
+        (row->expected_value_error != 0 && row->expected_value_error != 1) ||
+        !row->id || !row->input_sha256 || strlen(row->input_sha256) != 64 ||
+        argument_frame || !n91_hooks_intact()) return 0;
+    if (row_frames[index]) return 0;
+    argument_frame = PyTuple_New(row->arity);
+    if (!argument_frame) return 0;
+    row_frames[index] = argument_frame;
+    for (unsigned i=0;i<row->arity;++i) {
+        PyObject *argument = construct(row->arguments[i],0);
+        if (!argument) return 0;
+        Py_INCREF(argument);
+        PyTuple_SET_ITEM(argument_frame,i,argument);
+    }
+    return !PyErr_Occurred() && n91_snapshot().fault == N91_OK;
+}
+static int drop_all_roots(void) {
+    argument_frame = NULL;
+    for (unsigned i=0;i<N91_ROWS;++i) {
+        Py_CLEAR(row_frames[i]);
+        if (PyErr_Occurred()) return 0;
+    }
+    for (unsigned i=N91_NODE_LIMIT;i>0;--i) {
+        Py_CLEAR(owned_nodes[i-1]);
+        if (PyErr_Occurred()) return 0;
+    }
+    for (unsigned i=0;i<N91_ROWS;++i) {
+        Py_CLEAR(expected_errors[i]);
+        if (PyErr_Occurred()) return 0;
+    }
+    return n91_snapshot().fault == N91_OK;
+}
+static int run_rows(void) {
+    if (n91_node_count + N91_ROWS != N91_NODE_LIMIT) return 0;
+    for (unsigned i=0;i<N91_ROWS;++i) {
+        const struct N91Row *row = &n91_rows[i];
+        uint64_t now;
+        if (!owned_clock(&now) || now >= n91_admission.absolute_root_deadline_ns) {
+            n91_report.rows[i]=N91_PREPARATION_FAILURE;
+            n91_hold();
+            return 0;
+        }
+        if (!prepare_row(row,i)) {
+            n91_report.rows[i] = N91_PREPARATION_FAILURE;
+            capture_failure(PyErr_GetRaisedException());
+            return 0;
+        }
+        if (!n91_hooks_intact() || n91_snapshot().fault != N91_OK) {
+            n91_report.rows[i] = N91_ALLOCATION_FAILURE;
+            capture_failure(PyErr_GetRaisedException());
+            return 0;
+        }
+        if (!owned_clock(&now) || now >= n91_admission.absolute_root_deadline_ns) {
+            n91_report.rows[i]=N91_PREPARATION_FAILURE;
+            capture_failure(PyErr_GetRaisedException());
+            return 0;
+        }
+        PyObject *result = row->dispatch == METH_O ?
+            PyObject_CallOneArg(functions[row->export_index],PyTuple_GET_ITEM(argument_frame,0)) :
+            PyObject_CallObject(functions[row->export_index],argument_frame);
+        if (result) {
+            quarantine[0] = result;
+            n91_report.rows[i] = N91_UNEXPECTED_RETURN;
+            capture_failure(PyErr_GetRaisedException());
+            return 0;
+        }
+        PyObject *error = PyErr_GetRaisedException();
+        PyObject *expected = row->expected_value_error ? PyExc_ValueError : PyExc_TypeError;
+        if (!error || (PyObject *)Py_TYPE(error) != expected || n91_snapshot().fault != N91_OK) {
+            n91_report.rows[i] = N91_UNEXPECTED_EXCEPTION;
+            capture_failure(error);
+            return 0;
+        }
+        expected_errors[i] = error;
+        argument_frame = NULL;
+        n91_report.rows[i] = N91_EXPECTED_EXACT;
+    }
+    return 1;
+}
+static int initialize_owned(void) {
+    PyPreConfig preconfig;
+    PyPreConfig_InitIsolatedConfig(&preconfig);
+    preconfig.allocator = PYMEM_ALLOCATOR_MALLOC;
+    preconfig.utf8_mode = 1;
+    preconfig.configure_locale = 0;
+    PyStatus status = Py_PreInitialize(&preconfig);
+    if (PyStatus_Exception(status) || !n91_install_preinitialized()) return 0;
+    PyConfig config;
+    PyConfig_InitIsolatedConfig(&config);
+    config.site_import=0; config.user_site_directory=0; config.write_bytecode=0;
+    config.install_signal_handlers=0; config.parse_argv=0; config.use_environment=0;
+    config.configure_c_stdio=0; config.pathconfig_warnings=0; config.remote_debug=0;
+    config.use_hash_seed=1; config.hash_seed=0; config.cpu_count=1;
+    config.module_search_paths_set=1;
+    wchar_t *paths[] = {L"/usr/lib/python3.14"};
+    status=PyConfig_SetWideStringList(&config,&config.module_search_paths,1,paths);
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.home,L"/usr");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.prefix,L"/usr");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.base_prefix,L"/usr");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.exec_prefix,L"/usr");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.base_exec_prefix,L"/usr");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.stdlib_dir,L"/usr/lib/python3.14");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.executable,
+            L"__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/native91-owned-launcher");
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.base_executable,config.executable);
+    if (!PyStatus_Exception(status))
+        status=PyConfig_SetString(&config,&config.program_name,config.executable);
+    if (!PyStatus_Exception(status)) status=Py_InitializeFromConfig(&config);
+    PyConfig_Clear(&config);
+    return !PyStatus_Exception(status) && Py_IsInitialized() && n91_snapshot().fault == N91_OK;
+}
+int main(int argc, char **argv) {
+    (void)argv;
+    if (argc != 1 || !n91_admission_present()) return 78;
+    if (getenv("LD_PRELOAD") || getenv("LD_LIBRARY_PATH") || !n91_validate_transport()) return 78;
+    sigset_t blocked;
+    if (sigemptyset(&blocked) || sigaddset(&blocked,SIGPIPE) ||
+        sigprocmask(SIG_BLOCK,&blocked,NULL)) return 78;
+    n91_report.result=1;
+    if (!n91_validate_authority()) {
+        n91_report.errno_value=(uint32_t)errno;
+        n91_write_report();
+        return 78;
+    }
+    authority_valid=1;
+    uint64_t now;
+    if (!owned_clock(&now) || now >= n91_admission.absolute_root_deadline_ns ||
+        n91_admission.absolute_root_deadline_ns-now > UINT64_C(60000000000))
+        n91_wait_for_retirement();
+    n91_report.result=2;
+    if (!initialize_owned()) n91_wait_for_retirement();
+    n91_report.result=3;
+    module_root=n91_load_fixed_native();
+    if (!bind_functions()) {
+        if (PyErr_Occurred()) capture_failure(PyErr_GetRaisedException());
+        n91_wait_for_retirement();
+    }
+    n91_report.result=4;
+    begin_attempted=1;
+    if (!n91_begin()) {
+        n91_report.lifetime_unknown=(uint32_t)begin_attempted;
+        n91_wait_for_retirement();
+    }
+    n91_report.result=5;
+    if (!run_rows()) n91_wait_for_retirement();
+    n91_report.result=6;
+    if (!drop_all_roots()) {
+        capture_failure(PyErr_GetRaisedException());
+        n91_wait_for_retirement();
+    }
+    if (PyGC_Collect() < 0 || PyErr_Occurred() || n91_snapshot().fault != N91_OK) {
+        capture_failure(PyErr_GetRaisedException());
+        n91_wait_for_retirement();
+    }
+    for (unsigned i=0;i<11;++i) {
+        Py_CLEAR(functions[i]);
+        if (PyErr_Occurred()) { capture_failure(PyErr_GetRaisedException()); n91_wait_for_retirement(); }
+    }
+    Py_CLEAR(module_root);
+    if (PyErr_Occurred()) { capture_failure(PyErr_GetRaisedException()); n91_wait_for_retirement(); }
+    if (!n91_begin_finalization()) n91_wait_for_retirement();
+    int finalized=Py_FinalizeEx();
+    if (!n91_retire_after_finalize(finalized)) {
+        n91_report.result=N91_FINALIZATION_UNKNOWN;
+        n91_report.lifetime_unknown=1;
+        /* No Python API/exception inspection after ambiguous interpreter finalization. */
+        n91_wait_for_retirement();
+    }
+    n91_report.result=0;
+    if (!n91_write_report()) n91_wait_for_retirement();
+    _Exit(0);
+}

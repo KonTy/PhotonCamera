@@ -1,0 +1,57 @@
+"""Preserve maintained discovery antecedents and prepare a private current-graph contract revision."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+D = F / "cooperative-retirement-discovery-control-07"
+OUT = F / "producer-fulljar-graph-acquisition-source06"
+helper = F / "prepare_producer02_collector_correction03.py"
+tree = ast.parse(helper.read_text())
+nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(helper), "exec"), globals())
+paths = {helper, Path(__file__).resolve()}
+for number in ("06", "07"):
+    root = F / ("cooperative-retirement-discovery-control-" + number)
+    for name in ("control.py", "job.py", "supervise.py", "nested_launch.py", "v3_helpers.py",
+                 "delegation.py", "profile.json", "parent-policy.json", "plan.json", "task-policy.json",
+                 "required-release-contract.json", "source-manifest.json", "cache-copy-inputs.json",
+                 "discovery.init.gradle", "control-manifest.json", "discovery-control.json",
+                 "predecessor.json", f"actual{number}-attempt-and-retirement.json"):
+        paths.add(root / name)
+for name in ("control.py", "job.py", "plan.json", "required-release-contract.json", "source-seal.json",
+             "control-manifest.json", "source-manifest.json", "implementation-origins.json", "cache-copy-inputs.json"):
+    paths.add(P / name)
+for relative in (
+        "agp-source/com/android/build/gradle/internal/feature/BundleAllClasses.kt",
+        "agp-source/com/android/build/gradle/internal/tasks/BundleLibraryClasses.kt",
+        "agp-source/com/android/build/gradle/internal/scope/InternalArtifactType.kt"):
+    paths.add(P / relative)
+for directory, name in (
+        ("producer03-artifact-selection-source-proposal04", "source-preparation04.json"),
+        ("producer03-artifact-selection-source-proposal04", "producer.init.gradle"),
+        ("producer-project-producer-decision-source05", "decision-proposal.json"),
+        ("producer-project-producer-decision-source05", "final-readback.json")):
+    paths.add(F / directory / name)
+OUT.mkdir(mode=0o700)
+archive_root = OUT / "preimages"
+archive_root.mkdir(mode=0o700)
+records = []
+for path in sorted(paths):
+    raw, pin = read(path)
+    archive = archive_root / f"{len(records):02d}-{path.name}.retained"
+    publish(archive, raw)
+    records.append({**pin, "archive": read(archive)[1]})
+for row in records:
+    assert read(Path(row["path"]))[1] == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+publish(OUT / "preservation.json", (json.dumps({
+    "state": "SOURCE06_DISCOVERY_ROUTE_AND_CURRENT_BINDINGS_PRESERVED_BEFORE_PRIVATE_REVISION",
+    "records": records, "payload_archive_read": False, "runtime_authority": False,
+}, indent=2) + "\n").encode())
+publish(OUT / "discovery.init.gradle", read(D / "discovery.init.gradle")[0], 0o644)
+print(json.dumps({"preservation": read(OUT / "preservation.json")[1], "records": len(records)}))

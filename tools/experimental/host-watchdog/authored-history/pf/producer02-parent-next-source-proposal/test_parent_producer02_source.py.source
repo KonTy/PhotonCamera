@@ -1,0 +1,631 @@
+"""Hermetic actual-source predicates and lifecycle mocks, not P/JVM qualification."""
+import copy
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import camera_producer02_parent_closure as closure
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("p_parent_issuer", HERE / "issue-and-run-reviewed-camera-producer02-once.py")
+issuer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(issuer)
+P = issuer.BASE
+
+
+def audit(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in ("os.kill", "os.killpg", "os.system"):
+        raise AssertionError("EXTERNAL_ACTION_DENIED:" + event)
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = str(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/")):
+            raise AssertionError("LIVE_OR_PAYLOAD_READ_DENIED:" + path)
+
+
+sys.addaudithook(audit)
+
+
+def fixture():
+    policy = json.loads((P / "producer-policy.json").read_bytes())
+    impl = json.loads((P / "implementation-origins.json").read_bytes())
+    plan = json.loads((P / "plan.json").read_bytes())
+    context = {"repair": {"boot_id": "synthetic-boot"}, "repair_pin": {"path": "synthetic", "sha256": "f" * 64},
+               "current_P_source_review_pin": {"sha256": "e" * 64}, "release_pins": {"source_seal_sha256": "d" * 64},
+               "policy": policy, "implementations": impl, "plan": plan,
+               "app_parent_path": "/sys/fs/cgroup/synthetic/app.slice", "app_parent_device_inode": [29, 1],
+               "expected_gradle_command": ["synthetic-exact-argv"]}
+    release = issuer.build_release(context, 100, 9961472, "c" * 64)
+    work = P / "work" / release["release_id"]
+    unit = "photon-retirement-producer02-" + release["release_id"] + ".service"
+    budget = {"release_sha256": "a" * 64, "release_canonical_sha256": closure.canonical(release),
+              "boot_id": release["boot_id"], "deadline_monotonic": 1900, "start_monotonic": 101, "unit": unit}
+    owner = {"budget_sha256": "b" * 64, "boot_id": release["boot_id"],
+             "exact_cgroup_path": context["app_parent_path"] + "/" + unit,
+             "kernel_cgroup_device": 29, "kernel_cgroup_inode": 2, "exec_main_start_ticks": "123",
+             "actual_unit": {"Description": "Photon retirement immutable budget SHA256 " + "b" * 64,
+                             "InvocationID": "synthetic-invocation", "ExecMainPID": "99",
+                             "ExecMainStartTimestampMonotonic": "1",
+                             "ControlGroup": "/synthetic/app.slice/" + unit}}
+    owner["exact_cgroup_path"] = "/sys/fs/cgroup" + owner["actual_unit"]["ControlGroup"]
+    baseline = {"99": {"start_ticks": "123", "cgroup": "0::" + owner["actual_unit"]["ControlGroup"]}}
+
+    def resource(at):
+        return {"path": owner["exact_cgroup_path"], "monotonic": at, "memory.max": str(closure.LIMIT),
+                "memory.swap.max": "0", "memory.swap.current": "0", "pids.max": "256",
+                "cpuset.cpus.effective": "0-1", "affinity": [0, 1], "nice": 19,
+                "MemAvailable": 10 * 1024 ** 3, "memory.current": "1", "memory.peak": "2",
+                "pids.current": "1", "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+                "pids.events": "max 0", "cpu.stat": "usage_usec 1\nuser_usec 1\nsystem_usec 0",
+                "descendant_cgroup_pids": [99], "cgroup.procs": "99"}
+    rows, events = [], []
+    for w in policy["tasks"]:
+        member = w["implementation_class"].replace(".", "/") + ".class"
+        archive = next(r for r in impl["archives"] if member in r["classes"])
+        rows.append({**{k: w[k] for k in ("path", "type", "implementation_class", "semantic_role")},
+                     "implementation_verified": True, "absent_output_policy": w.get("absent_output_policy"),
+                     "optional_output_policy": w.get("optional_output_policy"), "outputs": [],
+                     "original_action_count": 0 if w["execution"] == "NO_ACTION_ANCHOR" else 1,
+                     "shader_source_files": [], "implementation": {
+                         "member": member, "sha256": archive["sha256"], "class_sha256": archive["classes"][member]}})
+        events.append({"task": w["path"], "failure": None, "skipped": w["execution"] == "EMPTY_SHADER_SKIP_ONLY",
+                       "skipMessage": "NO-SOURCE", "didWork": False, "outputs": []})
+    selected_file = str(work / "gradle/core.aar")
+    artifact = {"component": "androidx.core:core:1.18.0", "originalFile": selected_file,
+                "artifact": "synthetic-core.aar", "name": "core", "type": "aar", "extension": "aar",
+                "classifier": None, "selection": "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED"}
+    configuration = {"project": ":app", "name": "debugUnitTestRuntimeClasspath",
+                     "attributes": {}, "components": [], "unresolved": [], "externalArtifacts": [artifact]}
+    binding = {"label": "testDebugUnitTest.classpath", "files": [selected_file], "producerDependencies": []}
+    obs = {"token": "b" * 64, "mode": "produce",
+           "state": "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE", "failure": None,
+           "graphState": "EXACT_INTERMEDIATE_PRODUCER_GRAPH", "testsExecuted": 0, "dynamicClosureComplete": False,
+           "excludedTasks": [], "collectionFailures": [], "firstCollectionFailure": None, "bindingFailures": [],
+           "tasks": rows, "taskEvents": events, "classpathBindings": [binding], "configurations": [configuration],
+           "transformedArtifacts": [], "collectionFacets": [
+               {"phase": phase, "state": "OBSERVED"} for phase in (
+                   "testDebugUnitTest.realization", "testDebugUnitTest.classpath",
+                   "testDebugUnitTest.testClassesDirs", "unitResourceArchive")],
+           "mountInfo": "1 0 0:1 / / ro - tmpfs tmpfs ro\n"
+                        f"2 1 0:1 / {work} rw - tmpfs tmpfs rw\n"
+                        f"3 2 0:1 / {work}/source ro - tmpfs tmpfs ro"}
+    obs["unresolved"] = [{"project": project, "configuration": name, "state": "ABSENT_OR_NOT_RESOLVABLE"}
+                         for project in (":app", ":circularbarlib", ":") for name in plan["external_configurations"]
+                         if (project, name) != (configuration["project"], configuration["name"])]
+    obs["collectionFacets"] = [{"phase": phase, "state": state}
+                              for phase, state in closure.facet_contract(obs, policy, plan).items()]
+    labels = ["testDebugUnitTest.testClassesDirs"]
+    labels += [w["path"] + ".classpath" for w in policy["tasks"]
+               if w["implementation_class"] == "org.gradle.api.tasks.compile.JavaCompile"]
+    labels += [w["path"] + ".libraries" for w in policy["tasks"]
+               if w["implementation_class"] == "org.jetbrains.kotlin.gradle.tasks.KotlinCompile"]
+    obs["classpathBindings"].extend({"label": name, "files": [selected_file], "producerDependencies": []}
+                                   for name in labels)
+    selected = {"dynamic_closure_complete": False, "unresolved": [], "proof_shape": "ALL_SELECTION_OCCURRENCES_V2",
+                "occurrence_count": 1, "occurrence_order": [{"outcome": "files", "index": 0}],
+                "configuration_metadata": [{k: v for k, v in configuration.items() if k != "externalArtifacts"}],
+                "files": [{"project": ":app", "configuration": "debugUnitTestRuntimeClasspath",
+                           "configuration_index": 0, "artifact_index": 0, "artifact": artifact,
+                           "occurrence": 1, "first_occurrence": 1, "previous_occurrence": None,
+                           "selection_occurrence": 1, "selection_occurrence_count": 1,
+                           "state": "HASHED_STABLE_ORIGINAL_ARTIFACT"}]}
+    bindings = {"state": "ACTUAL_PRODUCER_AND_SELECTED_TRANSFORMED_BINDINGS_NOT_COMPLETE_CLOSURE",
+                "token": "b" * 64, "unresolved": [], "tests_executed": 0, "dynamic_closure_complete": False,
+                "classpaths": obs["classpathBindings"]}
+    e = {"attempt-budget.json": budget, "unit-binding.json": owner,
+         "release_sha256": "a" * 64, "budget_sha256": "b" * 64, "binding_sha256": "c" * 64,
+         "unit-startup.json": {"owner": owner, "baseline": baseline, "actual_entry_members": baseline,
+                              "original_deadline_monotonic": 1900, "actual": resource(103)},
+         "actual-entry-counters.json": resource(102), "resource-samples.jsonl": [resource(104), resource(105)],
+         "supervisor-final.json": {"state": "PASS", "errors": [], "child_exit": 0,
+                                  "source_control_offline_rehash": "PASS", "finished_monotonic": 108,
+                                  "descendants": {"state": "CONFIRMED_NO_NEW_OWNED_DESCENDANTS", "members": baseline}},
+         "controller-final.json": {"state": "PASS_PRODUCER_CONTROL_EXACT_RETIRED_NOT_READINESS", "cli_exit": 0,
+                                  "unit": unit, "heavy_commands": 1,
+                                  "errors": [], "original_deadline_monotonic": 1900, "finished_monotonic": 109,
+                                  "final_evidence": {"state": "CAPTURED_BOUND_FINAL_PAIR"}},
+         "final.json": {"state": "PRODUCED_BINDINGS_ONLY_NOT_READINESS", "child_exit": 0, "gradle_exit": 0,
+                        "post_validation_complete": True, "mode": "produce", "tests_executed": 0,
+                        "dynamic_closure_complete": False, "task_completion_events": 59},
+         "reports/producer-observation.json": obs, "producer-output-bindings.json": bindings,
+         "selected-artifact-hashes.json": selected,
+         "exact-gradle-command.json": {"argv": context["expected_gradle_command"],
+                                      "environment": closure.expected_environment(P, work, "b" * 64)},
+         "retirement-final-observation.json": {"binding_sha256": "c" * 64, "exact_cgroup_absent": True,
+                                              "live": {"LoadState": "not-found", "ExecMainPID": "0",
+                                                       "ActiveState": "inactive", "SubState": "dead",
+                                                       "InvocationID": "", "ControlGroup": ""}}}
+    for name, at in (("actual-final-before-rehash.json", 106), ("actual-final-after-rehash.json", 107)):
+        e[name] = {"state": "CAPTURED_BOUND_COUNTERS", "binding_sha256": "c" * 64, "members": baseline,
+                   "kernel_cgroup_device": 29, "kernel_cgroup_inode": 2, "actual": resource(at)}
+    return e, release, context, work
+
+
+def complete_bindings(e, context, work):
+    def file(path):
+        return {"path": str(path), "sha256": closure.sha(b"x"), "bytes": 1,
+                "stat_before": [1, 2, 0o100600, 1000, 1000, 1, 1, 1, 1],
+                "stat_after": [1, 2, 0o100600, 1000, 1000, 1, 1, 1, 1]}
+    obs = e["reports/producer-observation.json"]
+    archive = work / "build/app/apk-for-local-test.ap_"
+    directory = work / "build/app/unit-classes"
+    compiled = file(directory / "Synthetic.class")
+    outputs = []
+    for task, root, files in (
+            (":app:compileDebugUnitTestJavaWithJavac", directory, [compiled]),
+            (":app:packageDebugUnitTestForUnitTest", archive, [file(archive)])):
+        i = next(i for i, row in enumerate(obs["taskEvents"]) if row["task"] == task)
+        obs["taskEvents"][i]["outputs"] = [str(root)]
+        next(row for row in obs["tasks"] if row["path"] == task)["outputs"] = [str(root)]
+        outputs.append({"task": task, "declared": str(root), "task_event_occurrence": i + 1,
+                        "output_occurrence": 1, "state": "ACTUAL_TASK_RETURNED_OUTPUT_TREE", "files": files})
+    outputs.sort(key=lambda row: row["task_event_occurrence"])
+    obs["unitResourceArchive"] = str(archive)
+    selected = e["selected-artifact-hashes.json"]
+    selected["files"][0].update(file(selected["files"][0]["artifact"]["originalFile"]))
+    for binding in obs["classpathBindings"]:
+        if binding["label"] == "testDebugUnitTest.testClassesDirs":
+            binding["files"] = [str(directory)]
+    bindings = e["producer-output-bindings.json"]
+    bindings["classpaths"] = copy.deepcopy(obs["classpathBindings"])
+    bindings["outputs"] = outputs
+    bindings["transformedArtifacts"] = []
+    bindings["unitResourceArchive"] = file(archive)
+    bindings["unitResourceArchiveEntryNames"] = ["AndroidManifest.xml", "resources.arsc"]
+    for binding in bindings["classpaths"]:
+        path = binding["files"][0]
+        entry = {**file(path), "occurrence": 1, "producer_tasks": [],
+                 "transformed_artifact_occurrences": [], "original_selection_occurrences": [1]}
+        if binding["label"] == "testDebugUnitTest.testClassesDirs":
+            entry.update(state="ACTUAL_DIRECTORY", files=[compiled],
+                         producer_tasks=[":app:compileDebugUnitTestJavaWithJavac"], original_selection_occurrences=[])
+        binding["entries"] = [entry]
+    return bindings
+
+
+class SourceTests(unittest.TestCase):
+    def test_default_hold_before_any_file_or_actor_access(self):
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("NO_READ")), \
+                patch.object(issuer.subprocess, "Popen", side_effect=AssertionError("NO_ACTOR")):
+            self.assertEqual(issuer.main([]), 2)
+
+    def test_positive_original59_fixed9_shape_is_only_intermediates(self):
+        e, r, c, w = fixture()
+        result = closure.verify_evidence(e, r, c, w, 0)
+        self.assertEqual(result["state"], closure.PASS)
+        self.assertEqual(result["current_Test_graph"], "UNKNOWN")
+        self.assertFalse(result["dynamic_closure_complete"])
+        self.assertEqual(result["Java71"], "UNRUN")
+
+    def test_positive_independent_produced_directory_selected_and_resource_archive_provenance(self):
+        e, r, c, w = fixture()
+        b = complete_bindings(e, c, w)
+        closure.verify_evidence(e, r, c, w, 0)
+        produced = closure.verify_binding_provenance(
+            b, e["selected-artifact-hashes.json"], e["reports/producer-observation.json"],
+            c["policy"], w, {"files": []})
+        self.assertEqual(produced[b["unitResourceArchive"]["path"]], {":app:packageDebugUnitTestForUnitTest"})
+
+    def test_output_census_and_test_class_directory_cannot_be_forged(self):
+        for fault in ("output", "classdir", "original", "archive"):
+            e, _, c, w = fixture()
+            b = complete_bindings(e, c, w)
+            if fault == "output":
+                b["outputs"].pop()
+            elif fault == "classdir":
+                next(row for row in b["classpaths"] if row["label"] == "testDebugUnitTest.testClassesDirs")["entries"][0]["producer_tasks"] = []
+            elif fault == "original":
+                b["classpaths"][0]["entries"][0]["original_selection_occurrences"] = []
+            else:
+                b["unitResourceArchive"]["path"] += ".apk"
+            with self.subTest(fault=fault), self.assertRaises(RuntimeError):
+                closure.verify_binding_provenance(b, e["selected-artifact-hashes.json"],
+                                                 e["reports/producer-observation.json"], c["policy"], w, {"files": []})
+
+    def test_missing_and_failed_facets_never_upgrade_successful_components(self):
+        for mutation in ("missing", "failed", "duplicate", "Test", "clock", "selected", "raw", "graph"):
+            e, r, c, w = fixture()
+            if mutation == "missing":
+                e["reports/producer-observation.json"]["collectionFacets"] = []
+            elif mutation == "failed":
+                e["reports/producer-observation.json"]["collectionFailures"] = [{"failure": "synthetic"}]
+            elif mutation == "duplicate":
+                e["reports/producer-observation.json"]["taskEvents"][0] = e["reports/producer-observation.json"]["taskEvents"][1]
+            elif mutation == "Test":
+                r["test_authority"] = True
+            elif mutation == "clock":
+                e["attempt-budget.json"]["deadline_monotonic"] += 1
+            elif mutation == "selected":
+                e["selected-artifact-hashes.json"]["files"][0]["artifact_index"] = 9
+            elif mutation == "raw":
+                e["actual-final-after-rehash.json"]["actual"]["memory.events"] = "oom 1"
+            else:
+                e["reports/producer-observation.json"]["tasks"][0]["implementation_verified"] = False
+            with self.subTest(mutation=mutation), self.assertRaises(RuntimeError):
+                closure.verify_evidence(e, r, c, w, 0)
+
+    def test_original_clock_refuses_nan_missing_expired_and_E1750(self):
+        _, r, _, _ = fixture()
+        for bad in ({}, {**r, "deadline_monotonic": float("nan")},
+                    {**r, "deadline_monotonic": 1850}, r):
+            with patch.object(closure.time, "monotonic", return_value=1901), self.assertRaises((RuntimeError, KeyError)):
+                closure.remaining(bad)
+
+    def lifecycle(self, fault=None, diagnostic_fault=False, low_budget=False):
+        _, r, c, _ = fixture()
+        process, log = MagicMock(), MagicMock()
+        process.wait.return_value = 0
+        pubs, finals = [], []
+        if fault == "timeout":
+            process.wait.side_effect = [issuer.subprocess.TimeoutExpired("synthetic", 1), 0]
+        if fault == "owner":
+            owner_effect = MemoryError("post-acquisition")
+        else:
+            owner_effect = None
+        def publish(path, value):
+            pubs.append(path.name)
+            if fault == "publication" and path == issuer.DIRECT_OWNER:
+                raise MemoryError("owner-publication")
+            return closure.sha((json.dumps(value, indent=2) + "\n").encode())
+        def closed(*args, **kwargs):
+            finals.append((args[3], kwargs["actor_failed"]))
+            return {"state": closure.PASS}
+        with patch.object(issuer, "publish_exclusive", side_effect=publish), \
+                patch.object(issuer, "open_controller_log", return_value=log), \
+                patch.object(issuer, "fresh", return_value=9961472), \
+                patch.object(Path, "read_text", return_value=r["boot_id"]), \
+                patch.object(issuer, "remaining", side_effect=RuntimeError("budget") if low_budget else None,
+                             return_value=1000), \
+                patch.object(issuer.subprocess, "Popen", return_value=process) as popen, \
+                patch.object(issuer, "direct_controller_owner", side_effect=owner_effect, return_value={"pid": 42}), \
+                patch.object(issuer, "stop_bound_unit", side_effect=RuntimeError("stop") if fault == "stop" else None), \
+                patch.object(issuer.os, "fsync", side_effect=MemoryError("fsync") if fault == "log" else None), \
+                patch.object(issuer, "retirement_query", return_value={}), \
+                patch.object(issuer, "diagnostic", side_effect=MemoryError("diagnostic") if diagnostic_fault else None), \
+                patch.object(issuer, "close_attempt", side_effect=closed):
+            if fault == "stop":
+                process.wait.side_effect = [RuntimeError("actor"), 0]
+            if fault or diagnostic_fault or low_budget:
+                try:
+                    issuer.execute_issued_release(r, c)
+                except (MemoryError, RuntimeError):
+                    pass
+            else:
+                issuer.execute_issued_release(r, c)
+        self.assertEqual(len(finals), 1)
+        self.assertEqual(finals[0][0]["deadline_monotonic"], r["deadline_monotonic"])
+        self.assertEqual(finals[0][1], bool(fault or diagnostic_fault or low_budget))
+        self.assertTrue(log.close.called)
+        if low_budget:
+            popen.assert_not_called()
+        else:
+            process.kill.assert_called_once()
+            self.assertGreaterEqual(process.wait.call_count, 2 if fault in ("timeout", "stop", "log") else 1)
+
+    def test_successful_actor_cannot_bypass_independent_closure(self):
+        self.lifecycle()
+
+    def test_post_acquisition_owner_failure_is_reaped(self):
+        self.lifecycle("owner")
+
+    def test_diagnostic_allocation_failure_still_reaps_closes_and_closes_attempt(self):
+        self.lifecycle("owner", diagnostic_fault=True)
+
+    def test_timeout_is_consumed_and_reaped(self):
+        self.lifecycle("timeout")
+
+    def test_failed_unit_stop_does_not_skip_direct_reap(self):
+        self.lifecycle("stop", diagnostic_fault=True)
+
+    def test_post_acquisition_publication_failure_still_reaps(self):
+        self.lifecycle("publication", diagnostic_fault=True)
+
+    def test_log_fsync_failure_still_closes_and_latches_fail(self):
+        self.lifecycle("log", diagnostic_fault=True)
+
+    def test_original_budget_refused_before_actor_acquisition(self):
+        self.lifecycle(low_budget=True)
+
+    def test_missing_grant_budget_keeps_original_deadline_and_nonaccepting_completion(self):
+        _, r, c, _ = fixture()
+        publications = []
+        with patch.object(closure.time, "monotonic", return_value=110), \
+                patch.object(closure, "read_regular", side_effect=FileNotFoundError("missing-original")), \
+                patch.object(closure, "publish_exclusive", side_effect=lambda p, v: publications.append(v) or "f" * 64), \
+                self.assertRaises(RuntimeError):
+            closure.close_attempt(P, Path("/synthetic/grant"), "a" * 64, r, 0, {},
+                                  Path("/synthetic/result"), Path("/synthetic/completion"), c, actor_failed=False)
+        self.assertEqual(len(publications), 3)
+        self.assertTrue(all(v["original_deadline_monotonic"] == 1900 for v in publications))
+        self.assertEqual(publications[0]["state"], "FAIL_OR_UNKNOWN_PARENT_P_INTERMEDIATES")
+        self.assertFalse(publications[0]["readiness"])
+
+    def test_closure_error_stringification_failure_cannot_upgrade_or_skip_publication(self):
+        class Unprintable(RuntimeError):
+            def __str__(self):
+                raise MemoryError("stringification")
+        _, r, c, _ = fixture()
+        publications = []
+        with patch.object(closure.time, "monotonic", return_value=110), \
+                patch.object(closure, "read_regular", side_effect=Unprintable()), \
+                patch.object(closure, "publish_exclusive", side_effect=lambda p, v: publications.append(v) or "f" * 64), \
+                self.assertRaises(RuntimeError):
+            closure.close_attempt(P, Path("/synthetic/grant"), "a" * 64, r, 0, {},
+                                  Path("/synthetic/result"), Path("/synthetic/completion"), c, actor_failed=False)
+        self.assertEqual(len(publications), 3)
+        self.assertEqual(publications[0]["state"], "FAIL_OR_UNKNOWN_PARENT_P_INTERMEDIATES")
+
+    def test_log_fdopen_allocation_failure_closes_descriptor(self):
+        with patch.object(Path, "resolve", return_value=HERE), \
+                patch.object(issuer.os, "open", return_value=123), \
+                patch.object(issuer.os, "fdopen", side_effect=MemoryError("fdopen")), \
+                patch.object(issuer.os, "close") as closed, self.assertRaises(MemoryError):
+            issuer.open_controller_log(HERE / "synthetic.log")
+        closed.assert_called_once_with(123)
+
+    def test_kill_diagnostic_failure_still_calls_bounded_wait(self):
+        _, r, _, _ = fixture()
+        process = MagicMock()
+        process.kill.side_effect = OSError("kill")
+        with patch.object(issuer, "diagnostic", side_effect=MemoryError("capture")), \
+                self.assertRaises(MemoryError):
+            issuer.cleanup_direct_controller(process, r, [])
+        process.wait.assert_called_once_with(timeout=5)
+
+    def test_reap_failure_cannot_report_successful_cleanup(self):
+        _, r, _, _ = fixture()
+        process = MagicMock()
+        process.wait.side_effect = issuer.subprocess.TimeoutExpired("wait", 5)
+        with patch.object(issuer, "remaining", return_value=100):
+            self.assertFalse(issuer.cleanup_direct_controller(process, r, []))
+        process.kill.assert_called_once()
+
+    def test_staging_is_not_an_alternate_launcher_even_with_flags(self):
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("NO_READ")), \
+                self.assertRaisesRegex(RuntimeError, "SOURCE_PROPOSAL_NOT_ADOPTED"):
+            issuer.main(["--execute-reviewed", "a" * 64, "--parent-one-use", issuer.IDENTIFIER])
+
+    def test_positive_full_closure_actual_source_with_synthetic_io_only(self):
+        e, r, c, work = fixture()
+        bindings = complete_bindings(e, c, work)
+        for origin in c["implementations"]["archives"]:
+            origin["sha256"] = closure.sha(b"x")
+            origin["classes"] = {key: closure.sha(b"x") for key in origin["classes"]}
+        for row in e["reports/producer-observation.json"]["tasks"]:
+            row["implementation"].update(sha256=closure.sha(b"x"), class_sha256=closure.sha(b"x"),
+                                         archive=str(work / "gradle/synthetic-implementation.jar"))
+        manifest = lambda count: {"files": [
+            {"path": "synthetic-" + str(i), "origin": str(HERE / ("synthetic-origin-" + str(i))),
+             "sha256": closure.sha(b"x"), "bytes": 1, "mode": "0600"} for i in range(count)]}
+        docs = {
+            P / "source-manifest.json": manifest(1227), P / "control-manifest.json": manifest(324),
+            P / "producer-policy.json": c["policy"], P / "implementation-origins.json": c["implementations"],
+            P / "plan.json": c["plan"], P / "profile.json": {"synthetic": True},
+            P / "transform-semantics.json": {"synthetic": True},
+            P / "parent-policy.json": {"synthetic": True}, P / "source-seal.json": {"synthetic": True},
+            P / "predecessor.json": {"pins": {}},
+            P / "cache-copy-inputs.json": {"files": [
+                {"path": str(HERE / "synthetic-seed"), "destination": "gradle/synthetic-seed",
+                 "sha256": closure.sha(b"x"), "bytes": 1, "mode": "0600"}]},
+        }
+        encode = lambda value: (json.dumps(value, indent=2) + "\n").encode()
+        for filename, key in (
+                ("source-manifest.json", "source_manifest_sha256"), ("control-manifest.json", "control_manifest_sha256"),
+                ("producer-policy.json", "producer_policy_sha256"), ("implementation-origins.json", "implementation_origins_sha256"),
+                ("plan.json", "plan_sha256"), ("profile.json", "profile_sha256"),
+                ("transform-semantics.json", "transform_semantics_sha256"), ("parent-policy.json", "parent_policy_sha256"),
+                ("source-seal.json", "source_seal_sha256"), ("cache-copy-inputs.json", "cache_copy_manifest_sha256")):
+            r[key] = closure.sha(encode(docs[P / filename]))
+        grant = HERE / "synthetic-parent-grant"
+        grant_sha = closure.sha(encode(r))
+        budget = e["attempt-budget.json"]
+        budget.update(release_sha256=grant_sha, release_canonical_sha256=closure.canonical(r))
+        budget_sha = closure.sha(encode(budget))
+        owner = e["unit-binding.json"]
+        owner["budget_sha256"] = budget_sha
+        owner["actual_unit"]["Description"] = "Photon retirement immutable budget SHA256 " + budget_sha
+        owner_sha = closure.sha(encode(owner))
+        e["reports/producer-observation.json"]["token"] = bindings["token"] = budget_sha
+        e["exact-gradle-command.json"] = {
+            "argv": closure.expected_command(P, work, c["plan"]),
+            "environment": closure.expected_environment(P, work, budget_sha)}
+        for key in ("actual-final-before-rehash.json", "actual-final-after-rehash.json", "retirement-final-observation.json"):
+            e[key]["binding_sha256"] = owner_sha
+        for name, value in e.items():
+            if name not in ("budget_sha256", "binding_sha256", "release_sha256", "resource-samples.jsonl"):
+                docs[work / name] = value
+        docs[work / "release.json"] = docs[grant] = r
+        docs[grant.parent / "camera-producer02-parent-direct-controller-02.json"] = {
+            "pid": 501, "parent_pid": 500, "start_ticks": "1", "boot_id": r["boot_id"],
+            "ownership": "EXACT_ACQUIRED_POPEN_CHILD"}
+        raw_docs = {work / "resource-samples.jsonl": b"".join(encode(row).replace(b"\n", b"") + b"\n"
+                                                            for row in e["resource-samples.jsonl"]),
+                    work / "gradle.log": b"BUILD SUCCESSFUL"}
+        def synthetic_read(path, issued, keep=True):
+            raw = raw_docs.get(path, encode(docs[path]) if path in docs else b"x")
+            inode = 10 if path == HERE / "synthetic-seed" else 11 if path == work / "gradle/synthetic-seed" else 2
+            st = [1, inode, 0o100600, 1000, 1000, len(raw), 1, 1, 1]
+            return raw if keep else b"", {"path": str(path), "sha256": closure.sha(raw), "bytes": len(raw),
+                                         "mode": "0600", "stat_before": st, "stat_after": st}
+        files = [file["path"] for row in bindings["outputs"] for file in row["files"]]
+        def synthetic_tree(root, issued):
+            return sorted(path for path in files if Path(path) == root or Path(path).is_relative_to(root))
+        archive = MagicMock()
+        archive.__enter__.return_value = archive
+        archive.open.side_effect = lambda name: io.BytesIO(b"x")
+        publications = []
+        live = e["retirement-final-observation.json"]["live"]
+        with patch.object(closure, "read_regular", side_effect=synthetic_read), \
+                patch.object(closure, "tree_files", side_effect=synthetic_tree), \
+                patch.object(closure, "unsigned_resource_archive"), \
+                patch.object(closure.zipfile, "ZipFile", return_value=archive), \
+                patch.object(Path, "resolve", lambda self, strict=False: self), \
+                patch.object(Path, "exists", return_value=False), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(Path, "stat", return_value=SimpleNamespace(st_dev=29, st_ino=1)), \
+                patch.object(Path, "read_text", return_value=r["boot_id"]), \
+                patch.object(closure.os, "getpid", return_value=500), \
+                patch.object(closure.os, "geteuid", return_value=1000), \
+                patch.object(closure.time, "monotonic", return_value=110), \
+                patch.object(closure, "publish_exclusive", side_effect=lambda p, v: publications.append(v) or "f" * 64):
+            result = closure.close_attempt(P, grant, grant_sha, r, 0, live, HERE / "synthetic-result",
+                                           HERE / "synthetic-completion", c, actor_failed=False)
+        self.assertEqual(result["state"], closure.PASS)
+        self.assertEqual(len(publications), 3)
+        self.assertFalse(publications[0]["readiness"])
+        self.assertEqual(publications[0]["qualification"]["Java71"], "UNRUN")
+        self.assertTrue(all(row["original_deadline_monotonic"] == 1900 for row in publications))
+
+    def test_main_one_use_decision_precedes_preflight_and_basis(self):
+        _, _, c, _ = fixture()
+        order = []
+        review = {"state": "P_PARENT_ISSUER_CLOSURE_SOURCE_CONFORMANCE_ONLY", "execution_authority": False,
+                  "input_admission_authority": False, "issuer_sha256": "a" * 64,
+                  "closure_sha256": "a" * 64, "binding_document_sha256": "a" * 64}
+        def publish(path, value):
+            self.assertEqual(value["release_id"], issuer.IDENTIFIER)
+            order.append("decision")
+            return "a" * 64
+        def read_text(path, *args, **kwargs):
+            order.append("boot")
+            return c["repair"]["boot_id"]
+        def units(*args, **kwargs):
+            order.append("units")
+            return SimpleNamespace(stdout="", returncode=0)
+        with patch.object(issuer, "FILES", issuer.PARENT_FILES), \
+                patch.object(issuer, "__file__", str(issuer.PARENT_FILES / "issue-and-run-reviewed-camera-producer02-once.py")), \
+                patch.object(issuer, "digest", return_value="a" * 64), \
+                patch.object(Path, "read_bytes", return_value=json.dumps(review).encode()), \
+                patch.object(issuer, "load_current_context", return_value=c), \
+                patch.object(Path, "exists", return_value=False), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(issuer, "publish_exclusive", side_effect=publish), \
+                patch.object(Path, "read_text", read_text), \
+                patch.object(Path, "stat", return_value=SimpleNamespace(st_dev=29, st_ino=1)), \
+                patch.object(issuer.subprocess, "run", side_effect=units), \
+                patch.object(issuer, "fresh", side_effect=lambda: order.append("fresh") or 9961472), \
+                patch.object(issuer.time, "monotonic", side_effect=lambda: order.append("basis") or 100), \
+                patch.object(issuer, "execute_issued_release", side_effect=lambda *args: order.append("execute") or 0):
+            self.assertEqual(issuer.main(["--execute-reviewed", "a" * 64, "--parent-one-use", issuer.IDENTIFIER]), 0)
+        self.assertEqual(order, ["decision", "boot", "units", "fresh", "basis", "execute"])
+
+    def test_missing_actual_budget_does_not_replace_issued_identity_or_clock(self):
+        _, r, c, _ = fixture()
+        grant = HERE / "synthetic-budget-grant"
+        raw = (json.dumps(r, indent=2) + "\n").encode()
+        publications = []
+        def read(path, issued, keep=True):
+            if path != grant:
+                raise FileNotFoundError("missing-original-budget")
+            return raw, {"sha256": closure.sha(raw)}
+        with patch.object(closure, "read_regular", side_effect=read), \
+                patch.object(Path, "resolve", lambda self, strict=False: self), \
+                patch.object(closure.time, "monotonic", return_value=110), \
+                patch.object(closure, "publish_exclusive", side_effect=lambda p, v: publications.append(v) or "f" * 64), \
+                self.assertRaises(RuntimeError):
+            closure.close_attempt(P, grant, closure.sha(raw), r, 0, {}, HERE / "synthetic-result",
+                                  HERE / "synthetic-completion", c, actor_failed=False)
+        self.assertEqual(len(publications), 3)
+        self.assertTrue(all(row["original_deadline_monotonic"] == 1900 for row in publications))
+        self.assertEqual(publications[0]["state"], "FAIL_OR_UNKNOWN_PARENT_P_INTERMEDIATES")
+
+    def test_closure_publication_failure_cannot_return_acceptance(self):
+        _, r, c, _ = fixture()
+        with patch.object(closure.time, "monotonic", return_value=110), \
+                patch.object(closure, "read_regular", side_effect=FileNotFoundError()), \
+                patch.object(closure, "publish_exclusive", side_effect=MemoryError("publication")), \
+                self.assertRaises(MemoryError):
+            closure.close_attempt(P, HERE / "synthetic-grant", "a" * 64, r, 0, {},
+                                  HERE / "synthetic-result", HERE / "synthetic-completion", c)
+
+    def test_publication_fdopen_failure_closes_real_open_descriptor(self):
+        with patch.object(Path, "resolve", return_value=HERE), \
+                patch.object(closure.os, "open", return_value=123), \
+                patch.object(closure.os, "fdopen", side_effect=MemoryError("allocation")), \
+                patch.object(closure.os, "close") as closed, self.assertRaises(MemoryError):
+            closure.publish_exclusive(HERE / "synthetic-publication", {"state": "SOURCE_ONLY"})
+        closed.assert_called_once_with(123)
+
+    def test_exact_configuration_outcomes_and_real_failures_reject_in_both_predicates(self):
+        mutations = (
+            "unknown-present", "duplicate-present", "unknown-absence", "duplicate-absence",
+            "missing-outcome", "conflicting-outcome", "CONFIGURATION_FACET_FAILED",
+            "unadmitted-outer-state", "unresolved-dependency", "missing-present-field", "bad-attributes",
+            "bad-components", "bad-artifact-schema", "bad-unresolved-type",
+        )
+        for mutation in mutations:
+            e, r, c, w = fixture()
+            bindings = complete_bindings(e, c, w)
+            obs = e["reports/producer-observation.json"]
+            if mutation in ("unknown-present", "duplicate-present"):
+                row = copy.deepcopy(obs["configurations"][0])
+                row["externalArtifacts"] = []
+                if mutation == "unknown-present":
+                    row["project"] = ":unexpected"
+                obs["configurations"].append(row)
+            elif mutation in ("unknown-absence", "duplicate-absence"):
+                row = copy.deepcopy(obs["unresolved"][0])
+                if mutation == "unknown-absence":
+                    row["project"] = ":unexpected"
+                obs["unresolved"].append(row)
+            elif mutation == "missing-outcome":
+                obs["unresolved"].pop()
+            elif mutation in ("conflicting-outcome", "CONFIGURATION_FACET_FAILED", "unadmitted-outer-state"):
+                obs["unresolved"].append({
+                    "project": ":app", "configuration": "debugUnitTestRuntimeClasspath",
+                    "state": "ABSENT_OR_NOT_RESOLVABLE" if mutation == "conflicting-outcome" else
+                             "CONFIGURATION_FACET_FAILED" if mutation == "CONFIGURATION_FACET_FAILED" else "UNKNOWN",
+                })
+            elif mutation == "unresolved-dependency":
+                obs["configurations"][0]["unresolved"] = [
+                    {"selector": "synthetic-missing-module", "failure": {"type": "SyntheticFailure"}}]
+            elif mutation == "missing-present-field":
+                del obs["configurations"][0]["unresolved"]
+            elif mutation == "bad-components":
+                obs["configurations"][0]["components"] = [{"id": "synthetic"}]
+            elif mutation == "bad-artifact-schema":
+                del obs["configurations"][0]["externalArtifacts"][0]["selection"]
+            elif mutation == "bad-unresolved-type":
+                obs["configurations"][0]["unresolved"] = None
+            else:
+                obs["configurations"][0]["attributes"] = []
+            e["selected-artifact-hashes.json"]["configuration_metadata"] = [
+                {key: value for key, value in row.items() if key != "externalArtifacts"}
+                for row in obs["configurations"]]
+            with self.subTest(mutation=mutation, predicate="evidence"), self.assertRaises(RuntimeError):
+                closure.verify_evidence(e, r, c, w, 0)
+            with self.subTest(mutation=mutation, predicate="provenance"), self.assertRaises(RuntimeError):
+                closure.verify_binding_provenance(bindings, e["selected-artifact-hashes.json"],
+                                                 obs, c["policy"], w, {"files": []})
+
+    def test_valid_configuration_retains_repeated_artifact_occurrences(self):
+        e, r, c, w = fixture()
+        bindings = complete_bindings(e, c, w)
+        obs = e["reports/producer-observation.json"]
+        obs["configurations"][0]["externalArtifacts"].append(
+            copy.deepcopy(obs["configurations"][0]["externalArtifacts"][0]))
+        selected = e["selected-artifact-hashes.json"]
+        second = copy.deepcopy(selected["files"][0])
+        second.update(artifact_index=1, occurrence=2, previous_occurrence=1,
+                      selection_occurrence=2, selection_occurrence_count=2)
+        selected["files"][0]["selection_occurrence_count"] = 2
+        selected["files"].append(second)
+        selected.update(occurrence_count=2, distinct_selection_keys=1, repeated_occurrences=1)
+        selected["occurrence_order"].append({"outcome": "files", "index": 1})
+        for binding in bindings["classpaths"]:
+            for entry in binding["entries"]:
+                if entry["original_selection_occurrences"]:
+                    entry["original_selection_occurrences"] = [1, 2]
+        result = closure.verify_evidence(e, r, c, w, 0)
+        closure.verify_binding_provenance(bindings, selected, obs, c["policy"], w, {"files": []})
+        self.assertEqual(result["state"], closure.PASS)
+        self.assertFalse(result["dynamic_closure_complete"])
+        self.assertEqual(result["current_Test_graph"], "UNKNOWN")
+
+
+if __name__ == "__main__":
+    unittest.main()

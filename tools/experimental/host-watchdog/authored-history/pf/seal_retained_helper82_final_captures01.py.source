@@ -1,0 +1,67 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source82/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size < 2097152
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    return raw, {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "mode": format(stat.S_IMODE(s.st_mode), "04o"),
+                 "Root_FD9": vec(s)}
+
+
+captures = []
+for name in ("retained-helper82-finalization01.stdout.log", "retained-helper82-finalization01.stderr.log"):
+    raw, before = read(F + name)
+    os.chmod(F + name, 0o400)
+    after_raw, after = read(F + name)
+    assert raw == after_raw
+    captures.append({"before0644": before, "current_after0400": after, "wholebyte_unchanged": True})
+assert captures[1]["current_after0400"]["bytes"] == 0
+result = json.loads(read(captures[0]["current_after0400"]["path"])[0])
+for key in ("final_manifest", "final_readback", "independent_proof", "source_manifest", "own_verifier01_failure"):
+    assert read(result[key]["path"])[1] == result[key]
+assert result["members"] == 38 and result["FIRST_pairs"] == 9
+os.chmod(__file__, 0o400)
+record = {"state": "ACTUAL_FINALIZER82_EXIT0_STDOUT_STDERR_SEALED",
+          "exit": 0, "captures": captures, "result": result, "operator": read(__file__)[1],
+          "Source_execution_models_bus_reference_service_compiler_native_device": 0,
+          "Sourcecopy": "HELD", "actual_after": None}
+raw = (json.dumps(record, indent=2) + "\n").encode()
+path = D + "final-captured-results82.json"
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    n = 0
+    while n < len(raw):
+        k = os.write(fd, raw[n:])
+        assert k > 0
+        n += k
+    os.fsync(fd)
+finally:
+    os.close(fd)
+assert read(path)[0] == raw
+print(json.dumps(read(path)[1], indent=2))

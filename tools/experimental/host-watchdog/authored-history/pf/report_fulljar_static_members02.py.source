@@ -1,0 +1,109 @@
+"""Seal facts from already-retained authorized static metadata; never reopen archive members."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer-fulljar-static-members02"
+helper_raw = (F / "prepare_producer02_collector_correction03.py").read_bytes()
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+helper_pin = next(row for row in json.loads(pres_raw)["records"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+path = OUT / "static-members-receipt02.json"
+raw, pin = read(path)
+assert pin["sha256"] == "9828675ee0d483d64adb8daafae971556c3c6273186dd85749fcdddbf8aca27a"
+receipt = json.loads(raw)
+assert receipt["state"] == "PASS_BOUNDED_STATIC_THREE_MEMBER_METADATA_NOT_GRAPH_QUALIFICATION"
+assert receipt["total_member_bytes_read"] == 10596
+assert receipt["archive_before_sha256"] == receipt["archive_after_sha256"] == (
+    "a0fe22ce029c548335a75913f7ad517c827c567b8abb84047102034255ae1173")
+assert receipt["archive_before_bytes_read"] == receipt["archive_after_bytes_read"] == 12970910
+classes = [row["static_metadata"] for row in receipt["members"]]
+action = classes[1]
+methods = {row["name"] + row["descriptor"]: row for row in action["methods"]}
+constructor = methods["<init>(Lcom/android/build/gradle/internal/component/ComponentCreationConfig;)V"]
+constructor_refs = constructor["selected_static_code"]["constant_and_member_references_in_instruction_order"]
+strings = [row["reference"]["value"] for row in constructor_refs
+           if row["opcode"] == "ldc" and row["reference"]["kind"] == 8]
+assert strings == ["creationConfig", "merge", "Classes"]
+provider_refs = methods["handleProvider(Lorg/gradle/api/tasks/TaskProvider;)V"][
+    "selected_static_code"]["constant_and_member_references_in_instruction_order"]
+assert any(row["reference"].get("owner", {}).get("value") ==
+           "com/android/build/gradle/internal/scope/InternalArtifactType$MODULE_AND_RUNTIME_DEPS_CLASSES"
+           for row in provider_refs)
+assert not any("FULL_JAR" in json.dumps(row) or "createFullJar" in json.dumps(row)
+               for row in constructor_refs + provider_refs)
+report = {
+    "state": "PASS_EXACT_STATIC_FACTS_CANDIDATE_NOT_FULL_JAR_CREATOR_GRAPH_UNKNOWN",
+    "receipt": pin,
+    "authorization": receipt["authorization"], "consumed": receipt["consumed"],
+    "members": [{key: row[key] for key in (
+        "name", "compressed_size", "declared_uncompressed_size", "bytes_read", "sha256", "CRC32")}
+        for row in receipt["members"]],
+    "exact_bytes_read": {
+        "first_full_archive_stream": 12970910, "second_full_archive_stream": 12970910,
+        "uncompressed_member_total": 10596,
+        "limits": "Named counts are exact hash-stream/member counts, not a fabricated total for ZIP central-directory "
+                  "and compressed-entry seek/read overhead.",
+    },
+    "full_before_after_FD_path9stats": receipt["full_before_after_FD_path9stats"],
+    "facts": [
+        "MergeClassesTask superclass NonIncrementalTask; getInputFiles() descriptor ConfigurableFileCollection, "
+        "getOutputFile() descriptor RegularFileProperty with OutputFile annotation. doTaskAction code UNINSPECTED.",
+        "CreationAction constructor accepts ComponentCreationConfig, sets type=MergeClassesTask.class, "
+        "sets name from computeTaskName(\"merge\",\"Classes\"), NOT createFullJar. Actual configured path UNKNOWN.",
+        "Constructor obtains artifacts.forScope(ScopedArtifacts.Scope.ALL).getFinalArtifacts$gradle_core("
+        "InternalScopedArtifact.FINAL_TRANSFORMED_CLASSES) as its inputFiles FileCollection.",
+        "configure(MergeClassesTask) supplies that FileCollection to task.getInputFiles via "
+        "HasConfigurableValuesKt.fromDisallowChanges; transitive actual task/file dependencies UNKNOWN.",
+        "handleProvider calls setInitialProvider(taskProvider, exact handleProvider$1), withName chooses base.jar "
+        "for a base-module branch or TaskManager.Companion.getFeatureFileName(projectPath,\".jar\") otherwise, "
+        "then publishes InternalArtifactType.MODULE_AND_RUNTIME_DEPS_CLASSES, NOT FULL_JAR.",
+        "Exact handleProvider$1 extends PropertyReference1Impl; constructor metadata identifies property outputFile "
+        "and getter getOutputFile()Lorg/gradle/api/file/RegularFileProperty;. No property get execution/body re-read.",
+    ],
+    "conclusion": "The inspected exact CreationAction is for merged final transformed module/runtime classes, "
+                  "not the missing createFullJarDebug/FULL_JAR producer. Do not substitute its output or expand59 "
+                  "with this candidate. The actual missing creator/registration/output/dependency graph remain UNKNOWN.",
+    "minimum_followup_REQUEST_ONLY": {
+        "kind": "NEW_SEPARATE_NAMES_ONLY_AUTHORIZATION_REQUIRED_NOT_OPERATION02_RETRY",
+        "archive_sha256": receipt["archive_before_sha256"],
+        "filter": "Central-directory names only whose leaf is LibraryTaskManager.class or "
+                  "LibraryTaskManager$*.class under com/android/build/gradle/internal/, bounded128 names; "
+                  "no decompression/body read, duplicate or overbound refusal.",
+        "why": "The inspected candidate is conclusively a different CreationAction, and the earlier PHASEA was "
+               "limited to internal/tasks and internal/feature, excluding library task-registration managers. "
+               "This new narrow names request identifies the manager/registration surface without guessing a "
+               "task type/signature. Existence/member hashes/current registration not asserted.",
+        "next": "After separately observed exact names, request only exact registration/CreationAction member "
+                "static descriptors/wiring needed to locate createFullJar; no automatic body or graph authority.",
+    },
+    "boundaries": "Operation02 consumed before archive access, no replay/retry/filterbroaden. No archive/class "
+                  "binary backups retained. No arbitrary referenced class read, task/work action or JVM/javap/SDK/"
+                  "Gradle/graph/currentinput/sourceadoption/runtime/capacity/clock/resource/device action. "
+                  "Source C correction review separate; canonicalP330/source1227/raw03/04/05/06/59+9 unchanged.",
+}
+publish(OUT / "static-facts-report02.json", (json.dumps(report, indent=2) + "\n").encode())
+assert read(path)[1] == pin
+paths = [OUT / name for name in (
+    "authorization02-retained.json", "request01-retained.json", "consumed02.json",
+    "static-members-receipt02.json", "static-facts-report02.json")]
+paths += [F / "inspect_fulljar_static_members02.py", Path(__file__).resolve()]
+pins = [read(path)[1] for path in paths]
+for row in pins:
+    assert read(Path(row["path"]))[1] == row
+publish(OUT / "final-readback02.json", (json.dumps({
+    "state": "BOUNDED_STATIC_METADATA_CURRENT_READBACK_NO_ARCHIVE_REOPEN",
+    "direct_pins": pins, "no_member_binary_files_written": True,
+    "creator_and_genuine_graph": "UNKNOWN_NOT_PROMOTED", "runtime_authority": False,
+}, indent=2) + "\n").encode())
+print(json.dumps({"report": read(OUT / "static-facts-report02.json")[1],
+                  "readback": read(OUT / "final-readback02.json")[1]}))

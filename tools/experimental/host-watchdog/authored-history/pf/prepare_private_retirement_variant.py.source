@@ -1,0 +1,45 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+os.umask(0o077)
+root = Path(__file__).parent
+accepted_manifest = root / "functional-subject-controls-27225/integrated-source.json"
+accepted = Path("__PRIVATE_HOST_SCRATCH__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/functional-subject-controls-27225/source")
+variant = root / "cooperative-retirement-bridge-1"
+tracker = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-03/ScopedRetirementTracker.java")
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+assert sha(accepted_manifest) == "b73c7f0a9d5b6641b18cfb195580fde2c7131c998088e51ce21310841a9ffd07"
+assert sha(tracker) == "31aedcc4d183c724d3d0c360bbb2f2195b36a664ebe50b47fc5c32472036a8ef"
+assert sha(root / "interval-capture-1/source-state-13.json") == "98c0617419029fef0d54b39cdb8e02390e972977b7b6cca1d35143d21e785e36"
+manifest = json.loads(accepted_manifest.read_text())
+assert len(manifest["files"]) == 1204 and not variant.exists()
+(variant / "source").mkdir(parents=True, mode=0o700)
+for name, digest in manifest["files"].items():
+    origin = accepted / name
+    assert sha(origin) == digest, name
+    target = variant / "source" / name
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copy2(origin, target)
+    assert sha(target) == digest
+target = variant / "source/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java"
+target.parent.mkdir(parents=True, mode=0o700)
+shutil.copy2(tracker, target)
+receipt = {
+    "status": "PRIVATE_SOURCE_ONLY_UNQUALIFIED",
+    "baseline_manifest_sha256": sha(accepted_manifest),
+    "baseline_source_files": 1204,
+    "tracker_sha256": sha(tracker),
+    "provider_omitted": True,
+    "source13_unchanged": True,
+    "no_jvm_native_version_package_install_or_phone_action": True,
+}
+with (variant / "baseline.json").open("x") as stream:
+    json.dump(receipt, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+print(variant)

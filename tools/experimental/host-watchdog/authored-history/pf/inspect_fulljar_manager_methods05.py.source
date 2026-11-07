@@ -1,0 +1,147 @@
+"""One-use PHASE05 static metadata for two exact manager method descriptors, not execution."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import sys
+import zipfile
+
+F = Path(__file__).resolve().parent
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+OUT = F / "producer-fulljar-static-manager-methods05"
+AUTH = PF / "camera-fulljar-static-agp-manager-methods-authorization05.json"
+REQUEST = F / "producer-fulljar-static-library-manager04/manager-registration-methods-request05.json"
+MEMBER = "com/android/build/gradle/internal/LibraryTaskManager.class"
+SELECTORS = {
+    ("doCreateTasksForVariant", "(Lcom/android/build/gradle/internal/variant/ComponentInfo;)V"),
+    ("postJavacCreation", "(Lcom/android/build/gradle/internal/component/ComponentCreationConfig;)V"),
+}
+pres_raw = (F / "producer-fulljar-graph-acquisition-source06/preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "a02fe63024048d6901eb9b3a718bbbb4295f72a32844dbe0e389826e40879b9b"
+helper_pin = next(row for row in json.loads(pres_raw)["records"]
+                  if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(helper_pin["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == helper_pin["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "source-publication-helpers", "exec"), globals())
+old_raw = read(F / "producer-fulljar-static-members02/final-readback02.json")[0]
+assert hashlib.sha256(old_raw).hexdigest() == "2b103b64d4c2cacf9b5f712030bd8a624b5120e3fafe4ee62eb82fd2d8f92a6f"
+parser_path = F / "inspect_fulljar_static_members02.py"
+parser_pin = next(row for row in json.loads(old_raw)["direct_pins"] if row["path"] == str(parser_path))
+parser_raw, actual_parser_pin = read(parser_path)
+assert actual_parser_pin == parser_pin
+tree = ast.parse(parser_raw.decode())
+reader_node = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Reader")
+hash_node = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "hash_stream")
+class_node = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "class_metadata")
+source = ast.get_source_segment(parser_raw.decode(), class_node)
+old_selector = 'name in ("<init>", "getName", "getType", "configure", "handleProvider", "invoke")'
+assert source.count(old_selector) == 1
+source = source.replace(old_selector, '(name, descriptor) in SELECTORS', 1)
+exec(compile(ast.Module(body=[reader_node, hash_node], type_ignores=[]), "retained-static-parser", "exec"), globals())
+exec(compile(ast.parse(source), "exact-two-manager-descriptor-parser", "exec"), globals())
+
+
+def main():
+    auth_raw, auth_pin = read(AUTH)
+    request_raw, request_pin = read(REQUEST)
+    assert auth_pin["sha256"] == "5057fc1b382968157800731a83e846d8f047fc67a7d4190c3cb0d450dca66a4c"
+    assert request_pin["sha256"] == "555edca9987a995248415f97c7c510ae6c6ba49c6342136eeaddf8c3bd45e658"
+    auth, request = json.loads(auth_raw), json.loads(request_raw)
+    assert auth["request_sha256"] == request_pin["sha256"]
+    assert auth["exact_members"] == request["exact_members"] == [MEMBER]
+    assert auth["exact_selected_registration_methods"] == request["exact_selected_registration_methods"]
+    assert {(row["name"], row["descriptor"]) for row in auth["exact_selected_registration_methods"]} == SELECTORS
+    assert auth["static_exact_two_method_authority"] is True
+    assert auth["known_member_sha256"] == request["known_member_sha256"] == (
+        "be1fa56e29bddd0a2079b4a17e91363e24fcdf53e040bed47d4364fa8f2284d6")
+    assert auth["known_member_uncompressed_bytes"] == request["known_member_uncompressed_bytes"] == 29165
+    assert auth["per_member_uncompressed_limit_bytes"] == auth["aggregate_uncompressed_limit_bytes"] == 262144
+    prior = request["prior_receipt"]
+    assert read(Path(prior["path"]))[1] == prior
+    assert auth["prior_receipt_sha256"] == prior["sha256"]
+    archive = Path(auth["archive_path"])
+    assert auth["archive_sha256"] == request["archive_identity"]["sha256"]
+    OUT.mkdir(mode=0o700)
+    publish(OUT / "authorization05-retained.json", auth_raw)
+    publish(OUT / "request05-retained.json", request_raw)
+    publish(OUT / "consumed05.json", (json.dumps({
+        "state": "CONSUMED_EXACT_MANAGER_TWO_STATIC_METHOD_SCOPE_BEFORE_ARCHIVE_ACCESS_NO_RETRY",
+        "authorization": auth_pin, "request": request_pin,
+        "inspector": read(Path(__file__).resolve())[1], "parser_SOURCE": parser_pin,
+        "exact_method_selectors": sorted(SELECTORS), "archive_access_started": False,
+    }, indent=2) + "\n").encode())
+    observation = {
+        "state": "FAIL_CONSUMED_EXACT_TWO_MANAGER_STATIC_METHOD_SCOPE",
+        "authorization": auth_pin, "request": request_pin,
+        "consumed": read(OUT / "consumed05.json")[1],
+        "other_member_body_reads": 0, "member_binary_persisted": False,
+        "actual_graph_input_adoption_runtime_capacity_authority": False,
+    }
+    def denial(event, args):
+        if event.startswith(("subprocess.", "socket.")) or event in (
+                "os.system", "os.kill", "os.killpg", "os.fork", "os.posix_spawn", "ctypes.dlopen"):
+            raise AssertionError("STATIC_ONLY_EXTERNAL_ACTION_DENIED")
+        if event == "open" and isinstance(args[0], (str, bytes)):
+            name = os.fsdecode(args[0])
+            if name.startswith(("/proc/", "/sys/")) or (
+                    name.startswith("__PRIVATE_HOST_SCRATCH__/") and name != str(archive)):
+                raise AssertionError("STATIC_ONLY_OTHER_PAYLOAD_OR_KERNEL_OPEN_DENIED")
+    sys.addaudithook(denial)
+    try:
+        assert archive.resolve(strict=True) == archive and all(not parent.is_symlink() for parent in archive.parents)
+        expected = request["archive_identity"]["full9stats"]
+        before = identity(archive.lstat())
+        assert before == expected and stat.S_ISREG(before[2]) and before[8] == 1
+        with os.fdopen(os.open(archive, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            assert before == identity(os.fstat(stream.fileno())) == identity(archive.lstat())
+            before_sha, before_count = hash_stream(stream)
+            assert before_sha == auth["archive_sha256"] and before_count == auth["archive_bytes"]
+            observation["archive_before_sha256"] = before_sha
+            observation["archive_before_bytes_read"] = before_count
+            with zipfile.ZipFile(stream) as jar:
+                entries = [entry for entry in jar.infolist() if entry.filename == MEMBER]
+                assert len(entries) == 1
+                entry = entries[0]
+                assert not entry.is_dir() and entry.file_size == auth["known_member_uncompressed_bytes"] <= 262144
+                with jar.open(entry, "r") as member_stream:
+                    buffer = member_stream.read(262145)
+                    assert member_stream.read(1) == b""
+                assert len(buffer) == entry.file_size and hashlib.sha256(buffer).hexdigest() == auth["known_member_sha256"]
+                metadata = class_metadata(buffer)
+                observed_selectors = {(row["name"], row["descriptor"]) for row in metadata["methods"]
+                                      if "selected_static_code" in row}
+                assert observed_selectors == SELECTORS
+                metadata["limits"] = (
+                    "Static descriptors/annotations and only exact authorized doCreateTasksForVariant/"
+                    "postJavacCreation registration instruction references; no other method/body/class execution.")
+                observation["member"] = {
+                    "name": MEMBER, "sha256": hashlib.sha256(buffer).hexdigest(), "bytes_read": len(buffer),
+                    "declared_uncompressed_size": entry.file_size, "compressed_size": entry.compress_size,
+                    "CRC32": entry.CRC, "static_metadata": metadata,
+                }
+                del buffer
+            after_sha, after_count = hash_stream(stream)
+            assert before_sha == after_sha and before_count == after_count
+            assert before == identity(os.fstat(stream.fileno())) == identity(archive.lstat())
+            observation["archive_after_sha256"] = after_sha
+            observation["archive_after_bytes_read"] = after_count
+            observation["full_before_after_FD_path9stats"] = before
+        assert before == identity(archive.lstat()) and read(AUTH)[1] == auth_pin and read(REQUEST)[1] == request_pin
+        observation["state"] = "PASS_EXACT_TWO_STATIC_MANAGER_METHODS_NOT_GENUINE_GRAPH_QUALIFICATION"
+    except Exception as error:
+        observation["error"] = {"type": type(error).__name__, "message": str(error)}
+        publish(OUT / "failure05.json", (json.dumps(observation, indent=2) + "\n").encode())
+        raise
+    publish(OUT / "manager-methods-receipt05.json", (json.dumps(observation, indent=2, ensure_ascii=True) + "\n").encode())
+    print(json.dumps({"receipt": read(OUT / "manager-methods-receipt05.json")[1],
+                      "member_sha256": observation["member"]["sha256"],
+                      "member_bytes": observation["member"]["bytes_read"]}))
+
+
+if __name__ == "__main__":
+    main()

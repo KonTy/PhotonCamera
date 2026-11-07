@@ -1,0 +1,23 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+root = Path(__file__).parent
+origin = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-04/ScopedRetirementTracker.java")
+target = root / "source/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java"
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+assert sha(origin) == "0c8f6032f6e37602997bfee6ecee9e5b5e80f168ce93a8d0d1f59bb58f046a3f"
+assert sha(target) == "31aedcc4d183c724d3d0c360bbb2f2195b36a664ebe50b47fc5c32472036a8ef"
+assert not (root / "checked-tracker-import.json").exists()
+shutil.copy2(origin, target)
+assert sha(target) == sha(origin)
+with (root / "checked-tracker-import.json").open("x") as stream:
+    json.dump({
+        "source": str(origin), "sha256": sha(origin),
+        "superseded_unqualified_tracker": "31aedcc4d183c724d3d0c360bbb2f2195b36a664ebe50b47fc5c32472036a8ef",
+        "provider_omitted": True, "coverage_unsealed": True,
+        "source_only_no_build_or_execution": True,
+    }, stream, indent=2, sort_keys=True)
+    stream.write("\n")

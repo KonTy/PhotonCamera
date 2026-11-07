@@ -1,0 +1,400 @@
+"""Actual proposed Python boundaries; Groovy lifecycle checks are SOURCE-only, not JVM proof."""
+import ast
+from contextlib import ExitStack
+import copy
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+HERE = Path(__file__).resolve().parent
+F = HERE.parent
+BASE = F / "cooperative-retirement-producer-control-02"
+sys.path.insert(0, str(BASE))
+sys.path.insert(0, str(HERE))
+
+
+def audit(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in ("os.kill", "os.killpg", "os.system"):
+        raise AssertionError("EXTERNAL_ACTION_DENIED:" + event)
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        name = os.fsdecode(args[0])
+        if name.startswith(("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/")):
+            raise AssertionError("LIVE_PAYLOAD_READ_DENIED:" + name)
+
+
+sys.addaudithook(audit)
+job = importlib.import_module("job")
+proof = importlib.import_module("producer_proof")
+control = importlib.import_module("control")
+assert Path(job.__file__).resolve() == HERE / "job.py"
+assert Path(proof.__file__).resolve() == HERE / "producer_proof.py"
+assert control.BASE == BASE
+
+
+def actual_report():
+    preservation = json.loads((HERE / "preservation.json").read_text())
+    actual = next(row for row in preservation["records"] if row["path"].endswith(
+        "camera-producer02-parent-issuer-consumed02-preservation/receipt.json"))
+    receipt = json.loads(Path(actual["archive"]["path"]).read_text())
+    row = next(row for row in receipt["records"] if row["origin"].endswith(
+        "/reports/producer-observation.json"))
+    archived = next(item for item in preservation["records"] if item["path"] == row["retained"])
+    return json.loads(Path(archived["archive"]["path"]).read_text())
+
+
+ACTUAL = actual_report()
+
+
+def stamp(path):
+    s = path.lstat()
+    return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink, s.st_mode)
+
+
+class PublicationFixtures(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=HERE)
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+        (self.work / "reports").mkdir()
+        self.report = copy.deepcopy(ACTUAL)
+        old = str(BASE / "work/producer02-intermediates-02")
+        self.report = json.loads(json.dumps(self.report).replace(old, str(self.work)))
+        self.token = self.report["token"]
+        self.report_path = self.work / "reports/producer-observation.json"
+        self.report_path.write_text(json.dumps(self.report))
+        (self.work / "unit-binding.json").write_text(json.dumps({"budget_sha256": self.token}))
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(control, "remaining", return_value=100))
+        self.output_hash = self.stack.enter_context(patch.object(proof, "hash_output_rows",
+            return_value=([{"state": "SYNTHETIC_OUTPUT_FACTS_ONLY"}], [], {}, {})))
+        self.selected_hash = self.stack.enter_context(patch.object(job, "hash_selected_artifacts",
+            return_value={"files": [], "unresolved": [], "dynamic_closure_complete": False}))
+
+    def validate(self):
+        return proof.validate_production(self.work, 0, self.token)
+
+    def test_actual_failed_schema_first_cause_is_exact_and_partial_publishes_once(self):
+        with self.assertRaisesRegex(control.Hold, "FIRST_FAILURE_RETAINED"):
+            self.validate()
+        first = json.loads((self.work / "producer-collection-failure.json").read_text())
+        partial = json.loads((self.work / "producer-partial-output-evidence.json").read_text())
+        self.assertEqual(first["firstCollectionFailure"], ACTUAL["firstCollectionFailure"])
+        self.assertEqual(partial["firstCollectionFailure"], ACTUAL["firstCollectionFailure"])
+        self.assertEqual(first["report_canonical_sha256"], job.canonical_sha(self.report))
+        self.assertEqual(partial["output_inventory_state"], "HASHED_TASK_OUTPUT_FACTS_ONLY_NOT_ACCEPTANCE")
+        self.assertEqual(partial["selected_originals_state"], "HASHED_RETURNED_OCCURRENCES_ONLY_NOT_CLOSURE")
+        self.assertFalse(partial["dynamic_closure_complete"])
+        self.assertFalse((self.work / "producer-output-bindings.json").exists())
+
+    def test_existing_positive_production_predicate_remains_intermediate_only(self):
+        self.report.update(state="PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE", failure=None)
+        self.report_path.write_text(json.dumps(self.report))
+        result = self.validate()
+        self.assertEqual(result["testsExecuted"], 0)
+        self.assertFalse(result["dynamicClosureComplete"])
+        self.assertFalse((self.work / "producer-collection-failure.json").exists())
+
+    def test_retry_of_identical_evidence_refuses_without_rewrite_or_hashing(self):
+        with self.assertRaises(control.Hold):
+            self.validate()
+        path = self.work / "producer-partial-output-evidence.json"
+        before, raw = stamp(path), path.read_bytes()
+        self.output_hash.reset_mock()
+        self.selected_hash.reset_mock()
+        with self.assertRaisesRegex(control.Hold, "ALREADY_PRESENT_NO_REPLAY"):
+            self.validate()
+        self.assertEqual(stamp(path), before)
+        self.assertEqual(path.read_bytes(), raw)
+        self.output_hash.assert_not_called()
+        self.selected_hash.assert_not_called()
+
+    def test_existing_foreign_or_matching_symlink_each_publication_surface_refuses_before_hash(self):
+        for name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
+                     "partial-selected-artifact-hashes.json"):
+            with self.subTest(name=name):
+                path = self.work / name
+                original = self.work / ("outside-" + name)
+                original.write_bytes(b"exact-matching-immutable-original")
+                path.symlink_to(original)
+                before, alias = stamp(original), stamp(path)
+                self.output_hash.reset_mock()
+                with self.assertRaisesRegex(control.Hold, "ALREADY_PRESENT_NO_REPLAY"):
+                    self.validate()
+                self.assertEqual(original.read_bytes(), b"exact-matching-immutable-original")
+                self.assertEqual(stamp(original), before)
+                self.assertEqual(stamp(path), alias)
+                self.output_hash.assert_not_called()
+                path.unlink()
+
+    def test_unknown_or_wrong_token_first_failure_refuses_before_publication(self):
+        self.report["firstCollectionFailure"] = {"phase": "foreign", "failure": {}}
+        self.report_path.write_text(json.dumps(self.report))
+        with self.assertRaisesRegex(control.Hold, "FIRST_FAILURE_NOT_BOUND"):
+            self.validate()
+        self.assertFalse((self.work / "producer-collection-failure.json").exists())
+        self.output_hash.assert_not_called()
+
+    def test_both_hash_failures_are_secondary_and_first_collection_cause_survives(self):
+        self.output_hash.side_effect = OSError("synthetic output hash")
+        self.selected_hash.side_effect = ValueError("synthetic selected hash")
+        with self.assertRaisesRegex(control.Hold, "SECONDARY_HASH_FAILURE"):
+            self.validate()
+        partial = json.loads((self.work / "producer-partial-output-evidence.json").read_text())
+        self.assertEqual(partial["firstCollectionFailure"], ACTUAL["firstCollectionFailure"])
+        self.assertEqual([row["phase"] for row in partial["secondary_errors"]],
+                         ["output_inventory", "selected_originals"])
+        self.assertEqual(partial["output_inventory_state"], "FAILED")
+        self.assertEqual(partial["selected_originals_state"], "FAILED")
+
+    def test_selected_publication_collision_is_recorded_secondary_never_overwritten(self):
+        actual_publish = proof.publish_owned_evidence
+        collision = self.work / "partial-selected-artifact-hashes.json"
+        def publish(work, name, value):
+            if name == collision.name:
+                collision.write_bytes(b"racing-foreign-record")
+                self.collision_stat = stamp(collision)
+            return actual_publish(work, name, value)
+        with patch.object(proof, "publish_owned_evidence", side_effect=publish):
+            with self.assertRaisesRegex(control.Hold, "SECONDARY_HASH_FAILURE"):
+                self.validate()
+        self.assertEqual(collision.read_bytes(), b"racing-foreign-record")
+        self.assertEqual(stamp(collision), self.collision_stat)
+        partial = json.loads((self.work / "producer-partial-output-evidence.json").read_text())
+        self.assertEqual(partial["secondary_errors"][0]["type"], "FileExistsError")
+
+    def test_job_boundary_publishes_explicit_fail_not_success_and_reraises_primary(self):
+        with patch.object(job, "run_production", side_effect=lambda work: self.validate()):
+            with self.assertRaisesRegex(control.Hold, "FIRST_FAILURE_RETAINED"):
+                job.run(self.work)
+        final = json.loads((self.work / "final.json").read_text())
+        self.assertEqual(final["state"], "FAIL_PRODUCER_JOB_NOT_READINESS")
+        self.assertEqual(final["child_exit"], 1)
+        self.assertFalse(final["post_validation_complete"])
+        self.assertEqual(final["first_collection_failure"]["firstCollectionFailure"],
+                         ACTUAL["firstCollectionFailure"])
+        self.assertFalse(final["dynamic_closure_complete"])
+
+    def test_actual_run_production_to_failure_final_boundary_no_actor_or_payload(self):
+        actual_reads = Path.read_text
+        def read(path, *args, **kwargs):
+            if str(path) == "/proc/self/mountinfo":
+                return "SYNTHETIC MOCK ONLY"
+            return actual_reads(path, *args, **kwargs)
+        child = Mock()
+        child.wait.return_value = 0
+        # Exercise the maintained worker body, not a copied success/failure harness.
+        # The report is planted by the synthetic child boundary after the worker creates reports.
+        self.report_path.unlink(missing_ok=True)
+        (self.work / "reports").rmdir()
+        def launch(*args, **kwargs):
+            self.report_path.write_text(json.dumps(self.report))
+            return child
+        with patch.object(job, "authorize_inner", return_value=(
+                {"budget_sha256": self.token}, {"synthetic": True})), \
+                patch.object(control, "check"), \
+                patch.object(control, "verify_source_inputs", return_value={"files": []}), \
+                patch.object(job, "copy_input"), \
+                patch.object(job, "gradle_command", return_value=["SYNTHETIC_NO_EXECUTION"]), \
+                patch.object(control, "pre_popen"), \
+                patch.object(Path, "read_text", read), \
+                patch.object(job.subprocess, "Popen", side_effect=launch) as acquire:
+            with self.assertRaisesRegex(control.Hold, "FIRST_FAILURE_RETAINED"):
+                job.run(self.work)
+        self.assertEqual(acquire.call_count, 1)
+        child.wait.assert_called_once_with(timeout=100)
+        final = json.loads((self.work / "final.json").read_text())
+        self.assertFalse(final["post_validation_complete"])
+        self.assertEqual(final["first_collection_failure"]["firstCollectionFailure"],
+                         ACTUAL["firstCollectionFailure"])
+
+    def test_final_collision_does_not_mask_original_failure_or_modify_existing_record(self):
+        path = self.work / "final.json"
+        path.write_bytes(b"foreign-final")
+        before = stamp(path)
+        primary = control.Hold("ORIGINAL_SYNTHETIC_FAILURE")
+        with patch.object(job, "run_production", side_effect=primary):
+            with self.assertRaises(control.Hold) as raised:
+                job.run(self.work)
+        self.assertIs(raised.exception, primary)
+        self.assertIsInstance(primary.__cause__, FileExistsError)
+        self.assertEqual(path.read_bytes(), b"foreign-final")
+        self.assertEqual(stamp(path), before)
+
+    def test_diagnostic_stringification_failure_does_not_replace_primary(self):
+        class Error(Exception):
+            def __str__(self):
+                raise ValueError("diagnostic failed")
+        primary = Error()
+        with patch.object(job, "run_production", side_effect=primary):
+            with self.assertRaises(Error) as raised:
+                job.run(self.work)
+        self.assertIs(raised.exception, primary)
+        self.assertIsInstance(primary.__cause__, ValueError)
+
+    def test_fsync_failure_reraises_primary_with_publication_failure_separate(self):
+        primary = control.Hold("ORIGINAL")
+        with patch.object(job, "run_production", side_effect=primary), \
+                patch.object(proof.os, "fsync", side_effect=OSError("fsync failed")):
+            with self.assertRaises(control.Hold) as raised:
+                job.run(self.work)
+        self.assertIs(raised.exception, primary)
+        self.assertIsInstance(primary.__cause__, OSError)
+
+    def test_owned_writer_fdopen_failure_closes_both_fds(self):
+        original_close = os.close
+        closed = []
+        def close(fd):
+            closed.append(fd)
+            original_close(fd)
+        with patch.object(proof.os, "fdopen", side_effect=ValueError("fdopen")), \
+                patch.object(proof.os, "close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "fdopen"):
+                proof.publish_owned_evidence(self.work, "final.json", {})
+        self.assertEqual(len(closed), 2)
+        self.assertEqual(len(set(closed)), 2)
+
+    def test_writer_redirected_parent_and_existing_final_symlink_refuse_without_writes(self):
+        alias = self.work / "alias"
+        alias.symlink_to(self.work, target_is_directory=True)
+        for name in ("producer-collection-failure.json", "producer-partial-output-evidence.json",
+                     "partial-selected-artifact-hashes.json", "final.json"):
+            with self.subTest(name=name), patch.object(proof.os, "open") as opened:
+                with self.assertRaisesRegex(control.Hold, "DESTINATION"):
+                    proof.publish_owned_evidence(alias, name, {})
+                opened.assert_not_called()
+        original = self.work / "outside"
+        original.write_bytes(b"matching")
+        final = self.work / "final.json"
+        final.symlink_to(original)
+        before, linked = stamp(original), stamp(final)
+        with self.assertRaises(FileExistsError):
+            proof.publish_owned_evidence(self.work, "final.json", {})
+        self.assertEqual(stamp(original), before)
+        self.assertEqual(stamp(final), linked)
+        self.assertEqual(original.read_bytes(), b"matching")
+
+    def test_reader_rejects_symlink_hardlink_and_foreign_first_failure(self):
+        path = self.work / "producer-collection-failure.json"
+        original = self.work / "outside"
+        original.write_text("{}")
+        path.symlink_to(original)
+        with self.assertRaises(control.Hold):
+            proof.read_owned_json(path)
+        path.unlink()
+        os.link(original, path)
+        with self.assertRaises(control.Hold):
+            proof.read_owned_json(path)
+        path.unlink()
+        path.write_text(json.dumps({"token": "foreign", "state": "FAIL_ORIGINAL_COLLECTION_NOT_ACCEPTANCE"}))
+        primary = control.Hold("ORIGINAL")
+        with patch.object(job, "run_production", side_effect=primary):
+            with self.assertRaises(control.Hold) as raised:
+                job.run(self.work)
+        self.assertIs(raised.exception, primary)
+        self.assertFalse((self.work / "final.json").exists())
+
+
+class LifecycleSourceFixtures(unittest.TestCase):
+    def test_test_realization_at_graph_ready_and_output_facets_before_service_teardown(self):
+        source = (HERE / "producer.init.gradle").read_text()
+        ready = source[source.index("gradle.taskGraph.whenReady"):source.index("def appendBinding")]
+        after = source[source.index("gradle.taskGraph.afterTask"):source.index("gradle.taskGraph.whenReady")]
+        finished = source[source.index("gradle.buildFinished"):]
+        self.assertIn("project.tasks.named('testDebugUnitTest').get()", ready)
+        self.assertIn("graph.allTasks.any { it.is(candidate) }", ready)
+        self.assertIn("startedTasks.size() == expected.size()", after)
+        self.assertIn("observation.taskEvents.every { it.failure == null }", after)
+        self.assertIn("collectBindings()", after)
+        self.assertNotIn("collectFacet(", finished)
+        self.assertNotIn("tasks.", finished)
+        self.assertNotIn("getProperty(", finished)
+        self.assertIn("collectionCompleted", finished)
+        self.assertIn("PRODUCER_BINDINGS_ALREADY_COLLECTED", source)
+
+    def test_original_graph_task_and_infinity_core_source_boundaries_unchanged(self):
+        old = (BASE / "producer.init.gradle").read_text()
+        new = (HERE / "producer.init.gradle").read_text()
+        for start, end in (
+                ("def start = gradle.startParameter", "def writeReport"),
+                ("def archiveChecks", "def observation"),
+                ("gradle.taskGraph.beforeTask", "gradle.taskGraph.afterTask"),
+                ("def appendBinding", "gradle.buildFinished")):
+            if end == "gradle.buildFinished":
+                self.assertIn(old[old.index(start):old.index(end)], new)
+            else:
+                self.assertEqual(old[old.index(start):old.index(end)], new[new.index(start):new.index(end)])
+        for text in ("task instanceof Test", "PRODUCER_TEST_EXECUTION_FORBIDDEN",
+                     "PRODUCER_GRAPH_NOT_EXACT_REVIEWED_ROSTER", "NATIVE_SHADER_ACTION_FORBIDDEN"):
+            self.assertIn(text, new)
+        old_before = old[old.index("gradle.beforeProject"):old.index("gradle.taskGraph.beforeTask")]
+        new_before = new[new.index("gradle.beforeProject"):new.index("gradle.taskGraph.beforeTask")]
+        extra = """    if (reviewedProjects.put(project.path, project) != null) {
+        throw new GradleException('DUPLICATE_CONFIGURED_PROJECT_OWNER')
+    }
+"""
+        self.assertEqual(new_before.replace(extra, ""), old_before)
+
+    def test_all_project_metadata_reads_use_exact_owning_project_state_no_unreviewed_transform_producer(self):
+        source = (HERE / "producer.init.gradle").read_text()
+        self.assertIn("project.owner.applyToMutableState { mutableProject ->", source)
+        self.assertIn("if (!mutableProject.is(project))", source)
+        self.assertIn("project instanceof ProjectInternal", source)
+        self.assertNotIn("gradle.rootProject.tasks.findByPath", source)
+        self.assertNotIn("gradle.rootProject.project(", source)
+        self.assertEqual(source.count("withProjectState(wanted.path.substring"), 3)
+        self.assertEqual(source.count("withProjectState(':app')"), 3)
+        self.assertIn("withProjectState(projectPath) { owningProject ->", source)
+        self.assertIn("project = owningProject", source)
+        self.assertIn("view.artifacts.artifactFiles.buildDependencies.getDependencies(null)", source)
+        self.assertLess(source.index("TRANSFORM_VIEW_REQUIRES_UNREVIEWED_PRODUCER"),
+                        source.index("view.artifacts.failures.each"))
+
+    def test_failed_absent_configuration_and_artifact_occurrence_schema_remains_original(self):
+        old = (BASE / "producer.init.gradle").read_text()
+        new = (HERE / "producer.init.gradle").read_text()
+        for start, end in (
+                ("if (configurationState != 'RESOLVABLE')", "policy.transformed_views.findAll"),
+                ("def row = [project: project.path", "policy.transformed_views.findAll"),
+                ("view.artifacts.artifacts.each", "collectionCompleted")):
+            if start.startswith("view."):
+                begin = old.index(start)
+                opening = old.index("{", begin)
+                depth = 1
+                cursor = opening + 1
+                while depth:
+                    depth += (old[cursor] == "{") - (old[cursor] == "}")
+                    cursor += 1
+                original = old[begin:cursor]
+                self.assertIn(original, new)
+            else:
+                original = old[old.index(start):old.index(end, old.index(start))]
+                self.assertIn(original, new)
+
+    def test_unrelated_python_functions_and_original_run_body_unchanged_except_final_publisher(self):
+        def functions(path):
+            text = path.read_text()
+            return {node.name: ast.get_source_segment(text, node) for node in ast.parse(text).body
+                    if isinstance(node, ast.FunctionDef)}
+        for name, changed in (("job.py", {"run"}), ("producer_proof.py", {"validate_production",
+                                                                           "retain_failed_collection"})):
+            old, new = functions(BASE / name), functions(HERE / name)
+            for key in old.keys() - changed:
+                self.assertEqual(old[key], new[key], (name, key))
+        old = functions(BASE / "job.py")["run"]
+        new = functions(HERE / "job.py")["run_production"]
+        expected = old.replace("def run(work):", "def run_production(work):").replace(
+            "from producer_proof import validate_production, hash_producer_evidence",
+            "from producer_proof import validate_production, hash_producer_evidence, publish_owned_evidence").replace(
+            'write(work / "final.json", {', 'publish_owned_evidence(work, "final.json", {')
+        self.assertEqual(new, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

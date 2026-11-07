@@ -1,0 +1,208 @@
+--- frozen-Source01/run-camera-source10-graph-once-01.py
++++ private-Source02/run-camera-source10-graph-once-01.py
+@@ -13,6 +13,7 @@
+ import subprocess
+ import sys
+ import time
++import types
+ 
+ ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+ BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10")
+@@ -41,6 +42,10 @@
+     "output_production_authority", "graph_task_execution_authority", "complete_dynamic_closure_claim",
+     "E_lane_authority",
+ )
++WRAPPER_REVIEW_STATE = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY"
++WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY"
++CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
++                     "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ 
+ 
+ class Refused(RuntimeError):
+@@ -108,7 +113,8 @@
+             "ONLY_EXACT_MAINTAINED_DISCOVER_ARGV_ALLOWED")
+     require(all(auth[key] is True for key in (
+         "host_only_no_action_graph_authority", "clock_authority", "resource_authority",
+-        "current_source_rehash_authority", "globally_shared_heavy_lane_lock")) and
++        "current_source_rehash_authority", "globally_shared_heavy_lane_lock",
++        "canonical_helper_bytecode_presence_check_authority")) and
+         all(auth[key] is False for key in DENIED), "GRAPH_SCOPE_OR_SEPARATE_ACTUAL_PERMISSIONS_MISSING")
+     require(auth["limits"] == LIMITS and
+             all(type(auth["limits"][key]) is type(value) for key, value in LIMITS.items()) and
+@@ -123,6 +129,21 @@
+             "WRONG_ISSUER_PATH_FOR_FUTURE_GRANT")
+     require(auth["heavy_lane_lock_path"] == str(ROOT / "host-heavy-lane.lock"),
+             "NOT_EXACT_GLOBALLY_SHARED_ROOT_HEAVY_LANE_LOCK")
++
++
++def validate_wrapper_review(review, packet, auth, wrapper_sha):
++    require(review["state"] == WRAPPER_REVIEW_STATE and
++            review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS" and
++            review["wrapper"]["sha256"] == wrapper_sha and
++            type(review["wrapper"]["bytes"]) is int and review["wrapper"]["bytes"] > 0 and
++            review["wrapper"]["mode"] == "0400" and
++            Path(review["wrapper"]["path"]).name == CANONICAL.name,
++            "FRESH_WRAPPER_REVIEW_STATE_OR_EXACT_SOURCE_CHANGED")
++    expected = auth["reviewed_wrapper_packet"]
++    require(all(review["packet"][key] == expected[key] for key in ("path", "sha256", "bytes", "mode")) and
++            packet["state"] == WRAPPER_PACKET_STATE and packet["wrapper"] == review["wrapper"] and
++            packet["canonical_wrapper_destination"] == str(CANONICAL),
++            "FRESH_WRAPPER_REVIEW_PACKET_RELATION_CHANGED")
+ 
+ 
+ def validate_release_metadata(release, auth, graph, plan, policy):
+@@ -314,14 +335,25 @@
+                  "v3_helpers", "delegation", "control")
+         for name in names:
+             path = BASE / (name + ".py")
+-            self.bound(path, {**expected[path.name], "path": str(path)})
++            source, acquired = self.bound(path, {**expected[path.name], "path": str(path), "retain_bytes": True})
++            require(hashlib.sha256(source).hexdigest() == acquired["sha256"] and
++                    len(source) == acquired["bytes"], "ACQUIRED_CANONICAL_SOURCE_BYTES_NOT_EXACT")
+             require(name not in sys.modules, "UNREVIEWED_PREIMPORTED_CANONICAL_HELPER:" + name)
+-            spec = importlib.util.spec_from_file_location(name, path)
+-            module = importlib.util.module_from_spec(spec)
++            module = types.ModuleType(name)
++            module.__file__ = str(path)
++            module.__package__ = ""
++            module.__spec__ = importlib.util.spec_from_loader(name, loader=None, origin=str(path))
++            module.__spec__.has_location = True
++            module.__loader__ = None
+             sys.modules[name] = module
+-            spec.loader.exec_module(module)
++            try:
++                exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)
++            except BaseException:
++                if sys.modules.get(name) is module:
++                    del sys.modules[name]
++                raise
+             self.contracts[name] = module
+-            self.bound(path, {**expected[path.name], "path": str(path)})
++            self.bound(path, acquired)
+         return self.contracts["graph_contract"]
+ 
+     def current_inputs(self, review):
+@@ -382,7 +414,14 @@
+         result["root_actual_cap"] = {"raw_cgroup_membership": raw_membership,
+                                     "memory_max": maximum, "memory_swap_max": swap}
+ 
++    def refuse_canonical_bytecode(self):
++        # -B does not disable cache reads by the unchanged discover CLI and its subprocesses.
++        paths = [BASE / "__pycache__",
++                 *[BASE / (name + suffix) for name in CANONICAL_HELPERS for suffix in (".pyc", ".pyo")]]
++        self.require_absent(paths)
++
+     def preflight(self, auth, release, result):
++        self.refuse_canonical_bytecode()
+         require(self.deadline == release["deadline_monotonic"], "ORIGINAL_ROOT_CLOCK_REPLACED")
+         self.remaining(120)
+         lock = Path(auth["heavy_lane_lock_path"])
+@@ -404,6 +443,7 @@
+                                    "fresh_delegation": "CHECKED_THIS_ATTEMPT_NOT_HISTORICAL_REPAIR_ASSUMPTION"}
+ 
+     def acquire(self, auth, streams):
++        self.refuse_canonical_bytecode()
+         self.remaining(90)
+         self.root_cap({})
+         require(self.memory_available() >= LIMITS["fresh_memory_bytes"], "IMMEDIATE_ROOT_CLI_FRESH_MEMORY_UNAVAILABLE")
+@@ -548,8 +588,8 @@
+         for name in ("stdout", "stderr"):
+             streams[name] = rt.raw_stream(outputs[name], name, result)
+         review, review_pin = rt.json(Path(auth["wrapper_review"]["path"]), auth["wrapper_review"])
+-        require(review["result"] == "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS", "FRESH_WRAPPER_C_REVIEW_NOT_ACCEPTING")
+-        _, packet_pin = rt.json(Path(auth["reviewed_wrapper_packet"]["path"]), auth["reviewed_wrapper_packet"])
++        reviewed_packet, packet_pin = rt.json(Path(auth["reviewed_wrapper_packet"]["path"]), auth["reviewed_wrapper_packet"])
++        validate_wrapper_review(review, reviewed_packet, auth, wrapper_sha)
+         release, release_pin = rt.json(Path(auth["release"]["path"]), auth["release"])
+         rt.begin_deadline(release, result)
+         payload, payload_pin = rt.json(Path(auth["payload_read_grant"]["path"]), auth["payload_read_grant"])
+@@ -635,6 +675,7 @@
+         stderr, stderr_pin = rt.bound(outputs["stderr"], result["raw_final"]["stderr"])
+         result["independent_closure"] = independent_closure(
+             graph, evidence, release, owner, root_reap, stdout, stderr, result["cli_exit"])
++        rt.refuse_canonical_bytecode()
+         for pin in metadata_pins + list(evidence_pins.values()):
+             rt.bound(Path(pin["path"]), pin)
+         for pin in input_pins:
+--- frozen-Source01/test_graph_wrapper_source.py
++++ private-Source02/test_graph_wrapper_source.py
+@@ -122,7 +122,8 @@
+     }
+     auth.update({key: False for key in wrapper.DENIED})
+     auth.update({key: True for key in ("host_only_no_action_graph_authority", "clock_authority",
+-                                      "resource_authority", "current_source_rehash_authority", "globally_shared_heavy_lane_lock")})
++                                      "resource_authority", "current_source_rehash_authority", "globally_shared_heavy_lane_lock",
++                                      "canonical_helper_bytecode_presence_check_authority")})
+     auth["argv"] = ["/usr/bin/python3", "-B", str(wrapper.BASE / "control.py"), "discover",
+                     "--release", auth["release"]["path"], "--release-sha256", auth["release"]["sha256"]]
+     return auth
+@@ -158,8 +159,13 @@
+             mutation(self.observation)
+         self.metadata[str(wrapper.AUTHORIZATION)] = self.auth
+         self.metadata[self.auth["release"]["path"]] = self.release
+-        self.metadata[self.auth["wrapper_review"]["path"]] = {"result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS"}
+-        self.metadata[self.auth["reviewed_wrapper_packet"]["path"]] = {"synthetic": True}
++        reviewed_wrapper = {"path": str(HERE / wrapper.CANONICAL.name), "sha256": "a" * 64, "bytes": 1, "mode": "0400"}
++        self.metadata[self.auth["wrapper_review"]["path"]] = {
++            "state": wrapper.WRAPPER_REVIEW_STATE, "result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
++            "wrapper": reviewed_wrapper, "packet": copy.deepcopy(self.auth["reviewed_wrapper_packet"])}
++        self.metadata[self.auth["reviewed_wrapper_packet"]["path"]] = {
++            "state": wrapper.WRAPPER_PACKET_STATE, "wrapper": reviewed_wrapper,
++            "canonical_wrapper_destination": str(wrapper.CANONICAL)}
+         self.metadata[self.auth["payload_read_grant"]["path"]] = {
+             "state": "ROOT_EXACT_CAMERA_GRAPH_PAYLOAD_READ_GRANT_V1", "issuer_session": wrapper.ROOT.parent.name,
+             "release_sha256": "a" * 64, "wrapper_sha256": "a" * 64, "cache_copy_manifest_sha256": wrapper.CACHE_SHA,
+@@ -244,6 +250,8 @@
+     def root_reap(self, process, owner, release):
+         self.event("root_reap")
+         return self.reap
++    def refuse_canonical_bytecode(self):
++        self.event("refuse_canonical_bytecode")
+     def close(self):
+         self.event("close_runtime")
+         return []
+--- frozen-Source01/run_source_models.py
++++ private-Source02/run_source_models.py
+@@ -10,6 +10,7 @@
+ 
+ HERE = Path(__file__).resolve().parent
+ import test_graph_wrapper_source
++import test_source02_corrections
+ 
+ 
+ def denied(*args, **kwargs):
+@@ -36,8 +37,10 @@
+     if hasattr(os, "posix_fadvise"):
+         os.posix_fadvise = denied
+     stream = io.StringIO()
+-    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(
+-        unittest.defaultTestLoader.loadTestsFromModule(test_graph_wrapper_source))
++    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(unittest.TestSuite((
++        unittest.defaultTestLoader.loadTestsFromModule(test_graph_wrapper_source),
++        unittest.defaultTestLoader.loadTestsFromModule(test_source02_corrections),
++    )))
+     status = {"state": "PASS_SOURCE_MODELS_ONLY" if result.wasSuccessful() else "FAIL_SOURCE_MODELS_ONLY",
+               "tests": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+               "skips": len(result.skipped), "actual_invocation_or_capacity_or_graph": False}
+--- frozen-Source01/contract01.json
++++ private-Source02/contract01.json
+@@ -1,5 +1,18 @@
+ {
+-  "state": "PRIVATE_PROSPECTIVE_CAMERA_GRAPH_WRAPPER_SOURCE_ONLY_NO_ACTUAL_INVOCATION",
++  "state": "PRIVATE_PROSPECTIVE_CAMERA_GRAPH_WRAPPER_SOURCE02_NO_ACTUAL_INVOCATION",
++  "frozen_Source01": "NOT_ACCEPTED_PRESERVED_WITH_C38F5_REVIEW_AND_COUNTERMODELS",
++  "exact_acquired_source_execution": "SIX_HELPERS_COMPILE_EXEC_ONLY_FROM_CAPTURED_FULLHASH_FD9_VERIFIED_PY_BYTES_CORRECT_FILENAME_MODULE_FILE_PACKAGE_SPEC_LOADORDER_POSTPIN_NO_SOURCEFILELOADER_OR_CACHE_READ",
++  "dependency_import_audit": "RETAINED_PINNED_SOURCE_TEXT_ONLY_SIX_HELPERS_REFERENCE_ALREADY_PRELOADED_LOCAL_MODULES; STDLIB_CLOSURE_NOT_NEWLY_QUALIFIED",
++  "prospective_C_wrapper_review_state": "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE02_CONFORMANCE_ONLY",
++  "prospective_C_wrapper_review_result": "PASS_NO_REMAINING_SCOPED_SOURCE_FINDINGS",
++  "prospective_C_wrapper_review_fields": "wrapper:{path,sha256,bytes,mode} MUST_MATCH_PACKET.wrapper_AND_SUPPLIED_WRAPPER_SHA; packet:{path,sha256,bytes,mode} MUST_MATCH_AUTH.reviewed_wrapper_packet_AND_SUPPLIED_PACKET_SHA",
++  "prospective_reviewed_packet_state": "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE02_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY",
++  "prospective_reviewed_packet_fields": "wrapper_AND_canonical_wrapper_destination_MUST_MATCH_EXACT_SOURCE_AND_ROOT_CANONICAL_PATH",
++  "review_gate": "ALL_DEDICATED_STATE_WRAPPER_SHA_AND_PACKET_RELATIONS_BEFORE_RELEASE_CLOCK_INPUT_PREFLIGHT_OR_ACTOR; ROOT_ATTESTATION_RETAINED_NOT_A_SCHEMA_SUBSTITUTE",
++  "prospective_canonical_bytecode_presence_permission": "NEW_EXPLICIT_AUTH_FIELD_canonical_helper_bytecode_presence_check_authority_TRUE_REQUIRES_FUTURE_ROOT_GRANT",
++  "prospective_canonical_bytecode_refusal": "UNCHANGED_DISCOVER_CLI_B_STILL_READS_CACHE; REFUSE_IF_CANONICAL___pycache___OR_ANY_NINE_ADJACENT_HELPER_PYC_PYO_PATH_EXISTS_OR_LSTAT_FAILS; BEFORE_PREFLIGHT_IMMEDIATE_PRE_ACQUIRE_AND_POST_CLOSURE",
++  "bytecode_refusal_scope": "EXACT19_LSTAT_PATHS_ONLY_NO_BODY_READ_DELETE_OR_BROADENING; EMPTY_CACHE_DIR_ALSO_REFUSED_CONSERVATIVELY_NO_RETRY; CURRENT_CACHE_NOT_INSPECTED",
++  "bytecode_timing_limit": "POINT_IN_TIME_ABSENCE_CHECKS_NOT_ATOMIC_PREVENTION_OF_CONCURRENT_CREATION_OR_PROOF_OF_ALL_RUNTIME_IMPORTS; ACTUAL_CACHE_AND_MODULE_USE_QUALIFICATION_SEPARATE",
+   "intended_canonical_wrapper": "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/run-camera-source10-graph-once-01.py",
+   "canonical_control": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10/control.py",
+   "canonical_wrapper_installed": false,

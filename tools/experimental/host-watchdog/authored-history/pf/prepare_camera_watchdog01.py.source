@@ -1,0 +1,108 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+import json
+import hashlib
+import stat
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-source11-composition-source05/"
+H = F + "camera-observer-deadline-watchdog-source01/"
+R = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/"
+
+
+def read(path, expected=None):
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode)
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1 and s.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda t: [t.st_dev, t.st_ino, t.st_mode, t.st_uid, t.st_gid,
+                         t.st_size, t.st_mtime_ns, t.st_ctime_ns, t.st_nlink]
+        assert len(raw) == s.st_size and key(s) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "stat": key(s)}
+    if expected:
+        for name in pin:
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def emit(path, value, is_raw=False):
+    raw = value if is_raw else (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+packet_raw, packet_pin = read(OLD + "source-preparation05.json", {
+    "sha256": "1b9c37e79daa55fe6f11a31ece84b57f61e45d7011da5a52df96f65d4da7f277", "bytes": 6929, "mode": "0400"})
+p = json.loads(packet_raw)
+manifest_raw, manifest_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(manifest_raw)
+_, readback_pin = read(OLD + "final-readback05.json", {
+    "sha256": "b536261d9be40534a40ee755cebf6dbc17d24dcbd46cad5b008f950751a9263d", "bytes": 1745, "mode": "0400"})
+extras = []
+for path, sha, size in [
+    (R + "camera-source11-composition05-parent-pin-verification.json",
+     "136a5ee65c374fb8ddfdbfd70bea43dff82262368da136cbb42311d1d711af60", 2359051),
+    (R + "camera-source11-composition05-parent-pin-verification-readback.json",
+     "5948885af193eaa64f5d750e1fda663e44aca88280cf5c763823aea7d1445a27", 617),
+    (F + "camera-composition05-postreadback-proof.json",
+     "524dfa08413be824f44e50536ae64c46b1cfb60c9c70d2386ebcbe5a86b5f824", 8472),
+]:
+    extras.append(read(path, {"sha256": sha, "bytes": size, "mode": "0400"})[1])
+pins = {}
+for pin in m["direct_predecessor_pins"] + m["files"] + [packet_pin, manifest_pin, readback_pin] + extras:
+    assert pin["path"] not in pins or pins[pin["path"]] == pin
+    pins[pin["path"]] = pin
+for pin in pins.values():
+    read(pin["path"], pin)
+for key in ("predecessor_archive_pairs", "inherited_pairs04", "inherited_pairs03", "inherited_pairs02"):
+    for pair in m[key]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+try:
+    os.lstat(p["intended_base"])
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError("canonical11 exists")
+os.mkdir(H, 0o700)
+os.mkdir(H + "preimages", 0o700)
+os.mkdir(H + "source", 0o700)
+pairs = []
+for index, pin in enumerate(m["files"] + [packet_pin, manifest_pin, readback_pin] + extras):
+    archive = emit(H + "preimages/%04d-%s.retained" % (index, pin["path"].rsplit("/", 1)[1]),
+                   read(pin["path"], pin)[0], True)
+    pairs.append({"original": pin, "archive": archive})
+preservation = emit(H + "preservation01.json", {
+    "state": "SOURCE05_AND_ALL_OWN_FAILURES_PRESERVED_BEFORE_SEPARATE_WATCHDOG_SOURCE",
+    "direct_pins": list(pins.values()), "pairs": pairs,
+    "inherited_pairs05": m["predecessor_archive_pairs"], "inherited_pairs04": m["inherited_pairs04"],
+    "inherited_pairs03": m["inherited_pairs03"], "inherited_pairs02": m["inherited_pairs02"],
+    "held_Sourcecopy": held, "Root_pin_verification": extras[:2],
+    "actual_after": None, "acceptance_live_watchdog_capture_permission_or_runtime": False})
+os.chmod(__file__, 0o400)
+emit(H + "preservation-preparer01.json", {"tool": read(__file__)[1], "preservation": preservation})
+print(json.dumps({"direct": len(pins), "archives": len(pairs)}))

@@ -1,0 +1,35 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class CgroupMembership:
+    unified_path: str
+    legacy_rows: tuple[str, ...]
+
+
+def parse_membership(text: str) -> CgroupMembership:
+    unified = None
+    legacy = []
+    seen = set()
+    for row in text.splitlines():
+        fields = row.split(":", 2)
+        if len(fields) != 3:
+            raise ValueError("Malformed cgroup membership row")
+        hierarchy, controllers, path = fields
+        if (not hierarchy.isascii() or not hierarchy.isdigit()
+                or hierarchy != str(int(hierarchy)) or hierarchy in seen):
+            raise ValueError("Invalid or duplicate cgroup hierarchy")
+        if not path.startswith("/") or "\x00" in path:
+            raise ValueError("Invalid cgroup membership path")
+        seen.add(hierarchy)
+        if hierarchy == "0":
+            if controllers:
+                raise ValueError("Unified cgroup row has controllers")
+            unified = path
+        else:
+            if not controllers or any(not value for value in controllers.split(",")):
+                raise ValueError("Legacy cgroup row has invalid controllers")
+            legacy.append(row)
+    if unified is None:
+        raise ValueError("Missing unified cgroup membership")
+    return CgroupMembership(unified, tuple(legacy))

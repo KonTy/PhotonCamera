@@ -1,0 +1,200 @@
+"""Validate and seal only the preserved root-owner and explicit-Test SOURCE correction."""
+import ast
+import copy
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+OLD = F / "producer-fulljar-graph-acquisition-source06"
+OUT = F / "producer-fulljar-graph-acquisition-source06-correction01"
+pres_raw = (OUT / "preservation.json").read_bytes()
+assert hashlib.sha256(pres_raw).hexdigest() == "fe79b55305ce9e63b26c20c0aa3e68ccd2534e3ff79c3483e7ff1e05ad8b610a"
+pres = json.loads(pres_raw)
+helper_row = next(row for row in pres["records"] if row["path"] == str(F / "prepare_producer02_collector_correction03.py"))
+helper_raw = Path(helper_row["archive"]["path"]).read_bytes()
+assert hashlib.sha256(helper_raw).hexdigest() == helper_row["sha256"]
+nodes = [node for node in ast.parse(helper_raw.decode()).body if isinstance(node, ast.FunctionDef) and
+         node.name in ("identity", "read", "publish")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), str(Path(helper_row["archive"]["path"])), "exec"), globals())
+pins = {}
+def pin(path):
+    value = read(path)[1]
+    pins[str(path)] = value
+    return value
+for row in pres["records"]:
+    assert pin(Path(row["archive"]["path"])) == row["archive"]
+    assert pin(Path(row["path"])) == {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+pin(OUT / "preservation.json")
+pin(Path(__file__).resolve())
+receipt = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-fulljar-static-agp-names-receipt01.json")
+receipt_raw, receipt_pin = read(receipt)
+assert receipt_pin["sha256"] == "66f6b1170cd1cbb24c7dceac7a9526531bb4d83342003863f487e1e96ab2d0dd"
+publish(OUT / "preimages" / "119-root-phaseA-names-receipt.retained", receipt_raw)
+pin(receipt)
+pin(OUT / "preimages" / "119-root-phaseA-names-receipt.retained")
+names = json.loads(receipt_raw)
+assert names["matching_name_count"] == len(names["matching_names"]) == 161
+members = [
+    "com/android/build/gradle/internal/tasks/MergeClassesTask.class",
+    "com/android/build/gradle/internal/tasks/MergeClassesTask$CreationAction.class",
+    "com/android/build/gradle/internal/tasks/MergeClassesTask$CreationAction$handleProvider$1.class",
+]
+assert all(member in names["matching_names"] for member in members)
+before = {name: read(OLD / name)[0].decode() for name in (
+    "discovery.init.gradle", "graph_metadata_validator.py", "test_graph_metadata_source.py")}
+after = {name: read(OUT / name)[0].decode() for name in before}
+assert after["discovery.init.gradle"] == before["discovery.init.gradle"].replace(
+    "                    path: task.path, type: task.class.name, implementation_class: implementation.name,\n",
+    "                    path: task.path, type: task.class.name, implementation_class: implementation.name,\n"
+    "                    is_test_task: task instanceof Test,\n", 1)
+expected_validator = before["graph_metadata_validator.py"].replace(
+    'row["path"].rsplit(":", 1)[0] == row["project"]',
+    '(row["path"].rsplit(":", 1)[0] or ":") == row["project"]', 1).replace(
+    '        if (row["type"].startswith(("org.gradle.api.tasks.testing.", "com.android.build.gradle.tasks.factory.AndroidUnitTest")) or',
+    '        require(type(row["is_test_task"]) is bool, "TASK_TEST_CLASSIFICATION_NOT_BOOLEAN")\n'
+    '        if (row["is_test_task"] or', 1)
+assert after["graph_metadata_validator.py"] == expected_validator
+old_tree = ast.parse(before["test_graph_metadata_source.py"])
+new_tree = ast.parse(after["test_graph_metadata_source.py"])
+old_class = next(node for node in old_tree.body if isinstance(node, ast.ClassDef))
+new_class = next(node for node in new_tree.body if isinstance(node, ast.ClassDef))
+old_methods = {node.name: node for node in old_class.body if isinstance(node, ast.FunctionDef)}
+new_methods = {node.name: node for node in new_class.body if isinstance(node, ast.FunctionDef)}
+assert len(old_methods) == 7 and len(new_methods) == 10
+for name, method in old_methods.items():
+    assert ast.dump(method) == ast.dump(new_methods[name])
+    assert ast.get_source_segment(before["test_graph_metadata_source.py"], method) == ast.get_source_segment(
+        after["test_graph_metadata_source.py"], new_methods[name])
+old_functions = {node.name: node for node in old_tree.body if isinstance(node, ast.FunctionDef)}
+new_functions = {node.name: node for node in new_tree.body if isinstance(node, ast.FunctionDef)}
+assert old_functions.keys() == new_functions.keys()
+assert ast.get_source_segment(before["test_graph_metadata_source.py"], old_functions["fixture"]).replace(
+    '             "implementation_class":', '             "is_test_task": False,\n             "implementation_class":', 1
+) == ast.get_source_segment(after["test_graph_metadata_source.py"], new_functions["fixture"])
+assert ast.get_source_segment(before["test_graph_metadata_source.py"], old_functions["validate"]) == ast.get_source_segment(
+    after["test_graph_metadata_source.py"], new_functions["validate"])
+def denial(event, args):
+    if event.startswith(("subprocess.", "socket.")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.posix_spawn", "ctypes.dlopen"):
+        raise AssertionError("SOURCE_ONLY_EXTERNAL_ACTION_DENIED")
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = os.fsdecode(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOST_SCRATCH__/", "__PRIVATE_HOME__/Android/Sdk/")) or path.endswith(
+                (".jar", ".zip", ".class")):
+            raise AssertionError("SOURCE_ONLY_KERNEL_OR_PAYLOAD_OPEN_DENIED")
+sys.addaudithook(denial)
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_graph_metadata_source")
+log = io.StringIO()
+result = unittest.TextTestRunner(stream=log, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.wasSuccessful() and result.testsRun == 10 and not result.skipped
+old_namespace = {}
+exec(compile(before["graph_metadata_validator.py"], "frozen-SOURCE06-validator", "exec"), old_namespace)
+old_validate = old_namespace["validate_graph_metadata"]
+def frozen(report):
+    return old_validate(report, tests.policy, "synthetic", "current-source", "current-controls")
+root = tests.fixture(2)
+root["tasks"][0]["path"] = ":rootDependency"
+root["tasks"][0]["project"] = ":"
+root["observedTaskOrder"][0] = ":rootDependency"
+root["tasks"][1]["dependencies"] = [":rootDependency"]
+custom = tests.fixture(2)
+custom["tasks"][0]["type"] = "custom.application.InnocuousTask_Decorated"
+custom["tasks"][0]["implementation_class"] = "custom.application.InnocuousTask"
+custom["tasks"][0]["implementation_member"] = "custom/application/InnocuousTask.class"
+custom["tasks"][0]["is_test_task"] = True
+custom["forbiddenTasks"] = [custom["tasks"][0]["path"]]
+custom["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
+countermodels = []
+for label, report in (("actual-root-owner", root), ("callback-custom-Test-refusal", custom)):
+    try:
+        frozen(report)
+    except ValueError as error:
+        old_result = str(error)
+    else:
+        raise AssertionError("FROZEN_DEFECT_NOT_REPRODUCED")
+    countermodels.append({"case": label, "synthetic_input": report, "frozen_reject": old_result,
+                          "corrected": tests.validate(report)})
+erased = copy.deepcopy(custom)
+erased["forbiddenTasks"] = []
+erased["graphState"] = "OBSERVED_ONLY"
+assert frozen(erased)["forbidden_graph"] is False
+try:
+    tests.validate(erased)
+except ValueError as error:
+    rejection = str(error)
+else:
+    raise AssertionError("ERASED_CALLBACK_TEST_REFUSAL_ACCEPTED")
+countermodels.append({"case": "erased-custom-Test-refusal", "synthetic_input": erased,
+                      "frozen_accepts": True, "corrected_reject": rejection})
+publish(OUT / "source-countermodels01.json", (json.dumps(countermodels, indent=2) + "\n").encode())
+publish(OUT / "source-tests01.log", log.getvalue().encode())
+patch = "".join("".join(difflib.unified_diff(before[name].splitlines(True), after[name].splitlines(True),
+                  fromfile="frozen-source06/" + name, tofile="private-correction01/" + name)) for name in before)
+publish(OUT / "source06-correction01.patch", patch.encode())
+for name in tuple(before) + ("source-countermodels01.json", "source-tests01.log", "source06-correction01.patch"):
+    pin(OUT / name)
+request = {
+    "state": "REQUEST_ONLY_STATIC_MEMBER_ALLOWLIST_NOT_AUTHORIZED",
+    "phaseA_receipt": receipt_pin,
+    "independent_receipt_archive": pins[str(OUT / "preimages" / "119-root-phaseA-names-receipt.retained")],
+    "archive": names["archive"],
+    "requested_exact_members": members,
+    "per_member_uncompressed_limit_bytes": 262144, "aggregate_uncompressed_limit_bytes": 786432,
+    "reason": "Among exact observed names, MergeClassesTask is a bounded candidate distinct from source-proven "
+              "bundleClasses and bundleLib tasks. Inspect ONLY static task property/method/annotation descriptors, "
+              "CreationAction constructor/name/getType/configure/handleProvider wiring and the exact output-provider "
+              "lambda referenced by handleProvider. Names do not prove this creates FullJar.",
+    "member_hashes_sizes_registration_signature_output_dependencies": "UNKNOWN_UNTIL_SEPARATE_BOUNDED_READ",
+    "limits": "Original pinned AGPa0fe22 only, unique exact archive/member identity plus before/after full readback "
+              "and bounded no-follow publication. No filter broadening, archive extractall, class loading, JVM/javap/"
+              "Gradle/SDK commands or task/work-action execution. Refuse missing/duplicate/oversize member. "
+              "Any referenced extra class requires a separate exact request.",
+    "phaseA_operation01": "CONSUMED_NOT_REPLAYABLE",
+    "invocation_input_graph_runtime_capacity_readiness_authority": False,
+}
+publish(OUT / "static-members-request01.json", (json.dumps(request, indent=2) + "\n").encode())
+pin(OUT / "static-members-request01.json")
+for row in pins.values():
+    assert read(Path(row["path"]))[1] == row
+packet = {
+    "state": "PRIVATE_SOURCE06_TWO_DEFECT_CORRECTED_SUCCESSOR_PENDING_C_SOURCE_REVIEW",
+    "predecessor": pres["predecessor"], "predecessor_state": "FROZEN_NONADMITTING_NOT_SUPERSEDED_BY_RUNTIME_AUTHORITY",
+    "preservation": pins[str(OUT / "preservation.json")], "original115pins_unchanged": True,
+    "independent_preimages": len(pres["records"]), "supplemental_root_receipt_preimage": 1,
+    "source_change_roster": {name: {"before": pins[str(OLD / name)], "after": pins[str(OUT / name)]} for name in before},
+    "corrections": [
+        "Normalize empty :rootTask owner prefix to ':'; nonroot owners and other descriptor checks unchanged.",
+        "Callback writes exact is_test_task:task instanceof Test in each owning-project metadata row; validator "
+        "requires actual boolean and reproduces policy classification from this flag, never type-name prefixes.",
+    ],
+    "original7_method_AST_and_source_bodies": "EXACT_UNCHANGED",
+    "fixture_helper": "Only added mandatory is_test_task:false to original synthetic ordinary-task rows.",
+    "new3_case_identities": sorted(set(new_methods) - set(old_methods)),
+    "tests": {"original": 7, "new": 3, "total": 10, "failure": 0, "error": 0, "skip": 0,
+              "log": pins[str(OUT / "source-tests01.log")],
+              "countermodels": pins[str(OUT / "source-countermodels01.json")],
+              "qualification": "SOURCE/pure synthetic only; frozen root/custom false-reject and erased-custom "
+                               "false-accept reproduced; corrected root/custom refused graph preserved and "
+                               "erased-refusal/nonboolean/missingboolean/wrongowner rejected. Actual JVM/graph UNRUN."},
+    "patch": pins[str(OUT / "source06-correction01.patch")],
+    "root_static_member_request": pins[str(OUT / "static-members-request01.json")],
+    "unchanged_contract": "Existing same D07 discovery route; all original current1227/330/raw03/04/05/canonical/"
+                          "core/H41/B8/59+9 unchanged. Observed graph count/order/deps notpreset60, outputUNKNOWN, "
+                          "beforeTask refusal and original publication code exact. Prior REQUIRED coupled "
+                          "wrapper/plan/closure/provenance/currentinput/C/parent oneuse revisions still required. "
+                          "No route invocation/adoption/taskscope/bodyread/graph/runtime/readiness authority.",
+    "no_actions": "No payload/archive member/JVM/SDK/Gradle/proc/sys/resources/cache/clock/device/actors",
+    "stable_direct_pins": list(pins.values()),
+}
+publish(OUT / "source-correction01.json", (json.dumps(packet, indent=2) + "\n").encode())
+print(json.dumps({"packet": read(OUT / "source-correction01.json")[1], "pins": len(pins), "tests": 10,
+                  "member_request": read(OUT / "static-members-request01.json")[1]}))

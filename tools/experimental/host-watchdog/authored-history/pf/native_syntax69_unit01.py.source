@@ -1,0 +1,195 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import stat
+import sys
+import json
+import hashlib
+import subprocess
+import traceback
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax69-unit01/"
+UNIT = "photon-native-syntax69-p251ba4b5-01.service"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C", "HOME": D, "TMPDIR": D,
+       "XDG_RUNTIME_DIR": "/run/user/1000",
+       "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+
+
+def vector(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert stat.S_ISREG(before.st_mode) and before.st_size <= 16777216
+        raw = b""
+        while True:
+            part = os.read(fd, 65536)
+            if not part:
+                break
+            raw += part
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size
+        assert vector(before) == vector(os.fstat(fd)) == vector(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "Root_FD9": vector(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def text(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        value = os.read(fd, 65536)
+        assert len(value) < 65536
+    finally:
+        os.close(fd)
+    return value.decode("ascii", "strict")
+
+
+def write(name, raw):
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            size = os.write(fd, raw[offset:])
+            assert size > 0
+            offset += size
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+def command(name, argv, timeout):
+    out = os.open(D + name + ".stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    err = os.open(D + name + ".stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        try:
+            completed = subprocess.run(argv, env=ENV, cwd=D, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, close_fds=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            result = {"argv": argv, "environment": ENV, "timeout": timeout,
+                      "state": "ACTUAL_HELPER_TIMEOUT", "exit": None, "error": str(exc)}
+        else:
+            result = {"argv": argv, "environment": ENV, "timeout": timeout,
+                      "state": "ACTUAL_EXIT", "exit": completed.returncode}
+        os.fsync(out)
+        os.fsync(err)
+    finally:
+        os.close(out)
+        os.close(err)
+    result["stdout"] = read(D + name + ".stdout")[1]
+    result["stderr"] = read(D + name + ".stderr")[1]
+    return result
+
+
+result = {"state": "PREFLIGHT_NONADMITTING", "compiler_attempts": 0,
+          "unit": UNIT, "compiler": None, "Sourcecopy": "HELD", "actual_after": None,
+          "native_execution_binary_ABI_main_current_canonical_device": "UNISSUED"}
+try:
+    first = json.loads(read(F + "native-syntax69-FIRST01/FIRST69.json", {
+        "sha256": "e64fc59d55ea539d1c88db2d034049f5c5deb84fa64d9bf848e7ab391545f106",
+        "bytes": 17197, "mode": "0400"})[0])
+    for pair in first["pairs"]:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    preflight = json.loads(read(F + "native-syntax69-preflight01/preflight69.json", {
+        "sha256": "854f46e6d9e9f031a8bf02d35ccafd4f6af8cdbbfdaa0a6caf127cec81cb9d59",
+        "bytes": 14021, "mode": "0400"})[0])
+    pid = os.getpid()
+    start_raw = text("/proc/self/stat")
+    start = int(start_raw[start_raw.rfind(")") + 2:].split()[19])
+    boot = text("/proc/sys/kernel/random/boot_id").strip()
+    group_raw = text("/proc/self/cgroup")
+    groups = [line[3:] for line in group_raw.splitlines() if line.startswith("0::")]
+    assert len(groups) == 1 and groups[0].endswith("/" + UNIT)
+    assert ".." not in groups[0].split("/")
+    group = "/sys/fs/cgroup" + groups[0]
+    caps = {name: text(group + "/" + name).strip() for name in (
+        "memory.max", "memory.swap.max", "pids.max", "cpuset.cpus.effective", "cgroup.procs")}
+    shown = command("unit-gates", ["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+                    "--property=Id,MainPID,InvocationID,Delegate,MemoryMax,MemorySwapMax,TasksMax,RuntimeMaxUSec,Nice,ControlGroup,ActiveState"],
+                    8)
+    result["unit_gate_command"] = shown
+    assert shown["exit"] == 0
+    properties = dict(line.split("=", 1) for line in read(shown["stdout"]["path"], shown["stdout"])[0].decode().splitlines())
+    result["identity_caps_before_compiler"] = {
+        "pid": pid, "start_ticks": start, "boot_id": boot, "proc_stat": start_raw,
+        "status": text("/proc/self/status"), "cgroup": group_raw,
+        "cgroup_path": group, "effective_files": caps, "systemd_properties": properties,
+        "affinity": sorted(os.sched_getaffinity(0)), "nice": os.getpriority(os.PRIO_PROCESS, 0)}
+    assert properties["Id"] == UNIT and int(properties["MainPID"]) == pid
+    assert properties["InvocationID"] and properties["ActiveState"] == "active"
+    assert properties["Delegate"] == "yes" and properties["ControlGroup"] == groups[0]
+    assert properties["MemoryMax"] == caps["memory.max"] == "536870912"
+    assert properties["MemorySwapMax"] == caps["memory.swap.max"] == "0"
+    assert properties["TasksMax"] == caps["pids.max"] == "32"
+    assert properties["RuntimeMaxUSec"] == "1min"
+    assert properties["Nice"] == "19" and os.getpriority(os.PRIO_PROCESS, 0) == 19
+    assert caps["cpuset.cpus.effective"] == "0-1" and sorted(os.sched_getaffinity(0)) == [0, 1]
+    assert str(pid) in caps["cgroup.procs"].splitlines()
+    result["effective_unit_gates_verified_before_compiler"] = True
+    native = first["pairs"][10]
+    source_raw, source_before = read(native["original"]["path"], native["original"])
+    private = write("watchdog_native.c", source_raw)
+    assert private["sha256"] == source_before["sha256"] and private["bytes"] == 15179
+    result["native_original_before"] = source_before
+    result["native_private_before"] = private
+    compiler = preflight["tools"]["cc"]["realpath"]
+    assert compiler == "/usr/bin/gcc"
+    assert vector(os.lstat(compiler)) == preflight["tools"]["cc"]["real_lstat"]
+    version = command("compiler-version", [compiler, "--version"], 5)
+    result["version"] = version
+    assert version["exit"] == 0
+    includes = list(dict.fromkeys(preflight["Python_include_paths"].values()))
+    argv = [compiler, "-fsyntax-only", "-std=gnu11", "-Wall", "-Wextra", "-H"]
+    for directory in includes:
+        assert type(directory) is str and directory.startswith("/") and ".." not in directory.split("/")
+        argv.extend(["-I", directory])
+    argv.append(private["path"])
+    assert text("/proc/sys/kernel/random/boot_id").strip() == boot
+    current = text("/proc/self/stat")
+    assert int(current[current.rfind(")") + 2:].split()[19]) == start
+    assert read(native["original"]["path"], native["original"])[0] == read(private["path"], private)[0]
+    result["compiler_attempts"] = 1
+    result["compiler"] = command("syntax-only", argv, 35)
+    result["native_original_after"] = read(native["original"]["path"], native["original"])[1]
+    result["native_private_after"] = read(private["path"], private)[1]
+    diagnostics = read(result["compiler"]["stderr"]["path"], result["compiler"]["stderr"])[0].decode("utf-8", "strict")
+    headers = []
+    for line in diagnostics.splitlines():
+        if not line.startswith("."):
+            continue
+        dots, separator, path = line.partition(" ")
+        if separator and dots and set(dots) == {"."} and path.startswith("/"):
+            real = os.path.realpath(path)
+            metadata = {"compiler_H_path": path, "realpath": real, "lstat": vector(os.lstat(real))}
+            if metadata not in headers:
+                headers.append(metadata)
+    result["actual_included_header_metadata"] = headers
+    result["state"] = "HOST_SYNTAX_ONLY_EXIT0_NOT_RUNTIME_ACCEPTANCE" if result["compiler"]["exit"] == 0 else "ACTUAL_COMPILER_FAILURE_NOT_REPAIRED"
+except Exception as exc:
+    result["state"] = "ACTUAL_PREFLIGHT_OR_HELPER_FAILURE_NO_RETRY"
+    result["failure"] = {"type": type(exc).__name__, "message": str(exc),
+                         "actual_traceback": traceback.format_exc()}
+finally:
+    if "first" in globals():
+        result["source_current_after"] = []
+        for pair in first["pairs"]:
+            result["source_current_after"].append(read(pair["original"]["path"], pair["original"])[1])
+    pin = write("unit-result69.json", (json.dumps(result, indent=2) + "\n").encode())
+    print(json.dumps({"result": pin, "state": result["state"],
+                      "compiler_attempts": result["compiler_attempts"]}, indent=2))
+sys.exit(0 if result["state"] == "HOST_SYNTAX_ONLY_EXIT0_NOT_RUNTIME_ACCEPTANCE" else 3)

@@ -1,0 +1,188 @@
+"""Seal private parent SOURCE proposal; never install, issue, preflight or invoke it."""
+import contextlib
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer02-parent-next-source-proposal"
+P = F / "cooperative-retirement-producer-control-02"
+H = F / "cooperative-retirement-host-control-02"
+B = F / "cooperative-retirement-bridge-8"
+PF = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+CF = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+PINS = {}
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_size,
+            s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path):
+    assert path.resolve(strict=True) == path and stat.S_ISREG(path.lstat().st_mode)
+    before = identity(path.lstat())
+    raw = path.read_bytes()
+    assert before == identity(path.lstat()), str(path)
+    pin = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+           "bytes": len(raw), "mode": f"{before[2] & 0o7777:04o}", "stat": before}
+    PINS[str(path)] = pin
+    return raw, pin
+
+
+def json_value(path):
+    return json.loads(read(path)[0])
+
+
+def publish(path, value, text=False):
+    raw = value.encode() if text else (json.dumps(value, indent=2) + "\n").encode()
+    assert path.parent.resolve(strict=True) == path.parent
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(descriptor)
+        os.fchmod(descriptor, 0o400)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    assert path.read_bytes() == raw and stat.S_IMODE(path.lstat().st_mode) == 0o400
+    return read(path)[1]
+
+
+preserved = json_value(OUT / "preservation.json")
+assert read(OUT / "preservation.json")[1]["sha256"] == \
+    "aa5b10e59bbf265ce7881980040fe7fa38be08111af4316f9922936bebf77c33"
+for row in preserved["records"]:
+    raw, pin = read(Path(row["archive"]))
+    assert pin["sha256"] == row["sha256"] and pin["mode"] == "0400"
+    current, actual = read(Path(row["origin"]))
+    assert current == raw and actual["stat"] == row["origin_stat"]
+counts = {}
+for root, manifest, count in ((P, "control-manifest.json", 324),
+                              (H, "java71-control-manifest.json", 41),
+                              (B, "control-manifest.json", 45)):
+    document = json_value(root / manifest)
+    assert len(document["files"]) == count
+    for row in document["files"]:
+        _, pin = read(root / row["path"])
+        assert all(pin[k] == row[k] for k in ("sha256", "bytes", "mode"))
+    counts[root.name] = count
+for name, expected in (
+        ("source-seal.json", "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0"),
+        ("control-manifest.json", "017e28c623952916cd681fa60bb9ff9dc6da5e6b94898ed783a454c7671d16a3"),
+        ("source-manifest.json", "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8")):
+    assert read(P / name)[1]["sha256"] == expected
+assert len(json_value(P / "source-manifest.json")["files"]) == 1227
+c_review_path = CF / "settings-retirement-cross-consumer-review-p-guard-final.json"
+c_review = json_value(c_review_path)
+assert read(c_review_path)[1]["sha256"] == "6f142a4597c3e8afea22b70823a1c3c1da3162357a3f41986c8ee9420503cf37"
+repair_path = PF / "host-cpuset-repair-parent-acceptance-02.json"
+repair = json_value(repair_path)
+assert read(repair_path)[1]["sha256"] == "67b1fdcd2e99e19b4e562200ba560630f4b9923eba0fcaefa7d957931e239983"
+assert repair["state"] == "HOST_REPAIR_ACCEPTED" and repair["independently_verified"] is True
+release_pins = {}
+for name, key in (
+        ("source-seal.json", "source_seal_sha256"), ("control-manifest.json", "control_manifest_sha256"),
+        ("source-manifest.json", "source_manifest_sha256"), ("plan.json", "plan_sha256"),
+        ("producer-policy.json", "producer_policy_sha256"), ("profile.json", "profile_sha256"),
+        ("cache-copy-inputs.json", "cache_copy_manifest_sha256"),
+        ("implementation-origins.json", "implementation_origins_sha256"),
+        ("transform-semantics.json", "transform_semantics_sha256"),
+        ("parent-policy.json", "parent_policy_sha256")):
+    release_pins[key] = read(P / name)[1]["sha256"]
+context = {
+    "state": "SOURCE_ONLY_CURRENT_P_BINDINGS_NO_AUTHORITY",
+    "release_pins": release_pins, "repair": repair, "repair_pin": PINS[str(repair_path)],
+    "repair_current_boot_qualification": "UNRUN_CONDITIONAL_FUTURE_GATE_NO_LIVE_READ",
+    "current_P_source_review_pin": PINS[str(c_review_path)],
+    "code_binding": c_review["P"]["source_binding"], "coverage_binding": c_review["P"]["coverage_binding"],
+    "app_parent_path": repair["hierarchy"]["hierarchy"][-1]["path"],
+    "app_parent_device_inode": [repair["ancestor_kernel_identities"][-1][key] for key in ("device", "inode")],
+    "policy": json_value(P / "producer-policy.json"),
+    "implementations": json_value(P / "implementation-origins.json"), "plan": json_value(P / "plan.json"),
+    "pins": [PINS[str(P / name)] for name in (
+        "source-seal.json", "control-manifest.json", "source-manifest.json", "plan.json",
+        "producer-policy.json", "profile.json", "cache-copy-inputs.json",
+        "implementation-origins.json", "transform-semantics.json", "parent-policy.json")] +
+        [PINS[str(repair_path)], PINS[str(c_review_path)]],
+}
+assert context["code_binding"] == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert context["coverage_binding"] == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+assert len(context["policy"]["tasks"]) == 59 and len(context["policy"]["requested_tasks"]) == 9
+publish(OUT / "camera-producer02-current-source-bindings.json", context)
+original = next(r for r in preserved["records"] if Path(r["origin"]).name ==
+                "issue-and-run-reviewed-camera-producer02-once.py")
+current_issuer = OUT / "issue-and-run-reviewed-camera-producer02-once.py"
+old = read(Path(original["archive"]))[0].decode().splitlines(True)
+new = read(current_issuer)[0].decode().splitlines(True)
+publish(OUT / "parent-issuer-source.patch", "".join(difflib.unified_diff(
+    old, new, fromfile=str(PF / current_issuer.name), tofile=str(PF / current_issuer.name))), text=True)
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_parent_producer02_source")
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.wasSuccessful() and not result.skipped and result.testsRun == 25
+publish(OUT / "source-tests.log", log.getvalue(), text=True)
+for item in list(PINS.values()):
+    _, current = read(Path(item["path"]))
+    assert current == item, "SOURCE_OR_HISTORY_CHANGED_DURING_PREPARATION"
+artifacts = [read(OUT / name)[1] for name in (
+    "issue-and-run-reviewed-camera-producer02-once.py", "camera_producer02_parent_closure.py",
+    "test_parent_producer02_source.py", "camera-producer02-current-source-bindings.json",
+    "parent-issuer-source.patch", "preservation.json", "source-tests.log")]
+receipt = {
+    "state": "SOURCE_NEXT_P_PARENT_ISSUER_CLOSURE_PROPOSAL_DEFAULT_HOLD_FOR_C_PARENT_REVIEW",
+    "runtime_authority": False, "input_admission_authority": False,
+    "parent_files_modified": 0, "frozen_P_B8_Host_modified": 0, "grants_issued": 0,
+    "SDK_payload_JVM_Gradle_kernel_proc_sys_clock_resource_actor_phone_actions": 0,
+    "target": str(PF / current_issuer.name), "next_release_id": "producer02-intermediates-02",
+    "next_parent_release": "camera-producer02-parent-release-02.json",
+    "artifacts": artifacts, "preservation_records": len(preserved["records"]),
+    "historical_reconstruction": "123 controls + manifest/seal =125 exact; consumed parent01/history/current ten SOURCE pointers retained. Stale20ac/06a5/123 cannot authorize new code.",
+    "current_frozen_counts": counts, "release_pins": release_pins,
+    "code_binding": context["code_binding"], "coverage_binding": context["coverage_binding"],
+    "source_methods_and_rosters": "1227/current c9ed; original7 Java/exact6 suites71 UNRUN; runtime50 UNRUN/owner17UNKNOWN/defaultOFF/min26 unchanged",
+    "source_mock_tests": {"identities": 25, "failures": 0, "errors": 0, "skips": 0,
+                          "denial": "External subprocess/socket/signals and live /proc,/sys/SDK opens denied; actual proposed source executes with synthetic IO/resources/clocks/Popen only.",
+                          "integrated_positive": "Full independent SOURCE closure, genuine-shape original59/fixed9/facets/produced+selected provenance/cache+source rehash/retirement/completion via synthetic I/O. NOT real compiler/inputs/FD/kernel/runtime acceptance."},
+    "new_C_review_contract_PROPOSED_NOT_ISSUED": {
+        "file": "camera-producer02-parent-issuer-closure-source-review-02.json",
+        "exact_caller_pin_flag": "--execute-reviewed",
+        "state": "P_PARENT_ISSUER_CLOSURE_SOURCE_CONFORMANCE_ONLY",
+        "required_fields": ["execution_authority=false", "input_admission_authority=false",
+                            "issuer_sha256=current exact", "closure_sha256=current exact",
+                            "binding_document_sha256=current exact"],
+        "explicit_parent_flag": "--parent-one-use producer02-intermediates-02",
+        "canonical_location_gate": "Fp proposal refuses even both flags; only SAME maintained parent path may later invoke.",
+        "exclusive_decision": "Consumed before live preflight and basis; unused02 outputs only, no01 or prior grant replay."},
+    "control_flow": "Failure latch independent of allocating diagnostics; acquired-child unconditional bounded kill/reap finally independent of exact P stop; log flush/fsync/close protected; original immutable issued deadline into closure; no missing-grant/budget replacement or clock reset.",
+    "closure_scope": "INTERMEDIATES/NO_READINESS only: exact59/fixed9/current implementation/facets/selected+transformed+class-dir provenance/unsigned resource archive/raw paired owner+resources/current full hashes/copy mappings/exact retirement + same-deadline aggregate/completion/readback; any failure/missing facet/unavailable evidence remains FAIL/UNKNOWN.",
+    "remaining_UNKNOWN": ["Current selected1.18 official metadata and complete selected/tool/Test inputs unadmitted",
+                          "Current Test graph UNKNOWN; no guessed native/package/Test allowlist",
+                          "Fresh current-boot HOST_REPAIR/live resources/clock/one-heavy/actor ownership UNRUN",
+                          "New C issuer/closure review, preservation-first parent adoption and explicit one-use parent decision absent",
+                          "No E input gate, actual06, shadows or 1750/3GiB/case74 authority transfer"],
+    "caps": "P1800/4GiB/swap0/CPU01/nice19/pids256/Gradle1024/worker1/fresh9+parent512MiB/reserve5 unchanged.",
+    "source_preparation_corrections": [
+        "Initial inert preservation count stopped at17 archives: corrected125 reconstruction vs123 control count, identical0400 partial archives retained; no grant/actor.",
+        "First15 SOURCE mocks exposed a test expectation error: owner/publication fail before body wait, so required cleanup wait is1 not2. Guard code unchanged; complete25 run passes."],
+    "stable_direct_pins": list(PINS.values()),
+}
+pin = publish(OUT / "source-preparation.json", receipt)
+print(json.dumps({"receipt": pin, "artifacts": artifacts, "tests": result.testsRun}))

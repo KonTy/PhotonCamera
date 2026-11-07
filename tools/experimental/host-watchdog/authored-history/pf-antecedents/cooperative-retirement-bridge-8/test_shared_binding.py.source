@@ -1,0 +1,144 @@
+"""Canonical binding/source checks, not JVM or diagnostic runtime qualification."""
+import ast
+import hashlib
+import json
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import stat
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).parent
+BRIDGE = "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class SharedBindingFixtures(unittest.TestCase):
+    def test_actual_binder_reuse_refuses_before_import_or_publication(self):
+        before = {p: sha(p) for p in ROOT.glob("*.json")}
+        for arguments in ([], ["--correct-core"]):
+            with self.subTest(arguments=arguments), \
+                    patch.object(sys, "argv", ["bind_sources.py", *arguments]), \
+                    patch("shutil.copyfile", side_effect=AssertionError("NO_REIMPORT")), \
+                    patch.object(subprocess, "Popen", side_effect=AssertionError("NO_PROCESS")), \
+                    patch.object(subprocess, "run", side_effect=AssertionError("NO_PROCESS")):
+                with self.assertRaisesRegex(AssertionError, "SHARED_ADOPTION_BINDING_ALREADY_CONSUMED"):
+                    runpy.run_path(str(ROOT / "bind_sources.py"), run_name="__main__")
+        self.assertEqual(before, {p: sha(p) for p in ROOT.glob("*.json")})
+
+    def test_actual_normalizer_removes_only_two_generated_literals(self):
+        text = (ROOT / "bind_sources.py").read_text()
+        function = next(node for node in ast.parse(text).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "normalize")
+        namespace = {"re": re}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "binder-normalize", "exec"), namespace)
+        normalize = namespace["normalize"]
+        binding = ROOT / "source-overlay/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java"
+        value = binding.read_text()
+        normalized = normalize(value)
+        self.assertEqual(normalized.count("<SOURCE_SHA256>"), 1)
+        self.assertEqual(normalized.count("<COVERAGE_SHA256>"), 1)
+        changed = re.sub(r'(SOURCE_SHA256 = ")[^"]*', r'\g<1>' + "0" * 64, value)
+        self.assertEqual(normalize(changed), normalized)
+        old = ROOT.parent / "cooperative-retirement-bridge-7/source" / binding.relative_to(ROOT / "source-overlay")
+        self.assertEqual(normalize(old.read_text()), normalized)
+        with self.assertRaises(AssertionError):
+            normalize("missing generated literals")
+
+    def test_exact_E_four_imports_authority_and_before_state_are_pinned(self):
+        inputs = json.loads((ROOT / "shared-correction-inputs.json").read_text())
+        self.assertEqual(inputs["supersedes_E_handoff"],
+                         "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f")
+        self.assertEqual(set(inputs["imports"]), {
+            "ScopedRetirementTracker.java", "RetirementFileStorage.java",
+            "RetirementPublication.java", "RetirementProcessIdentity.java"})
+        for name, row in inputs["imports"].items():
+            self.assertEqual(sha(Path(row["path"])), row["sha256"])
+            self.assertEqual(sha(ROOT / "source-overlay/app/src/main/java/qualified/retirement" / name),
+                             row["sha256"])
+        for pin in inputs["authority_pins"]:
+            self.assertEqual(sha(Path(pin["path"])), pin["sha256"])
+            self.assertEqual(Path(pin["path"]).stat().st_size, pin["bytes"])
+            self.assertEqual(f"{Path(pin['path']).stat().st_mode & 0o7777:04o}", pin["mode"])
+        self.assertFalse(inputs["runtime_authority"])
+        preservation = ROOT.parent / "bridge8-before-shared-adoption-provenance/reconstruction-index.json"
+        self.assertEqual(sha(preservation),
+                         "3ab9445767cc09dafe1d60e285f8d8b067b19db634376d9a67573330d3648dbc")
+        for row in json.loads(preservation.read_text())["records"]:
+            self.assertEqual(sha(Path(row["origin"])), row["sha256"])
+            self.assertEqual(Path(row["origin"]).stat().st_mode & 0o7777, 0o400)
+
+    def test_only_enabled_Bridge_consumer_adds_one_checked_init_before_owner_mutation(self):
+        current = (ROOT / "source-overlay" / BRIDGE).read_text()
+        old = (ROOT.parent / "cooperative-retirement-bridge-7/source" / BRIDGE).read_text()
+        self.assertEqual(current.replace("        tracker.requireInitializedPublication();\n", ""), old)
+        self.assertLess(current.index("tracker.requireInitializedPublication();"),
+                        current.index("for (String name : REQUIRED)"))
+        self.assertNotIn(".initializedAfterOwnerAudit(", current)
+        self.assertNotIn(".sealCoverage(", current)
+        self.assertNotIn(".sealTerminalAfterAdmissionsClosed(", current)
+
+    def test_source_authoring_guards_precede_copy_and_no_whole_tree_or_runtime_actions(self):
+        text = (ROOT / "bind_sources.py").read_text()
+        self.assertLess(text.index("UNPRESERVED_OUTPUT_PREIMAGE"), text.index("shutil.copyfile"))
+        self.assertLess(text.index('assert set(adoption["imports"])'), text.index("shutil.copyfile"))
+        self.assertLess(text.index('for pin in adoption["authority_pins"]'), text.index("shutil.copyfile"))
+        self.assertNotIn("copytree", text)
+        self.assertNotIn("subprocess", text)
+        self.assertNotIn("os.system", text)
+        self.assertIn("assert not COMPLETION.exists()", text)
+        self.assertIn('["--correct-core"]', text)
+        self.assertIn("shared-correction-binding-completion.json", text)
+        self.assertLess(text.index("MISSING_REVIEWED_CORE_CORRECTION"), text.index("shutil.copyfile"))
+        self.assertLess(text.index('adoption["supersedes_E_handoff"]'), text.index("shutil.copyfile"))
+
+    def test_actual_authoring_guard_refuses_matching_hash_symlink_before_any_write(self):
+        tree = ast.parse((ROOT / "authoring_io.py").read_text())
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in ("validate_authoring_target", "open_authoring_target")]
+        namespace = {"os": __import__("os"), "stat": stat}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "actual-authoring-guard", "exec"), namespace)
+        with tempfile.TemporaryDirectory(dir=ROOT.parent) as directory:
+            folder = Path(directory)
+            original = folder / "immutable-original"
+            original.write_bytes(b"exact matching preimage")
+            def identity(path):
+                value = path.stat()
+                return path.read_bytes(), value.st_dev, value.st_ino, value.st_mtime_ns, value.st_ctime_ns
+            before = identity(original)
+            parent = folder / "redirect"
+            parent.symlink_to(folder, target_is_directory=True)
+            with patch.object(namespace["os"], "open", side_effect=AssertionError("NO_OPEN")) as opening, \
+                    patch.object(namespace["os"], "ftruncate", side_effect=AssertionError("NO_TRUNCATE")) as truncating, \
+                    patch("shutil.copyfileobj", side_effect=AssertionError("NO_COPY")) as copying:
+                for surface in ("core.java", "GeneratedRetirementBindings.java", "metadata.json"):
+                    alias = folder / surface
+                    alias.symlink_to(original)
+                    alias_before = alias.lstat()
+                    self.assertEqual(sha(alias), sha(original))
+                    with self.assertRaisesRegex(AssertionError, "AUTHORING_TARGET_NOT_REGULAR"):
+                        namespace["open_authoring_target"](alias)
+                    with self.assertRaisesRegex(AssertionError, "AUTHORING_PARENT_REDIRECT"):
+                        namespace["open_authoring_target"](parent / surface)
+                    alias_after = alias.lstat()
+                    self.assertEqual((alias_before.st_ino, alias_before.st_mtime_ns, alias_before.st_ctime_ns),
+                                     (alias_after.st_ino, alias_after.st_mtime_ns, alias_after.st_ctime_ns))
+                    self.assertEqual(before, identity(original))
+                    self.assertTrue(alias.is_symlink())
+                with self.assertRaisesRegex(AssertionError, "UNREVIEWED_MISSING_AUTHORING_TARGET"):
+                    namespace["open_authoring_target"](folder / "missing")
+                opening.assert_not_called()
+                truncating.assert_not_called()
+                copying.assert_not_called()
+            self.assertEqual(before, identity(original))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,577 @@
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <charconv>
+#include <chrono>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/time.h>
+#include <tuple>
+#include <unistd.h>
+
+namespace {
+constexpr size_t kMapBytes = 1048576, kMapLines = 4096, kLineBytes = 4096;
+constexpr size_t kSegments = 16, kOutputBytes = 8192;
+constexpr std::string_view kExe = "vendor/bin/hw/vendor.qti.camera.provider-service_64";
+constexpr std::array<std::string_view, 2> kPaths = {
+    "vendor/lib64/hw/com.qti.chi.override.so", "odm/lib64/libextensionlayer.so"};
+constexpr std::array<uint64_t, 2> kSizes = {5991184, 500624};
+#ifdef CAMERA_IDENTITY_TESTING
+constexpr std::array<std::string_view, 2> kDigests = {
+    "970e6cc985d9e392c65c79358a309049c8572f11e3c92e84f9f79822e4a05e14",
+    "100033cce422bee9e87912747e14adb2cafd49c0e7acd3f2f708b98d959ff0c6"};
+#else
+constexpr std::array<std::string_view, 2> kDigests = {
+    "322b5964790b4e03bde127edab29c8938a0283f759dbc5180e4ac8da3d41274d",
+    "cdac0420965123ee80566f45d603ff2c53b8b6f02dbc44e1e55f14248eb55dc1"};
+#endif
+
+struct Failure {
+    const char* reason;
+    int error = 0;
+    const char* stage;
+    int library;
+};
+const char* activeStage = "ARGUMENTS";
+int activeLibrary = -1;
+uint64_t bytesHashed = 0;
+[[noreturn]] void fail(const char* reason, int error = 0) {
+    throw Failure{reason, error, activeStage, activeLibrary};
+}
+volatile sig_atomic_t expired = 0;
+int closeError = 0;
+void expire(int) { expired = 1; }
+std::chrono::steady_clock::time_point deadline;
+std::chrono::steady_clock::time_point operationDeadline;
+int timerError = 0;
+uint64_t operationMilliseconds = 10000;
+void checkTime() {
+    if (timerError) fail("TIMER_SETUP",timerError);
+    if (expired || std::chrono::steady_clock::now() >= operationDeadline) fail("DEADLINE");
+}
+void armTimer() noexcept {
+    auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+        operationDeadline-std::chrono::steady_clock::now()).count();
+    if (remaining <= 0) { expired = 1; remaining = 1; }
+    struct itimerval timer{};
+    timer.it_value.tv_sec = static_cast<time_t>(remaining/1000000);
+    timer.it_value.tv_usec = static_cast<suseconds_t>(remaining%1000000);
+    if (::setitimer(ITIMER_REAL,&timer,nullptr) != 0 && !timerError) timerError = errno;
+}
+class Operation {
+    std::chrono::steady_clock::time_point saved_;
+public:
+    Operation() : saved_(operationDeadline) {
+        checkTime();
+        operationDeadline = std::min(saved_,std::chrono::steady_clock::now()+
+            std::chrono::milliseconds(operationMilliseconds));
+        armTimer();
+        checkTime();
+    }
+    ~Operation() {
+        operationDeadline = saved_;
+        if (!expired) armTimer();
+    }
+};
+
+class Fd {
+    int fd_ = -1;
+public:
+    Fd() = default;
+    explicit Fd(int fd) : fd_(fd) {}
+    Fd(const Fd&) = delete;
+    Fd& operator=(const Fd&) = delete;
+    Fd(Fd&& other) noexcept : fd_(other.fd_) { other.fd_ = -1; }
+    Fd& operator=(Fd&& other) noexcept {
+        if (this != &other) {
+            reset();
+            fd_ = other.fd_;
+            other.fd_ = -1;
+        }
+        return *this;
+    }
+    ~Fd() { reset(); }
+    void reset() {
+        if (fd_ >= 0 && ::close(fd_) != 0 && !closeError) closeError = errno;
+        fd_ = -1;
+    }
+    int get() const { return fd_; }
+};
+
+Fd openRelative(int dir, std::string_view path, int flags) {
+    Operation operation;
+    checkTime();
+    std::string name(path);
+    int fd = ::openat(dir, name.c_str(), flags | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) { int error = errno; checkTime(); fail("OPEN",error); }
+    return Fd(fd);
+}
+struct stat fdStat(int fd) {
+    Operation operation;
+    checkTime();
+    struct stat result{};
+    if (::fstat(fd, &result) != 0) fail("FSTAT", errno);
+    return result;
+}
+struct stat pathStat(int dir, std::string_view path, int flags) {
+    Operation operation;
+    checkTime();
+    struct stat result{};
+    std::string name(path);
+    if (::fstatat(dir, name.c_str(), &result, flags) != 0) fail("PATH_STAT", errno);
+    return result;
+}
+bool sameBacking(const struct stat& a, const struct stat& b) {
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode;
+}
+bool sameFile(const struct stat& a, const struct stat& b) {
+    return sameBacking(a, b) && a.st_size == b.st_size &&
+        a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec &&
+        a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+}
+
+template<size_t N>
+std::string readSmall(int dir, std::string_view path) {
+    Operation operation;
+    auto fd = openRelative(dir, path, O_RDONLY);
+    std::array<char, N> data{};
+    size_t used = 0;
+    for (;;) {
+        checkTime();
+        if (used == N) fail("SMALL_READ_CAP");
+        ssize_t count = ::read(fd.get(), data.data() + used, N - used);
+        if (count < 0) fail("SMALL_READ", errno);
+        if (!count) break;
+        used += static_cast<size_t>(count);
+    }
+    return std::string(data.data(), used);
+}
+uint64_t number(std::string_view text, int base = 10) {
+    if (text.empty() || text.size() > 20) fail("NUMBER_FORMAT");
+    uint64_t value = 0;
+    auto result = std::from_chars(text.data(), text.data() + text.size(), value, base);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size())
+        fail("NUMBER_FORMAT");
+    return value;
+}
+std::string_view token(std::string_view& text) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+        text.remove_prefix(1);
+    size_t end = text.find_first_of(" \t\n");
+    if (end == std::string_view::npos) end = text.size();
+    auto result = text.substr(0, end);
+    text.remove_prefix(end);
+    return result;
+}
+bool uuid(std::string_view value) {
+    if (value.size() != 36) return false;
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (value[i] != '-') return false;
+        } else if (!((value[i] >= '0' && value[i] <= '9') ||
+                     (value[i] >= 'a' && value[i] <= 'f'))) return false;
+    }
+    return true;
+}
+
+class Sha256 {
+    std::array<uint32_t, 8> state_ = {
+        0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+        0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    std::array<unsigned char, 64> buffer_{};
+    size_t used_ = 0;
+    uint64_t bytes_ = 0;
+    static uint32_t rotate(uint32_t value, unsigned bits) {
+        return (value >> bits) | (value << (32 - bits));
+    }
+    void block(const unsigned char* input) {
+        static constexpr uint32_t k[] = {
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+        std::array<uint32_t, 64> words{};
+        for (size_t i = 0; i < 16; ++i) {
+            words[i] = (uint32_t(input[i*4]) << 24) | (uint32_t(input[i*4+1]) << 16) |
+                       (uint32_t(input[i*4+2]) << 8) | uint32_t(input[i*4+3]);
+        }
+        for (size_t i = 16; i < 64; ++i) {
+            uint32_t x = words[i-15], y = words[i-2];
+            words[i] = words[i-16] + (rotate(x,7)^rotate(x,18)^(x>>3)) +
+                       words[i-7] + (rotate(y,17)^rotate(y,19)^(y>>10));
+        }
+        auto s = state_;
+        for (size_t i = 0; i < 64; ++i) {
+            uint32_t first = s[7] + (rotate(s[4],6)^rotate(s[4],11)^rotate(s[4],25)) +
+                             ((s[4]&s[5])^(~s[4]&s[6])) + k[i] + words[i];
+            uint32_t second = (rotate(s[0],2)^rotate(s[0],13)^rotate(s[0],22)) +
+                              ((s[0]&s[1])^(s[0]&s[2])^(s[1]&s[2]));
+            s = {first+second,s[0],s[1],s[2],s[3]+first,s[4],s[5],s[6]};
+        }
+        for (size_t i = 0; i < 8; ++i) state_[i] += s[i];
+    }
+public:
+    void update(const unsigned char* input, size_t length) {
+        bytes_ += length;
+        while (length) {
+            size_t count = std::min(length, buffer_.size() - used_);
+            std::memcpy(buffer_.data() + used_, input, count);
+            used_ += count;
+            input += count;
+            length -= count;
+            if (used_ == 64) { block(buffer_.data()); used_ = 0; }
+        }
+    }
+    std::string finish() {
+        uint64_t bits = bytes_ * 8;
+        buffer_[used_++] = 0x80;
+        if (used_ > 56) {
+            std::fill(buffer_.begin()+used_, buffer_.end(), 0);
+            block(buffer_.data());
+            used_ = 0;
+        }
+        std::fill(buffer_.begin()+used_, buffer_.begin()+56, 0);
+        for (unsigned i = 0; i < 8; ++i)
+            buffer_[63-i] = static_cast<unsigned char>(bits >> (i*8));
+        block(buffer_.data());
+        std::array<char, 65> output{};
+        for (size_t i = 0; i < 8; ++i)
+            std::snprintf(output.data()+i*8, 9, "%08x", state_[i]);
+        return std::string(output.data(), 64);
+    }
+};
+
+struct Segment {
+    uint64_t start, end, offset, deviceMajor, deviceMinor, inode;
+    unsigned permissions;
+    auto key() const {
+        return std::tie(start,end,offset,deviceMajor,deviceMinor,inode,permissions);
+    }
+    bool operator<(const Segment& other) const { return key() < other.key(); }
+    bool operator==(const Segment& other) const { return key() == other.key(); }
+};
+struct LibraryMap {
+    std::array<Segment, kSegments> segments{};
+    size_t count = 0;
+};
+using Snapshot = std::array<LibraryMap, 2>;
+
+Snapshot maps(int proc) {
+    Operation operation;
+    auto fd = openRelative(proc, "maps", O_RDONLY);
+    Snapshot result{};
+    std::array<char, 4096> input{};
+    std::string line;
+    line.reserve(kLineBytes);
+    size_t bytes = 0, lines = 0;
+    uint64_t previousEnd = 0;
+    auto parse = [&] {
+        activeLibrary = -1;
+        if (++lines > kMapLines) fail("MAP_LINE_CAP");
+        std::string_view remaining(line);
+        auto range = token(remaining), permission = token(remaining);
+        auto offset = token(remaining), device = token(remaining), inode = token(remaining);
+        size_t dash = range.find('-'), colon = device.find(':');
+        if (dash == std::string_view::npos || colon == std::string_view::npos ||
+            permission.size() != 4) fail("MAP_FORMAT");
+        unsigned flags = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            char wanted = "rwxp"[i];
+            if (permission[i] == wanted) flags |= 1u << i;
+            else if (i == 3 && permission[i] == 's') flags |= 1u << 4;
+            else if (i == 3 || permission[i] != '-') fail("MAP_PERMISSION");
+        }
+        Segment segment{number(range.substr(0,dash),16),number(range.substr(dash+1),16),
+            number(offset,16),number(device.substr(0,colon),16),
+            number(device.substr(colon+1),16),number(inode),flags};
+        if (segment.start >= segment.end || segment.start < previousEnd) fail("MAP_RANGE");
+        previousEnd = segment.end;
+        while (!remaining.empty() && (remaining.front() == ' ' || remaining.front() == '\t'))
+            remaining.remove_prefix(1);
+        for (size_t i = 0; i < kPaths.size(); ++i) {
+            if (remaining.empty() || remaining.front() != '/') continue;
+            auto path = remaining.substr(1);
+            if (path.size() == kPaths[i].size()+10 && path.substr(0,kPaths[i].size()) == kPaths[i] &&
+                path.substr(kPaths[i].size()) == " (deleted)") fail("MAP_DELETED");
+            if (path != kPaths[i]) continue;
+            activeLibrary = static_cast<int>(i);
+            auto& library = result[i];
+            if (!segment.inode) fail("MAP_INODE");
+            if (library.count == kSegments) fail("MAP_SEGMENT_CAP");
+            if (library.count && (segment.deviceMajor != library.segments[0].deviceMajor ||
+                segment.deviceMinor != library.segments[0].deviceMinor ||
+                segment.inode != library.segments[0].inode)) fail("MAP_ASSOCIATION");
+            library.segments[library.count++] = segment;
+        }
+    };
+    for (;;) {
+        checkTime();
+        if (bytes == kMapBytes) fail("MAP_BYTE_CAP");
+        ssize_t count = ::read(fd.get(), input.data(), std::min(input.size(), kMapBytes-bytes));
+        if (count < 0) fail("MAP_READ", errno);
+        if (!count) break;
+        bytes += static_cast<size_t>(count);
+        for (ssize_t i = 0; i < count; ++i) {
+            if (input[i] == '\0') fail("MAP_NUL");
+            if (input[i] == '\n') { parse(); line.clear(); }
+            else {
+                if (line.size() == kLineBytes) fail("MAP_ROW_CAP");
+                line.push_back(input[i]);
+            }
+        }
+    }
+    if (!line.empty()) fail("MAP_UNTERMINATED");
+    for (size_t i = 0; i < result.size(); ++i) {
+        activeLibrary = static_cast<int>(i);
+        auto& library = result[i];
+        if (!library.count) fail("NOT_LOADED");
+        std::sort(library.segments.begin(), library.segments.begin()+library.count);
+    }
+    activeLibrary = -1;
+    return result;
+}
+void sameMaps(const Snapshot& a, const Snapshot& b) {
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].count != b[i].count ||
+            !std::equal(a[i].segments.begin(),a[i].segments.begin()+a[i].count,
+                        b[i].segments.begin())) fail("MAP_CHANGED");
+}
+
+struct Guard {
+    struct stat process{}, executable{};
+};
+Guard guard(int root, int proc, uint64_t pid, uint64_t start, std::string_view boot,
+            std::string_view expectedExe) {
+    auto currentBoot = readSmall<64>(root, "proc/sys/kernel/random/boot_id");
+    if (!currentBoot.empty() && currentBoot.back() == '\n') currentBoot.pop_back();
+    if (!uuid(currentBoot) || currentBoot != boot) fail("BOOT_CHANGED");
+    auto statText = readSmall<16384>(proc, "stat");
+    size_t left = statText.find('('), right = statText.rfind(')');
+    if (left == std::string::npos || right == std::string::npos || left >= right)
+        fail("STAT_FORMAT");
+    std::string_view prefix(statText.data(), left);
+    if (number(token(prefix)) != pid) fail("PID_CHANGED");
+    if (prefix.find_first_not_of(" \t") != std::string_view::npos) fail("STAT_FORMAT");
+    std::string_view fields(statText.data()+right+1, statText.size()-right-1);
+    auto state = token(fields);
+    if (state.size() != 1 || state == "Z" || state == "X") fail("PROCESS_STATE");
+    std::string_view field;
+    for (unsigned i = 1; i <= 19; ++i) field = token(fields);
+    if (number(field) != start) fail("START_CHANGED");
+    std::array<char, 4096> exeName{};
+    checkTime();
+    ssize_t count;
+    {
+        Operation operation;
+        count = ::readlinkat(proc, "exe", exeName.data(), exeName.size());
+    }
+    if (count < 0) fail("EXE_READLINK", errno);
+    if (static_cast<size_t>(count) == exeName.size() ||
+        std::string_view(exeName.data(),static_cast<size_t>(count)) != expectedExe)
+        fail("EXE_PATH");
+    auto executable = pathStat(proc, "exe", 0);
+    auto named = pathStat(root, kExe, AT_SYMLINK_NOFOLLOW);
+    if (!S_ISREG(executable.st_mode) || !sameFile(executable,named)) fail("EXE_BACKING");
+    auto process = fdStat(proc);
+    auto namedProcess = pathStat(root,"proc/"+std::to_string(pid),AT_SYMLINK_NOFOLLOW);
+    if (!S_ISDIR(process.st_mode) || !sameBacking(process,namedProcess)) fail("PROC_BACKING");
+    return Guard{process,executable};
+}
+void sameGuard(const Guard& a, const Guard& b) {
+    if (!sameBacking(a.process,b.process) || !sameFile(a.executable,b.executable))
+        fail("GUARD_CHANGED");
+}
+
+#ifdef CAMERA_IDENTITY_TESTING
+void checkpoint(const char* stage) {
+    const char* wanted = std::getenv("CAMERA_READER_TEST_CHECKPOINT");
+    if (wanted && std::strcmp(wanted,stage) == 0) {
+        std::cerr << "CHECKPOINT:" << stage << '\n';
+        std::cerr.flush();
+        std::string ack;
+        bool received = static_cast<bool>(std::getline(std::cin,ack));
+        checkTime();
+        if (!received || ack != "continue") fail("TEST_CHECKPOINT");
+    }
+}
+#else
+void checkpoint(const char*) {}
+#endif
+
+struct FileWitness {
+    Fd fd;
+    struct stat initial{};
+    std::string digest;
+    uint64_t bytes = 0;
+};
+FileWitness hashFile(int root, size_t index, const LibraryMap& map) {
+    Operation operation;
+    activeStage = "HASH";
+    activeLibrary = static_cast<int>(index);
+    auto before = pathStat(root,kPaths[index],AT_SYMLINK_NOFOLLOW);
+    if (!S_ISREG(before.st_mode)) fail("FILE_TYPE");
+    if (before.st_size < 0 || static_cast<uint64_t>(before.st_size) != kSizes[index])
+        fail("FILE_SIZE");
+    checkpoint(index == 0 ? "before_open_0" : "before_open_1");
+    auto fd = openRelative(root,kPaths[index],O_RDONLY);
+    auto initial = fdStat(fd.get());
+    if (!S_ISREG(initial.st_mode) || !sameFile(before,initial)) fail("FILE_BACKING");
+    if (initial.st_size < 0 || static_cast<uint64_t>(initial.st_size) != kSizes[index])
+        fail("FILE_SIZE");
+    const auto& association = map.segments[0];
+    if (static_cast<uint64_t>(major(initial.st_dev)) != association.deviceMajor ||
+        static_cast<uint64_t>(minor(initial.st_dev)) != association.deviceMinor ||
+        initial.st_ino != association.inode) fail("FILE_MAP_ASSOCIATION");
+    checkpoint(index == 0 ? "before_read_0" : "before_read_1");
+    Sha256 hash;
+    std::array<unsigned char, 65536> buffer{};
+    uint64_t done = 0;
+    while (done < kSizes[index]) {
+        checkTime();
+        size_t requested = static_cast<size_t>(std::min<uint64_t>(buffer.size(),kSizes[index]-done));
+        ssize_t count = ::read(fd.get(),buffer.data(),requested);
+        if (count < 0) fail("FILE_READ",errno);
+        if (!count) fail("FILE_SHORT");
+        done += static_cast<uint64_t>(count);
+        bytesHashed += static_cast<uint64_t>(count);
+        if (bytesHashed > kSizes[0]+kSizes[1]) fail("TOTAL_HASH_CAP");
+        hash.update(buffer.data(),static_cast<size_t>(count));
+    }
+    auto digest = hash.finish();
+    if (digest != kDigests[index]) fail("SHA_MISMATCH");
+    auto after = fdStat(fd.get());
+    auto named = pathStat(root,kPaths[index],AT_SYMLINK_NOFOLLOW);
+    if (!sameFile(initial,after) || !sameFile(initial,named)) fail("FILE_CHANGED");
+    return FileWitness{std::move(fd),initial,std::move(digest),done};
+}
+
+std::string run(uint64_t pid,uint64_t start,std::string_view boot,
+                const std::string& rootPath) {
+    auto root = openRelative(AT_FDCWD,rootPath,O_RDONLY|O_DIRECTORY);
+    auto proc = openRelative(root.get(),"proc/"+std::to_string(pid),O_RDONLY|O_DIRECTORY);
+    std::string expectedExe = rootPath == "/" ? "/" + std::string(kExe) :
+                             rootPath + "/" + std::string(kExe);
+    activeStage = "GUARD";
+    auto firstGuard = guard(root.get(),proc.get(),pid,start,boot,expectedExe);
+    activeStage = "MAPS_FIRST";
+    auto firstMaps = maps(proc.get());
+    checkpoint("after_snapshot");
+    std::array<FileWitness,2> files;
+    for (size_t i = 0; i < files.size(); ++i) {
+        activeStage = "GUARD";
+        activeLibrary = -1;
+        sameGuard(firstGuard,guard(root.get(),proc.get(),pid,start,boot,expectedExe));
+        files[i] = hashFile(root.get(),i,firstMaps[i]);
+        checkpoint(i == 0 ? "after_hash_0" : "after_hash_1");
+    }
+    activeStage = "GUARD";
+    activeLibrary = -1;
+    sameGuard(firstGuard,guard(root.get(),proc.get(),pid,start,boot,expectedExe));
+    activeStage = "MAPS_FINAL";
+    auto finalMaps = maps(proc.get());
+    sameMaps(firstMaps,finalMaps);
+    activeStage = "FILE_FINAL";
+    for (size_t i = 0; i < files.size(); ++i) {
+        activeLibrary = static_cast<int>(i);
+        if (!sameFile(files[i].initial,fdStat(files[i].fd.get())) ||
+            !sameFile(files[i].initial,pathStat(root.get(),kPaths[i],AT_SYMLINK_NOFOLLOW)))
+            fail("FILE_FINAL_CHANGED");
+    }
+    activeStage = "GUARD_FINAL";
+    activeLibrary = -1;
+    sameGuard(firstGuard,guard(root.get(),proc.get(),pid,start,boot,expectedExe));
+    checkTime();
+    std::string output = "{\"status\":\"MAPPED_NAMED_FILE_SHA_MATCH\",\"pid\":"+
+        std::to_string(pid)+",\"start_ticks\":"+std::to_string(start)+
+        ",\"executable_byte_identity\":\"NOT_MEASURED\",\"libraries\":[";
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (i) output += ',';
+        const auto& stat = files[i].initial;
+        unsigned permissionMask = 0;
+        for (size_t j = 0; j < firstMaps[i].count; ++j)
+            permissionMask |= firstMaps[i].segments[j].permissions;
+        output += "{\"path\":\"/"+std::string(kPaths[i])+"\",\"bytes\":"+
+            std::to_string(files[i].bytes)+",\"sha256\":\""+files[i].digest+
+            "\",\"major\":"+std::to_string(major(stat.st_dev))+
+            ",\"minor\":"+std::to_string(minor(stat.st_dev))+
+            ",\"inode\":"+std::to_string(stat.st_ino)+
+            ",\"permission_mask\":"+std::to_string(permissionMask)+
+            ",\"segments\":"+std::to_string(firstMaps[i].count)+"}";
+    }
+    output += "],\"callbacks_selected_applied_fps\":\"NOT_QUALIFIED\","
+              "\"root_cleanup\":\"PARENT_WRAPPER_REQUIRED\"}";
+    return output;
+}
+} // namespace
+
+int main(int argc,char** argv) {
+    std::string output;
+    int status = 1;
+    try {
+#ifdef CAMERA_IDENTITY_TESTING
+        if (argc != 6) fail("ARGUMENTS");
+        std::string rootPath = argv[4];
+        uint64_t budget = number(argv[5]);
+        if (rootPath.empty() || rootPath.front() != '/' || !budget || budget > 40000)
+            fail("ARGUMENTS");
+        if (const char* duration = std::getenv("CAMERA_READER_TEST_IO_MS")) {
+            operationMilliseconds = number(duration);
+            if (!operationMilliseconds || operationMilliseconds > 10000) fail("ARGUMENTS");
+        }
+#else
+        if (argc != 4) fail("ARGUMENTS");
+        if (::getuid() != 0 || ::geteuid() != 0) fail("ROOT_UID_REQUIRED");
+        std::string rootPath = "/";
+        uint64_t budget = 40000;
+#endif
+        uint64_t pid = number(argv[1]), start = number(argv[2]);
+        std::string_view boot(argv[3]);
+        if (!pid || pid > 2147483647 || !start || !uuid(boot)) fail("ARGUMENTS");
+        deadline = std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
+        operationDeadline = deadline;
+        struct sigaction action{};
+        action.sa_handler = expire;
+        ::sigemptyset(&action.sa_mask);
+        if (::sigaction(SIGALRM,&action,nullptr) != 0) fail("TIMER_SETUP",errno);
+        armTimer();
+        checkTime();
+        output = run(pid,start,boot,rootPath);
+        if (closeError) fail("CLOSE",closeError);
+        checkTime();
+        status = 0;
+    } catch (const Failure& error) {
+        output = "{\"status\":\"UNKNOWN\",\"reason\":\""+std::string(error.reason)+
+            "\",\"errno\":"+std::to_string(error.error)+
+            ",\"stage\":\""+error.stage+"\",\"library_index\":"+std::to_string(error.library)+
+            ",\"bytes_hashed\":"+std::to_string(bytesHashed)+
+            ",\"close_errno\":"+std::to_string(closeError)+
+            ",\"root_cleanup\":\"PARENT_WRAPPER_REQUIRED\"}";
+    } catch (const std::bad_alloc&) {
+        output = "{\"status\":\"UNKNOWN\",\"reason\":\"ALLOCATION\","
+                 "\"root_cleanup\":\"PARENT_WRAPPER_REQUIRED\"}";
+    }
+    if (output.size()+1 > kOutputBytes) {
+        output = "{\"status\":\"UNKNOWN\",\"reason\":\"OUTPUT_CAP\"}";
+        status = 1;
+    }
+    std::cout << output << '\n';
+    std::cout.flush();
+    if (!std::cout) {
+        std::cerr << "identity-reader: OUTPUT_WRITE\n";
+        return 2;
+    }
+    return status;
+}

@@ -1,0 +1,91 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+R = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/"
+H = F + "watchdog05-scope51-FIRST-preservation01/"
+
+
+def read(path, expected=None):
+    assert type(path) is str and path.startswith("/")
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode), parent
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        for name in ("Root_FD9", "FDpath9"):
+            if name in expected:
+                assert pin["FDpath9"] == expected[name], path
+        if "stat" in expected:
+            row = pin["FDpath9"]
+            assert row[:5] + [row[6], row[7], row[8], row[5]] == expected["stat"], path
+    return raw, pin
+
+
+def emit(path, value):
+    raw = value if type(value) is bytes else (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+raw, issuer = read(R + "cooperative-watchdog05-preserving-clone-repair-scope51.json", {
+    "sha256": "2eb3f8ce492ea2ea38dd0b19bc4fc17fda80df8bc5d99ea2af2b3f0b25ccebbd",
+    "bytes": 41326, "mode": "0400"})
+grant = json.loads(raw)
+assert grant["actual_after"] is None and grant["Sourcecopy"] == "HELD"
+inputs = [(raw, issuer)] + [read(pin["path"], pin) for pin in grant["FIRST_reads"]]
+os.mkdir(H, 0o700)
+pairs = []
+for index, (content, pin) in enumerate(inputs):
+    archive = emit(H + "%03d.retained" % index, content)
+    assert read(pin["path"], pin)[0] == read(archive["path"], archive)[0]
+    pairs.append({"original": pin, "archive": archive})
+os.chmod(__file__, 0o400)
+receipt = emit(H + "FIRST-preservation51.json", {
+    "state": "SCOPE51_EXACT_ENUMERATED_FIRST_READS_PLUS_ISSUER_WHOLEBYTE_PRESERVED",
+    "pairs": pairs, "FIRST_reads": len(grant["FIRST_reads"]), "issuer_count": 1,
+    "operator": read(__file__)[1],
+    "grantreadback51": "NOT_FIRST_NOT_INGESTED",
+    "referenced_body_reads": 0,
+    "history_limits": "C30_MISSING_BODY_OCCURRENCES_METADATA_ONLY; P396_398_UNQUALIFIED; P429_EXACT_HISTORICAL_FIXTURE_STAT_UNKNOWN; SCOPE49_TEN_VS_NINE_FIRST_ROSTER_DISCREPANCY_NOT_RETROGRANTED",
+    "current_modes_and_schemas": "EACH_OWN_ACQUIRED_FDpath9; C_BEFORE_TUPLES_HISTORY_ONLY; NO_SOURCE_DATA_MODE_EQUIVALENCE",
+    "actual_after": None, "Sourcecopy": "HELD", "authority": "PRIVATE_SOURCE05_ONLY"})
+print(json.dumps({"preservation": receipt, "FIRST_reads": len(grant["FIRST_reads"]),
+                  "basenames": [pin["path"].rsplit("/", 1)[1] for pin in grant["FIRST_reads"]]}, indent=2))

@@ -1,0 +1,125 @@
+"""Narrow SOURCE03 footprint seal; no execution-input copy/advice or JVM."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-02"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
+
+
+assert sha(OLD / "discovery-control.json") == "06c1a11c5afc69f5c9da1accd1949cf1cdae50af44e92cd34076d041fced16a4"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery3.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json", "discovery.init.gradle", "test_pure_controls.py")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name), name
+old_functions, new_functions = functions(OLD / "job.py"), functions(BASE / "job.py")
+assert all(new_functions[name] == value for name, value in old_functions.items() if name != "copy_input")
+assert set(new_functions) - set(old_functions) == {
+    "private_parent", "verify_private_destination", "verify_and_advise_private_copy"}
+old_plan = json.loads((OLD / "plan.json").read_text())
+new_plan = json.loads((BASE / "plan.json").read_text())
+index = old_plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))
+old_plan["gradle_argv"][index] = str(BASE / "discovery.init.gradle")
+assert old_plan == new_plan
+old_scope = json.loads((OLD / "scope.json").read_text())
+new_scope = json.loads((BASE / "scope.json").read_text())
+assert {key: value for key, value in new_scope.items() if key != "source03_private_copy_footprint"} == old_scope
+job = (BASE / "job.py").read_text()
+assert job.count("os.posix_fadvise(") == 1
+assert "os.posix_fadvise(outgoing.fileno(), 0, before.st_size, os.POSIX_FADV_DONTNEED)" in job
+assert "control.digest(target)" not in job
+for forbidden in ("drop_caches", "os.link(", "shutil.copy", "madvise"):
+    assert forbidden not in job
+grammar, tests = {}, 0
+for path in sorted(BASE.glob("*.py")):
+    tree = ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+    if path.name.startswith("test_"):
+        tests += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                     for node in ast.walk(tree))
+assert tests == 41
+save("grammar.json", {"python": grammar, "Groovy": "EXACT02_SOURCE_UNRUN",
+                      "copy_advice_actual_runtime": "UNRUN"})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 41 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": tests,
+    "retained24_fixture_source_exact": True, "new17": "MOCK_ONLY_NO_ACTUAL_COPY_OR_ADVICE",
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "earlier38_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual_large_copy_advice_JVM_unit_budget_cache_setup": "NOT_RUN",
+    "eviction_or_memory_success_guarantee": False,
+})
+patch = []
+for name in ("job.py", "plan.json", "scope.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery02/" + name, tofile="discovery03/" + name))
+patch.extend(difflib.unified_diff([], (BASE / "test_private_copy.py").read_text().splitlines(True),
+                                fromfile="/dev/null", tofile="discovery03/test_private_copy.py"))
+with (BASE / "02-to-03.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": rows})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_PRIVATE_COPY_FOOTPRINT_SUCCESSOR", "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json", "profile.json",
+              "plan.json", "scope.json", "required-release-contract.json", "pure-fixtures.json",
+              "grammar.json", "predecessor.json", "02-to-03.patch")},
+    "source02_control_preserved": sha(OLD / "discovery-control.json"),
+    "exact_bytes_preserved": list(unchanged),
+    "source_delta": ["job.py:copy_input_and_three_helpers", "test_private_copy.py",
+                     "plan.json:init_path_only", "scope.json:footprint_note_only"],
+    "pure_mock_fixtures": 41, "release": None, "attempt_budget": None, "work_setup": None,
+    "future_discovery_executed": False, "actual_copy_or_advice_executed": False,
+    "eviction_or_memory_success_guarantee": False,
+    "dynamic_input_closure_complete": False, "tests71": "UNRUN", "requirements50": "UNRUN",
+    "original156": "PRIOR_ACCEPTANCE_UNCHANGED", "all17owners": "UNSEALED_UNKNOWN",
+    "preserved": prior["pins"],
+})
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+print(json.dumps({"control": sha(BASE / "discovery-control.json"),
+                  "manifest": sha(BASE / "control-manifest.json"), "patch": sha(BASE / "02-to-03.patch"),
+                  "records": len(rows), "pure_fixtures": tests,
+                  "copy_advice_runtime": "UNRUN"}, sort_keys=True))

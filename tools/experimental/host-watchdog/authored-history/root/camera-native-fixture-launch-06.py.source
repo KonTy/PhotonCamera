@@ -1,0 +1,93 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import time
+
+BASE = Path(__file__).resolve().parent / "camera-native-window-06"
+LEAD = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+ARGV = ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC",
+        "/usr/bin/python3", "-I", "-B", str(LEAD / "camera-native-platform-fixture-04.py"), "execute"]
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def absent(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return
+    raise RuntimeError("PRESENT:" + str(path))
+
+
+def read(path, digest=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 1000
+                and before.st_nlink == 1 and before.st_size <= 131072, "PRIVATE_POLICY")
+        data = bytearray()
+        while len(data) < before.st_size:
+            part = os.read(fd, before.st_size - len(data))
+            require(bool(part), "SHORT_READ")
+            data.extend(part)
+        key = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        require(key(before) == key(os.fstat(fd)) == key(path.lstat()), "CHANGED")
+        if digest is not None:
+            require(hashlib.sha256(data).hexdigest() == digest, "HASH")
+        return bytes(data)
+    finally:
+        os.close(fd)
+
+
+def run(digest):
+    require(os.getuid() == 1000, "OWN_UID")
+    info = BASE.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 1000
+            and stat.S_IMODE(info.st_mode) == 0o700, "OWN_NAMESPACE")
+    close = BASE / "camera-native-platform-fixture-window-close-04.json"
+    absent(close)
+    grant = json.loads(read(BASE / "camera-native-platform-fixture-execute-grant-06.json", digest))
+    require(grant["status"] == "ONE_EXACT_HOST_FIXTURE_EXECUTION_AUTHORIZED"
+            and grant["argv"] == ARGV and grant["minimum_remaining_seconds_at_launch"] == 150
+            and grant["source_sha256"] == "5f78c43e25fefe20b257a8d139dd8be1e6342f81be74b06f1a987b549e9bcb8e"
+            and grant["unit"] == "camera-native-platform-preflight-02"
+            and grant["work"] == str(LEAD / "camera-native-platform-fixture-work-02"),
+            "EXACT_EXECUTION_SCOPE")
+    window = json.loads(read(BASE / "camera-native-platform-fixture-window-grant-04.json",
+                             grant["read_only_grant_sha256"]))
+    require(window["status"] == "ACTIVE_READ_ONLY"
+            and window["deadline_monotonic"] == grant["deadline_monotonic"], "WINDOW_BINDING")
+    for root, key in ((BASE, "parent_before_sha256"),
+                      (LEAD / "camera-native-window-06", "lead_before_sha256")):
+        receipt = json.loads(read(root / "camera-native-platform-fixture-parent-before-04.json", grant[key]))
+        require(receipt["status"] == "QUALIFIED_READ_ONLY_BEFORE"
+                and receipt["grant_sha256"] == grant["read_only_grant_sha256"], "BEFORE_BINDING")
+    read(LEAD / "camera-native-platform-fixture-04.py", grant["source_sha256"])
+    now = time.monotonic()
+    require(window["start_monotonic"] <= now
+            and grant["deadline_monotonic"] - now >= 150, "INSUFFICIENT_MARGIN_NO_CONSUMPTION")
+    absent(close)
+    marker = BASE / "camera-native-platform-fixture-invocation-consumed-06.json"
+    fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"status": "ONE_INVOCATION_CONSUMED_BEFORE_EXEC_NO_RETRY",
+                   "monotonic": now, "source_sha256": grant["source_sha256"]}, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    absent(close)
+    require(grant["deadline_monotonic"] - time.monotonic() >= 150,
+            "MARGIN_AFTER_CONSUMPTION_NO_RETRY")
+    os.execv(ARGV[0], ARGV)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("EXACT_EXECUTE_GRANT_DIGEST_ARGUMENT")
+    run(sys.argv[1])

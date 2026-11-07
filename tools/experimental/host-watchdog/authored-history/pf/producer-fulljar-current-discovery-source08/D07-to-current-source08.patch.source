@@ -1,0 +1,1126 @@
+--- maintained-D07/control.py
++++ proposed-current-D07/control.py
+@@ -10,8 +10,11 @@
+ import time
+ 
+ from v3_helpers import available_bytes, write
++import graph_contract
++import retirement_provenance
+ 
+ BASE = Path(__file__).resolve().parent
++INTENDED_BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07")
+ FILES = BASE.parent
+ SDK = Path("__PRIVATE_HOME__/Android/Sdk")
+ RETAINED_SDK = SDK
+@@ -73,11 +76,13 @@
+ 
+ def check():
+     verify_manifest(BASE / "control-manifest.json", BASE)
++    require_historical_provenance()
+     verify_source_inputs()
+     references = json.loads((BASE / "predecessor.json").read_text())
+     for path, expected in references["pins"].items():
+         require(digest(path) == expected, "RETAINED_REFERENCE_CHANGED:" + path)
+     plan = json.loads((BASE / "plan.json").read_text())
++    graph_contract.validate_plan(plan, json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
+     require(plan["mode"] == "discover" and plan["dynamic_closure_complete"] is False,
+             "DISCOVERY_MUST_NOT_ASSERT_COMPLETE_CLOSURE")
+     return {"state": "HOLD", "heavy_commands": 0, "device_commands": 0,
+@@ -87,8 +92,10 @@
+ 
+ def verify_source_inputs():
+     manifest = json.loads((BASE / "source-manifest.json").read_text())
++    require(digest(BASE / "source-manifest.json") == graph_contract.SOURCE_SHA,
++            "CURRENT1227_SOURCE_MANIFEST_BINDING_CHANGED")
+     paths = [item["path"] for item in manifest["files"]]
+-    require(len(paths) == len(set(paths)) == 1226, "DISCOVERY_SOURCE_SET_CHANGED")
++    require(len(paths) == len(set(paths)) == 1227, "DISCOVERY_SOURCE_SET_CHANGED")
+     for item in manifest["files"]:
+         relative = Path(item["path"])
+         require(not relative.is_absolute() and ".." not in relative.parts,
+@@ -200,7 +207,117 @@
+     return result
+ 
+ 
++def require_maintained_current_route():
++    require(BASE == INTENDED_BASE, "PRIVATE_STAGED_SOURCE_IS_NOT_ADOPTED_MAINTAINED_DISCOVERY_ROUTE")
++    require_historical_provenance()
++
++
++def require_historical_provenance():
++    value = json.loads((BASE / "predecessor.json").read_text())
++    require(value["historical_antecedents_complete"] is True,
++            "MISSING_EXACT_HISTORICAL_SOURCE_ANTECEDENTS_NO_DISCOVERY_OR_CLOCK_AUTHORITY")
++
++
++def validate_current_parent_records(release):
++    for field, state in (
++        ("current_source_adoption", "CURRENT_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
++        ("current_input_provenance", "CURRENT_GRAPH_INPUT_PROVENANCE_ACCEPTED_FOR_LATER_SEPARATE_DECISION"),
++    ):
++        path = Path(release[field + "_path"])
++        require(path.resolve(strict=True) == path and path.is_file() and not path.is_symlink() and
++                digest(path) == release[field + "_sha256"], "CURRENT_PARENT_GRAPH_RECORD_UNBOUND")
++        record = json.loads(path.read_text())
++        graph_contract.validate_parent_record(
++            record, state, PARENT, digest(BASE / "source-manifest.json"),
++            digest(BASE / "control-manifest.json"), digest(BASE / "plan.json"),
++            digest(BASE / "cache-copy-inputs.json"))
++        require(record["independently_verified_current_SOURCE_C_review"] is True,
++                "CURRENT_SOURCE_C_REVIEW_NOT_PARENT_VERIFIED")
++        for prefix in ("current_SOURCE_C_review", "reviewed_SOURCE_packet"):
++            evidence = Path(record[prefix + "_path"])
++            require(evidence.resolve(strict=True) == evidence and evidence.is_file() and
++                    not evidence.is_symlink() and digest(evidence) == record[prefix + "_sha256"] and
++                    record[prefix + "_sha256"] == release[prefix + "_sha256"],
++                    "CURRENT_SOURCE_REVIEW_PACKET_OR_C_EVIDENCE_UNBOUND")
++
++
++def validate_current_graph_final(work):
++    plan = json.loads((BASE / "plan.json").read_text())
++    policy = json.loads((BASE / "task-policy.json").read_text())
++    owner = json.loads((work / "unit-binding.json").read_text())
++    observed = work / "reports/discovery-observation.json"
++    return graph_contract.validate_parent_closure(
++        json.loads((work / "final.json").read_text()), json.loads(observed.read_text()),
++        owner["budget_sha256"], digest(observed), plan, digest(BASE / "plan.json"), policy)
++
++
++def capture_direct_cli_owner(process, release):
++    raw_boot = Path("/proc/sys/kernel/random/boot_id").read_text()
++    stat_path = Path("/proc") / str(process.pid) / "stat"
++    raw_stat = stat_path.read_text()
++    fields = raw_stat.rsplit(") ", 1)[1].split()
++    owner = {"pid": process.pid, "parent_pid": os.getpid(), "parent_uid": os.getuid(), "start_ticks": fields[19],
++             "boot_id": raw_boot.strip(), "raw_boot": raw_boot, "raw_stat": raw_stat,
++             "stat_path": str(stat_path), "ownership": "EXACT_ACQUIRED_POPEN_CHILD"}
++    retirement_provenance.validate_direct_owner(owner, process.pid, os.getpid(), release["boot_id"])
++    return owner
++
++
++def exact_absence(path):
++    try:
++        path.lstat()
++    except FileNotFoundError:
++        return True
++    return False
++
++
++def capture_retirement_same_query(work, release, process, direct_owner, reaped):
++    require(process is not None and direct_owner is not None and reaped is True and
++            type(process.returncode) is int, "DIRECT_CLI_REAP_OR_OWNER_UNKNOWN")
++    retirement_provenance.validate_direct_owner(direct_owner, process.pid, os.getpid(), release["boot_id"])
++    budget = json.loads((work / "attempt-budget.json").read_text())
++    binding = json.loads((work / "unit-binding.json").read_text())
++    binding_sha = digest(work / "unit-binding.json")
++    budget_sha = digest(work / "attempt-budget.json")
++    unit = budget["unit"]
++    argv = ["systemctl", "--user", "show", unit, "--no-pager",
++            *[arg for key in ("LoadState", "ActiveState", "SubState", *OWNER_KEYS) for arg in ("-p", key)]]
++    timeout = min(5, remaining(work, 2))
++    started = time.monotonic()
++    completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
++    observation = {
++        "state": "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY",
++        "unit": unit, "release_id": release["release_id"], "direct_owner": dict(direct_owner),
++        "reaped": reaped, "reaped_returncode": process.returncode,
++        "budget_sha256": binding["budget_sha256"], "binding_sha256": binding_sha,
++        "argv": list(completed.args), "stdout": completed.stdout, "stderr": completed.stderr,
++        "query_returncode": completed.returncode, "query_started_monotonic": started,
++        "properties": "UNKNOWN", "post_query_boot": "UNKNOWN", "direct_cli_absent": "UNKNOWN",
++        "supervisor_absent": "UNKNOWN", "bound_cgroup_absent": "UNKNOWN", "query_finished_monotonic": "UNKNOWN",
++    }
++    try:
++        observation["properties"] = retirement_provenance.parse_properties(completed.stdout)
++        observation["post_query_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
++        observation["direct_cli_absent"] = exact_absence(Path("/proc") / str(direct_owner["pid"]))
++        observation["supervisor_absent"] = exact_absence(Path("/proc") / binding["actual_unit"]["ExecMainPID"])
++        observation["bound_cgroup_absent"] = exact_absence(Path(binding["exact_cgroup_path"]))
++        observation["query_finished_monotonic"] = time.monotonic()
++        remaining(work, 2)
++        observation["state"] = "CAPTURED_SAME_QUERY_COMPLETE_NOT_ATOMIC_KERNEL_OBSERVATION"
++        retirement_provenance.validate_retirement(observation, budget, budget_sha, binding, binding_sha, os.getpid())
++    except Exception as error:
++        observation["state"] = "PARTIAL_SAME_QUERY_UNKNOWN_NO_SUCCESS_OR_RETRY"
++        observation["error"] = {"type": type(error).__name__, "message": str(error)}
++        raise retirement_provenance.RetirementObservationRejected(observation, error) from error
++    return observation
++
++
+ def validate_release(release, mode, started):
++    require_maintained_current_route()
++    graph_contract.validate_scope(release)
++    graph_contract.validate_plan(json.loads((BASE / "plan.json").read_text()),
++                                 json.loads((BASE / "task-policy.json").read_text()), INTENDED_BASE)
++    validate_current_parent_records(release)
+     require(release.get("state") == "RELEASED_DISCOVERY_ONLY" and release.get("issuer_session") == PARENT,
+             "NO_EXACT_PARENT_RELEASE")
+     require(mode == "discover" and release.get("discovery_authority") is True and
+@@ -247,6 +364,7 @@
+ 
+ def launch(mode, release_path, release_sha):
+     global ACTIVE_WORK, ACTIVE_BUDGET_SHA
++    require_maintained_current_route()
+     started = time.monotonic()
+     require(release_path and release_sha, "NO_PARENT_RELEASE")
+     path = Path(release_path)
+@@ -267,6 +385,8 @@
+                   json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+     state = {"state": "FAIL", "heavy_commands": 0, "errors": [], "unit": unit}
+     process = None
++    direct_owner = None
++    reaped = False
+     try:
+         ACTIVE_WORK = work
+         write(work / "attempt-budget.json", budget)
+@@ -293,17 +413,21 @@
+             pre_popen(work, 60)
+             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+             state["heavy_commands"] = 1
++            direct_owner = capture_direct_cli_owner(process, release)
++            write(work / "direct-cli-owner.json", direct_owner)
+             while process.poll() is None:
+                 if time.monotonic() >= deadline - 40 or available_bytes() < 5 * 1024 ** 3:
+                     stop_owned(work)
+                     raise Hold("ORIGINAL_DEADLINE_OR_5GIB_RESERVE_STOP")
+                 time.sleep(0.2)
+             state["cli_exit"] = process.wait()
++            reaped = True
+             log.flush()
+             os.fsync(log.fileno())
+         require(state["cli_exit"] == 0, "HOST_UNIT_FAILED")
+         inner = json.loads((work / "supervisor-final.json").read_text())
+         require(inner["state"] == "PASS", "SUPERVISOR_FAILED_OR_UNKNOWN")
++        state["graph_observation_only"] = validate_current_graph_final(work)
+         require(final_evidence(work)["state"] == "CAPTURED_BOUND_FINAL_PAIR",
+                 "FINAL_COUNTERS_MISSING_INVALID_OR_UNCATCHABLE_TERMINATION")
+         owner = json.loads((work / "unit-binding.json").read_text())
+@@ -321,6 +445,7 @@
+             try:
+                 stop_owned(work)
+                 process.wait(timeout=min(10, remaining(work, 3)))
++                reaped = True
+             except BaseException as retirement_error:
+                 state["errors"].append({"phase": "retirement", "state": "UNKNOWN",
+                                         "type": type(retirement_error).__name__, "message": str(retirement_error)})
+@@ -332,7 +457,10 @@
+                                     "message": "No bound before/after pair; no SIGKILL/OOM retention guarantee"})
+         try:
+             owner = json.loads((work / "unit-binding.json").read_text())
+-            retired = unit_properties(unit, min(5, remaining(work, 2)))
++            raw_retirement = capture_retirement_same_query(work, release, process, direct_owner, reaped)
++            write(work / "parent-retirement-raw.json", raw_retirement)
++            state["parent_retirement_raw_sha256"] = digest(work / "parent-retirement-raw.json")
++            retired = raw_retirement["properties"]
+             absent = not Path(owner["exact_cgroup_path"]).exists()
+             write(work / "retirement-final-observation.json", {
+                 "live": retired, "exact_cgroup_absent": absent,
+@@ -343,10 +471,18 @@
+                     not retired.get("InvocationID") and not retired.get("ControlGroup") and
+                     retired.get("ExecMainPID") == "0" and absent,
+                     "EXACT_DISCOVERY_UNIT_RETIREMENT_UNKNOWN_OR_INCOMPLETE")
++            state["parent_graph_closure"] = validate_current_graph_final(work)
+         except BaseException as error:
+             state["state"] = "FAIL"
+             state["errors"].append({"phase": "exact_retirement_final", "state": "UNKNOWN",
+                                     "type": type(error).__name__, "message": str(error)})
++            if isinstance(error, retirement_provenance.RetirementObservationRejected):
++                try:
++                    write(work / "parent-retirement-raw.json", error.observation)
++                except Exception as publication_error:
++                    state["errors"].append({"phase": "partial_retirement_raw_publication", "state": "UNKNOWN",
++                                            "type": type(publication_error).__name__,
++                                            "message": str(publication_error)})
+         state["finished_monotonic"] = time.monotonic()
+         state["original_deadline_monotonic"] = deadline
+         write(work / "controller-final.json", state)
+--- maintained-D07/discovery.init.gradle
++++ proposed-current-D07/discovery.init.gradle
+@@ -1,7 +1,7 @@
+ import groovy.json.JsonOutput
+ import groovy.json.JsonSlurper
+-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
++import org.gradle.api.internal.project.ProjectInternal
++import org.gradle.api.tasks.testing.Test
+ import java.nio.file.Files
+ import java.nio.file.StandardCopyOption
+ 
+@@ -15,14 +15,19 @@
+ def plan = parser.parse(new File(packet, 'plan.json'))
+ def policy = parser.parse(new File(packet, 'task-policy.json'))
+ def start = gradle.startParameter
+-def exactRequest = [policy.selected_task]
+-plan.selected_test_classes.each { exactRequest.addAll(['--tests', it]) }
+-if (!start.offline || !start.dryRun || start.maxWorkerCount != 1 ||
++if (plan.mode != 'discover' || plan.graph_metadata_only != true ||
++        plan.dynamic_closure_complete != false || !plan.selected_test_classes.empty ||
++        policy.selected_task != ':circularbarlib:createFullJarDebug' ||
++        !start.offline || !start.dryRun || start.maxWorkerCount != 1 ||
+         start.parallelProjectExecutionEnabled || !start.excludedTaskNames.empty ||
+-        !(start.taskNames in [[policy.selected_task], exactRequest])) {
++        start.taskNames != [policy.selected_task]) {
+     throw new GradleException('DISCOVERY_INVOCATION_NOT_OFFLINE_EXACT_DRYRUN')
+ }
+ gradle.beforeProject { project ->
++    if (!(project.path in [':', ':app', ':circularbarlib'])) {
++        throw new GradleException('GRAPH_METADATA_UNREVIEWED_PROJECT')
++    }
++    project.layout.buildDirectory.set(new File("${work}/build/${project.path == ':' ? 'root' : project.name}"))
+     project.tasks.withType(Test).configureEach {
+         maxParallelForks = 1
+         maxHeapSize = '512m'
+@@ -45,85 +50,73 @@
+     throw new GradleException('DISCOVERY_TASK_EXECUTION_FORBIDDEN')
+ }
+ gradle.taskGraph.whenReady { graph ->
+-    def blocked = graph.allTasks.findAll { task ->
++    def tasks = graph.allTasks
++    def paths = tasks*.path
++    def blocked = tasks.findAll { task ->
+         def name = task.name.toLowerCase(Locale.ROOT)
+-        policy.forbidden_contains.any { name.contains(it) } ||
++        task instanceof Test ||
++                policy.forbidden_contains.any { name.contains(it) } ||
+                 policy.forbidden_prefixes.any { name.startsWith(it) }
+     }*.path
+     def observation = [
+         token: token, mode: 'discover', selectedTask: policy.selected_task,
+-        tasks: graph.allTasks.collect { [path: it.path, type: it.class.name] },
++        source_manifest_sha256: plan.source_manifest_sha256,
++        current_control_manifest_sha256: plan.current_control_manifest_sha256,
++        tasks: [], observedTaskOrder: paths, observedTaskCount: tasks.size(),
+         forbiddenTasks: blocked, graphState: blocked.empty ? 'OBSERVED_ONLY' : 'REFUSED_FORBIDDEN_GRAPH',
+         taskExecution: 'UNCONDITIONALLY_REFUSED', taskActionsExecuted: 0,
+         testsExecuted: 0, dynamicClosureComplete: false,
+         configurations: [], unresolved: [], requiredProjectOutputs: [],
++        outputExistence: 'UNKNOWN_NOT_OPENED_OR_PRODUCED',
+         mountInfo: new File('/proc/self/mountinfo').text,
+         javaHome: System.getProperty('java.home'), javaVersion: System.getProperty('java.version'),
+-        gradleVersion: gradle.gradleVersion,
++        gradleVersion: gradle.gradleVersion, metadataFailure: null,
+         limitations: [
+-            'Legacy original external artifacts only; NOT transformed compile/test classpath closure.',
+-            'Project/file dependency outputs and selected compiler/SDK/tool/plugin/runtime input use remain unresolved.',
+-            'Configuration code runs; no project task, artifact build dependency or test is executed.',
+-            'Graph classification never authorizes a task; this callback always stops before actions.'
++            'Actual configured no-action graph only; no predetermined count60 or producer graph acceptance.',
++            'Declared output paths are metadata, not produced files, hashes, input closure or readiness.',
++            'No configuration artifact resolution, transform execution or input-file getter is performed.',
++            'Forbidden graph rows remain refused even though their metadata can be recorded.',
++            'Implementation class/code-source locations are observations, not reviewed archive/class hashes.'
+         ]
+     ]
+     writeReport('discovery-observation.json', observation)
+-    def projects = (graph.allTasks*.project + [gradle.rootProject]).unique { it.path }
+-    projects.each { project ->
+-        def candidates = plan.external_configurations.collect { name ->
+-            [label: name, configuration: project.configurations.findByName(name)]
+-        } + [[label: 'buildscript:classpath',
+-              configuration: project.buildscript.configurations.findByName('classpath')]]
+-        candidates.each { candidate ->
+-            def configuration = candidate.configuration
+-            if (configuration == null || !configuration.canBeResolved) {
+-                observation.unresolved.add([project: project.path, configuration: candidate.label,
+-                                             state: 'ABSENT_OR_NOT_RESOLVABLE'])
+-            } else {
+-                def row = [project: project.path, name: candidate.label,
+-                           attributes: configuration.attributes.keySet().collectEntries { key ->
+-                               [(key.name): String.valueOf(configuration.attributes.getAttribute(key))]
+-                           }, components: [], externalArtifacts: [], unresolved: []]
+-                observation.configurations.add(row)
+-                try {
+-                    configuration.incoming.resolutionResult.allComponents.each { component ->
+-                        def id = component.id
+-                        row.components.add([id: id.displayName, reason: component.selectionReason.toString(),
+-                                            type: id.class.name])
+-                        if (id instanceof ProjectComponentIdentifier) {
+-                            observation.requiredProjectOutputs.add([
+-                                project: project.path, configuration: candidate.label,
+-                                component: id.displayName, state: 'REQUIRED_BUT_UNBUILT_UNRESOLVED',
+-                                outputPaths: 'NOT_REALIZED_OR_FABRICATED'])
+-                        }
+-                    }
+-                    // Legacy original artifacts deliberately avoid transformed AGP classpath views.
+-                    def lenient = configuration.resolvedConfiguration.lenientConfiguration
+-                    lenient.unresolvedModuleDependencies.each { dependency ->
+-                        row.unresolved.add([selector: dependency.selector.toString(),
+-                                            failure: dependency.problem.toString()])
+-                    }
+-                    lenient.artifacts.each { artifact ->
+-                        def id = artifact.id.componentIdentifier
+-                        if (id instanceof ModuleComponentIdentifier) {
+-                            row.externalArtifacts.add([
+-                                component: id.displayName, artifact: artifact.id.displayName,
+-                                name: artifact.name, type: artifact.type,
+-                                extension: artifact.extension, classifier: artifact.classifier,
+-                                originalFile: artifact.file.absolutePath,
+-                                selection: 'ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED'])
+-                        } else {
+-                            row.unresolved.add([artifact: artifact.id.displayName,
+-                                                state: 'NON_EXTERNAL_OUTPUT_NOT_OPENED'])
+-                        }
+-                    }
+-                } catch (Exception failure) {
+-                    row.unresolved.add([state: 'CONFIGURATION_RESOLUTION_FAILED',
+-                                        type: failure.class.name, message: failure.message])
++    try {
++        if (paths.size() != paths.toSet().size() || !paths.contains(policy.selected_task)) {
++            throw new GradleException('GRAPH_METADATA_DUPLICATE_OR_SELECTED_TASK_MISSING')
++        }
++        tasks.eachWithIndex { task, index ->
++            def project = task.project
++            if (!(project instanceof ProjectInternal) || !(project.path in [':', ':app', ':circularbarlib'])) {
++                throw new GradleException('GRAPH_METADATA_OWNER_NOT_REVIEWED_PROJECT')
++            }
++            project.owner.applyToMutableState { mutableProject ->
++                if (!mutableProject.is(project)) throw new GradleException('GRAPH_METADATA_OWNER_CHANGED')
++                def dependencies = task.taskDependencies.getDependencies(task)*.path
++                if (!paths.containsAll(dependencies) || dependencies.size() != dependencies.toSet().size()) {
++                    throw new GradleException('GRAPH_METADATA_DEPENDENCIES_OUTSIDE_OBSERVED_GRAPH')
+                 }
++                def implementation = task.class.superclass
++                def location = implementation.protectionDomain.codeSource?.location
++                if (location == null) throw new GradleException('GRAPH_METADATA_IMPLEMENTATION_ORIGIN_UNKNOWN')
++                observation.tasks.add([
++                    path: task.path, type: task.class.name, implementation_class: implementation.name,
++                    is_test_task: task instanceof Test,
++                    implementation_member: implementation.name.replace('.', '/') + '.class',
++                    implementation_location: location.toExternalForm(),
++                    implementation_hash_qualification: 'UNKNOWN_NOT_OPENED',
++                    project: project.path, observed_order: index,
++                    dependencies: dependencies, action_types: task.actions.collect { it.class.name },
++                    declared_outputs: task.outputs.files.files*.absolutePath,
++                    output_existence: 'UNKNOWN_NOT_OPENED_OR_PRODUCED'
++                ])
+             }
+             writeReport('discovery-observation.json', observation)
+         }
++    } catch (Exception failure) {
++        observation.metadataFailure = [type: failure.class.name, message: failure.message]
++        observation.graphState = 'FAILED_GRAPH_METADATA'
++        writeReport('discovery-observation.json', observation)
++        throw failure
+     }
+     observation.stop = 'INTENTIONAL_PRE_ACTION_STOP'
+     writeReport('discovery-observation.json', observation)
+--- maintained-D07/grammar.json
++++ proposed-current-D07/grammar.json
+@@ -1,55 +1,67 @@
+ {
+-  "Groovy": "BYTE_EXACT_SOURCE06",
+-  "all_original_three_Popen_gates": "FUNCTIONS_BYTE_EXACT_SOURCE06",
+-  "new_hash_helper_runtime": "UNRUN_MOCK_ONLY",
+-  "python": {
+-    "control.py": {
+-      "sha256": "93d1d8b8376db3e360cd3a3261c5d3d36aa2c44a4be01c6d3cfcf52f1b240ec8",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "delegation.py": {
+-      "sha256": "09090c3d80f78bc5f58d7c33519914599e55b2e3d7453a9c9c41e48ec8056fc4",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "job.py": {
+-      "sha256": "7246ceafd04f07b31b1c79a3d7252a930652a37330341dbdad8f1f5c7ca78cdf",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "nested_launch.py": {
+-      "sha256": "52c11bc02970d8906258d60c634f38bdeb7c962f0c1b46cf67a9a2e589d1dd1e",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "seal_sources.py": {
+-      "sha256": "ab60e18d363372b72f64a9c3906fe751c4d77293dda7864ed7ba9d0df3f4ae62",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "supervise.py": {
+-      "sha256": "974e852f36583844fbf68cfb2568215fbd6a0051e329590a29e66a757b960e25",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "test_artifact_occurrences.py": {
+-      "sha256": "2216eddd7be11b3212fab873f77209597928c3503504f5230284bf2c88db3cb6",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "test_nested_launch.py": {
+-      "sha256": "573c70bbd5bebfc5997c64eecc24ebc33caa583754d575cccc8ecc834a6fdc44",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "test_private_copy.py": {
+-      "sha256": "455e1083c2162f20e551ac3ab526580e95f74ca7abae2a06b1da637be0fca1a2",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "test_pure_controls.py": {
+-      "sha256": "f74437843d7353c0e756196c04dad9de810ff2a279fee7bc61a27c829d2998f9",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "test_report_correction.py": {
+-      "sha256": "0efbe85a242a42cd82ac7975749cf0e4dce7a38fef5bcc92f06439084df2cd5e",
+-      "state": "PYTHON_AST_PASS"
+-    },
+-    "v3_helpers.py": {
+-      "sha256": "4ffd41350bf8942546171635e84044bd59eb0eccaf3722f15677f0a2b3546867",
+-      "state": "PYTHON_AST_PASS"
++  "state": "CURRENT_GRAPH_SOURCE_PROPOSAL_NOT_RUNTIME_OR_OUTPUT_QUALIFICATION",
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "selected_task": ":circularbarlib:createFullJarDebug",
++  "tasks_executed": false,
++  "count_order_deps": "OBSERVED_ONLY_UNKNOWN_UNTIL_ACTUAL_ACQUISITION",
++  "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
++  "parent_closure_entrypoint": "graph_contract.validate_parent_closure",
++  "current_contract": "current-graph-source-contract.json",
++  "historical_D07_metadata_not_current_evidence": {
++    "Groovy": "BYTE_EXACT_SOURCE06",
++    "all_original_three_Popen_gates": "FUNCTIONS_BYTE_EXACT_SOURCE06",
++    "new_hash_helper_runtime": "UNRUN_MOCK_ONLY",
++    "python": {
++      "control.py": {
++        "sha256": "93d1d8b8376db3e360cd3a3261c5d3d36aa2c44a4be01c6d3cfcf52f1b240ec8",
++        "state": "PYTHON_AST_PASS"
++      },
++      "delegation.py": {
++        "sha256": "09090c3d80f78bc5f58d7c33519914599e55b2e3d7453a9c9c41e48ec8056fc4",
++        "state": "PYTHON_AST_PASS"
++      },
++      "job.py": {
++        "sha256": "7246ceafd04f07b31b1c79a3d7252a930652a37330341dbdad8f1f5c7ca78cdf",
++        "state": "PYTHON_AST_PASS"
++      },
++      "nested_launch.py": {
++        "sha256": "52c11bc02970d8906258d60c634f38bdeb7c962f0c1b46cf67a9a2e589d1dd1e",
++        "state": "PYTHON_AST_PASS"
++      },
++      "seal_sources.py": {
++        "sha256": "ab60e18d363372b72f64a9c3906fe751c4d77293dda7864ed7ba9d0df3f4ae62",
++        "state": "PYTHON_AST_PASS"
++      },
++      "supervise.py": {
++        "sha256": "974e852f36583844fbf68cfb2568215fbd6a0051e329590a29e66a757b960e25",
++        "state": "PYTHON_AST_PASS"
++      },
++      "test_artifact_occurrences.py": {
++        "sha256": "2216eddd7be11b3212fab873f77209597928c3503504f5230284bf2c88db3cb6",
++        "state": "PYTHON_AST_PASS"
++      },
++      "test_nested_launch.py": {
++        "sha256": "573c70bbd5bebfc5997c64eecc24ebc33caa583754d575cccc8ecc834a6fdc44",
++        "state": "PYTHON_AST_PASS"
++      },
++      "test_private_copy.py": {
++        "sha256": "455e1083c2162f20e551ac3ab526580e95f74ca7abae2a06b1da637be0fca1a2",
++        "state": "PYTHON_AST_PASS"
++      },
++      "test_pure_controls.py": {
++        "sha256": "f74437843d7353c0e756196c04dad9de810ff2a279fee7bc61a27c829d2998f9",
++        "state": "PYTHON_AST_PASS"
++      },
++      "test_report_correction.py": {
++        "sha256": "0efbe85a242a42cd82ac7975749cf0e4dce7a38fef5bcc92f06439084df2cd5e",
++        "state": "PYTHON_AST_PASS"
++      },
++      "v3_helpers.py": {
++        "sha256": "4ffd41350bf8942546171635e84044bd59eb0eccaf3722f15677f0a2b3546867",
++        "state": "PYTHON_AST_PASS"
++      }
+     }
+-  }
++  },
++  "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
+ }
+--- maintained-D07/job.py
++++ proposed-current-D07/job.py
+@@ -9,6 +9,7 @@
+ import sys
+ 
+ import control
++import graph_contract
+ from v3_helpers import write
+ 
+ 
+@@ -128,6 +129,7 @@
+ 
+ 
+ def authorize_inner(work):
++    control.require_maintained_current_route()
+     owner = json.loads((work / "unit-binding.json").read_text())
+     control.ACTIVE_WORK = work
+     control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+@@ -154,6 +156,7 @@
+ def gradle_command(work, plan):
+     argv = plan["gradle_argv"]
+     policy = json.loads((control.BASE / "task-policy.json").read_text())
++    graph_contract.validate_plan(plan, policy, control.INTENDED_BASE)
+     task_index = argv.index(policy["selected_task"]) if policy["selected_task"] in argv else -1
+     expected_tail = [policy["selected_task"]]
+     for selected in plan["selected_test_classes"]:
+@@ -162,7 +165,7 @@
+                     task_index >= 0 and argv[task_index:] == expected_tail and
+                     [argument for argument in argv if argument.startswith(":")] == [policy["selected_task"]] and
+                     argv.count("-I") == 1 and
+-                    argv[argv.index("-I") + 1] == str(control.BASE / "discovery.init.gradle") and
++                    argv[argv.index("-I") + 1] == str(control.INTENDED_BASE / "discovery.init.gradle") and
+                     all(argument in argv for argument in
+                         ("--offline", "--dry-run", "--no-daemon", "--no-parallel", "--max-workers=1",
+                          "--no-configuration-cache", "--no-build-cache", "-Dorg.gradle.jvmargs=-Xmx1024m",
+@@ -231,12 +234,8 @@
+                     "BUILD FAILED" in log and "Build completed with" not in log,
+                     "NO_EXACT_SINGLE_INTENTIONAL_STOP_IN_RAW_LOG")
+     policy = json.loads((control.BASE / "task-policy.json").read_text())
+-    paths = [row["path"] for row in report["tasks"]]
+-    blocked = forbidden_tasks(paths, policy)
+-    control.require(len(paths) == len(set(paths)) and policy["selected_task"] in paths and
+-                    blocked == report["forbiddenTasks"] and
+-                    report["graphState"] == ("REFUSED_FORBIDDEN_GRAPH" if blocked else "OBSERVED_ONLY"),
+-                    "SELECTED_GRAPH_OR_REFUSAL_CHANGED")
++    plan = json.loads((control.BASE / "plan.json").read_text())
++    graph_contract.validate_report(report, policy, token, plan)
+     return report
+ 
+ 
+@@ -343,8 +342,6 @@
+         output.flush()
+         os.fsync(output.fileno())
+     report = validate_observation(work, code, owner["budget_sha256"])
+-    selected = hash_selected_artifacts(work, report)
+-    write(work / "selected-artifact-hashes.json", selected)
+     control.verify_source_inputs()
+     for item in source["files"]:
+         control.require(control.digest(work / "source" / item["path"]) == item["sha256"],
+@@ -352,6 +349,15 @@
+     write(work / "final.json", {
+         "child_exit": 0, "gradle_exit": code, "post_validation_complete": True,
+         "mode": "discover", "state": "OBSERVATION_ONLY_NOT_READINESS",
++        "graph_schema": graph_contract.SCHEMA, "graph_metadata_only": True,
++        "budget_sha256": owner["budget_sha256"],
++        "observation_sha256": control.digest(work / "reports/discovery-observation.json"),
++        "plan_sha256": control.digest(control.BASE / "plan.json"),
++        "source_manifest_sha256": plan["source_manifest_sha256"],
++        "current_P_control_manifest_sha256": plan["current_control_manifest_sha256"],
++        "observed_task_count": report["observedTaskCount"],
++        "input_readiness": False, "output_readiness": False,
++        "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+         "graph_state": report["graphState"], "tests_executed": 0, "task_actions_executed": 0,
+         "dynamic_closure_complete": False,
+         "unresolved": [
+@@ -359,7 +365,7 @@
+             "Transformed compile/test classpath, plugin/SDK/compiler/tool/OS/runtime and actual file-use closure.",
+             "Mount observation and copied input hashes are not proof of all inputs used.",
+             "Configuration failures/offline misses remain unresolved; no download/artifact fabrication or retry.",
+-            "Shared C06 core compile blockers and owner/runtime acceptance remain unchanged.",
++            "Current source/core/Java71/runtime50/owner17 qualification is not supplied by this observation.",
+         ],
+     })
+ 
+--- maintained-D07/nested_launch.py
++++ proposed-current-D07/nested_launch.py
+@@ -42,18 +42,23 @@
+ 
+ 
+ def execute(work, argv):
++    control.require_maintained_current_route()
+     record = {"state": "FAIL", "mode": "discover", "argv": argv,
+               "observations_are_not_JVM_or_graph_acceptance": True}
+     try:
+         owner = json.loads((work / "unit-binding.json").read_text())
+         control.ACTIVE_WORK = work
+         control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+-        control.remaining(work, 100)
+         plan = json.loads((control.BASE / "plan.json").read_text())
++        job.graph_contract.validate_plan(
++            plan, json.loads((control.BASE / "task-policy.json").read_text()), control.INTENDED_BASE)
++        control.require(os.environ.get("PHOTON_DISCOVERY_PACKET") == str(control.INTENDED_BASE),
++                        "NESTED_CURRENT_MAINTAINED_DISCOVERY_PACKET_CHANGED")
+         expected = [*plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]
+         control.require(argv == expected and os.environ.get("PHOTON_DISCOVERY_WORK") == str(work) and
+                         os.environ.get("PHOTON_DISCOVERY_TOKEN") == owner["budget_sha256"],
+                         "NESTED_EXEC_COMMAND_OR_BOUND_TOKEN_CHANGED")
++        control.remaining(work, 100)
+         record["binding_sha256"] = control.digest(work / "unit-binding.json")
+         record["mountinfo"] = Path("/proc/self/mountinfo").read_text()
+         job.validate_mounts(work, record["mountinfo"])
+--- maintained-D07/plan.json
++++ proposed-current-D07/plan.json
+@@ -24,44 +24,27 @@
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+     "-PcameraCooperativeRetirement=true",
+-    "-PcameraRetirementSourceSha256=2f0a37b0259dc897e3418bf38630dbf35940cc81fc1a1fbfae0f85496fee2c1b",
+-    "-PcameraRetirementCoverageSha256=7abab521d768586a38cab59e3eec65cc6b3cc1ec060dbeb7ca1e12d085f9d353",
+-    ":app:testDebugUnitTest",
+-    "--tests",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementHandlerHostTest",
+-    "--tests",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementImageSaverHostTest",
+-    "--tests",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementQueueHostTest",
+-    "--tests",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementSpanHostTest",
+-    "--tests",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementThreadHostTest",
+-    "--tests",
+-    "qualified.retirement.RetirementPublicationHostTest"
++    "-PcameraRetirementSourceSha256=fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0",
++    "-PcameraRetirementCoverageSha256=25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956",
++    ":circularbarlib:createFullJarDebug"
+   ],
+-  "selected_test_classes": [
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementHandlerHostTest",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementImageSaverHostTest",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementQueueHostTest",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementSpanHostTest",
+-    "com.particlesdevs.photoncamera.capture.CameraRetirementThreadHostTest",
+-    "qualified.retirement.RetirementPublicationHostTest"
+-  ],
++  "selected_test_classes": [],
+   "selected_methods_UNRUN": 71,
+   "original156_not_selected_or_credited": true,
+-  "source_inputs_count": 1226,
++  "source_inputs_count": 1227,
+   "profile_sha256": "c5af53e89b4daf7d641d6b08ce9fba06ec95570adb8fd55a3a7bac02f13fefaf",
+-  "external_configurations": [
+-    "debugCompileClasspath",
+-    "debugRuntimeClasspath",
+-    "debugUnitTestCompileClasspath",
+-    "debugUnitTestRuntimeClasspath",
+-    "debugAnnotationProcessor",
+-    "debugUnitTestAnnotationProcessor",
+-    "kotlinCompilerClasspath"
+-  ],
+-  "inputs": "Only actual selected configuration external artifacts; project outputs remain unresolved.",
++  "external_configurations": [],
++  "inputs": "Current1227 source and retained cache declarations only; separately reviewed current input/provenance decision required.",
+   "setup": "Future separately released copy from pinned source and retained dependency/transform records only; no source/output/task/cache setup now.",
+-  "dynamic_closure_complete": false
++  "dynamic_closure_complete": false,
++  "source_manifest_sha256": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
++  "current_control_manifest_sha256": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
++  "graph_metadata_only": true,
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "observed_graph_count": "UNKNOWN_UNRUN_NOT_PREDETERMINED60",
++  "observed_graph_order_dependencies": "UNKNOWN_UNRUN",
++  "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
++  "build_layout": "Prospective metadata-only work/build/root|app|circularbarlib, exact current P relocation prior art.",
++  "source_review_state": "PRIVATE_PROPOSED_UNADOPTED_REQUIRES_FRESH_C_REVIEW",
++  "actual_graph_authority": false
+ }
+--- maintained-D07/predecessor.json
++++ proposed-current-D07/predecessor.json
+@@ -250,28 +250,59 @@
+     "stat_hash_consistency": "NOT_QUALIFIED_BY_FAILED06_HASH_GUARD"
+   },
+   "pins": {
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-7/control.json": "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-01/control-manifest.json": "f5d61cf1a9a2735021d168a0e8ca489e27bdcdd99f60413d4cb2af45c49f5325",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-01/discovery-control.json": "5664467810632134b5b895332ed6771e098e0146f06e6dcc4edcd666b85cf42b",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-02/control-manifest.json": "a100d298cefefaec0d3c0840263041808aa0589e16a4b9620087ad7b0713db7b",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-02/discovery-control.json": "06c1a11c5afc69f5c9da1accd1949cf1cdae50af44e92cd34076d041fced16a4",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-03/control-manifest.json": "2075e338e86bcd4a4059b191a33da609b1fd32f0fbe9356837c9454fdbd5e184",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-03/discovery-control.json": "beeeb9cc2a1c9fbf03af9e83f30b46081acb34fed07eb74f5a4f12171b0886a2",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-04/actual04-attempt-and-retirement.json": "adeb3e1c1062960e16a2b9507ecd26de5aba667841a30fc18f916c97346e1aee",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-04/control-manifest.json": "b55a76dd11a9dddcc988caffb4e5771f53e81da66c6d6475ece32bbeed67b505",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-04/discovery-control.json": "bb138b755c80c9da2c988a9598c265bfe21e6231f6253e2efa9f7f6c5b7f1b7f",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-05/actual05-attempt-and-retirement.json": "4f80a5a636d3d5be816b7365fb210d9e7d7c7cd02bb498c2985f78a0b4dff741",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-05/control-manifest.json": "fd538d6c6df4b3b99d7d924f2423573a8e8e8976d32c45d36b80e45c036c7c1b",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-05/discovery-control.json": "93f4bfcc2454eeccc7b4dcbd34c54e67aedd8538964affde7cf0fb3ad95f45f9",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-06/actual06-attempt-and-retirement.json": "8c6f056a4757940da7b123e711dfb62296ca8190ae66bab1923caf3685ce2912",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-06/control-manifest.json": "72f1e36f0af8d22afb9a432d4cea692350a6ae078268b05d75f5cf59cd75229a",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-06/discovery-control.json": "230274249ebfca57ea47bc51e028ca6fc6d6ad60093e95a8893b779a486ec55b",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-06/work/discovery06-observe-01/reports/discovery-observation.json": "c76bd547df9e1003991e0220c4ef9c3aff80fbdfa8745530e390d8dc133afcb6",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-control-02/host-control.json": "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-host-tests-03/control.json": "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/retained-jdk-link-supplement-01/combined-input-seal.json": "d2d1c2ca5a54c9ef26f0054474ffdd6c1f885963a6326aee54a0f767f2b2bde9"
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-producer-control-02/control-manifest.json": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-producer-control-02/source-manifest.json": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/preservation.json": "a7860eee82b52dceaa0c1c9461293481b8b358380db721218eb97598be245226",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/supplement-preservation.json": "0df17bbb73fdb84bfc550b10318538f8ab4643fdda7c4b7dd7f5967393d84901",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/000-control.json.retained": "2b879ea4329d65761523851cd8e2977f8c5ebdd4bef39e11d298862e301770ee",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/002-control-manifest.json.retained": "f5d61cf1a9a2735021d168a0e8ca489e27bdcdd99f60413d4cb2af45c49f5325",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/003-discovery-control.json.retained": "5664467810632134b5b895332ed6771e098e0146f06e6dcc4edcd666b85cf42b",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/004-control-manifest.json.retained": "a100d298cefefaec0d3c0840263041808aa0589e16a4b9620087ad7b0713db7b",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/005-discovery-control.json.retained": "06c1a11c5afc69f5c9da1accd1949cf1cdae50af44e92cd34076d041fced16a4",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/006-control-manifest.json.retained": "2075e338e86bcd4a4059b191a33da609b1fd32f0fbe9356837c9454fdbd5e184",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/007-discovery-control.json.retained": "beeeb9cc2a1c9fbf03af9e83f30b46081acb34fed07eb74f5a4f12171b0886a2",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/008-actual04-attempt-and-retirement.json.retained": "adeb3e1c1062960e16a2b9507ecd26de5aba667841a30fc18f916c97346e1aee",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/009-control-manifest.json.retained": "b55a76dd11a9dddcc988caffb4e5771f53e81da66c6d6475ece32bbeed67b505",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/010-discovery-control.json.retained": "bb138b755c80c9da2c988a9598c265bfe21e6231f6253e2efa9f7f6c5b7f1b7f",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/011-actual05-attempt-and-retirement.json.retained": "4f80a5a636d3d5be816b7365fb210d9e7d7c7cd02bb498c2985f78a0b4dff741",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/012-control-manifest.json.retained": "fd538d6c6df4b3b99d7d924f2423573a8e8e8976d32c45d36b80e45c036c7c1b",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/013-discovery-control.json.retained": "93f4bfcc2454eeccc7b4dcbd34c54e67aedd8538964affde7cf0fb3ad95f45f9",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/014-actual06-attempt-and-retirement.json.retained": "8c6f056a4757940da7b123e711dfb62296ca8190ae66bab1923caf3685ce2912",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/015-control-manifest.json.retained": "72f1e36f0af8d22afb9a432d4cea692350a6ae078268b05d75f5cf59cd75229a",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/016-discovery-control.json.retained": "230274249ebfca57ea47bc51e028ca6fc6d6ad60093e95a8893b779a486ec55b",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/017-discovery-observation.json.retained": "c76bd547df9e1003991e0220c4ef9c3aff80fbdfa8745530e390d8dc133afcb6",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/018-host-control.json.retained": "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/019-control.json.retained": "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/020-combined-input-seal.json.retained": "d2d1c2ca5a54c9ef26f0054474ffdd6c1f885963a6326aee54a0f767f2b2bde9",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preservation.json": "98f746e67b0e2cf74cc17954738a81b50e2f04950821fc264c2f0a39376adcca",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/parent-prior-art/preservation.json": "c0867a6208ad08d42f7863e72df4f69cfbd97b8ab1deffe3d3f6131248e027b1"
+   },
+   "prepare_sha256": "19fd0b61a20cacce5f11e287395d72665d40b53b25767d04ade68e591bc7f836",
+-  "state": "SOURCE_ONLY_REPEAT_OCCURRENCE_PROOF_NO_RUNTIME_AUTHORITY"
++  "state": "HOLD_MISSING_EXACT_HISTORICAL_SOURCE_NO_CLOCK_GRAPH_OR_RUNTIME_AUTHORITY",
++  "historical_actual05_06": "Original records retained exactly as history, not current graph/count/input evidence.",
++  "current_static_creator": "Actual manager05/CreationAction06/task-provider07 metadata only; configured graph UNKNOWN.",
++  "historical_antecedents_complete": false,
++  "missing_exact_historical_source": [
++    {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
++      "expected_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++      "current_source": {
++        "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
++        "sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++        "bytes": 6276,
++        "mode": "0644",
++        "stat": [
++          64768,
++          47220998,
++          33188,
++          1000,
++          1000,
++          6276,
++          1794007883438288523,
++          1794007883438288523,
++          1
++        ]
++      }
++    }
++  ]
+ }
+--- maintained-D07/proof-shape.json
++++ proposed-current-D07/proof-shape.json
+@@ -1,31 +1,43 @@
+ {
+-  "actual06": "Original published report+21raw immutable; mock reconstruction cannot qualify its failed hashing or relabel source7 as bridge8.",
+-  "configuration_metadata": "Complete original configuration metadata excluding externalArtifacts, retained once in original configuration order (attributes/components/unresolved/other fields).",
+-  "conflicts": [
+-    "REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT",
+-    "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT",
+-    "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT",
+-    "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT"
+-  ],
+-  "files_and_unresolved": "One row for EVERY original externalArtifacts occurrence; complete artifact object retained without projection or metadata loss.",
+-  "key": [
+-    "project",
+-    "configuration",
+-    "component",
+-    "originalFile_as_Path"
+-  ],
+-  "not_proved": "No transformed compile/test classpath, complete dynamic closure, readiness or test count. New helper runtime UNRUN.",
+-  "occurrence_order": "Each element selects files[index] or unresolved[index] in original global report order.",
+-  "repeat_checks": "Full artifact and configuration metadata equality, then EVERY valid occurrence rehashed with unchanged before/after stability checks. Repeat SHA/bytes/stat_before/stat_after must equal previous occurrence.",
+-  "row_identity": [
+-    "configuration_index",
+-    "artifact_index",
+-    "occurrence",
+-    "first_occurrence",
+-    "previous_occurrence",
+-    "selection_occurrence",
+-    "selection_occurrence_count"
+-  ],
+-  "unresolved": "Original missing/outside/redirected/relative handling retained. Every occurrence explicit, repeat stat/hash UNKNOWN, not accepted consistency. Valid/unresolved transitions FAIL.",
+-  "version": "ALL_SELECTION_OCCURRENCES_V2"
++  "state": "CURRENT_GRAPH_SOURCE_PROPOSAL_NOT_RUNTIME_OR_OUTPUT_QUALIFICATION",
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "selected_task": ":circularbarlib:createFullJarDebug",
++  "tasks_executed": false,
++  "count_order_deps": "OBSERVED_ONLY_UNKNOWN_UNTIL_ACTUAL_ACQUISITION",
++  "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
++  "parent_closure_entrypoint": "graph_contract.validate_parent_closure",
++  "current_contract": "current-graph-source-contract.json",
++  "historical_D07_metadata_not_current_evidence": {
++    "actual06": "Original published report+21raw immutable; mock reconstruction cannot qualify its failed hashing or relabel source7 as bridge8.",
++    "configuration_metadata": "Complete original configuration metadata excluding externalArtifacts, retained once in original configuration order (attributes/components/unresolved/other fields).",
++    "conflicts": [
++      "REPEATED_SELECTED_ARTIFACT_METADATA_CONFLICT",
++      "REPEATED_SELECTED_ARTIFACT_CONTENT_CONFLICT",
++      "REPEATED_SELECTED_ARTIFACT_STAT_CONFLICT",
++      "REPEATED_SELECTED_ARTIFACT_AVAILABILITY_CONFLICT"
++    ],
++    "files_and_unresolved": "One row for EVERY original externalArtifacts occurrence; complete artifact object retained without projection or metadata loss.",
++    "key": [
++      "project",
++      "configuration",
++      "component",
++      "originalFile_as_Path"
++    ],
++    "not_proved": "No transformed compile/test classpath, complete dynamic closure, readiness or test count. New helper runtime UNRUN.",
++    "occurrence_order": "Each element selects files[index] or unresolved[index] in original global report order.",
++    "repeat_checks": "Full artifact and configuration metadata equality, then EVERY valid occurrence rehashed with unchanged before/after stability checks. Repeat SHA/bytes/stat_before/stat_after must equal previous occurrence.",
++    "row_identity": [
++      "configuration_index",
++      "artifact_index",
++      "occurrence",
++      "first_occurrence",
++      "previous_occurrence",
++      "selection_occurrence",
++      "selection_occurrence_count"
++    ],
++    "unresolved": "Original missing/outside/redirected/relative handling retained. Every occurrence explicit, repeat stat/hash UNKNOWN, not accepted consistency. Valid/unresolved transitions FAIL.",
++    "version": "ALL_SELECTION_OCCURRENCES_V2"
++  },
++  "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
+ }
+--- maintained-D07/pure-fixtures.json
++++ proposed-current-D07/pure-fixtures.json
+@@ -1,14 +1,26 @@
+ {
+-  "actual06_artifact_IO_in_mock": "NONE_PATH_STAT_HASH_AND_CLOCK_MOCKED_NO_ACTUAL_ACCEPTANCE",
+-  "actual06_report_mock_reconstruction": "ALL13_CONFIGURATIONS_287_OCCURRENCES_277_KEYS_10_REPEATS_EXACT_METADATA_ORDER",
+-  "actual_Groovy_JVM_mount_copy_cache_budget_device_execution": "NOT_RUN",
+-  "added_repeat_fixtures": 9,
+-  "first73_log_sha256": "ad280dc4bc12135edd6a7266ee971e19cbf900474e049bb42338e58fad72b9aa",
+-  "other06_fixtures": "FIVE_METHODS_EXACT_ONE_COUPLED_INVARIANCE_METHOD_UPDATED",
+-  "preserved06_raw": 21,
+-  "raw_log_sha256": "59a587c70e2a229cf7de58cdd440d9cbf4605fb2a91b3f92341fa473bfe44afa",
+-  "retained58_fixture_sources_exact": true,
+-  "source_binding": "SOURCE7_UNCHANGED_NOT_BRIDGE8",
+-  "state": "PURE_MOCK_SOURCE_CONTRACT_PASS",
+-  "tests": 73
++  "state": "CURRENT_GRAPH_SOURCE_PROPOSAL_NOT_RUNTIME_OR_OUTPUT_QUALIFICATION",
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "selected_task": ":circularbarlib:createFullJarDebug",
++  "tasks_executed": false,
++  "count_order_deps": "OBSERVED_ONLY_UNKNOWN_UNTIL_ACTUAL_ACQUISITION",
++  "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
++  "parent_closure_entrypoint": "graph_contract.validate_parent_closure",
++  "current_contract": "current-graph-source-contract.json",
++  "historical_D07_metadata_not_current_evidence": {
++    "actual06_artifact_IO_in_mock": "NONE_PATH_STAT_HASH_AND_CLOCK_MOCKED_NO_ACTUAL_ACCEPTANCE",
++    "actual06_report_mock_reconstruction": "ALL13_CONFIGURATIONS_287_OCCURRENCES_277_KEYS_10_REPEATS_EXACT_METADATA_ORDER",
++    "actual_Groovy_JVM_mount_copy_cache_budget_device_execution": "NOT_RUN",
++    "added_repeat_fixtures": 9,
++    "first73_log_sha256": "ad280dc4bc12135edd6a7266ee971e19cbf900474e049bb42338e58fad72b9aa",
++    "other06_fixtures": "FIVE_METHODS_EXACT_ONE_COUPLED_INVARIANCE_METHOD_UPDATED",
++    "preserved06_raw": 21,
++    "raw_log_sha256": "59a587c70e2a229cf7de58cdd440d9cbf4605fb2a91b3f92341fa473bfe44afa",
++    "retained58_fixture_sources_exact": true,
++    "source_binding": "SOURCE7_UNCHANGED_NOT_BRIDGE8",
++    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS",
++    "tests": 73
++  },
++  "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
+ }
+--- maintained-D07/required-release-contract.json
++++ proposed-current-D07/required-release-contract.json
+@@ -3,14 +3,37 @@
+   "mode": "discover",
+   "issuer": "a8f018da-272c-4a44-a8e9-7273d301d94a",
+   "future_required_state": "RELEASED_DISCOVERY_ONLY",
+-  "required_true": ["discovery_authority", "private_cache_setup_authority"],
++  "required_true": [
++    "discovery_authority",
++    "private_cache_setup_authority",
++    "graph_metadata_only"
++  ],
+   "required_false": [
+-    "java_compile_authority", "kotlin_compile_authority", "test_authority",
+-    "native_authority", "package_authority", "device_authority", "complete_dynamic_closure_claim"
++    "java_compile_authority",
++    "kotlin_compile_authority",
++    "test_authority",
++    "native_authority",
++    "package_authority",
++    "device_authority",
++    "complete_dynamic_closure_claim",
++    "graph_task_execution_authority",
++    "artifact_resolution_authority",
++    "output_production_authority"
+   ],
+   "required_exact_pins": [
+-    "source_manifest_sha256", "control_manifest_sha256", "plan_sha256",
+-    "profile_sha256", "cache_copy_manifest_sha256", "parent_policy_sha256"
++    "source_manifest_sha256",
++    "control_manifest_sha256",
++    "plan_sha256",
++    "profile_sha256",
++    "cache_copy_manifest_sha256",
++    "parent_policy_sha256",
++    "current_P_control_manifest_sha256",
++    "current_source_adoption_path",
++    "current_source_adoption_sha256",
++    "current_input_provenance_path",
++    "current_input_provenance_sha256",
++    "current_SOURCE_C_review_sha256",
++    "reviewed_SOURCE_packet_sha256"
+   ],
+   "required_actual_identity_clock": [
+     "current boot_id",
+@@ -28,5 +51,22 @@
+     "path": "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-bridge7-parent-source-acceptance.json",
+     "sha256": "46b7942eac1f52c5e8d46e41f0804c2db09a81fbf756a6d7cc3b752b8ec953ac",
+     "not_a_release": true
+-  }
++  },
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "selected_task": ":circularbarlib:createFullJarDebug",
++  "source_inputs_count": 1227,
++  "current_source_manifest_sha256": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
++  "current_P_control_manifest_sha256": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
++  "historical_references_are_not_current_acceptance": true,
++  "current_SOURCE_adoption_and_input_provenance": "ABSENT_SEPARATE_PARENT_DECISIONS_REQUIRED",
++  "current_SOURCE_C_review": "ABSENT_FRESH_REVIEW_REQUIRED",
++  "actual_graph_observation": "UNKNOWN_UNRUN",
++  "required_parent_record_fields": [
++    "independently_verified_current_SOURCE_C_review",
++    "current_SOURCE_C_review_path",
++    "current_SOURCE_C_review_sha256",
++    "reviewed_SOURCE_packet_path",
++    "reviewed_SOURCE_packet_sha256"
++  ],
++  "parent_record_basis": "Parent verifies exact current C review and reviewed SOURCE packet; no guessed C receipt schema or SOURCE-to-runtime grant conversion."
+ }
+--- maintained-D07/scope.json
++++ proposed-current-D07/scope.json
+@@ -1,45 +1,57 @@
+ {
+-  "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
+-  "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
+-  "source07_repeat_occurrences": "Preserve actual06 receipt/all21raw/published13-configuration/287-row/277-key/10-repeat observation unchanged. Repeated selection keys are not inherently corrupt. Preserve every artifact occurrence in original order with configuration/artifact index, first/previous occurrence link, ordinal/count and complete selection metadata. Hash every valid occurrence, including repeats, with unchanged before/after stability checks. Require repeated full artifact+configuration metadata, content hash/length and stat identity equal to previous occurrence; explicit conflict failure, no silently dropped differing selection. Missing/outside-private-cache handling remains unresolved, never stat/hash consistency acceptance; transitions between valid and unresolved repeated paths fail. Retain all configuration metadata once and occurrence-order references, not transformed/full closure. SOURCE7 discovery manifest/build pins unchanged; bridge8 remains a separate source-only overlay. No new runtime release/setup/JVM/cachecopy/mount/budget/device action.",
+-  "source06_report_correction": "Preserve actual05 receipt and22 raw pins. Replace the sole stream.fd acronym property with explicit public stream.getFD().sync(); every other init byte unchanged. Exact retained Gradle8.11.1 CLI help registration, BooleanBuildOption documented no- spelling and disabled NoOp report-creator branch support --no-problems-report (experimental). Disable only its optional HTML problems report; retain raw diagnostics/discovery JSON. No buildDirectory or output-path reassignment, writable source/root, fabricated output, task exclusion, hidden/internal API call or additional tool. All job/controller/supervisor/nested helper/profile/clock/final/protocol bytes unchanged. The actual05 pending60-task/six-forbidden graph remains partial and unaccepted, empty configurations/project-output lists mean NOT_REACHED and NOT closure. P05 authority consumed; no06 setup/budget/Groovy/JVM/mount/cachecopy/device execution authorized.",
+-  "source05_nested_launcher": "Preserve actual04 failure/retirement and all inputs. Nested cage adds private --dev /dev after root/work/source binds; no host-device bind, namespace/network/resource relaxation. Python nested preflight records actual mountinfo and null lstat/open-fstat/read/write/close, requires character1:3 plus access with NOFOLLOW and unchanged inode, writes fsynced owned evidence before execvpe unchanged Gradle argv/environment. No extra Popen. Failure writes explicit nested-launch-failure and missing graph report writes FAIL_NO_DISCOVERY_REPORT; neither readiness nor proven nodev diagnosis. Actual nested cause/mounts in04 remain UNKNOWN. All new checks SOURCE/mock-only until separately released.",
+-  "source04_wrapper_ownership": "Built-in open(name,x+b,opener=exclusive_opener) owns the returned descriptor through intermediate wrapper construction. The opener returns exclusive NOFOLLOW/CLOEXEC dirFD-relative descriptor directly, no retained external raw-FD owner and no caller-side os.close on stream construction failure. Stream and directory context cleanup remain checked; no double-close retry. Pure mocks model pre/post-intermediate failures without claiming CPython fault-injection/runtime acceptance.",
+-  "source03_private_copy_footprint": "Exclusive new private regular destination only: checked parent dirFD/no-follow, exclusive no-follow RDWR creation, owned single-link inode/path/FD and distinct source guards, source hash/stat verified, destination flush/fsync and sameFD readback/hash/stat before checked POSIX_FADV_DONTNEED then identity reread and checked closes. Advice is local and advisory, not a memory success guarantee; never advise live source/cache, global drop-caches, hard links or unverified files. Exact P12 cap/heap/events/peak and accounted-unit copy remain unchanged. Actual large copy/advice/mount/JVM UNRUN.",
+-  "source02_correction": "Preserve01. Register beforeProject/Test512MiB+onefork at init scope before project configuration, outside writeReport; pure nesting/order regression rejects actual01. No Gradle lifecycle/runtime acceptance inferred.",
+-  "preserved": [
+-    "host-control02 and its complete-input gate",
+-    "SOURCE7/tests03, all71 Java methods UNRUN and50 future requirements UNRUN",
+-    "SOURCE13/HOST12 original156 acceptance, not rerun or credited here",
+-    "Shared C06 exact known SDK36 compile-blocked core; C09 HOLD not imported"
+-  ],
+-  "future_execution_only_after_exact_separate_release": {
+-    "setup": "Fresh exclusive private release-ID work area; copy1226 pinned source/test files and only previously inventoried P12 dependency modules/honest transforms into private cache. No active source/cache mutation.",
+-    "bounds": "Retained P12 4GiB/swap0/CPU+affinity0,1/nice19/pids256/1800s original whole clock/Gradle1024MiB/oneworker+fork/test512MiB; fresh9GiB immediately before each Popen and monitored5GiB reserve.",
+-    "ownership": "Five exact unit fields plus current boot/PID-start/cgroup device+inode/membership; bound owner and baseline before assertions; PIDFD-owned descendant retirement.",
+-    "raw_final": "Actual before/after-rehash counters written before strict success assertions. Missing/unbound/uncatchable data UNKNOWN/FAIL, never reconstructed. Exact unit/cgroup retirement observed on success and catchable failure.",
+-    "network": "Outer bwrap unshares network; Gradle --offline. No download/install or injected substitute artifact.",
+-    "source": "Gradle runs in a nested read-only source bind with project-cache directory outside source; all private copied sources rehashed after observation."
++  "state": "CURRENT_GRAPH_SOURCE_PROPOSAL_NOT_RUNTIME_OR_OUTPUT_QUALIFICATION",
++  "graph_schema": "CURRENT_NO_ACTION_GRAPH_METADATA_V1",
++  "selected_task": ":circularbarlib:createFullJarDebug",
++  "tasks_executed": false,
++  "count_order_deps": "OBSERVED_ONLY_UNKNOWN_UNTIL_ACTUAL_ACQUISITION",
++  "outputs": "UNKNOWN_NOT_OPENED_OR_PRODUCED",
++  "parent_closure_entrypoint": "graph_contract.validate_parent_closure",
++  "current_contract": "current-graph-source-contract.json",
++  "historical_D07_metadata_not_current_evidence": {
++    "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
++    "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
++    "source07_repeat_occurrences": "Preserve actual06 receipt/all21raw/published13-configuration/287-row/277-key/10-repeat observation unchanged. Repeated selection keys are not inherently corrupt. Preserve every artifact occurrence in original order with configuration/artifact index, first/previous occurrence link, ordinal/count and complete selection metadata. Hash every valid occurrence, including repeats, with unchanged before/after stability checks. Require repeated full artifact+configuration metadata, content hash/length and stat identity equal to previous occurrence; explicit conflict failure, no silently dropped differing selection. Missing/outside-private-cache handling remains unresolved, never stat/hash consistency acceptance; transitions between valid and unresolved repeated paths fail. Retain all configuration metadata once and occurrence-order references, not transformed/full closure. SOURCE7 discovery manifest/build pins unchanged; bridge8 remains a separate source-only overlay. No new runtime release/setup/JVM/cachecopy/mount/budget/device action.",
++    "source06_report_correction": "Preserve actual05 receipt and22 raw pins. Replace the sole stream.fd acronym property with explicit public stream.getFD().sync(); every other init byte unchanged. Exact retained Gradle8.11.1 CLI help registration, BooleanBuildOption documented no- spelling and disabled NoOp report-creator branch support --no-problems-report (experimental). Disable only its optional HTML problems report; retain raw diagnostics/discovery JSON. No buildDirectory or output-path reassignment, writable source/root, fabricated output, task exclusion, hidden/internal API call or additional tool. All job/controller/supervisor/nested helper/profile/clock/final/protocol bytes unchanged. The actual05 pending60-task/six-forbidden graph remains partial and unaccepted, empty configurations/project-output lists mean NOT_REACHED and NOT closure. P05 authority consumed; no06 setup/budget/Groovy/JVM/mount/cachecopy/device execution authorized.",
++    "source05_nested_launcher": "Preserve actual04 failure/retirement and all inputs. Nested cage adds private --dev /dev after root/work/source binds; no host-device bind, namespace/network/resource relaxation. Python nested preflight records actual mountinfo and null lstat/open-fstat/read/write/close, requires character1:3 plus access with NOFOLLOW and unchanged inode, writes fsynced owned evidence before execvpe unchanged Gradle argv/environment. No extra Popen. Failure writes explicit nested-launch-failure and missing graph report writes FAIL_NO_DISCOVERY_REPORT; neither readiness nor proven nodev diagnosis. Actual nested cause/mounts in04 remain UNKNOWN. All new checks SOURCE/mock-only until separately released.",
++    "source04_wrapper_ownership": "Built-in open(name,x+b,opener=exclusive_opener) owns the returned descriptor through intermediate wrapper construction. The opener returns exclusive NOFOLLOW/CLOEXEC dirFD-relative descriptor directly, no retained external raw-FD owner and no caller-side os.close on stream construction failure. Stream and directory context cleanup remain checked; no double-close retry. Pure mocks model pre/post-intermediate failures without claiming CPython fault-injection/runtime acceptance.",
++    "source03_private_copy_footprint": "Exclusive new private regular destination only: checked parent dirFD/no-follow, exclusive no-follow RDWR creation, owned single-link inode/path/FD and distinct source guards, source hash/stat verified, destination flush/fsync and sameFD readback/hash/stat before checked POSIX_FADV_DONTNEED then identity reread and checked closes. Advice is local and advisory, not a memory success guarantee; never advise live source/cache, global drop-caches, hard links or unverified files. Exact P12 cap/heap/events/peak and accounted-unit copy remain unchanged. Actual large copy/advice/mount/JVM UNRUN.",
++    "source02_correction": "Preserve01. Register beforeProject/Test512MiB+onefork at init scope before project configuration, outside writeReport; pure nesting/order regression rejects actual01. No Gradle lifecycle/runtime acceptance inferred.",
++    "preserved": [
++      "host-control02 and its complete-input gate",
++      "SOURCE7/tests03, all71 Java methods UNRUN and50 future requirements UNRUN",
++      "SOURCE13/HOST12 original156 acceptance, not rerun or credited here",
++      "Shared C06 exact known SDK36 compile-blocked core; C09 HOLD not imported"
++    ],
++    "future_execution_only_after_exact_separate_release": {
++      "setup": "Fresh exclusive private release-ID work area; copy1226 pinned source/test files and only previously inventoried P12 dependency modules/honest transforms into private cache. No active source/cache mutation.",
++      "bounds": "Retained P12 4GiB/swap0/CPU+affinity0,1/nice19/pids256/1800s original whole clock/Gradle1024MiB/oneworker+fork/test512MiB; fresh9GiB immediately before each Popen and monitored5GiB reserve.",
++      "ownership": "Five exact unit fields plus current boot/PID-start/cgroup device+inode/membership; bound owner and baseline before assertions; PIDFD-owned descendant retirement.",
++      "raw_final": "Actual before/after-rehash counters written before strict success assertions. Missing/unbound/uncatchable data UNKNOWN/FAIL, never reconstructed. Exact unit/cgroup retirement observed on success and catchable failure.",
++      "network": "Outer bwrap unshares network; Gradle --offline. No download/install or injected substitute artifact.",
++      "source": "Gradle runs in a nested read-only source bind with project-cache directory outside source; all private copied sources rehashed after observation."
++    },
++    "discovery_semantics": {
++      "selection": "Actual :app:testDebugUnitTest graph with exact six71-case class selectors and SOURCE7 properties; no compile or tests execute.",
++      "stops": "Gradle --dry-run plus first-registered unconditional whenReady exception after observation, and unconditional beforeTask refusal backup. No task enabling/disabling, exclusion, onlyIf, task execution or output fabrication.",
++      "forbidden_graph": "Native/package/sign/install/assemble/bundle graph members remain present and are explicitly REFUSED_FORBIDDEN_GRAPH. Configuration observation may still record original external dependencies, never authorize that graph.",
++      "dependencies": "Actual resolvable named debug compile/runtime/unit-test/annotation-processor/Kotlin-compiler configurations on graph projects, plus buildscript classpaths; actual selected components and lenient legacy ORIGINAL external artifacts only. No AGP transformed artifact view or project-output file realization.",
++      "project_outputs": "Required project components reported REQUIRED_BUT_UNBUILT_UNRESOLVED. Missing offline dependencies and resolution failures retained explicitly.",
++      "external_hashes": "Original external artifact paths from actual report are independently hashed/stat-checked inside private cache. Missing/redirected/out-of-cache paths remain unresolved or fail; not invented as retained inputs.",
++      "outputs": "Raw Gradle log, exact command/environment, actual graph/components/configurations/original artifacts, original external hashes, JVM/mount observations, original clock/raw final/retirement records.",
++      "intentional_nonzero": "Only bound-token observation plus raw-log intentional-stop marker, zero reported actions/tests and no beforeTask attempt can finish the control observation. Gradle zero exit, wrong token, unexpected failure or task attempt fails. No XML is accepted or generated as test proof."
++    },
++    "unknown_now_and_after_observation": [
++      "Whether genuine offline configuration succeeds with retained metadata and current SDK/plugin versions.",
++      "The selected graph and whether it requires unauthorized native/package/project output producers.",
++      "Selected dependency versions/artifacts and missing original external inputs until actual released observation.",
++      "Transformed AGP compile/test classpath and required-but-unbuilt project/local-file outputs; legacy originals are not a full selected artifact closure.",
++      "Complete selected plugin/compiler/SDK/tool/OS/Python/JDK shared-library and dynamic file-use closure.",
++      "Future copy fidelity/locks/stat freshness and actual read-only mount use; planned command and mountinfo alone do not prove all inputs used.",
++      "Gradle/Groovy configuration necessarily compiles/loads build scripts/plugins; this is not project Java/Kotlin compilation. Plugin configuration behavior is not runtime-qualified by source checks.",
++      "Inherited shared core public SDK36 compile blockers, all17 owner audits, publisher/liveACK, native drains, camera and device acceptance."
++    ],
++    "validation_claim": "Pure/mock Python and static source-contract checks only. Groovy/Gradle/public SDK/compiler/runtime acceptance UNRUN. No claim that configuration-only observation completes closure or constitutes any71/156-case execution."
+   },
+-  "discovery_semantics": {
+-    "selection": "Actual :app:testDebugUnitTest graph with exact six71-case class selectors and SOURCE7 properties; no compile or tests execute.",
+-    "stops": "Gradle --dry-run plus first-registered unconditional whenReady exception after observation, and unconditional beforeTask refusal backup. No task enabling/disabling, exclusion, onlyIf, task execution or output fabrication.",
+-    "forbidden_graph": "Native/package/sign/install/assemble/bundle graph members remain present and are explicitly REFUSED_FORBIDDEN_GRAPH. Configuration observation may still record original external dependencies, never authorize that graph.",
+-    "dependencies": "Actual resolvable named debug compile/runtime/unit-test/annotation-processor/Kotlin-compiler configurations on graph projects, plus buildscript classpaths; actual selected components and lenient legacy ORIGINAL external artifacts only. No AGP transformed artifact view or project-output file realization.",
+-    "project_outputs": "Required project components reported REQUIRED_BUT_UNBUILT_UNRESOLVED. Missing offline dependencies and resolution failures retained explicitly.",
+-    "external_hashes": "Original external artifact paths from actual report are independently hashed/stat-checked inside private cache. Missing/redirected/out-of-cache paths remain unresolved or fail; not invented as retained inputs.",
+-    "outputs": "Raw Gradle log, exact command/environment, actual graph/components/configurations/original artifacts, original external hashes, JVM/mount observations, original clock/raw final/retirement records.",
+-    "intentional_nonzero": "Only bound-token observation plus raw-log intentional-stop marker, zero reported actions/tests and no beforeTask attempt can finish the control observation. Gradle zero exit, wrong token, unexpected failure or task attempt fails. No XML is accepted or generated as test proof."
+-  },
+-  "unknown_now_and_after_observation": [
+-    "Whether genuine offline configuration succeeds with retained metadata and current SDK/plugin versions.",
+-    "The selected graph and whether it requires unauthorized native/package/project output producers.",
+-    "Selected dependency versions/artifacts and missing original external inputs until actual released observation.",
+-    "Transformed AGP compile/test classpath and required-but-unbuilt project/local-file outputs; legacy originals are not a full selected artifact closure.",
+-    "Complete selected plugin/compiler/SDK/tool/OS/Python/JDK shared-library and dynamic file-use closure.",
+-    "Future copy fidelity/locks/stat freshness and actual read-only mount use; planned command and mountinfo alone do not prove all inputs used.",
+-    "Gradle/Groovy configuration necessarily compiles/loads build scripts/plugins; this is not project Java/Kotlin compilation. Plugin configuration behavior is not runtime-qualified by source checks.",
+-    "Inherited shared core public SDK36 compile blockers, all17 owner audits, publisher/liveACK, native drains, camera and device acceptance."
+-  ],
+-  "validation_claim": "Pure/mock Python and static source-contract checks only. Groovy/Gradle/public SDK/compiler/runtime acceptance UNRUN. No claim that configuration-only observation completes closure or constitutes any71/156-case execution."
++  "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
+ }
+--- maintained-D07/supervise.py
++++ proposed-current-D07/supervise.py
+@@ -130,6 +130,7 @@
+ 
+ 
+ def main(work, budget_sha):
++    control.require_maintained_current_route()
+     work = Path(work).resolve(strict=True)
+     control.ACTIVE_WORK = work
+     control.ACTIVE_BUDGET_SHA = budget_sha
+@@ -186,6 +187,7 @@
+         require(final["child_exit"] == 0 and final["post_validation_complete"] is True and
+                 final["mode"] == "discover" and final["tests_executed"] == 0 and
+                 final["dynamic_closure_complete"] is False, "DISCOVERY_INNER_VALIDATION_NOT_COMPLETE")
++        state["graph_observation_only"] = control.validate_current_graph_final(work)
+     except BaseException as error:
+         state["errors"].append({"phase": state["phase"], "type": type(error).__name__, "message": str(error)})
+     finally:
+--- maintained-D07/task-policy.json
++++ proposed-current-D07/task-policy.json
+@@ -1,11 +1,25 @@
+ {
+-  "selected_task": ":app:testDebugUnitTest",
++  "selected_task": ":circularbarlib:createFullJarDebug",
+   "forbidden_contains": [
+-    "externalnative", "cmake", "ndkbuild", "jsonmodel", "prefab", "clang", "ninja",
+-    "nativelibs", "debugsymbols"
++    "externalnative",
++    "cmake",
++    "ndkbuild",
++    "jsonmodel",
++    "prefab",
++    "clang",
++    "ninja",
++    "nativelibs",
++    "debugsymbols"
+   ],
+-  "forbidden_prefixes": ["assemble", "package", "install", "sign", "bundle"],
++  "forbidden_prefixes": [
++    "assemble",
++    "package",
++    "install",
++    "sign",
++    "bundle"
++  ],
+   "all_task_execution": "UNCONDITIONALLY_REFUSED",
+   "graph_exclusions": [],
+-  "classification_is_not_execution_authority": true
++  "classification_is_not_execution_authority": true,
++  "actual_Test_instances_refused": true
+ }

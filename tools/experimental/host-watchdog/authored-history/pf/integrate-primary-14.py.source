@@ -1,0 +1,223 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+
+REPO = Path("__CANONICAL_CAMERA_SOURCE__")
+PRIVATE = Path(__file__).parent
+PRESERVE = PRIVATE / "primary-dirty-preservation-13-20261104T160631Z"
+OWNER = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+HANDOFF = OWNER / "night-main-consolidation-09"
+CANDIDATE = OWNER / "candidate-27214-review"
+OUT = PRIVATE / "primary-integration-14"
+ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args, data=None):
+    return subprocess.check_output(
+        ["git", "--no-optional-locks", *args], cwd=REPO, env=ENV, input=data
+    )
+
+
+def load_pinned(path, pin):
+    data = path.read_bytes()
+    assert sha(data) == pin, str(path)
+    return json.loads(data)
+
+
+def mode(path):
+    assert path.is_file() and not path.is_symlink(), str(path)
+    return "100755" if path.stat().st_mode & 0o111 else "100644"
+
+
+def entries(tree):
+    result = {}
+    for row in git("ls-tree", "-r", "-z", tree).split(b"\0"):
+        if row:
+            header, name = row.split(b"\t", 1)
+            file_mode, kind, oid = header.decode().split()
+            assert kind == "blob"
+            result[name.decode()] = (file_mode, oid)
+    return result
+
+
+preserved = load_pinned(PRESERVE / "manifest.json", "ce74bcbc4103b31c70314c3e6a87621dae7f10b4cd2330ec555d7b94b794caef")
+handoff = load_pinned(HANDOFF / "source-test-handoff-pins.json", "cdfd3ef52d09a702a237156566ab1d795d5fe93196a36737892137a15e7ad00f")
+candidate = load_pinned(CANDIDATE / "source-build-apk-pins.json", "177e6dd376ea51cfdadde5b052ee103db773e7975d265fcec440686d6bec1b26")
+FROZEN_INPUTS = OWNER / "candidate-27213-review/source"
+headers = {
+    "app/src/main/cpp/deps/" + name
+    for name in ("archive.h", "archive_entry.h", "technicallyflac.h", "tiny_dng_writer.h")
+}
+load_pinned(Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-canonical-candidate-27214-host-review-13.json"),
+            "f3297a8cb82112b113f8cb877ae711e1f1b61bd9a140dd7ca8b2d12d829a54a1")
+assert not OUT.exists()
+for relative, metadata in preserved["artifacts"].items():
+    assert sha((PRESERVE / relative).read_bytes()) == metadata["sha256"]
+refs = {key: git("rev-parse", ref).decode().strip() for key, ref in
+        [("HEAD", "HEAD"), ("dev", "refs/heads/dev"), ("origin_dev", "refs/remotes/origin/dev")]}
+assert refs == preserved["refs"]
+assert git("symbolic-ref", "--short", "HEAD").strip() == b"dev"
+index = Path(git("rev-parse", "--git-path", "index").decode().strip())
+if not index.is_absolute():
+    index = REPO / index
+assert not index.with_name("index.lock").exists()
+index_hash = sha(index.read_bytes())
+assert index_hash == preserved["verification"]["index_sha256_before_after"]
+assert git("status", "--porcelain=v1", "-z", "--untracked-files=all") == (PRESERVE / "status-porcelain-v1.z").read_bytes()
+assert not git("diff", "--cached")
+for item in preserved["source_files"]:
+    path = REPO / item["path"]
+    assert sha(path.read_bytes()) == item["working_sha256"]
+    assert oct(stat.S_IMODE(path.stat().st_mode)) == item["working_mode_octal"]
+
+base = handoff["integration"]["base_commit"]
+tree = handoff["integration"]["combined_tree"]
+target = entries(tree)
+base_entries = entries(base)
+head_entries = entries(refs["HEAD"])
+assert git("diff", "--name-status", "-z", base, tree) == (HANDOFF / "development-base-to-combined.name-status").read_bytes()
+assert git("diff", "--binary", "--full-index", "--src-prefix=c/", "--dst-prefix=i/", base, tree) == (HANDOFF / "development-base-to-combined.patch").read_bytes()
+copy_paths = set(handoff["integration"]["source_copies"])
+assert copy_paths == set(handoff["integration"]["tracked_modifications"]) | set(handoff["integration"]["untracked_source_tool_paths"])
+assert len(copy_paths) == 227
+for name in copy_paths:
+    copy = HANDOFF / "integration-source" / name
+    data = copy.read_bytes()
+    assert sha(data) == handoff["integration"]["source_copies"][name]
+    assert data == git("cat-file", "blob", target[name][1])
+    assert mode(copy) == target[name][0]
+version = (CANDIDATE / "packaging-source/app/version.properties").read_bytes()
+assert version == git("show", tree + ":app/version.properties").replace(b"VERSION_BUILD=27213", b"VERSION_BUILD=27214")
+assert sha(version) == candidate["source_hashes"]["app/version.properties"]
+assert len(candidate["source_hashes"]) == 1148
+assert set(candidate["source_hashes"]) - set(target) == headers
+for name, pin in candidate["source_hashes"].items():
+    data = (version if name == "app/version.properties" else
+            git("cat-file", "blob", target[name][1]) if name in target else (FROZEN_INPUTS / name).read_bytes())
+    assert sha(data) == pin, name
+    assert not (REPO / name).is_symlink()
+for name in headers:
+    assert not (REPO / name).exists()
+    assert mode(FROZEN_INPUTS / name) == "100644"
+    git("check-ignore", name)
+assert set(head_entries) <= set(target), "Unexpected source deletion in target"
+untracked = [item["path"] for item in preserved["source_files"] if item["kind"] == "untracked"]
+assert len(untracked) == 1
+for name in set(target) - set(head_entries):
+    assert not (REPO / name).exists(), ("Unexpected colliding new path", name)
+
+restore_patch = (PRESERVE / "primary-tracked-full-binary.patch").read_bytes()
+source_patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", refs["HEAD"], tree)
+version_patch = (CANDIDATE / "packaging-version.patch").read_bytes()
+delete_name = untracked[0]
+delete_data = (REPO / delete_name).read_bytes()
+delete_lines = delete_data.splitlines(keepends=True)
+assert delete_data.endswith(b"\n")
+delete_patch = (
+    f"diff --git a/{delete_name} b/{delete_name}\ndeleted file mode 100644\n--- a/{delete_name}\n+++ /dev/null\n@@ -1,{len(delete_lines)} +0,0 @@\n".encode()
+    + b"".join(b"-" + line for line in delete_lines)
+)
+OUT.mkdir()
+for name, data in [("primary-to-head-reverse-input.patch", restore_patch),
+                   ("head-to-accepted-source.patch", source_patch),
+                   ("packaging-version.patch", version_patch),
+                   ("preserved-debug-helper-removal.patch", delete_patch)]:
+    (OUT / name).write_bytes(data)
+git("apply", "--check", "--reverse", "-", data=restore_patch)
+git("apply", "--check", "-", data=delete_patch)
+assert sha(index.read_bytes()) == index_hash
+# Apply exact retained/mechanically generated patches, without touching the index or refs.
+assert os.environ.get("PHOTON_APPROVED_RETAINED_HEADERS") == "1", "Await exact retained-header authority"
+for name in sorted(headers):
+    with (REPO / name).open("xb") as stream:
+        stream.write((FROZEN_INPUTS / name).read_bytes())
+    (REPO / name).chmod(0o644)
+git("apply", "--reverse", "-", data=restore_patch)
+git("apply", "--check", "-", data=source_patch)
+git("apply", "-", data=source_patch)
+git("apply", "--check", "-", data=version_patch)
+git("apply", "-", data=version_patch)
+git("apply", "-", data=delete_patch)
+
+expected = dict(target)
+version_oid = hashlib.sha1(b"blob " + str(len(version)).encode() + b"\0" + version).hexdigest()
+expected["app/version.properties"] = (target["app/version.properties"][0], version_oid)
+verified = {}
+for name, (file_mode, oid) in expected.items():
+    path = REPO / name
+    data = path.read_bytes()
+    actual_oid = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    assert actual_oid == oid and mode(path) == file_mode, name
+    verified[name] = {"mode": file_mode, "git_blob": actual_oid, "sha256": sha(data)}
+for name, pin in candidate["source_hashes"].items():
+    actual = verified[name]["sha256"] if name in verified else sha((REPO / name).read_bytes())
+    assert actual == pin, name
+new_paths = set(git("ls-files", "--others", "--exclude-standard", "-z").decode().strip("\0").split("\0"))
+assert new_paths == set(expected) - set(head_entries)
+changed_paths = set(git("diff", "--name-only", "-z").decode().strip("\0").split("\0"))
+assert changed_paths == {name for name in head_entries if head_entries[name] != expected[name]}
+assert not (REPO / delete_name).exists()
+assert sha(index.read_bytes()) == index_hash and not git("diff", "--cached")
+for key, ref in [("HEAD", "HEAD"), ("dev", "refs/heads/dev"), ("origin_dev", "refs/remotes/origin/dev")]:
+    assert git("rev-parse", ref).decode().strip() == refs[key]
+for relative, metadata in preserved["artifacts"].items():
+    assert sha((PRESERVE / relative).read_bytes()) == metadata["sha256"]
+
+
+def tree_hash(files):
+    children = {}
+    for name, value in files.items():
+        first, sep, rest = name.partition("/")
+        if sep:
+            children.setdefault(first, {})[rest] = value
+        else:
+            children[first] = value
+    rows = []
+    for name, value in children.items():
+        if isinstance(value, dict):
+            rows.append((name + "/", b"40000", name, tree_hash(value)))
+        else:
+            rows.append((name, value[0].encode(), name, value[1]))
+    payload = b"".join(m + b" " + n.encode() + b"\0" + bytes.fromhex(oid)
+                       for _, m, n, oid in sorted(rows))
+    return hashlib.sha1(b"tree " + str(len(payload)).encode() + b"\0" + payload).hexdigest()
+
+
+assert tree_hash(target) == tree
+receipt = {
+    "status": "MAIN_DEV_SOURCE_APPLIED_EXACT_BYTES_NO_COMMIT_BUILD_OR_PHONE",
+    "refs_before_after": refs,
+    "index_sha256_before_after": index_hash,
+    "preservation_manifest_sha256": sha((PRESERVE / "manifest.json").read_bytes()),
+    "accepted_pre_version_tree": tree,
+    "expected_integrated_tree": tree_hash(expected),
+    "sole_delta_from_accepted_tree": "app/version.properties VERSION_BUILD=27213 ->27214",
+    "version_blob": version_oid,
+    "source_bindings_verified": len(candidate["source_hashes"]),
+    "source_bindings_outside_git_tree": sorted(set(candidate["source_hashes"]) - set(target)),
+    "materialized_retained_ignored_headers": {
+        name: {"sha256": sha((REPO / name).read_bytes()), "mode": mode(REPO / name),
+               "source": str(FROZEN_INPUTS / name), "ignored_prerequisite_not_git_content": True}
+        for name in sorted(headers)
+    },
+    "all_tree_files_verified": len(verified),
+    "tracked_modified_count_vs_primary_head": len(changed_paths),
+    "untracked_added_count_vs_primary_head": len(new_paths),
+    "untracked_added_paths": sorted(new_paths),
+    "modified_tracked_paths": sorted(changed_paths),
+    "files": verified,
+    "samsung_disposition": "Preserved unchanged separately in preservation13; unqualified experiments not activated",
+    "no_refs_index_build_commit_push_device_actions": True,
+}
+(OUT / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+print("INTEGRATED", receipt["expected_integrated_tree"])
+print("ALL_BINDINGS", receipt["source_bindings_verified"], "ALL_TREE_FILES", len(verified))
+print("INVENTORY", len(changed_paths), "tracked modified", len(new_paths), "untracked new")
+print("RECEIPT", OUT / "receipt.json", sha((OUT / "receipt.json").read_bytes()))

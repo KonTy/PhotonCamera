@@ -1,0 +1,186 @@
+--- discovery03/job.py
++++ discovery04/job.py
+@@ -100,14 +100,12 @@
+     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+     value = hashlib.sha256()
+     with private_parent(target) as parent:
+-        descriptor = os.open(target.name, os.O_RDWR | os.O_CREAT | os.O_EXCL |
+-                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+-        try:
+-            stream = os.fdopen(descriptor, "w+b")
+-        except BaseException:
+-            os.close(descriptor)
+-            raise
+-        with stream as outgoing, source.open("rb") as incoming:
++        def exclusive_opener(name, flags):
++            control.require(name == target.name and flags & os.O_EXCL and
++                            flags & os.O_CREAT and flags & os.O_RDWR,
++                            "PRIVATE_COPY_OPEN_NOT_EXCLUSIVE_RDWR")
++            return os.open(name, flags | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
++        with open(target.name, "x+b", opener=exclusive_opener) as outgoing, source.open("rb") as incoming:
+             created = os.fstat(outgoing.fileno())
+             control.require(stat_identity(os.fstat(incoming.fileno())) == stat_identity(before),
+                             "SOURCE_OPEN_IDENTITY_CHANGED")
+--- discovery03/test_private_copy.py
++++ discovery04/test_private_copy.py
+@@ -170,7 +170,9 @@
+ 
+ 
+ class CopyOrderingFixtures(unittest.TestCase):
+-    def copy(self, close_fault=None, source_changed=False, fdopen_fault=None):
++    def copy(self, close_fault=None, source_changed=False, fdopen_fault=None,
++             wrapper_owned=False, source_open_fault=None, parent_close_fault=None,
++             copy_body_fault=None):
+         work, target, source = MagicMock(), MagicMock(), MagicMock()
+         work.resolve.return_value = work
+         work.__truediv__.return_value = target
+@@ -182,26 +184,49 @@
+         outgoing.fileno.return_value = 55
+         incoming.read.side_effect = [b"abc", b""]
+         source.open.return_value.__enter__.return_value = incoming
++        source.open.side_effect = source_open_fault
+         output_context = MagicMock()
+         output_context.__enter__.return_value = outgoing
+-        output_context.__exit__.side_effect = close_fault
+         item = {"origin": "original", "path": "gradle/caches/new-copy",
+                 "sha256": hashlib.sha256(b"abc").hexdigest()}
+         events = []
++        def stream_close(*args):
++            events.append("stream-close")
++            if close_fault is not None:
++                raise close_fault
++            return False
++        output_context.__exit__.side_effect = stream_close
++        wrapper_closes = []
+         @contextmanager
+         def parent(_):
+-            yield 44
++            try:
++                yield 44
++            finally:
++                events.append("parent-close")
++                if parent_close_fault is not None:
++                    raise parent_close_fault
++        def builtin_open(name, mode, *, opener):
++            self.assertEqual(mode, "x+b")
++            if fdopen_fault is not None and not wrapper_owned:
++                raise fdopen_fault
++            descriptor = opener(name, job.os.O_RDWR | job.os.O_CREAT | job.os.O_EXCL)
++            self.assertEqual(descriptor, 55)
++            if fdopen_fault is not None:
++                # The builtin's intermediate wrapper owns cleanup; caller must never close stale55.
++                wrapper_closes.append(descriptor)
++                raise fdopen_fault
++            return output_context
+         outgoing.write.side_effect = lambda chunk: events.append("write")
+         outgoing.flush.side_effect = lambda: events.append("flush")
+         with patch.object(job, "Path", side_effect=lambda value: source if value == "original" else Path(value)), \
+                 patch.object(job, "pinned_stat", return_value=before), \
+                 patch.object(job, "private_parent", side_effect=parent), \
+                 patch.object(job.os, "open", return_value=55) as opened, \
+-                patch.object(job.os, "fdopen", return_value=output_context, side_effect=fdopen_fault), \
++                patch("builtins.open", side_effect=builtin_open), \
+                 patch.object(job.os, "close") as closed, \
+                 patch.object(job.os, "fstat", side_effect=[identity(), before, before]), \
+                 patch.object(job.os, "fchmod", side_effect=lambda *args: events.append("chmod")), \
+-                patch.object(job, "verify_private_destination") as verified, \
++                patch.object(job, "verify_private_destination", side_effect=copy_body_fault) as verified, \
+                 patch.object(job, "verify_and_advise_private_copy",
+                              side_effect=lambda *args: events.append("verified-advice")) as advice, \
+                 patch.object(control, "remaining", return_value=100), \
+@@ -210,8 +235,16 @@
+                 with self.assertRaises(OSError) as raised:
+                     job.copy_input(work, item)
+                 self.assertIs(raised.exception, fdopen_fault)
+-                closed.assert_called_once_with(55)
++                closed.assert_not_called()
++                self.assertEqual(wrapper_closes, [55] if wrapper_owned else [])
+                 advice.assert_not_called()
++            elif source_open_fault is not None or parent_close_fault is not None or copy_body_fault is not None:
++                expected = parent_close_fault or source_open_fault or copy_body_fault
++                with self.assertRaises(OSError) as raised:
++                    job.copy_input(work, item)
++                self.assertIs(raised.exception, expected)
++                if source_open_fault is not None or copy_body_fault is not None:
++                    advice.assert_not_called()
+             elif close_fault is not None:
+                 with self.assertRaises(OSError) as raised:
+                     job.copy_input(work, item)
+@@ -222,12 +255,23 @@
+                 advice.assert_not_called()
+             else:
+                 job.copy_input(work, item)
+-                self.assertEqual(events, ["write", "flush", "chmod", "verified-advice"])
++                self.assertEqual(events, ["write", "flush", "chmod", "verified-advice",
++                                          "stream-close", "parent-close"])
+                 advice.assert_called_once()
+-            flags = opened.call_args.args[1]
+-            for flag in (job.os.O_CREAT, job.os.O_EXCL, job.os.O_NOFOLLOW, job.os.O_RDWR):
+-                self.assertTrue(flags & flag)
+-            self.assertEqual(opened.call_args.kwargs, {"dir_fd": 44})
++            if fdopen_fault is not None and not wrapper_owned:
++                opened.assert_not_called()
++            else:
++                flags = opened.call_args.args[1]
++                for flag in (job.os.O_CREAT, job.os.O_EXCL, job.os.O_NOFOLLOW, job.os.O_RDWR):
++                    self.assertTrue(flags & flag)
++                self.assertEqual(opened.call_args.kwargs, {"dir_fd": 44})
++            self.assertEqual(events[-1], "parent-close")
++            if fdopen_fault is not None:
++                output_context.__exit__.assert_not_called()
++            else:
++                output_context.__exit__.assert_called_once()
++                self.assertEqual(events[-2:], ["stream-close", "parent-close"])
++            closed.assert_not_called()
+             digest.assert_not_called()
+ 
+     def test_exclusive_copy_source_validation_then_owned_destination_advice_no_recache(self):
+@@ -240,7 +284,26 @@
+         self.copy(source_changed=True)
+ 
+     def test_fdopen_failure_closes_exclusive_descriptor_and_never_advises(self):
+-        self.copy(fdopen_fault=OSError("fdopen"))
++        # Retained03 intent, corrected04 contract: builtin intermediate owner cleans, not caller.
++        self.copy(fdopen_fault=OSError("wrapper construction"), wrapper_owned=True)
++
++    def test_builtin_construction_failure_before_opener_has_no_descriptor_to_close(self):
++        self.copy(fdopen_fault=OSError("before opener"))
++
++    def test_builtin_failure_after_intermediate_cleanup_never_recloses_stale_integer(self):
++        self.copy(fdopen_fault=OSError("already closed by FileIO"), wrapper_owned=True)
++
++    def test_source_open_failure_still_closes_destination_then_directory(self):
++        self.copy(source_open_fault=OSError("source open"))
++
++    def test_copy_body_failure_still_attempts_stream_and_directory_closes(self):
++        self.copy(copy_body_fault=OSError("destination guard"))
++
++    def test_directory_close_failure_after_stream_close_is_explicit(self):
++        self.copy(parent_close_fault=OSError("directory close"))
++
++    def test_both_stream_and_directory_close_attempted_when_each_fails(self):
++        self.copy(close_fault=OSError("stream close"), parent_close_fault=OSError("directory close"))
+ 
+     def test_destination_traversal_absolute_or_nonprivate_root_refused(self):
+         work = MagicMock()
+--- discovery03/plan.json
++++ discovery04/plan.json
+@@ -18,7 +18,7 @@
+     "-Pandroid.builder.sdkDownload=false",
+     "-Porg.gradle.java.installations.auto-download=false",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-03/discovery.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-04/discovery.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+--- discovery03/scope.json
++++ discovery04/scope.json
+@@ -1,6 +1,7 @@
+ {
+   "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
+   "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
++  "source04_wrapper_ownership": "Built-in open(name,x+b,opener=exclusive_opener) owns the returned descriptor through intermediate wrapper construction. The opener returns exclusive NOFOLLOW/CLOEXEC dirFD-relative descriptor directly, no retained external raw-FD owner and no caller-side os.close on stream construction failure. Stream and directory context cleanup remain checked; no double-close retry. Pure mocks model pre/post-intermediate failures without claiming CPython fault-injection/runtime acceptance.",
+   "source03_private_copy_footprint": "Exclusive new private regular destination only: checked parent dirFD/no-follow, exclusive no-follow RDWR creation, owned single-link inode/path/FD and distinct source guards, source hash/stat verified, destination flush/fsync and sameFD readback/hash/stat before checked POSIX_FADV_DONTNEED then identity reread and checked closes. Advice is local and advisory, not a memory success guarantee; never advise live source/cache, global drop-caches, hard links or unverified files. Exact P12 cap/heap/events/peak and accounted-unit copy remain unchanged. Actual large copy/advice/mount/JVM UNRUN.",
+   "source02_correction": "Preserve01. Register beforeProject/Test512MiB+onefork at init scope before project configuration, outside writeReport; pure nesting/order regression rejects actual01. No Gradle lifecycle/runtime acceptance inferred.",
+   "preserved": [

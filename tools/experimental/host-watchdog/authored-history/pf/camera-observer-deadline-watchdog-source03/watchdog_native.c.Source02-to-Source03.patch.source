@@ -1,0 +1,40 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source02/source/watchdog_native.c
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source03/source/watchdog_native.c
+@@ -52,6 +52,9 @@
+ static PyObject *clock_ns(PyObject *self, PyObject *unused) {
+     struct timespec ts;
+     if (clock_gettime(CLOCK_MONOTONIC, &ts)) return failed();
++    if (ts.tv_sec < 0 || (unsigned long long)ts.tv_sec > (ULLONG_MAX - 999999999ULL) / 1000000000ULL) {
++        errno = EOVERFLOW; return failed();
++    }
+     return PyLong_FromUnsignedLongLong((unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec);
+ }
+ static PyObject *self_thread_pidfd(PyObject *self, PyObject *box_o) {
+@@ -267,7 +270,7 @@
+     }
+     PyObject *fds = PyList_New(0), *credentials = PyList_New(0);
+     if (!fds || !credentials) { Py_XDECREF(fds); Py_XDECREF(credentials); return NULL; }
+-    int credentials_count = 0;
++    int credentials_count = 0, envelope_error = 0;
+     for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+         if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS &&
+             c->cmsg_len == CMSG_LEN(sizeof(struct ucred))) {
+@@ -282,12 +285,14 @@
+                 if (!v || PyList_Append(fds, v)) { Py_XDECREF(v); Py_DECREF(fds); Py_DECREF(credentials); return NULL; }
+                 Py_DECREF(v);
+             }
+-        } else msg.msg_flags |= 0x40000000;
+-    }
+-    if (credentials_count != 1) msg.msg_flags |= 0x40000000;
++        } else envelope_error |= 1;
++    }
++    if (credentials_count != 1) envelope_error |= 1;
++    if (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) envelope_error |= 2;
++    if (msg.msg_flags & ~(MSG_TRUNC | MSG_CTRUNC | MSG_EOR | MSG_CMSG_CLOEXEC)) envelope_error |= 4;
+     PyObject *raw = PyBytes_FromStringAndSize(buffer, n);
+     if (!raw || !credentials) { Py_XDECREF(raw); Py_DECREF(fds); Py_XDECREF(credentials); return NULL; }
+-    return Py_BuildValue("(NNNi)", raw, credentials, fds, msg.msg_flags);
++    return Py_BuildValue("(NNNi)", raw, credentials, fds, envelope_error);
+ }
+ static PyMethodDef methods[] = {
+     {"monotonic_ns", clock_ns, METH_NOARGS, NULL},

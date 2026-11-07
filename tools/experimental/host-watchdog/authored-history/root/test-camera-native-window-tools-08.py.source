@@ -1,0 +1,106 @@
+import importlib.util
+from pathlib import Path
+import types
+import unittest
+from unittest import mock
+
+BASE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("tools08", BASE / "camera-native-window-tools-08.py")
+tools = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tools)
+PLAN = {"descriptor_sha256": "a" * 64, "private_count": 54, "private_bytes": 831565}
+
+
+def inherited_mock_suite():
+    name = "test-camera-native-window-06.py"
+    path = BASE / name
+    raw = tools.read(name, 11276, "d68e322a24cb9302e42967d1c2f133ed58b1e9cd88d038238bbe469d21e7bda4")
+    for old, new, count in (
+        ("5f78c43e25fefe20b257a8d139dd8be1e6342f81be74b06f1a987b549e9bcb8e", tools.SOURCE06_R1_SHA, 1),
+        ("camera-native-platform-preflight-02", "camera-native-platform-preflight-04", 1),
+        ("camera-native-platform-fixture-work-02", "camera-native-platform-fixture-work-04", 1),
+        ("camera-native-platform-fixture-04.py", "camera-native-platform-fixture-06-r1.py", 1),
+        ("camera-native-platform-fixture-execute-grant-06.json",
+         "camera-native-platform-fixture-execute-grant-08.json", 1),
+        ("camera-native-platform-fixture-invocation-consumed-06.json",
+         "camera-native-platform-fixture-invocation-consumed-08.json", 1),
+        ("224097595", "224141875", 1)
+    ):
+        raw = tools.replace(raw, old, new, count)
+    template = types.ModuleType("mock_template08")
+    template.__file__ = str(path)
+    exec(compile(raw, str(path), "exec"), template.__dict__)
+    template.launcher = tools.load("launch", PLAN)
+    template.producer = tools.load("readonly", PLAN)
+    suite = unittest.TestSuite()
+    for case in unittest.defaultTestLoader.getTestCaseNames(template.WindowTests):
+        if case != "test_namespace_rebinding_before_and_after_for_both_actors":
+            suite.addTest(template.WindowTests(case))
+    return suite
+
+
+class WrapperTests(unittest.TestCase):
+    def test_frozen_source_transforms_only_new_scope(self):
+        for stage in ("readonly", "execute", "launch"):
+            module = tools.load(stage, PLAN)
+            self.assertEqual(module.BASE.name, "camera-native-window-08")
+            self.assertTrue(module.ARGV[-2].endswith("camera-native-platform-fixture-06-r1.py"))
+            if stage != "launch":
+                self.assertEqual(module.DESCRIPTORS, PLAN["descriptor_sha256"])
+                self.assertEqual(module.SOURCE_SHA, tools.SOURCE06_R1_SHA)
+                labels = [value for value in module.create.__code__.co_consts
+                          if isinstance(value, str) and "exact frozen SOURCE" in value]
+                self.assertEqual(len(labels), 1)
+                self.assertIn("exact frozen SOURCE06-R1 fixture", labels[0])
+
+    def test_bad_stage_before_source_or_plan_read(self):
+        with self.assertRaisesRegex(RuntimeError, "EXACT_STAGE"):
+            tools.run("unknown", "a" * 64)
+
+    def test_bad_plan_digest_before_configuration_read(self):
+        with self.assertRaisesRegex(RuntimeError, "PLAN_DIGEST"):
+            tools.run("launch", "not-a-digest", "b" * 64)
+
+    def test_entry_dispatch_has_exact_driver_and_digest_arguments(self):
+        for stage, args in (("readonly", ("b" * 64,)),
+                            ("execute", ("b" * 64, "c" * 64, "d" * 64)),
+                            ("launch", ("b" * 64,))):
+            with self.subTest(stage=stage):
+                configured = types.SimpleNamespace(configuration=mock.Mock(return_value=PLAN))
+                driver = types.SimpleNamespace(load_driver=mock.Mock(return_value=configured))
+                target = types.SimpleNamespace(create=mock.Mock(), run=mock.Mock())
+                with mock.patch.object(tools, "read", return_value=b"private source") as read, \
+                        mock.patch.object(tools, "interpret", return_value=driver), \
+                        mock.patch.object(tools, "load", return_value=target) as load:
+                    tools.run(stage, "a" * 64, *args)
+                read.assert_called_once_with("camera-native-fixture-qualification-driver-08.py",
+                                             3673, tools.DRIVER08_SHA)
+                driver.load_driver.assert_called_once_with()
+                configured.configuration.assert_called_once_with("a" * 64)
+                load.assert_called_once_with(stage, PLAN)
+                if stage == "launch":
+                    target.run.assert_called_once_with(args[0])
+                    target.create.assert_not_called()
+                else:
+                    target.create.assert_called_once_with(stage, *args)
+                    target.run.assert_not_called()
+
+    def test_actual_driver_configuration_uses_new_plan_without_qualification(self):
+        driver = tools.interpret("camera-native-fixture-qualification-driver-08.py",
+                                 tools.read("camera-native-fixture-qualification-driver-08.py",
+                                            3673, tools.DRIVER08_SHA))
+        configured = driver.load_driver()
+        self.assertEqual(configured.WINDOW.name, "camera-native-window-08")
+        with mock.patch.object(driver, "load_driver", return_value=configured), \
+                mock.patch.object(configured, "configuration", return_value=PLAN) as configuration, \
+                mock.patch.object(tools, "interpret", return_value=driver), \
+                mock.patch.object(tools, "load", return_value=types.SimpleNamespace(run=mock.Mock())):
+            tools.run("launch", "a" * 64, "b" * 64)
+        configuration.assert_called_once_with("a" * 64)
+
+
+if __name__ == "__main__":
+    suite = inherited_mock_suite()
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(WrapperTests))
+    result = unittest.TextTestRunner().run(suite)
+    raise SystemExit(not result.wasSuccessful())

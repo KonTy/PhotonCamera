@@ -1,0 +1,134 @@
+"""Rebind one preserved canonical producer to the exact sealed shared B8 composition."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+H = P / "provenance/accepted154-before-shared-adoption/reconstruction-index.json"
+DONE = P / "shared-composition-authoring-completion.json"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(name, value):
+    with (P / name).open("w") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not DONE.exists(), "SHARED_COMPOSITION_ALREADY_AUTHORED"
+assert sha(H) == "c8ebd651f5157ae1e89abbbb48a8da7b0b547704c038e5be2d55703d93af55b0"
+preserved = json.loads(H.read_text())
+old = {row["path"]: row for row in preserved["files"]}
+for name in ("source-manifest.json", "plan.json", "predecessor.json", "implementation-contract.json",
+             "canonical-state.json"):
+    assert sha(P / name) == old[name]["sha256"], "UNPRESERVED_COMPOSITION_PREIMAGE:" + name
+for row in preserved["files"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+COMPLETION_PATH = B8 / "shared-correction-source-completion.json"
+completion = json.loads(COMPLETION_PATH.read_text())
+assert completion["runtime_authority"] is False
+assert sha(B8 / "control.json") == completion["control_sha256"]
+control = json.loads((B8 / "control.json").read_text())
+assert control["authoring_mode"] == "EXPLICIT_CORE_CORRECTION"
+assert control["supersedes_E_handoff"] == "a52164a4f8af092fbc6abcb01bef02b455268e466ed7c909e17a11863fa5169f"
+for name, expected in control["pins"].items():
+    assert sha(B8 / name) == expected
+bindings = json.loads((B8 / "binding.json").read_text())
+origins = json.loads((B8 / "source-origins.json").read_text())["files"]
+old_source = json.loads((P / "source-manifest.json").read_text())
+original_tests = [row for row in old_source["files"] if row["path"] not in origins]
+assert len(origins) == 1220 and len(original_tests) == 7
+rows = []
+for name, row in sorted(origins.items()):
+    path = Path(row["path"])
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    rows.append({"path": name, "origin": str(path), "sha256": row["sha256"], "bytes": row["bytes"],
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+for row in original_tests:
+    assert sha(Path(row["origin"])) == row["sha256"]
+rows.extend(original_tests)
+rows.sort(key=lambda row: row["path"])
+assert len(rows) == len({row["path"] for row in rows}) == 1227
+source = {**old_source, "files": rows}
+save("source-manifest.json", source)
+plan = json.loads((P / "plan.json").read_text())
+old_plan = json.loads(Path(old["plan.json"]["origin"]).read_text())
+prefixes = {"-PcameraRetirementSourceSha256=": bindings["source_sha256"],
+            "-PcameraRetirementCoverageSha256=": bindings["coverage_sha256"]}
+for prefix, digest in prefixes.items():
+    assert sum(value.startswith(prefix) for value in plan["gradle_argv"]) == 1
+    plan["gradle_argv"] = [prefix + digest if value.startswith(prefix) else value
+                          for value in plan["gradle_argv"]]
+normalized = json.loads(json.dumps(plan))
+normalized["gradle_argv"] = [
+    next(old_value for old_value in old_plan["gradle_argv"] if old_value.startswith(prefix))
+    if (prefix := next((prefix for prefix in prefixes if value.startswith(prefix)), None)) else value
+    for value in normalized["gradle_argv"]]
+assert normalized == old_plan, "PLAN_CHANGE_EXCEEDS_TWO_BINDING_LITERALS"
+save("plan.json", plan)
+predecessor = json.loads((P / "predecessor.json").read_text())
+historical_overrides = {}
+for path, expected in predecessor["pins"].items():
+    target = Path(path)
+    if target.is_relative_to(B8):
+        original8 = json.loads((F / "bridge8-before-shared-adoption-provenance/reconstruction-index.json").read_text())
+        row = next(row for row in original8["records"] if row["original_path"] == path)
+        assert row["sha256"] == expected
+        historical_overrides[path] = {"before_sha256": expected, "preserved_origin": row["origin"],
+                                     "after_sha256": sha(target)}
+        predecessor["pins"][path] = sha(target)
+    else:
+        assert sha(target) == expected
+shared = {
+    "state": "SOURCE_ONLY_SHARED_E_BYTES_AND_BINDINGS_PENDING_PARENT_REVIEW",
+    "old154_seal": "9bdea2767b65c790ea3646edaab86756060bb2ae61ba4af42ddd833dc601f900",
+    "old154_preservation_sha256": sha(H),
+    "B8_preservation": str(F / "bridge8-before-shared-adoption-provenance/reconstruction-index.json"),
+    "B8_preservation_sha256": sha(F / "bridge8-before-shared-adoption-provenance/reconstruction-index.json"),
+    "B8_control_sha256": sha(B8 / "control.json"), "B8_completion_sha256": sha(COMPLETION_PATH),
+    "B8_correction_preservation": str(F / "bridge8-first-shared-adoption-provenance/reconstruction-index.json"),
+    "B8_correction_preservation_sha256": "3d331f8df02cc87bbfe75567c1b323ebbac8bd9a7a7bce8f1ddf4a3b61176b07",
+    "supersedes_E_handoff": control["supersedes_E_handoff"],
+    "withdrawn_B8_completion_sha256": control["withdrawn_B8_completion_sha256"],
+    "imports": control["imports"], "authority_pins": control["authority_pins"],
+    "source_binding": bindings["source_sha256"], "coverage_binding": bindings["coverage_sha256"],
+    "historical_reference_overrides": historical_overrides,
+    "original71": "BYTE_EXACT_UNRUN", "requirements50": "UNRUN", "owners17": "UNSEALED_UNKNOWN",
+    "collector_semantics": "UNCHANGED", "graph59_VM_caps_clock_input_use_Host02": "UNCHANGED",
+    "SDK_seed_runtime_requalification": False, "new_runtime_authority": False,
+}
+predecessor["shared_adoption"] = shared
+predecessor["pins"][str(COMPLETION_PATH)] = sha(COMPLETION_PATH)
+save("predecessor.json", predecessor)
+contract = json.loads((P / "implementation-contract.json").read_text())
+contract["bindings"]["code"] = bindings["source_sha256"]
+contract["bindings"]["coverage"] = bindings["coverage_sha256"]
+contract["shared_adoption"] = shared
+save("implementation-contract.json", contract)
+state = json.loads((P / "canonical-state.json").read_text())
+state["shared_adoption"] = shared
+state["runtime_authority"] = False
+save("canonical-state.json", state)
+receipt = {
+    "state": "SOURCE_COMPOSITION_BINDING_AUTHORING_ONLY_NOT_FINAL_SEAL",
+    "source_count": 1227, "original_test_files": 7,
+    "pins": {name: sha(P / name) for name in ("source-manifest.json", "plan.json",
+        "predecessor.json", "implementation-contract.json", "canonical-state.json")},
+    "source_binding": bindings["source_sha256"], "coverage_binding": bindings["coverage_sha256"],
+    "runtime_authority": False, "SDK_seed_requalified": False,
+}
+with DONE.open("x") as stream:
+    json.dump(receipt, stream, sort_keys=True, indent=2)
+    stream.write("\n")
+    stream.flush()
+    os.fsync(stream.fileno())
+assert json.loads(DONE.read_text()) == receipt
+print(json.dumps({**receipt, "completion_sha256": sha(DONE)}, sort_keys=True))

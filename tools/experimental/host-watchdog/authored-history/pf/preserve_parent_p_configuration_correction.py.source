@@ -1,0 +1,71 @@
+"""Preserve the entire nonaccepting SOURCE proposal before its scoped correction."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+PROPOSAL = F / "producer02-parent-next-source-proposal"
+OUT = F / "producer02-parent-next-before-configuration-correction"
+CF = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read(path):
+    before = identity(path.lstat())
+    assert path.resolve(strict=True) == path and stat.S_ISREG(before[2])
+    raw = path.read_bytes()
+    assert before == identity(path.lstat())
+    return raw, before
+
+
+def write(path, raw):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(fd)
+        os.fchmod(fd, 0o400)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert path.read_bytes() == raw
+
+
+files = sorted(path for path in PROPOSAL.rglob("*") if path.is_file())
+assert len(files) == 162
+assert hashlib.sha256(read(PROPOSAL / "source-preparation.json")[0]).hexdigest() == \
+    "71f95af5f5faa0e43d165bd4638b0ccbe57c3e1a6bf4e725eabfba8104615d24"
+files += [F / "seal_producer02_parent_next_source.py",
+          CF / "settings-retirement-producer02-parent-source-review-02.json",
+          CF / "settings-retirement-p-parent-actual-schema-counterexamples-02.json"]
+OUT.mkdir(mode=0o700)
+rows = []
+for path in files:
+    raw, before = read(path)
+    archive = OUT / f"{len(rows):03d}-{path.name}.retained"
+    write(archive, raw)
+    rows.append({"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+                 "bytes": len(raw), "mode": f"{before[2] & 0o7777:04o}",
+                 "stat": before, "archive": str(archive), "archive_mode": "0400"})
+for row in rows:
+    raw, current = read(Path(row["path"]))
+    assert current == row["stat"] and hashlib.sha256(raw).hexdigest() == row["sha256"]
+receipt = {"state": "NONACCEPTING_71f95_FULL_SOURCE_PRESERVATION_BEFORE_F1_F2_CORRECTION",
+           "rows": rows, "staged_proposal_files": 162,
+           "runtime_input_grant_actor_authority": False}
+raw = (json.dumps(receipt, indent=2) + "\n").encode()
+write(OUT / "preservation.json", raw)
+fd = os.open(OUT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"preservation": str(OUT / "preservation.json"),
+                  "sha256": hashlib.sha256(raw).hexdigest(), "records": len(rows)}))

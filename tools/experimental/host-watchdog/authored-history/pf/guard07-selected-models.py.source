@@ -1,0 +1,334 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import sys
+import ast
+import json
+import hashlib
+from types import SimpleNamespace
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+OLD = F + "camera-source11-composition-source06/adapter/qualified_capture_guard.py"
+NEW = F + "camera-source11-composition-source07/adapter/qualified_capture_guard.py"
+OUT = F + "camera-source11-composition-source07/guard-roster-models02.json"
+ALLOWED = {OLD, NEW, OUT}
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in ALLOWED):
+        raise PermissionError("DENIED_OUTSIDE_EXACT_SOURCE_AND_OUTPUT")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("DENIED_IMPORT_NATIVE_ACTOR")
+
+
+sys.addaudithook(audit)
+pins = []
+
+
+def selected(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 262144
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    tree = ast.parse(raw)
+    needed = {"__init__", "bind_descriptor_ownership", "borrowed_descriptors", "claim_cap_descriptor",
+              "read_cap", "retry", "require_remaining_original_deadline"}
+    nodes = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "guard_need":
+            nodes.append(node)
+        elif isinstance(node, ast.ClassDef) and node.name == "GuardFDRefused":
+            assert len(node.body) == 1 and node.body[0].name == "__init__"
+            nodes.append(node)
+        elif isinstance(node, ast.ClassDef) and node.name == "QualifiedCaptureGuard":
+            node.body = [child for child in node.body if isinstance(child, ast.FunctionDef) and child.name in needed]
+            assert {child.name for child in node.body} == needed
+            nodes.append(node)
+    assert len(nodes) == 3
+    module = ast.Module(body=nodes, type_ignores=[])
+    assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(module))
+    scope = {"__builtins__": __builtins__}
+    exec(compile(module, path + ":FINITE_SELECTED_AST", "exec"), scope)
+    pins.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "selected_methods": sorted(needed), "read_fd9": key(before),
+                 "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest()})
+    return scope
+
+
+old, new = selected(OLD), selected(NEW)
+FIELDS = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+          "st_size", "st_mtime_ns", "st_ctime_ns")
+IntSubclass = type("SyntheticInt", (int,), {})
+ListSubclass = type("SyntheticList", (list,), {})
+DictSubclass = type("SyntheticDict", (dict,), {})
+
+
+def row(fd):
+    return {"fd": fd, "stat": [7, fd, 0o40700, 1000, 1000, 2, 0, 1, 1]}
+
+
+class FakeIO:
+    O_RDONLY, O_NOFOLLOW, O_CLOEXEC = 0, 1, 2
+
+    def __init__(self, fd):
+        self.fd, self.operations, self.offset, self.stat_count = fd, [], 0, 0
+        self.on_open = self.on_read = None
+        self.read_error = self.stat_error = self.close_error = None
+        self.open_errors = []
+        self.before, self.after = {}, {}
+
+    def open(self, name, flags, dir_fd=None):
+        self.operations.append(["open", name])
+        if self.open_errors:
+            error = self.open_errors.pop(0)
+            if error:
+                raise OSError(error, "SYNTHETIC_OPEN")
+        self.offset = self.stat_count = 0
+        if self.on_open:
+            self.on_open()
+        return self.fd
+
+    def fstat(self, fd):
+        self.operations.append(["fstat", fd])
+        if self.stat_error:
+            raise OSError(self.stat_error, "SYNTHETIC_FSTAT")
+        values = dict(zip(FIELDS, [7, 200, 0o100400, 1000, 1000, 1, 0, 1, 1]))
+        mutations = self.before if self.stat_count == 0 else self.after
+        self.stat_count += 1
+        for key, transform in mutations.items():
+            values[key] = transform(values[key])
+        return SimpleNamespace(**values)
+
+    def read(self, fd, count):
+        self.operations.append(["read", fd])
+        if self.on_read:
+            self.on_read()
+        if self.read_error:
+            raise OSError(self.read_error, "SYNTHETIC_READ")
+        data = b"536870912\n"
+        result = data[self.offset:self.offset + count]
+        self.offset += len(result)
+        return result
+
+    def close(self, fd):
+        self.operations.append(["close", fd])
+        if self.close_error:
+            raise OSError(self.close_error, "SYNTHETIC_CLOSE")
+
+
+def setup(scope, fd):
+    fake = FakeIO(fd)
+    guard = scope["QualifiedCaptureGuard"](
+        fake, SimpleNamespace(), SimpleNamespace(monotonic=lambda: 1.0),
+        SimpleNamespace(require_live_original_deadline_watchdog=lambda budget: None),
+        {"deadline_monotonic": 1800.0})
+    guard.bind_descriptor_ownership({}, set())
+    guard.bindings = {"original_cgroup": row(8), "proc_root": row(9), "output_parent": row(10),
+                      "metadata_parents": {"/synthetic/metadata": row(11)},
+                      "inherited_borrowed_fd_roster": [row(fd) for fd in (8, 9, 10, 11)]}
+    return fake, guard
+
+
+results = []
+
+
+def case(name, mutation=None, fd=17, expected="BEFORE_USE_REFUSAL", scope=new, repeat=False):
+    fake, guard = setup(scope, fd)
+    if mutation:
+        mutation(fake, guard)
+    error = None
+    value = None
+    try:
+        value = guard.read_cap("memory.max")
+        if repeat:
+            value = guard.read_cap("memory.max")
+    except BaseException as caught:
+        error = {"type": type(caught).__name__, "message": str(caught),
+                 "record": getattr(caught, "record", None), "errno": getattr(caught, "errno", None)}
+    use = [operation for operation in fake.operations if operation[0] in ("fstat", "read", "close")]
+    closes = [operation for operation in fake.operations if operation[0] == "close"]
+    if expected == "BEFORE_USE_REFUSAL":
+        passed = error is not None and not use and not guard.cap_owned
+        if any(operation[0] == "open" for operation in fake.operations):
+            passed = passed and error["type"] == "GuardFDRefused" and bool(guard.descriptor_refusals)
+    elif expected == "ACCEPT":
+        passed = error is None and value == "536870912" and len(closes) == (2 if repeat else 1) and not guard.cap_owned
+    elif expected == "OPEN_ERROR_NO_FD":
+        passed = error is not None and type(error["errno"]) is int and error["errno"] in (4, 1) and \
+            len(fake.operations) == (4 if error["errno"] == 4 else 1) and \
+            not use and not guard.cap_owned and not guard.descriptor_refusals
+    elif expected == "OWNED_ERROR_CLOSE_ONCE":
+        passed = error is not None and len(closes) == 1 and not guard.cap_owned
+    elif expected == "PENDING_NO_CLOSE":
+        passed = error is not None and bool(use) and not closes and fd in guard.cap_owned
+    else:
+        raise AssertionError(expected)
+    if "read_and_close" in name or "stat_and_close" in name:
+        compound = ast.literal_eval(error["message"])
+        passed = passed and compound["primary"] is not None and compound["secondary"] is not None and \
+            "SYNTHETIC_CLOSE" in compound["secondary"]["message"]
+    if scope is old:
+        passed = passed and any(operation[0] == "fstat" for operation in use) and \
+            any(operation[0] == "read" for operation in use)
+    results.append({"name": name, "expected": expected, "pass": passed, "error": error,
+                    "operations": fake.operations, "pending_refusals": guard.descriptor_refusals,
+                    "cap_owned_after": sorted(guard.cap_owned)})
+
+
+def at_open(transform):
+    return lambda fake, guard: setattr(fake, "on_open", lambda: transform(guard))
+
+
+case("fresh_Source06_current_roster_added_returned17_forbidden_use_counter",
+     at_open(lambda g: g.bindings["inherited_borrowed_fd_roster"].append(row(17))),
+     scope=old, expected="PENDING_NO_CLOSE")
+case("Source07_same_added_returned17_refused_before_fstat_read_close",
+     at_open(lambda g: g.bindings["inherited_borrowed_fd_roster"].append(row(17))))
+case("unchanged_safe17", expected="ACCEPT")
+case("safe_number_reuse_only_after_owned_close", expected="ACCEPT", repeat=True)
+case("current_roster_add_unrelated_valid28", at_open(
+    lambda g: g.bindings["inherited_borrowed_fd_roster"].append(row(28))), expected="ACCEPT")
+case("current_roster_replace_with_same_exact_rows", at_open(
+    lambda g: g.bindings.update(inherited_borrowed_fd_roster=[row(fd) for fd in (8, 9, 10, 11)])),
+     expected="ACCEPT")
+
+
+def remove_initial_returned(fake, guard):
+    guard.bindings["inherited_borrowed_fd_roster"].append(row(17))
+    fake.on_open = lambda: guard.bindings["inherited_borrowed_fd_roster"].pop()
+
+
+case("initial_borrowed_snapshot_cannot_be_erased_by_open", remove_initial_returned)
+for removed in (8, 9, 10, 11):
+    case("current_required_roster_removed_" + str(removed), at_open(
+        lambda g, removed=removed: g.bindings.update(inherited_borrowed_fd_roster=[
+            item for item in g.bindings["inherited_borrowed_fd_roster"] if item["fd"] != removed])))
+for label, value in (("empty", []), ("tuple", ()), ("dict", {}), ("None", None),
+                     ("list_subclass", ListSubclass([row(8)])),
+                     ("over64", [row(8)] * 65)):
+    case("postopen_roster_" + label, at_open(
+        lambda g, value=value: g.bindings.update(inherited_borrowed_fd_roster=value)))
+case("postopen_roster_missing_key", at_open(lambda g: g.bindings.pop("inherited_borrowed_fd_roster")))
+for label, value in (("None", None), ("list", []), ("dict_subclass", DictSubclass(row(28))), ("no_fd", {"stat": [1] * 9}),
+                     ("no_stat", {"fd": 28})):
+    case("postopen_extra_row_" + label, at_open(
+        lambda g, value=value: g.bindings["inherited_borrowed_fd_roster"].append(value)))
+for label, value in (("bool", True), ("float", 28.0), ("int_subclass", IntSubclass(28)), ("str", "28"),
+                     ("None", None), ("negative", -1), ("low0", 0), ("low1", 1), ("low2", 2),
+                     ("overflow", 2147483648)):
+    case("postopen_extra_row_fd_" + label, at_open(
+        lambda g, value=value: g.bindings["inherited_borrowed_fd_roster"].append({"fd": value, "stat": [1] * 9})))
+for size in tuple(range(9)) + (10,):
+    case("postopen_extra_fd9_length_" + str(size), at_open(
+        lambda g, size=size: g.bindings["inherited_borrowed_fd_roster"].append({"fd": 28, "stat": [1] * size})))
+for label, value in (("tuple", tuple([1] * 9)), ("list_subclass", ListSubclass([1] * 9)), ("None", None)):
+    case("postopen_extra_fd9_" + label, at_open(
+        lambda g, value=value: g.bindings["inherited_borrowed_fd_roster"].append({"fd": 28, "stat": value})))
+for index in range(9):
+    for label, transform in (("float", float), ("bool", bool), ("subclass", IntSubclass)):
+        def append_bad(g, index=index, transform=transform):
+            item = row(28)
+            item["stat"][index] = transform(item["stat"][index])
+            g.bindings["inherited_borrowed_fd_roster"].append(item)
+        case("postopen_extra_fd9_" + str(index) + "_" + label, at_open(append_bad))
+case("postopen_required_fd9_no_longer_bound", at_open(
+    lambda g: g.bindings["inherited_borrowed_fd_roster"][0]["stat"].__setitem__(1, 999)))
+case("postopen_added_metadata_parent_missing_from_roster", at_open(
+    lambda g: g.bindings["metadata_parents"].update({"/synthetic/newmeta": row(28)})))
+case("postopen_added_metadata_parent_and_exact_roster", at_open(
+    lambda g: (g.bindings["metadata_parents"].update({"/synthetic/newmeta": row(28)}),
+               g.bindings["inherited_borrowed_fd_roster"].append(row(28)))), expected="ACCEPT")
+for ledger in ("shared_acquired", "shared_borrowed"):
+    for label, value in (("None", None), ("wrong_type", [])):
+        case("postopen_" + ledger + "_" + label, at_open(
+            lambda g, ledger=ledger, value=value: setattr(g, ledger, value)))
+case("postopen_live_borrowed_add_returned", at_open(lambda g: g.shared_borrowed.add(17)))
+case("postopen_live_acquired_add_returned", at_open(lambda g: g.shared_acquired.update({17: "other_owner"})))
+case("postopen_live_borrowed_invalid_type", at_open(lambda g: g.shared_borrowed.add(28.0)))
+case("postopen_live_acquired_invalid_type", at_open(lambda g: g.shared_acquired.update({28.0: "other_owner"})))
+for fd in (0, 1, 2, -1, 2147483648, True, 17.0, IntSubclass(17), "17", None):
+    case("returned_fd_exact_type_range_" + type(fd).__name__ + "_" + str(fd), fd=fd)
+for fd in (8, 9, 10, 11):
+    case("original_borrowed_alias_" + str(fd), fd=fd)
+for bookend in ("before", "after"):
+    for field in FIELDS:
+        for label, transform in (("float", float), ("bool", bool), ("subclass", IntSubclass)):
+            case("preserved_" + bookend + "_" + field + "_" + label,
+                 lambda f, g, bookend=bookend, field=field, transform=transform:
+                 getattr(f, bookend).update({field: transform}), expected="OWNED_ERROR_CLOSE_ONCE")
+for field in FIELDS:
+    case("preserved_after_changed_exact_int_" + field,
+         lambda f, g, field=field: f.after.update({field: lambda value: value + 1}),
+         expected="OWNED_ERROR_CLOSE_ONCE")
+for label, read_error, stat_error, close_error in (
+        ("read", 5, None, None), ("stat", None, 5, None), ("close_EINTR", None, None, 4),
+        ("read_and_close", 5, None, 4), ("stat_and_close", None, 5, 4)):
+    case("preserved_compound_cleanup_" + label,
+         lambda f, g, read_error=read_error, stat_error=stat_error, close_error=close_error:
+         (setattr(f, "read_error", read_error), setattr(f, "stat_error", stat_error),
+          setattr(f, "close_error", close_error)), expected="OWNED_ERROR_CLOSE_ONCE")
+case("preserved_open_EINTR_then_success", lambda f, g: f.open_errors.extend([4, 0]), expected="ACCEPT")
+case("preserved_open_EINTR_four_failures", lambda f, g: f.open_errors.extend([4] * 4), expected="OPEN_ERROR_NO_FD")
+case("preserved_open_EPERM", lambda f, g: f.open_errors.append(1), expected="OPEN_ERROR_NO_FD")
+case("read_added_roster_borrowed_still_cleanup_refuses_close",
+     lambda f, g: setattr(f, "on_read", lambda: g.bindings["inherited_borrowed_fd_roster"].append(row(17))),
+     expected="PENDING_NO_CLOSE")
+case("read_added_shared_borrowed_still_cleanup_refuses_close",
+     lambda f, g: setattr(f, "on_read", lambda: g.shared_borrowed.add(17)), expected="PENDING_NO_CLOSE")
+observations = []
+for label, mutation in (
+        ("contradictory_duplicate_roster_unpromoted", lambda g: g.bindings["inherited_borrowed_fd_roster"].append(
+            {"fd": 8, "stat": [7, 999, 0o40700, 1000, 1000, 2, 0, 1, 1]})),
+        ("unrelated_live_ledger_overlap_unpromoted", lambda g: (
+            g.shared_borrowed.add(28), g.shared_acquired.update({28: "other_owner"})))):
+    fake, guard = setup(new, 17)
+    mutation(guard)
+    value = guard.read_cap("memory.max")
+    observations.append({"name": label, "actual": value, "operations": fake.operations,
+                         "state": "OBSERVATION_NOT_PRODUCT_FINDING"})
+denials = []
+for name, probe in (
+        ("outside_open", lambda: open("/source07-denied-outside", "rb")),
+        ("integer_fd_open", lambda: open(0, "rb")),
+        ("new_import", lambda: __import__("__source07_denied_import__"))):
+    try:
+        probe()
+    except PermissionError as error:
+        denials.append({"name": name, "error": str(error), "pass": True})
+    else:
+        denials.append({"name": name, "pass": False})
+report = {
+    "state": "SOURCE07_SELECTED_GUARD_AST_FAKE_IO_ONLY",
+    "cases": len(results), "passed": sum(row["pass"] for row in results), "results": results,
+    "source_pins": pins, "unpromoted_observations": observations, "audit_denials": denials,
+    "C161_P104_C75_P73_129_261_66_transfer": 0,
+    "physical_clock_fd_cgroup_syscall_native_observer_device_actor": "NOT_EXECUTED",
+    "parent_prehook_and_prescript_closure": "UNQUALIFIED",
+}
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(report, indent=2) + "\n").encode()
+    position = 0
+    while position < len(raw):
+        count = os.write(fd, raw[position:])
+        assert count > 0
+        position += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": report["cases"], "passed": report["passed"],
+                  "observations": len(observations), "audit_denials": len(denials),
+                  "failed": [row for row in results if not row["pass"]]}))
+assert report["passed"] == report["cases"] and all(row["pass"] for row in denials)

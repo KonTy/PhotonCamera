@@ -1,0 +1,198 @@
+--- PRESERVED_B8/README.md
++++ MAINTAINED_B8/README.md
+@@ -43,6 +43,11 @@
+ tracker, storage, publisher and process-identity revision. The original accepted
+ C SOURCE11 tracker/adapter and prior SOURCE8 metadata remain reconstructible
+ in inert byte-pinned provenance; their acceptance does not qualify new bytes.
++The first shared-core import was withdrawn after source review; its exact
++four sources, bindings and completion remain inert historical evidence.
++The explicitly superseding E CORE02 set is the sole correction origin.
++Correction import and sealing use separate one-use receipts tied to both
++preserved states, not a replay of the original import or runtime authority.
+ Failure snapshots retain the first Throwable identity and fixed stage with an
+ immutable, ordered, identity-deduplicated later-error list, not a deeply immutable
+ Throwable graph. The enabled-only Java Bridge checks initialized publication
+@@ -55,6 +60,10 @@
+ The public atomic close-on-exec policy still refuses publisher storage on API26;
+ minSdk26 and default OFF are unchanged. Checked native descriptor close is
+ attempted once without assuming that Os.close invalidates its Java FD object.
++The correction preserves the original identity Throwable when a later
++publication also fails, avoids allocating duplicate diagnostic snapshots,
++and finally-protects real descriptor close and its after-event from diagnostic
++retention failures. These are source properties, not actual FD qualification.
+ No retry of a possibly stale descriptor is added. Storage's cooperative
+ private-directory contract is not atomic ancestor anchoring or adversarial
+ swap-and-restore protection.
+--- PRESERVED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
++++ MAINTAINED_B8/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
+@@ -1,8 +1,8 @@
+ package com.particlesdevs.photoncamera.capture;
+ 
+ final class GeneratedRetirementBindings {
+-    static final String SOURCE_SHA256 = "411f0e969102365fdbd8927918beb1d1e23047bb224937fb4c325081fa76c57a";
+-    static final String COVERAGE_SHA256 = "2619f6a4304a7558f7bff569484f4e688ecdb00815b8070f7b758a012a2ce304";
++    static final String SOURCE_SHA256 = "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0";
++    static final String COVERAGE_SHA256 = "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956";
+ 
+     private GeneratedRetirementBindings() {}
+ }
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/RetirementFileStorage.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/RetirementFileStorage.java
+@@ -3,6 +3,8 @@
+ import java.io.File;
+ import java.io.FileDescriptor;
+ import java.io.IOException;
++import java.util.ArrayList;
++import java.util.List;
+ 
+ final class RetirementFileStorage implements RetirementPublication.Storage {
+     enum Op {
+@@ -47,14 +49,32 @@
+     private boolean created;
+     private boolean committed;
+     private Op stage;
+-    private RetirementPublication.Failure failure;
++    private String failureStage;
++    private Throwable failureCause;
++    private Throwable diagnosticFailure;
++    private final List<Throwable> laterFailures = new ArrayList<>();
+ 
+     @Override public synchronized RetirementPublication.Failure failure() {
+-        return failure;
++        if (failureCause == null) return null;
++        List<Throwable> later = new ArrayList<>(laterFailures);
++        if (diagnosticFailure != null) later.add(diagnosticFailure);
++        return new RetirementPublication.Failure(failureStage, failureCause, later);
+     }
+ 
+     private synchronized void retain(String origin, Throwable error) {
+-        failure = RetirementPublication.append(failure, origin, error);
++        if (failureCause == null) {
++            failureStage = origin;
++            failureCause = error;
++            return;
++        }
++        if (failureCause == error) return;
++        for (Throwable later : laterFailures) if (later == error) return;
++        try {
++            laterFailures.add(error);
++        } catch (RuntimeException | Error diagnosticError) {
++            if (diagnosticFailure == null) diagnosticFailure = diagnosticError;
++            throw diagnosticError;
++        }
+     }
+ 
+     private void retain(Throwable error) {
+@@ -248,8 +268,13 @@
+     @Override public void cleanup() throws IOException {
+         FileDescriptor closing = descriptor;
+         descriptor = null;
+-        Throwable failure = closeDescriptor(Op.CLEANUP_FILE_CLOSE, closing, null);
+-        try {
++        Throwable failure = null;
++        try {
++            try {
++                failure = closeDescriptor(Op.CLEANUP_FILE_CLOSE, closing, null);
++            } catch (RuntimeException | Error error) {
++                failure = error;
++            }
+             if (created && !committed) {
+                 requireDirectory();
+                 requireRegular(namedStat(Op.CLEANUP_TEMP_STAT, temporary));
+@@ -266,10 +291,11 @@
+         } catch (IOException | RuntimeException | Error error) {
+             retain(error);
+             failure = appendFailure(failure, error);
+-        }
+-        closing = directory;
+-        directory = null;
+-        failure = closeDescriptor(Op.CLEANUP_DIRECTORY_CLOSE, closing, failure);
++        } finally {
++            closing = directory;
++            directory = null;
++            failure = closeDescriptor(Op.CLEANUP_DIRECTORY_CLOSE, closing, failure);
++        }
+         throwFailure(failure);
+     }
+ 
+@@ -337,26 +363,32 @@
+         if (descriptor == null) return primary;
+         stage = operation;
+         try {
+-            observer.event(operation, false, descriptor);
+-        } catch (IOException | RuntimeException | Error error) {
+-            retain(error);
+-            primary = appendFailure(primary, error);
+-        }
+-        // Fault injection must not strand a real owned FD or cause a second close attempt.
+-        try {
+-            android.system.Os.close(descriptor);
+-        } catch (android.system.ErrnoException error) {
+-            retain(error);
+-            primary = appendFailure(primary, new IOException("Retirement descriptor close failed", error));
+-        } catch (RuntimeException | Error error) {
+-            retain(error);
+-            primary = appendFailure(primary, error);
+-        }
+-        try {
+-            observer.event(operation, true, descriptor);
+-        } catch (IOException | RuntimeException | Error error) {
+-            retain(error);
+-            primary = appendFailure(primary, error);
++            try {
++                observer.event(operation, false, descriptor);
++            } catch (IOException | RuntimeException | Error error) {
++                retain(error);
++                primary = appendFailure(primary, error);
++            }
++        } finally {
++            // Recording/propagation failure must not skip the one real close or AFTER observation.
++            try {
++                try {
++                    android.system.Os.close(descriptor);
++                } catch (android.system.ErrnoException error) {
++                    retain(error);
++                    primary = appendFailure(primary, new IOException("Retirement descriptor close failed", error));
++                } catch (RuntimeException | Error error) {
++                    retain(error);
++                    primary = appendFailure(primary, error);
++                }
++            } finally {
++                try {
++                    observer.event(operation, true, descriptor);
++                } catch (IOException | RuntimeException | Error error) {
++                    retain(error);
++                    primary = appendFailure(primary, error);
++                }
++            }
+         }
+         return primary;
+     }
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/RetirementPublication.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/RetirementPublication.java
+@@ -48,6 +48,10 @@
+ 
+     static Failure append(Failure previous, String stage, Throwable error) {
+         if (previous == null) return new Failure(stage, error, Collections.emptyList());
++        if (previous.cause == error) return previous;
++        for (Throwable later : previous.later) {
++            if (later == error) return previous;
++        }
+         List<Throwable> later = new ArrayList<>(previous.later);
+         later.add(error);
+         return new Failure(previous.stage, previous.cause, later);
+--- PRESERVED_B8/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
++++ MAINTAINED_B8/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
+@@ -135,8 +135,10 @@
+             try {
+                 initialPublicationDurable = publishLocked();
+             } catch (RuntimeException | Error error) {
+-                if (identityUnchecked != null && identityUnchecked != error) {
+-                    error.addSuppressed(identityUnchecked);
++                if (identityUnchecked != null) {
++                    if (identityUnchecked != error) identityUnchecked.addSuppressed(error);
++                    if (identityUnchecked instanceof RuntimeException) throw (RuntimeException) identityUnchecked;
++                    throw (Error) identityUnchecked;
+                 }
+                 throw error;
+             }

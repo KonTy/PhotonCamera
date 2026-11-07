@@ -1,0 +1,181 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import sys
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-late-journal80-observation01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 16777216
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if k in expected:
+                assert pin[k] == expected[k], (path, k)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+raw, assessment_pin = read(D + "assessment80.json", {
+    "sha256": "3b61592057deb59ea14cf4442bb68e2fc92c12390e0434941896c5daa941a897",
+    "bytes": 11971, "mode": "0400"})
+a = json.loads(raw)
+raw, first_pin = read(a["FIRST"]["path"], a["FIRST"])
+first = json.loads(raw)
+allowed = {__file__, assessment_pin["path"], first_pin["path"], D + "sealed-manifest80.json",
+           D + "independent-proof80.json", a["observation"]["path"], a["stdout"]["path"], a["stderr"]["path"],
+           F + "native_late_journal80_observe01.py", F + "native_late_journal80_assess01.py"}
+allowed.update(path for pair in first["pairs"] for path in (pair["original"]["path"], pair["archive"]["path"]))
+captures = [F + name for name in ("native-late-journal80-observe01.stdout.log",
+                                 "native-late-journal80-observe01.stderr.log",
+                                 "native-late-journal80-assess01.stdout.log",
+                                 "native-late-journal80-assess01.stderr.log")]
+allowed.update(captures)
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("OFFLINE_EXACT_SAVEDOUTPUT_NINE_FIRST_OWN_ARTIFACTS_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec",
+                                              "os.spawn", "os.fork", "os.kill", "os.system")):
+        raise PermissionError("OFFLINE_NO_SECOND_JOURNAL_OR_NATIVE_SERVICE_OPERATION")
+
+
+sys.addaudithook(audit)
+assert len(first["pairs"]) == 9 and first["observer_operator_before_FIRST"] == 0
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+raw, observation_pin = read(a["observation"]["path"], a["observation"])
+o = json.loads(raw)
+assert o["journal_queries"] == 1 and o["exit"] == a["actual_exit"] == 0
+assert o["argv"] == ["/usr/bin/journalctl", "--user", "-u", scope["unit"], "--no-pager",
+                     "--all", "-ojson", "-n1000", scope["journal_boot_field_literal"]]
+assert o["environment"] == {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+                           "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+assert o["timeout_seconds"] == 15 and o["max_rows"] == 1000 and o["child_file_limit"] == 8388608
+assert o["FIRST_originals_after"] == [pair["original"] for pair in first["pairs"]]
+assert o["original_boot_id_UUID_verbatim"] == scope["original_boot_id_UUID_verbatim"]
+assert o["journal_boot_field_literal"] == scope["journal_boot_field_literal"]
+data, stdout_pin = read(a["stdout"]["path"], a["stdout"])
+stderr, stderr_pin = read(a["stderr"]["path"], a["stderr"])
+assert len(data) <= 8388608 and stderr == b""
+
+
+def unique(pairs):
+    names = [name for name, value in pairs]
+    if len(names) != len(set(names)):
+        raise ValueError("ACTUAL_DUPLICATE_KEYS")
+    return dict(pairs)
+
+
+def invalid_constant(value):
+    raise ValueError("ACTUAL_NONSTANDARD_CONSTANT:" + value)
+
+
+lines = data.splitlines(keepends=True)
+assert len(lines) == a["actual_row_count"] == len(a["strict_rows"]) == 2
+offset = 0
+nonterminal = []
+for index, (line, report) in enumerate(zip(lines, a["strict_rows"]), 1):
+    decoded = line.decode("utf-8", "strict")
+    row = json.loads(decoded, object_pairs_hook=unique, parse_constant=invalid_constant)
+    assert type(row) is dict and report["whole_row"] == row
+    assert report["raw_line_utf8"] == decoded and report["raw_byte_offset"] == offset and report["line"] == index
+    offset += len(line)
+    assert report["error"] is None and report["refusal"] is None
+    assert row["USER_UNIT"] == scope["unit"] and row["_BOOT_ID"] == scope["journal_boot_field_literal"][9:]
+    assert row["USER_INVOCATION_ID"] == scope["before_InvocationID"]
+    assert row["_EXE"] == "/usr/lib/systemd/systemd" and row["_COMM"] == "systemd" and row["_UID"] == "1000"
+    assert row["_SYSTEMD_USER_UNIT"] == "init.scope" and row["_SYSTEMD_UNIT"] == "user@1000.service"
+    assert row["JOB_TYPE"] == "start"
+    assert row["MESSAGE_ID"] in ("7d4958e842da4a758f6c1cdc7b36dcc5", "39f53479d3a045ac8e11786248231fbf")
+    assert row["CODE_FUNC"] in ("job_emit_start_message", "job_emit_done_message")
+    assert not any(k in row for k in ("RESULT", "UNIT_RESULT", "SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"))
+    predicates = report["predicates"]
+    assert predicates["unit_match"] and predicates["boot_match"] and predicates["invocation_match"]
+    assert predicates["trusted_manager_metadata"] and not predicates["terminal_event_and_result"]
+    assert predicates["terminal_result_fields"] == {} and not predicates["sameID_terminal_support"]
+    nonterminal.append({"line": index, "event_id": row["MESSAGE_ID"], "JOB_TYPE": row["JOB_TYPE"],
+                        "CODE_FUNC": row["CODE_FUNC"], "JOB_RESULT": row.get("JOB_RESULT"),
+                        "why_not_terminal": "START_JOB_EVENT; JOB_RESULTdoneIS_START_COMPLETION_NOT_SERVICE_RETIREMENT"})
+assert a["state"] == "HELD_NO_SUFFICIENT_TERMINAL_SAMEID_ROW"
+assert a["parse_errors"] == [] and a["off_unit_or_boot_refused_rows"] == [] and a["supported_terminal_row_lines"] == []
+oldproof_pair = next(pair for pair in first["pairs"] if pair["original"]["path"].endswith("/independent-proof78.json"))
+oldproof = json.loads(read(oldproof_pair["archive"]["path"], oldproof_pair["archive"])[0])
+assert oldproof["required_same_InvocationID_postretirement_record_verified"] is False
+members = [assessment_pin, observation_pin, first_pin, stdout_pin, stderr_pin]
+members.extend(pair["archive"] for pair in first["pairs"])
+members.extend(read(path)[1] for path in (F + "native_late_journal80_observe01.py", F + "native_late_journal80_assess01.py"))
+for path in captures:
+    os.chmod(path, 0o400)
+    members.append(read(path)[1])
+assert read(captures[1])[0] == read(captures[3])[0] == b""
+assert json.loads(read(captures[0])[0])["observation"] == observation_pin
+assert json.loads(read(captures[2])[0])["assessment"] == assessment_pin
+os.chmod(__file__, 0o400)
+members.append(read(__file__)[1])
+manifest = emit("sealed-manifest80.json", {
+    "state": "SEALED_ONE_LATE_NEXT_OWN_JOURNAL_OBSERVATION_HELD",
+    "members": members, "FIRST_pairs": first["pairs"], "journal_queries": 1,
+    "actual_exit": 0, "strict_saved_rows": 2, "terminal_support_rows": 0,
+    "Sourcecopy": "HELD", "actual_after": None})
+proof = emit("independent-proof80.json", {
+    "state": "INDEPENDENT_OFFLINE_SAVED_ROWS_AND_EXACT9_FIRST_VERIFIED_NO_RETIREMENT_SUPPORT_HELD",
+    "manifest": manifest, "assessment": assessment_pin, "observation": observation_pin,
+    "FIRST": first_pin, "FIRST_pairs": 9, "verifier": read(__file__)[1],
+    "journal_queries_by_verifier": 0, "one_observer_query_exit": 0, "rows": 2,
+    "strict_actual_UTF8_JSON_duplicate_constant_errors": [], "off_unit_boot_refusals": [],
+    "nonterminal_rows": nonterminal, "trusted_manager_target_unit_not_emitter_init_scope_confusion": True,
+    "terminal_sameID_support_rows": 0, "sameID_retirement_proof": "HELD",
+    "whole_saved_rows_raw_lines_types_exact": True,
+    "lateNEXT_only_original78falseflags_immutable": True,
+    "no_exit0_message_substring_startJOBdone_PIDabsence_retirement_inference": True,
+    "combinedreadback79_read": False, "own_failures": [], "old_auxfailure": "UNCHANGED_NO_RETROPASS",
+    "Source_counts_transfer": 0, "Sourcecopy": "HELD", "actual_after": None,
+    "accepting_record": False, "native_ABI_current_canonical_runtime_device": "UNISSUED"})
+read(manifest["path"], manifest)
+read(proof["path"], proof)
+print(json.dumps({"manifest": manifest, "proof": proof, "rows": 2, "journal_exit": 0,
+                  "sameID_retirement": "HELD", "offline_live_queries": 0}, indent=2))

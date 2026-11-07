@@ -1,0 +1,221 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import stat
+import json
+import hashlib
+import subprocess
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax78-unit01/"
+UNIT = "photon-native-syntax78-p251ba4b5-01.service"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+       "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 16777216
+        raw = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            raw += b
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+    return raw, pin
+
+
+def text(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        raw = os.read(fd, 65536)
+        assert len(raw) < 65536
+    finally:
+        os.close(fd)
+    return raw.decode("ascii", "strict")
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(D + name)[1]
+
+
+raw, first_pin = read(F + "native-syntax78-FIRST01/FIRST78.json", {
+    "sha256": "e8b9f3fc68e948182db0e0bc5df75b5505665425d612f80ba3b762fd0458b797",
+    "bytes": 25025, "mode": "0400"})
+first = json.loads(raw)
+assert len(first["pairs"]) == 16 and first["controller_preparation_before_FIRST"] == 0
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [pair["declared"] for pair in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+raw, result_pin = read(D + "unit-result78.json")
+r = json.loads(raw)
+assert r["state"] == "HOST_SINGLE_INCLUDE_FEATURE_REQUIRED_SYNTAX_EXIT0_NOT_RUNTIME_ACCEPTANCE"
+assert r["compiler_attempts"] == 1 and r["compiler"]["exit"] == 0 and "failure" not in r
+assert r["current_FIRST_after"] == [pair["original"] for pair in first["pairs"]]
+assert r["effective_unit_gates_verified_before_compiler"]
+i = r["identity_caps_before_compiler"]
+p, c = i["systemd_properties"], i["effective_files"]
+assert p["Id"] == UNIT and p["Delegate"] == "yes" and p["ActiveState"] == "active"
+assert int(p["MainPID"]) == i["pid"] and p["InvocationID"]
+assert int(i["proc_stat"].split(") ", 1)[1].split()[19]) == i["start_ticks"]
+assert i["cgroup"].splitlines()[-1] == "0::" + p["ControlGroup"]
+assert p["MemoryMax"] == c["memory.max"] == "536870912"
+assert p["MemorySwapMax"] == c["memory.swap.max"] == "0"
+assert p["TasksMax"] == c["pids.max"] == "32"
+assert p["RuntimeMaxUSec"] == "1min" and p["Nice"] == "19" and i["nice"] == 19
+assert i["affinity"] == [0, 1] and c["cpuset.cpus.effective"] == "0-1"
+assert str(i["pid"]) in c["cgroup.procs"].splitlines()
+assert i["self_AS"] == [536870912, 536870912] and i["file_limit"] == [16777216, 16777216]
+assert i["core_limit"] == [0, 0] and i["isolated"] == i["no_site"] == 1
+assert r["native_original_before"] == r["native_original_after"] == scope["native_input"]
+assert r["native_private_before"] == r["native_private_after"] and r["driver_before"] == r["driver_after"]
+original = read(scope["native_input"]["path"], scope["native_input"])[0]
+assert len(original) == 15251 and original.startswith(b"#define _GNU_SOURCE\n")
+assert original == read(D + "watchdog_native.c", r["native_private_before"])[0]
+driver = read(D + "require-feature78.c", r["driver_before"])[0]
+assert driver == scope["driver_exact_utf8"].encode()
+assert driver.count(b"#include") == 1 and driver.startswith(b'#include "watchdog_native.c"\n')
+assert b"_PIDFD_H" not in driver and b"define" not in driver and b"sys/pidfd.h" not in driver
+assert r["compiler"]["argv"] == ["/usr/bin/gcc", "-fsyntax-only", "-std=gnu11", "-Wall", "-Wextra", "-H",
+                                 "-I", "/usr/include/python3.14", D + "require-feature78.c"]
+assert "-include" not in r["compiler"]["argv"]
+assert r["compiler"]["environment"] == {**ENV, "HOME": D, "TMPDIR": D}
+for command in (r["unit_gate_command"], r["version"], r["compiler"]):
+    read(command["stdout"]["path"], command["stdout"])
+    read(command["stderr"]["path"], command["stderr"])
+assert r["version"]["exit"] == 0 and r["version"]["argv"] == ["/usr/bin/gcc", "--version"]
+assert read(r["compiler"]["stdout"]["path"])[0] == b""
+diagnostics = read(r["compiler"]["stderr"]["path"], r["compiler"]["stderr"])[0].decode("utf-8", "strict")
+errors = [line for line in diagnostics.splitlines() if ": error:" in line]
+warnings = [line for line in diagnostics.splitlines() if ": warning:" in line]
+assert errors == r["actual_errors"] == [] and warnings == r["actual_warnings"]
+assert len(warnings) == 14
+assert "PIDFD_THREAD_required_for_creator_thread_lifetime" not in diagnostics
+assert "SYS_pidfd_open_required_for_creator_thread_lifetime" not in diagnostics
+header_visits = [line for line in diagnostics.splitlines() if line.lstrip(". ") == "/usr/include/sys/pidfd.h"]
+assert len(header_visits) == 1
+for h in r["actual_included_header_metadata"]:
+    assert vec(os.lstat(h["realpath"])) == h["lstat"]
+for h in r["Python_primary_headers"]:
+    read(h["path"], h)
+assert vec(os.lstat(r["compiler_discovery"]["realpath"])) == r["compiler_discovery"]["real_lstat"]
+raw, retirement_pin = read(D + "launch-retirement78.json")
+retirement = json.loads(raw)
+assert read(retirement["before"]["stdout"]["path"], retirement["before"]["stdout"])[0].strip() == b"LoadState=not-found"
+assert retirement["invocation"]["exit"] == 0 and not retirement["compiler_retry"]
+retired = retirement["retirement_properties"]
+assert retired["MainPID"] == "0" and retired["ActiveState"] == "inactive"
+assert retired["InvocationID"] == "" and retired["ControlGroup"] == ""
+assert retired["ExecMainStatus"] == "0"
+# Preserve the genuine failed auxiliary read exactly; do not retry or invent journal rows.
+journal_command_raw, journal_command_pin = read(D + "own-unit-retirement-journal-command.json")
+journal_command = json.loads(journal_command_raw)
+assert journal_command["exit"] == 1
+journal_out = read(D + "own-unit-retirement-journal.stdout")[1]
+journal_err_raw, journal_err = read(D + "own-unit-retirement-journal.stderr")
+assert journal_out["bytes"] == 0
+assert b"Failed to parse boot descriptor" in journal_err_raw
+aux_failure = {"state": "ACTUAL_AUX_JOURNAL_BOOT_SELECTOR_FAILURE_UNCHANGED_NO_RETRY_NOT_SOURCE_DEFECT",
+               "command": journal_command_pin, "stdout": journal_out, "stderr": journal_err,
+               "exit": 1, "same_InvocationID_retirement_journal_rows": None}
+aux_failure_pin = emit("auxiliary-failure-preservation78.json", aux_failure)
+out = os.open(D + "independent-retirement.stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+err = os.open(D + "independent-retirement.stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    argv = ["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+            "--property=Id,MainPID,ActiveState,SubState,Result,ExecMainStatus,InvocationID,ControlGroup,LoadState"]
+    current_read = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                  close_fds=True, timeout=8)
+    os.fsync(out)
+    os.fsync(err)
+finally:
+    os.close(out)
+    os.close(err)
+assert current_read.returncode == 0
+current = dict(line.split("=", 1) for line in read(D + "independent-retirement.stdout")[0].decode().splitlines())
+assert current["MainPID"] == "0" and current["ActiveState"] == "inactive"
+assert current["InvocationID"] == "" and current["ControlGroup"] == ""
+assert text("/proc/sys/kernel/random/boot_id").strip() == i["boot_id"]
+try:
+    pid_raw = text("/proc/" + str(i["pid"]) + "/stat")
+except FileNotFoundError:
+    pid_state = {"state": "EXACT_OWN_MAIN_PID_ABSENT", "pid": i["pid"], "errno": 2}
+else:
+    new_start = int(pid_raw[pid_raw.rfind(")") + 2:].split()[19])
+    assert new_start != i["start_ticks"]
+    pid_state = {"state": "OLD_EXACT_PID_START_RETIRED_NEW_PID_REUSE_NOT_OWN_ACTOR",
+                 "pid": i["pid"], "new_start": new_start, "raw": pid_raw}
+assert not os.path.exists(i["cgroup_path"])
+names = sorted(os.listdir(D))
+assert not any(name.endswith((".o", ".so", ".a", ".out", ".exe")) for name in names)
+members = [read(D + name)[1] for name in names]
+members.append(first_pin)
+members.extend(pair["archive"] for pair in first["pairs"])
+members.append(read(F + "native_syntax78_controller01.py")[1])
+for name in ("native-syntax78-controller01.stdout.log", "native-syntax78-controller01.stderr.log"):
+    os.chmod(F + name, 0o400)
+    members.append(read(F + name)[1])
+os.chmod(__file__, 0o400)
+members.append(read(__file__)[1])
+manifest = emit("sealed-manifest78.json", {
+    "state": "ONE_SINGLE_INCLUDE_FEATURE_SYNTAX_EXIT0_RETIREMENT_FINAL_ID_PROOF_HELD",
+    "members": members, "FIRST_pairs": first["pairs"], "compiler_attempts": 1,
+    "compiler_exit": 0, "Sourcecopy": "HELD", "actual_after": None})
+proof = emit("independent-proof78.json", {
+    "state": "INDEPENDENT_SYNTAX_INPUT_GATES_FEATURE_EXIT0_VERIFIED_FINAL_RETIREMENT_ID_PENDING",
+    "manifest": manifest, "result": result_pin, "retirement": retirement_pin,
+    "FIRST": first_pin, "FIRST_pairs": 16, "verifier": read(__file__)[1],
+    "compiler_attempts": 1, "compiler_exit": 0, "controller_exit": 0,
+    "driver": r["driver_before"], "driver_exact_scope78_single_include": True,
+    "whole_TU_PIDFD_THREAD_SYS_pidfd_open_and_relation_checks": "EXIT0_WITH_EXACT_POST_SOURCE_CHECKS",
+    "native_original_private_current_fullFD9_unchanged": True,
+    "all16_FIRST_original_private_before_after_stable": True,
+    "effective_precompiler_gates": i, "errors": [], "warnings": warnings,
+    "current_unit_retirement_observation": current, "exact_main_pid_retirement": pid_state,
+    "original_owned_cgroup_absent": True,
+    "before_InvocationID": p["InvocationID"], "current_after_InvocationID": None,
+    "required_same_InvocationID_postretirement_record_verified": False,
+    "complete_requested_retirement_proof": "HELD_AFTER_SYSTEMD_COLLECTION; NO_FINAL_ID_RECORD",
+    "auxiliary_failure": aux_failure_pin,
+    "systemd_wait_success_not_a_replacement_for_final_ID": True,
+    "binary_outputs": 0, "Source_counts_transfer": 0,
+    "no_retry_sourcefix_resetfailed": True, "historical69_76": "UNCHANGED_NO_RETROPASS",
+    "readback78_read": False, "Sourcecopy": "HELD", "actual_after": None,
+    "native_ABI_GIL_provider_kernel_clock_current_canonical_runtime_device": "UNISSUED"})
+read(manifest["path"], manifest)
+read(proof["path"], proof)
+print(json.dumps({"manifest": manifest, "proof": proof, "compiler_exit": 0,
+                  "compiler_attempts": 1, "errors": 0, "warnings": 14,
+                  "complete_sameInvocation_retirement_proof": False}, indent=2))

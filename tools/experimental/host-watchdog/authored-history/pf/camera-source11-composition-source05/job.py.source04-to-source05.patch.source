@@ -1,0 +1,12 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source04/stage/job.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source05/stage/job.py
+@@ -320,7 +320,8 @@
+ 
+ def run(work):
+     owner, budget = authorize_inner(work)
+-    control.check()
++    current_context = control.work_source11_context(work)
++    control.check(current_context)
+     plan = json.loads((control.BASE / "plan.json").read_text())
+     for name in ("home", "tmp", "gradle", "reports", "project-cache"):
+         (work / name).mkdir(mode=0o700)

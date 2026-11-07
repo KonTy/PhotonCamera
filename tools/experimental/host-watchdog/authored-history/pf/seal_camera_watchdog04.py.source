@@ -1,0 +1,205 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+import difflib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source04/"
+OLD = F + "camera-observer-deadline-watchdog-source03/"
+s = {"os": os, "stat": stat, "json": json, "hashlib": hashlib}
+nodes = [n for n in ast.parse(open(F + "preserve_watchdog04_authority01.py", "rb").read(262145)).body
+         if isinstance(n, ast.FunctionDef) and n.name in ("read", "emit")]
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "EXACT_METADATA_HELPERS_ONLY", "exec"), s)
+raw_read = s["read"]
+
+
+def read(path, expected=None):
+    raw, pin = raw_read(path)
+    fd9 = pin.pop("FD9")
+    pin["stat"] = fd9[:5] + [fd9[6], fd9[7], fd9[8], fd9[5]]
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "stat"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+        if "FD9" in expected:
+            assert fd9 == expected["FD9"]
+    return raw, pin
+
+
+def emit(path, value):
+    s["emit"](path, value)
+    return read(path)[1]
+
+
+def rows(ledger):
+    result = []
+    for part in ledger["parts"]:
+        raw = read(part["part"]["path"], part["part"])[0]
+        assert len(raw) <= 2097152
+        body = json.loads(raw)
+        assert body["start"] == part["start"] == len(result)
+        assert body["count"] == part["count"] == len(body["rows"])
+        result.extend(body["rows"])
+    assert len(result) == ledger["total"]
+    return result
+
+
+p_raw, p_pin = read(H + "preservation04.json")
+p = json.loads(p_raw)
+
+
+def verify_preservation():
+    for pin in rows(p["direct_predecessors"]):
+        read(pin["path"], pin)
+    for ledger in p["wholebyte_pair_ledgers"].values():
+        for pair in rows(ledger):
+            assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+    held = p["held_Sourcecopy"]
+    assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+    try:
+        os.lstat(F + "cooperative-retirement-discovery-current-11")
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("CANONICAL11_EXISTS")
+
+
+verify_preservation()
+model = json.loads(read(H + "models03.json")[0])
+assert model["cases"] == model["passed"] == 447 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+failure = json.loads(read(H + "model-failure01/failure-preservation01.json")[0])
+for pair in failure["pairs"]:
+    raw, _ = read(pair["archive"]["path"], pair["archive"])
+    assert len(raw) == pair["preimage"]["bytes"] and hashlib.sha256(raw).hexdigest() == pair["preimage"]["sha256"]
+
+
+def inventory(tree):
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            found[node.name] = hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+        elif isinstance(node, ast.ClassDef):
+            for method in node.body:
+                if isinstance(method, ast.FunctionDef):
+                    found[node.name + "." + method.name] = hashlib.sha256(
+                        ast.dump(method, include_attributes=False).encode()).hexdigest()
+    return found
+
+
+deltas = []
+for name in sorted(os.listdir(H + "source")):
+    raw, pin = read(H + "source/" + name)
+    old_raw, old_pin = read(OLD + "source/" + name)
+    if name in ("watchdog_native.c", "watchdog_entry_protocol.py"):
+        assert raw == old_raw
+    tree_hash = None
+    changes = []
+    if name.endswith(".py"):
+        tree = ast.parse(raw)
+        assert not any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in ast.walk(tree))
+        before, after = inventory(ast.parse(old_raw)), inventory(tree)
+        changes = [{"name": key, "before": before.get(key), "after": after.get(key)}
+                   for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)]
+        tree_hash = hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+    patch = emit(H + name + ".Source03-to-Source04.patch",
+                 "".join(difflib.unified_diff(old_raw.decode().splitlines(True), raw.decode().splitlines(True),
+                                             fromfile=old_pin["path"], tofile=pin["path"])).encode())
+    deltas.append({"basename": name, "preimage": old_pin, "patch": patch,
+                   "ast_sha256": tree_hash, "changed_definitions": changes,
+                   "unchanged_wholebyte": raw == old_raw, "native_execution": False})
+tools = [F + name for name in (
+    "prepare_camera_watchdog08.py", "watchdog04-selected-models.py",
+    "preserve_watchdog04_models_failure01.py", "seal_camera_watchdog04.py")]
+for name in os.listdir(H + "source"):
+    os.chmod(H + "source/" + name, 0o400)
+for path in tools:
+    if stat.S_IMODE(os.lstat(path).st_mode) != 0o400:
+        os.chmod(path, 0o400)
+sources = [read(H + "source/" + name)[1] for name in sorted(os.listdir(H + "source"))]
+original_contract = read(OLD + "watchdog-contract03.json")[1]
+contract = emit(H + "watchdog-contract04.json", {
+    "state": "PRIVATE_PROSPECTIVE_WATCHDOG_SOURCE04_THREE_C_SOURCE_REPAIRS_NOT_QUALIFIED",
+    "predecessor_contract": original_contract,
+    "unchanged_dependencies": "All Source03 original budget/deadline512MiB/swap0/pids/cpus/headroom/source/clock/boot/namespace/parent/thread/lifetime/pkexec/launcher/native/bootstrap/guard-bridge/Root gate and final commit dependencies remain separately required and UNISSUED. No frozen observer reinterpretation, timer reset, inherited count, actual permission or current-input grant.",
+    "timed_retry": {
+        "entry": "LinuxWatchdogPlatform.retry_timed(request,timeout,operation,*args)",
+        "bound": "EXACT int timeout0..INTMAX; EVERY attempt passes min(initial timeout,fresh ORIGINAL remaining floor milliseconds). Four total attempts including EINTR; expired original budget refuses before next call.",
+        "callers": ["poll_target_and_root", "receive_packet_raw"],
+        "untimed": "retry retains original arguments/four attempts and existing original-deadline checks; read/send/open wrappers revalidate current FD policy on each attempt.",
+    },
+    "common_pending_drain": {
+        "entry": "DeadlineMonitor.run single post-result/expiry/generic-failure drain before owned cleanup",
+        "provenance": "Safe native-box FD24 acquired and closed once on expired post-clone identity bookend with target None. Atomic PID500 retained as ATOMIC_CREATION_ONLY_LIVE_IDENTITY_UNISSUED; never qualified from PID alone or signaled. Drain/close failure retains primary,secondary,pending.",
+        "qualification": "Only already acquired actual target identity/owned pidfd/original termination authority permits signal; unchanged native boxes/native Source are not qualification.",
+    },
+    "current_descriptor_policy": {
+        "validator": "OwnedDescriptors.policy_valid/require_policy/require_descriptor",
+        "bounds": "Complete CURRENT exact set borrowed<=64,int3..INTMAX; exact dict owned<=48,exact int keys3..INTMAX,nonempty exact string roles; borrowed/owned overlap refuses. Closing token None or exact released FD3..INTMAX disjoint from borrowed/current owned.",
+        "operations": "Validate before acquire mutation, close/pop, cleanup enumeration and tightly coupled fstat/read/open/poll/receive/send/signal/exec channel/nsfs/creator-thread use. Exact FD argument before use prevents equality aliases17.0/int subclasses.",
+        "close": "Exact acquired-owned FD popped once into finite closing_fd release context; platform close requires current qualified policy and exact matching release context. Untrusted/ambiguous arguments leave owned ledger intact and pending; failure after authorized release retains pending/secondary without close retry or ownership reclamation. No close(EINTR) retry.",
+        "new_contract_delta": "Role types, bounded owned size, required disjointness and closing release context are explicit new finite invariants, not retroactive assumptions about Source03 or physical providers.",
+    },
+    "unchanged_Source": ["watchdog_native.c", "watchdog_entry_protocol.py"],
+    "native_and_platform": "Concrete prospective proc/nsfs/FD/native implementations remain Source only. No native compile/load/clock/proc/pidfd/poll/signal/observer/syscall/actor/device execution. Native ABI and live independent containment still require distinct future review/qualification.",
+    "fresh_models": "447/447 freshly executed denied selected AST/fake OS/native/clock/pidfd cases plus3 open/import denials; exact three role dispatches, final Root commit and mandatory observer bridge covered. C124/P202/all prior transfer0. Fake primitive behavior is not physical evidence.",
+    "preserved_failures": {
+        "Source03": "Exact184/185 Source defect and captured outputs remain frozen via Source03 archives; models04 inverse-derived content history retains original stat/timing unknown distinction.",
+        "C": "All exact grant.reads endpoints and Root records wholebyte preserved BEFORE successor; successful tools current after0400, failed original0644 unchanged. Before0644 tuples metadata history only; three actual returned C traces retained, no fabricated redirect.",
+        "Root": "Proof retains own original mode-selector failure and correction provenance; no product failure or retrospective PASS inferred.",
+        "own_preparation": "Four actual metadata failures preserved: ENAMETOOLONG, PosixPath serialization twice, existing partial ledger collision; original failed tool bytes/modes/logs unchanged. Correction uses standalone string-safe helper, exact verified existing archives and exclusive r02 bounded part names.",
+        "own_model": "396/398 first fresh run failed two fixture expectations because close errors were injected before clone. Exact Source/fixture/results/raw logs retained before postclone-only injection correction; no product Source change for that correction.",
+        "passed02_fixture_limit": "429/429 historical report/source bytes retained, but its own pre-role-addition fixture descriptor was not independently pinned. Do not infer exact historical fixture/stat/timing; final447 report is fresh and pins final driver separately.",
+    },
+    "artifact_bounds": "Own512MiB before ingestion/artifact<=16MiB/source<=262144; exact direct and pair ledgers<=2MiB/part. No scope expansion from old metadata part contents.",
+    "required_next_step": "Root independently bind full Source04 pins/transport, then separate finite C Source review; actual bootstrap/native/privilege/clock/capture/runtime/admission still unissued.",
+    "actual_after": None, "Sourcecopy": "HELD", "acceptance": None,
+    "watchdog_ready_live_receipt_permission": False})
+delta = emit(H + "watchdog-deltas04.json", {
+    "state": "FINITE_SOURCE04_CALLER_METHOD_DESCRIPTOR_PROTOCOL_MODEL_PRESERVATION_DELTA",
+    "sources": sources, "deltas": deltas, "contract": contract, "models": read(H + "models03.json")[1],
+    "fixture": read(F + "watchdog04-selected-models.py")[1], "fixture_derivation": model["fixture_derivation"],
+    "Source03_packet": p["source03_packet"], "authority_preservation": p["authority_preservation"],
+    "preparation_failure": p["preparation_failure"],
+    "model_failure": read(H + "model-failure01/failure-preservation01.json")[1],
+    "scope": "ONLY_THREE_DECLARED_REPAIRS_AND_THEIR_TIGHT_CURRENT_POLICY_USE_SEAMS",
+    "actual_after": None, "acceptance": None})
+own = [read(path)[1] for path in tools]
+for directory, dirs, files in os.walk(H):
+    assert not any(stat.S_ISLNK(os.lstat(directory + "/" + name).st_mode) for name in dirs)
+    for name in sorted(files):
+        own.append(read(directory + "/" + name)[1])
+assert len({p["path"] for p in own}) == len(own)
+manifest = emit(H + "source-manifest04.json", {
+    "state": "WATCHDOG_SOURCE04_EXACT_FINITE_PRIVATE_SOURCE_MANIFEST",
+    "files": own, "direct_predecessors": p["direct_predecessors"],
+    "wholebyte_pair_ledgers": p["wholebyte_pair_ledgers"], "held_Sourcecopy": p["held_Sourcecopy"],
+    "actual_after": None, "Sourcecopy": "HELD"})
+verify_preservation()
+for pin in own:
+    read(pin["path"], pin)
+counts = {"direct_pins": p["direct_predecessors"]["total"], "members": len(own),
+          "pair_counts": {name: ledger["total"] for name, ledger in p["wholebyte_pair_ledgers"].items()},
+          "held": 1, "fresh_cases": 447, "passed": 447, "audit_denials": 3,
+          "direct_parts": len(p["direct_predecessors"]["parts"]),
+          "pair_parts": sum(len(ledger["parts"]) for ledger in p["wholebyte_pair_ledgers"].values())}
+packet = emit(H + "source-preparation04.json", {
+    "state": "SEALED_PRIVATE_WATCHDOG_SOURCE04_REPAIR_PROPOSAL_NO_ACCEPTANCE",
+    "manifest": manifest, "preservation": p_pin, "scope": delta, "contract": contract,
+    "sources": sources, "models": read(H + "models03.json")[1], "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD", "acceptance": None,
+    "actual_monitor_capture_live_receipt_permission": False})
+verify_preservation()
+readback = emit(H + "final-readback04.json", {
+    "state": "SOURCE04_POSTSEAL_BOUNDED_SOURCE_METADATA_READBACK",
+    "packet": packet, "manifest": manifest, "scope": delta, "counts": counts,
+    "actual_after": None, "Sourcecopy": "HELD", "canonical11": "ABSENT"})
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "contract": contract, "scope": delta, "sources": sources, "counts": counts}, indent=2))

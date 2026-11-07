@@ -1,0 +1,24 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import urllib.request
+import zipfile
+
+B = Path(__file__).parent / "cooperative-retirement-producer-control-01"
+e = json.loads((B / "agp-source-evidence.json").read_text())
+data = urllib.request.urlopen(e["url"], timeout=60).read()
+assert hashlib.sha256(data).hexdigest() == e["download_sha256"]
+with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    for name in archive.namelist():
+        if name.endswith((".java", ".kt")) and any(part in name for part in
+            ("AndroidArtifacts.", "JdkImageTransform.", "JdkImageTransformDelegate.",
+             "JdkImageInput.", "JdkImageKt", "ExtractDeepLinksTask.", "GenerateBuildConfig.")):
+            raw = archive.read(name)
+            path = B / "agp-source" / name
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            e["members"][name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+(B / "agp-source-evidence.json").write_text(json.dumps(e, sort_keys=True, indent=2) + "\n")
+print("Exact additional sources:", [n for n in e["members"] if any(k in n for k in ("JdkImage", "AndroidArtifacts"))])

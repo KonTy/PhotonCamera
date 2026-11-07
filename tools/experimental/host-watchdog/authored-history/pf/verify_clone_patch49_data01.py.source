@@ -1,0 +1,158 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "watchdog04-clone-guard-unapplied-patch49-data01/"
+
+
+def read(path, expected=None):
+    assert type(path) is str and path.startswith("/")
+    parent = path
+    while parent != "/":
+        assert not stat.S_ISLNK(os.lstat(parent).st_mode), parent
+        parent = parent.rsplit("/", 1)[0] or "/"
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "FDpath9": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "FDpath9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def emit(path, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        offset = 0
+        while offset < len(raw):
+            count = os.write(fd, raw[offset:])
+            assert count > 0
+            offset += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path)[1]
+
+
+rb_raw, rb_pin = read(H + "patch-data-readback49.json", {
+    "sha256": "bb9f6eb38287fbfa93a4a9ec5a90ca6e66b19fbe2bd7c731059d93ff9a20e8d6",
+    "bytes": 2084, "mode": "0400"})
+rb = json.loads(rb_raw)
+meta_raw, meta_pin = read(rb["metadata"]["path"], rb["metadata"])
+meta = json.loads(meta_raw)
+patch_raw, patch_pin = read(rb["patch"]["path"], rb["patch"])
+p_raw, p_pin = read(rb["preservation"]["path"], rb["preservation"])
+p = json.loads(p_raw)
+assert rb["exact_input_pairs"] == 10 and len(p["pairs"]) == 10
+assert not rb["patch_applied"] and not rb["source_successor_created"] and not rb["source_models_run"]
+for pair in p["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+source_raw, source_pin = read(meta["preimage"]["path"], meta["preimage"])
+lines = patch_raw.decode("utf-8", "strict").splitlines(True)
+assert len(lines) >= 4 and lines[0] == "--- " + source_pin["path"] + "\n"
+assert lines[1] == "+++ UNAPPLIED-DATA/source/linux_watchdog_platform.py\n"
+header = lines[2].strip().split()
+assert header[0] == header[-1] == "@@" and len(header) == 4
+old_start, old_count = [int(value) for value in header[1][1:].split(",")]
+new_start, new_count = [int(value) for value in header[2][1:].split(",")]
+assert old_start == new_start == meta["edit"]["start_line"]
+assert all(line[:1] in ("-", "+") for line in lines[3:])
+minus = [line[1:] for line in lines[3:] if line.startswith("-")]
+plus = [line[1:] for line in lines[3:] if line.startswith("+")]
+assert len(minus) == old_count == meta["edit"]["old_lines"] == 5
+assert len(plus) == new_count == meta["edit"]["new_lines"] == 48
+assert lines[3:3 + old_count] == ["-" + line for line in minus]
+assert source_raw.decode().splitlines(True)[old_start - 1:old_start - 1 + old_count] == minus
+assert hashlib.sha256("".join(minus).encode()).hexdigest() == meta["edit"]["old_block_sha256"]
+assert hashlib.sha256("".join(plus).encode()).hexdigest() == meta["edit"]["new_patch_block_sha256"]
+source_tree = ast.parse(source_raw)
+fragment = "def syntax_only_spawn_fragment():\n" + "".join(
+    line[4:] if line.startswith("    ") else line for line in plus)
+fragment_tree = ast.parse(fragment)
+assert hashlib.sha256(ast.dump(source_tree, include_attributes=False).encode()).hexdigest() == \
+    meta["syntax"]["input_ast_sha256"]
+assert hashlib.sha256(ast.dump(fragment_tree, include_attributes=False).encode()).hexdigest() == \
+    meta["syntax"]["patch_fragment_ast_sha256"]
+assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(fragment_tree))
+body = fragment_tree.body[0].body
+guard = next(node for node in body if isinstance(node, ast.FunctionDef))
+assert guard.name == "guarded_clone"
+assert ast.unparse(body[-1].value) == "self.retry(request, guarded_clone)"
+calls = [node for node in ast.walk(guard) if isinstance(node, ast.Call)]
+names = [ast.unparse(node.func) for node in calls]
+assert names.count("self.native_call") == 1
+assert "self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials" in names
+assert names.count("self.ledger.require_policy") == 2
+assert "self.timeout_ms" in names and "self.same_typed" in names and "self.snapshot" in names
+native_return = next(node for node in guard.body if isinstance(node, ast.Return))
+assert ast.unparse(native_return.value.args[0]) == "self.native.clone_exec_pdeath"
+assert [ast.unparse(arg) for arg in native_return.value.args[1:]] == [
+    "current_spec['exec_fd']", "current_spec['argv']", "current_spec['environment']",
+    "keep", "channel", "thread_fd", "tid"]
+top_descriptors = [node for node in guard.body if isinstance(node, ast.Expr) and
+                   isinstance(node.value, ast.Call) and
+                   ast.unparse(node.value.func) == "self.ledger.require_descriptor"]
+assert [tuple(ast.unparse(arg) for arg in node.value.args) for node in top_descriptors] == [
+    ("channel", "'owned'"), ("thread_fd", "'owned'"), ("current_spec['exec_fd']", "'borrowed'")]
+loops = [node for node in guard.body if isinstance(node, ast.For)]
+assert any(ast.unparse(node.iter) == "current_spec['inherited_fds']" and
+           "self.ledger.require_descriptor(fd, 'borrowed')" in ast.unparse(node) for node in loops)
+assert any(ast.unparse(node.iter) == "keep" and
+           "self.ledger.require_descriptor(fd, ownership)" in ast.unparse(node) for node in loops)
+qualification_line = next(node.lineno for node in calls if ast.unparse(node.func) ==
+                          "self.qualifications.require_exact_fd_exec_source_argv_env_and_unchanged_credentials")
+assert qualification_line < min(node.lineno for node in top_descriptors)
+assert max(node.end_lineno for node in loops) < native_return.lineno
+assert all(name not in names for name in ("int", "float", "exec", "compile", "__import__"))
+assert meta["actual_after"] is None and meta["model_count_transfer"] == 0
+assert not meta["source_models_native_runtime_device_acceptance"]
+operator_pin = read(rb["operator"]["path"], rb["operator"])[1]
+captured = [read(F + name)[1] for name in (
+    "clone-patch49-preservation01.stdout.log", "clone-patch49-preservation01.stderr.log",
+    "clone-patch49-data01.stdout.log", "clone-patch49-data01.stderr.log")]
+assert captured[1]["bytes"] == captured[3]["bytes"] == 0
+os.chmod(__file__, 0o400)
+members = [patch_pin, meta_pin, rb_pin, operator_pin, read(__file__)[1],
+           read(p["tool"]["path"], p["tool"])[1], p_pin, *captured]
+manifest = emit(H + "patch-data-manifest49.json", {
+    "state": "EXACT_FINITE_UNAPPLIED_PATCH_DATA_AND_OPERATOR_MANIFEST",
+    "files": members, "input_pairs": p["pairs"], "actual_after": None,
+    "Sourcecopy": "HELD", "Source05_or_source_models_authority": False})
+for pin in members:
+    read(pin["path"], pin)
+proof = emit(H + "patch-data-independent-proof49.json", {
+    "state": "UNAPPLIED_PATCH_DATA_INDEPENDENT_METADATA_AND_FRAGMENT_SYNTAX_ONLY",
+    "manifest": manifest, "patch": patch_pin, "boundary": meta_pin, "readback": rb_pin,
+    "preservation": p_pin, "verifier": read(__file__)[1],
+    "input_wholebyte_pairs": 10, "patch_hunks": 1, "old_lines": old_count, "new_lines": new_count,
+    "preimage_hash_mode_fullFDpath9_unchanged": True,
+    "per_attempt_guard_structure_parsed_only": True,
+    "patch_applied_or_successor_body_assembled": False,
+    "compiled_executed_or_models_run": False, "C_final_classification_or_count_transfer": 0,
+    "own_operator_failures": [], "actual_after": None, "Sourcecopy": "HELD"})
+print(json.dumps({"manifest": manifest, "proof": proof}, indent=2))

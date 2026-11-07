@@ -1,0 +1,142 @@
+"""Author preserved Host02 source/roster/binding metadata only; no input admission or launch."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+F = Path(__file__).parent
+HOST = F / "cooperative-retirement-host-control-02"
+P = F / "cooperative-retirement-producer-control-02"
+B8 = F / "cooperative-retirement-bridge-8"
+INDEX = F / "host02-before-java71-source-adoption/reconstruction-index.json"
+DONE = HOST / "java71-source-authoring-completion.json"
+sys.path.insert(0, str(B8))
+from authoring_io import open_authoring_target, validate_authoring_target
+
+
+def sha(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def save(path, value, new=False):
+    with open_authoring_target(path, new) as stream:
+        stream.write(value if isinstance(value, bytes) else (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not DONE.exists(), "HOST02_SOURCE_ADOPTION_AUTHORING_ALREADY_CONSUMED"
+assert sha(INDEX) == "4755421786b9264ebb68532db76c7bd922dba75bba82d6559482c4c9cad63632"
+index = json.loads(INDEX.read_text())
+old = {row["path"]: row for row in index["records"] if row["scope"] == "HOST02_PREIMAGE"}
+context = []
+for row in index["records"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+    if row["scope"] == "CURRENT_FROZEN_CONTEXT":
+        path = Path(row["original_path"])
+        assert sha(path) == row["sha256"]
+        context.append({"path": str(path), "sha256": row["sha256"], "bytes": row["bytes"],
+                        "mode": row["original_mode"]})
+for name in ("plan.json", "source-manifest.json", "host-control.json", "control-manifest.json",
+             "offline-inputs.json", "profile.json", "parent-policy.json", "host.init.gradle",
+             "supervise.py", "junit_contract.py", "test_pure_controls.py"):
+    validate_authoring_target(HOST / name)
+    assert sha(HOST / name) == old[name]["sha256"], "UNPRESERVED_HOST02_PREIMAGE:" + name
+assert sha(HOST / "host-control.json") == "43db302d40910202de61b35d9a8db46c38f11c9e3bcd20fc891f15e5ee1bcbe2"
+source_bytes = (P / "source-manifest.json").read_bytes()
+assert hashlib.sha256(source_bytes).hexdigest() == "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+rows = json.loads(source_bytes)["files"]
+assert len(rows) == 1227
+bindings = json.loads((B8 / "binding.json").read_text())
+cases = json.loads((F / "cooperative-retirement-host-tests-03/case-inventory.json").read_text())["cases"]
+identities = [[row["class"], row["method"]] for row in cases]
+assert len(identities) == len(set(map(tuple, identities))) == 71
+classes = sorted({row[0] for row in identities})
+assert len(classes) == 6
+plan = json.loads((HOST / "plan.json").read_text())
+previous_plan = json.loads(Path(old["plan.json"]["origin"]).read_text())
+argv = plan["gradle_argv"]
+selection_start = argv.index("--tests")
+prefix = argv[:selection_start]
+for option, value in (("-PcameraRetirementSourceSha256=", bindings["source_sha256"]),
+                      ("-PcameraRetirementCoverageSha256=", bindings["coverage_sha256"])):
+    assert sum(argument.startswith(option) for argument in prefix) == 1
+    prefix = [option + value if argument.startswith(option) else argument for argument in prefix]
+plan["gradle_argv"] = prefix + [argument for name in classes for argument in ("--tests", name)]
+plan["expected_test_identities"] = identities
+plan["expected_tests"] = 71
+plan["expected_suites"] = 6
+plan["historical_source6_binding"] = plan.pop("source6_binding")
+plan["current_binding"] = bindings
+plan["source_inputs_count"] = 1227
+plan["source_mode"] = "PER_ORIGIN_CURRENT_COMPOSED_SOURCE_NO_MATERIALIZED_ACTIVE_COPY"
+plan["selected_test_graph_state"] = "UNKNOWN_NOT_ADOPTED"
+assert prefix[-1] == ":app:testDebugUnitTest"
+for key in ("mode", "robolectric_inputs", "warm_copy_only", "warm_reuse", "original156"):
+    assert plan[key] == previous_plan[key]
+adoption = {
+    "state": "CURRENT_COMPOSED_JAVA71_SOURCE_ADOPTION_ONLY",
+    "historical_preservation": {"path": str(INDEX), "sha256": sha(INDEX)},
+    "historical_host_control_sha256": old["host-control.json"]["sha256"],
+    "historical_control_manifest_sha256": old["control-manifest.json"]["sha256"],
+    "historical_source_pointer": str(F / "cooperative-retirement-host-control-01/source"),
+    "source_manifest_sha256": hashlib.sha256(source_bytes).hexdigest(),
+    "source_files": 1227, "original_java_files": 7,
+    "expected_test_identities": identities, "expected_suites": 6, "expected_tests": 71,
+    "code_binding": bindings["source_sha256"], "coverage_binding": bindings["coverage_sha256"],
+    "frozen_context": context, "runtime_authority": False,
+    "selected_test_graph_state": "UNKNOWN_NOT_ADOPTED",
+    "complete_selected_tool_Test_input_closure": "UNKNOWN_UNADMITTED",
+    "historical_input_observations": "BYTE_EXACT_NOT_PROMOTED",
+    "remaining_blockers": [
+        "No accepted current P selected/tool/Test runtime closure.",
+        "No independently reviewed actual current Test task graph; historical host package/native policy unchanged.",
+        "No fresh exact parent runtime release, current-boot repair/ownership/clock/resource/retirement qualification.",
+        "OriginalJava71 runtime UNRUN, runtime50 catalogue UNRUN, owner17 UNSEALED_UNKNOWN.",
+    ],
+}
+for path in (HOST / "source-manifest.json", HOST / "plan.json"):
+    validate_authoring_target(path)
+for path in (HOST / "java71-source-adoption.json", DONE):
+    assert not path.exists() and not path.is_symlink()
+save(HOST / "source-manifest.json", source_bytes)
+save(HOST / "plan.json", plan)
+save(HOST / "java71-source-adoption.json", adoption, True)
+predecessor = json.loads((P / "predecessor.json").read_text())
+host_refs = {path: expected for path, expected in predecessor["pins"].items()
+             if Path(path).is_relative_to(HOST)}
+assert host_refs == {str(HOST / "host-control.json"): old["host-control.json"]["sha256"]}
+for path, expected in predecessor["pins"].items():
+    assert sha(Path(path)) == expected, "FROZEN_P_PREDECESSOR_REFERENCE_CHANGED"
+for row in json.loads((P / "control-manifest.json").read_text())["files"]:
+    assert sha(P / row["path"]) == row["sha256"]
+for row in json.loads((B8 / "control-manifest.json").read_text())["files"]:
+    assert sha(B8 / row["path"]) == row["sha256"]
+assert not any(Path(row["origin"]).is_relative_to(HOST) for row in rows)
+boundary = {
+    "state": "FROZEN_P_TRANSITIVE_SOURCE_PREDECESSOR_BOUNDARY_SOURCE_PROOF_ONLY",
+    "P_source_seal_sha256": sha(P / "source-seal.json"),
+    "P_control_manifest_sha256": sha(P / "control-manifest.json"),
+    "P_source_manifest_sha256": sha(P / "source-manifest.json"),
+    "all_P_predecessor_pins_reverified": True,
+    "P_Host02_direct_refs": host_refs, "P_source_origins_inside_Host02": 0,
+    "historical_Host02_control_and_manifest_byte_exact": True,
+    "P_check_source": "P/control.py check verifies its own manifest/current source and digest-only predecessor pins; it does not recursively execute Host02 or assert historical Host02 modified code remains current.",
+    "Host02_modified_code_history": "Old43db/original manifest applies only to preserved preimages via reconstruction index; current java/check uses distinct java71-control-manifest.json.",
+    "old_release_refusal": "validate_release now binds current java71-control-manifest; old Host02 manifest grants fail RELEASE_SOURCE_CONTROL_MODE_CHANGED. Offline closure and separate current Test graph refusal remain before JVM.",
+    "current_P_runtime_authority": False, "P_check_executed": False,
+}
+save(HOST / "java71-predecessor-boundary.json", boundary, True)
+completion = {"state": "EXCLUSIVE_SOURCE_ROSTER_BINDING_AUTHORING_ONLY",
+              "preservation_sha256": sha(INDEX), "source_files": 1227, "tests": 71, "suites": 6,
+              "pins": {name: sha(HOST / name) for name in (
+                  "source-manifest.json", "plan.json", "java71-source-adoption.json", "java71-predecessor-boundary.json")},
+              "runtime_authority": False}
+save(DONE, completion, True)
+print(json.dumps({**completion, "completion_sha256": sha(DONE)}, sort_keys=True))

@@ -1,0 +1,99 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/run-camera-source11-graph-once-01.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source04/run-camera-source11-graph-once-01.py
+@@ -57,7 +57,7 @@
+ )
+ WRAPPER_REVIEW_STATE = "CAMERA_SOURCE11_COMPOSITION_CONFORMANCE_ONLY"
+ WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_SOURCE11_COMPOSITION_REQUIRES_REVIEW_NO_ADOPTION_OR_RUNTIME"
+-CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
++CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "parent_visibility_protocol", "graph_contract",
+                      "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ 
+ 
+@@ -148,6 +148,13 @@
+             Path(auth["release"]["path"]).parent == ROOT and
+             Path(auth["payload_read_grant"]["path"]).parent == ROOT,
+             "WRONG_ISSUER_PATH_FOR_FUTURE_GRANT")
++    for key in ("parent_visibility_capture_authority", "parent_visibility_capture_bundle"):
++        row = review_descriptor_core(auth[key])
++        require(Path(row["path"]).parent == ROOT and
++                row["bytes"] <= (65536 if key == "parent_visibility_capture_authority" else 1048576),
++                "PARENT_VISIBILITY_CAPTURE_NOT_EXACT_ROOT_ISSUED_OR_BOUNDED")
++    require(auth["parent_visibility_capture_observation_authority"] is True,
++            "NEW_PARENT_VISIBILITY_CAPTURE_AUTHORITY_UNISSUED")
+     require(auth["heavy_lane_lock_path"] == str(ROOT / "host-heavy-lane.lock"),
+             "NOT_EXACT_GLOBALLY_SHARED_ROOT_HEAVY_LANE_LOCK")
+ 
+@@ -389,7 +396,7 @@
+     def load_contracts(self, controls):
+         require(sys.dont_write_bytecode is True, "CANONICAL_HELPER_IMPORT_MUST_NOT_WRITE_BYTECODE")
+         expected = {row["path"]: row for row in controls["files"]}
+-        names = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
++        names = ("graph_metadata_validator", "retirement_provenance", "parent_visibility_protocol", "graph_contract",
+                  "v3_helpers", "delegation", "control")
+         for name in names:
+             path = BASE / (name + ".py")
+@@ -526,8 +533,41 @@
+                 "SOURCE11_STARTUP_OWNER_MAP_UNISSUED_OR_WRONG_SCOPE")
+         manifest, manifest_pin = self.json(BASE / "startup-source-manifest.json",
+                                           {"sha256": _startup["manifest_sha256"]})
+-        expected_stats, metadata = {}, [observation_pin, manifest_pin]
+-        require(len(manifest["files"]) == 11, "SOURCE11_STARTUP_CENSUS_COUNT_CHANGED")
++        captures, capture_pin = self.json(Path(auth["parent_visibility_capture_bundle"]["path"]),
++                                          auth["parent_visibility_capture_bundle"])
++        capture_authority, capture_authority_pin = self.json(
++            Path(auth["parent_visibility_capture_authority"]["path"]), auth["parent_visibility_capture_authority"])
++        require(self.contracts["parent_visibility_protocol"].exact_vector(
++                    capture_authority["observer_pid_namespace"], 3) and
++                self.contracts["parent_visibility_protocol"].exact_vector(
++                    captures["Root_observer_pid_namespace"], 3),
++                "PARENT_VISIBILITY_OBSERVER_NAMESPACE_EXACT_INTS")
++        require(capture_authority["state"] == "ROOT_SOURCE11_PARENT_VISIBILITY_CAPTURE_AUTHORITY_ONLY" and
++                review_descriptor_core(capture_authority["startup_owner_observation"]) ==
++                review_descriptor_core(auth["startup_owner_observation"]) and
++                type(capture_authority["observer_host_pid"]) is int and
++                capture_authority["observer_host_pid"] == captures["Root_observer_host_pid"] and
++                capture_authority["observer_pid_namespace"] == captures["Root_observer_pid_namespace"] and
++                capture_authority["budget_sha256"] == evidence["budget_sha"] and
++                captures["state"] == "ACTUAL_SOURCE11_PARENT_VISIBILITY_CAPTURES_BOUND_TO_OWNER_MAP" and
++                captures["owner_map_sha256"] == observation_pin["sha256"] and
++                captures["authority_sha256"] == capture_authority_pin["sha256"] and
++                captures["budget_sha256"] == evidence["budget_sha"] and
++                self.contracts["graph_contract"].same_typed(
++                    captures["original_deadline_monotonic"], evidence["budget"]["deadline_monotonic"]) and
++                captures["boot_id"] == evidence["budget"]["boot_id"] and set(captures["roles"]) == set(rows),
++                "PARENT_VISIBILITY_CAPTURE_OWNER_BUDGET_DEADLINE_UNBOUND")
++        visibility_context = {
++            "state": "ROOT_BOUND_SOURCE11_PARENT_VISIBILITY_CONTEXT",
++            "capture_authority": review_descriptor_core(capture_authority_pin),
++            "capture_bundle": review_descriptor_core(capture_pin),
++            "startup_owner_observation": review_descriptor_core(observation_pin),
++            "Root_observer_host_pid": captures["Root_observer_host_pid"],
++            "Root_observer_pid_namespace": captures["Root_observer_pid_namespace"],
++            "roles": captures["roles"],
++        }
++        expected_stats, metadata = {}, [observation_pin, manifest_pin, capture_pin, capture_authority_pin]
++        require(len(manifest["files"]) == 12, "SOURCE11_STARTUP_CENSUS_COUNT_CHANGED")
+         for row in manifest["files"]:
+             require(type(row["path"]) is str and row["path"] in
+                     {name + ".py" for name in startup_bootstrap.HELPERS} |
+@@ -550,7 +590,11 @@
+                     "SOURCE11_STARTUP_OBSERVATION_PATH_SCOPE_CHANGED")
+             startup_bootstrap.no_symlink_ancestry(str(prefix_path))
+             receipt, receipt_pin = self.json(receipt_path, record["receipt"])
+-            self.contracts["graph_contract"].validate_namespace_owner(record, receipt, evidence["budget"]["boot_id"])
++            self.contracts["graph_contract"].validate_namespace_owner(
++                record, receipt, evidence["budget"]["boot_id"], visibility_context, role)
++            require(type(receipt["parent_visibility_protocol"]) is str and
++                    receipt["parent_visibility_protocol"] == "ACQUIRED_PARENT_VISIBILITY_PROOF_V1",
++                    "PARENT_VISIBILITY_ROLE_RECEIPT_PROTOCOL_UNBOUND")
+             self.contracts["graph_contract"].validate_receipt_source_census(
+                 receipt, record, expected_stats, manifest_pin["stat"])
+             before = nine(prefix_path.lstat())
+@@ -565,6 +609,7 @@
+             prefixes[role] = {"path": str(prefix_path), "stat": before, "empty": True}
+             metadata.append(receipt_pin)
+         return {"owner_map": observation, "receipts": receipts, "prefixes": prefixes,
++                "parent_visibility_context": visibility_context,
+                 "startup_consumption_sha256": _startup["startup_consumption_sha256"],
+                 "manifest_sha256": _startup["manifest_sha256"],
+                 "root_prefix": _startup["prefix"], "control_parent": auth["control_startup_parent"]}, metadata

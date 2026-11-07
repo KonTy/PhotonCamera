@@ -1,0 +1,196 @@
+"""Seal only the preserved F1/F2 SOURCE correction; no installation or runtime authority."""
+import ast
+import contextlib
+import difflib
+import hashlib
+import importlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import unittest
+
+F = Path(__file__).resolve().parent
+OUT = F / "producer02-parent-next-source-proposal"
+PRES = F / "producer02-parent-next-before-configuration-correction" / "preservation.json"
+PINS = {}
+
+# Reuse the preserved author's direct-regular read and exclusive/no-follow publication helpers.
+helper = F / "seal_producer02_parent_next_source.py"
+assert PRES.resolve(strict=True) == PRES and stat.S_ISREG(PRES.lstat().st_mode)
+before = PRES.lstat()
+pres_raw = PRES.read_bytes()
+assert PRES.lstat() == before and hashlib.sha256(pres_raw).hexdigest() == \
+    "d8af60524967999e9f0a6d804fa423b9b95d2eab72317bc2c6cd62e511c7b070"
+helper_row = next(row for row in json.loads(pres_raw)["rows"] if row["path"] == str(helper))
+archive = Path(helper_row["archive"])
+assert archive.resolve(strict=True) == archive and stat.S_ISREG(archive.lstat().st_mode)
+before = archive.lstat()
+helper_raw = archive.read_bytes()
+assert archive.lstat() == before and hashlib.sha256(helper_raw).hexdigest() == helper_row["sha256"]
+tree = ast.parse(helper_raw.decode())
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and
+             node.name in ("identity", "read", "json_value", "publish")]
+assert len(functions) == 4
+exec(compile(ast.Module(body=functions, type_ignores=[]), str(helper), "exec"), globals())
+read(Path(__file__))
+read(F / "preserve_parent_p_configuration_correction.py")
+failed_sealer = PRES.parent / "failed-before-publication-sealer.py.retained"
+assert read(failed_sealer)[1]["sha256"] == \
+    "dc559b4f5e41ce1710a161c193d629205bfd860d1f7a5496dbc31c20910b8fa4"
+
+assert read(PRES)[1]["sha256"] == "d8af60524967999e9f0a6d804fa423b9b95d2eab72317bc2c6cd62e511c7b070"
+preserved = json_value(PRES)
+assert len(preserved["rows"]) == 165 and preserved["staged_proposal_files"] == 162
+changed = {str(OUT / name) for name in (
+    "camera_producer02_parent_closure.py", "test_parent_producer02_source.py")}
+archives = {}
+seen = set()
+for row in preserved["rows"]:
+    raw, pin = read(Path(row["archive"]))
+    assert pin["sha256"] == row["sha256"] and pin["bytes"] == row["bytes"] and pin["mode"] == "0400"
+    assert pin["stat"][-1] == 1 and tuple(pin["stat"][:2]) not in seen
+    assert pin["stat"][:2] != row["stat"][:2]
+    seen.add(tuple(pin["stat"][:2]))
+    archives[row["path"]] = raw
+    current, actual = read(Path(row["path"]))
+    if row["path"] not in changed:
+        assert current == raw and actual["stat"] == row["stat"], row["path"]
+    else:
+        assert current != raw and actual["mode"] == row["mode"] == "0644"
+old = json.loads(archives[str(OUT / "source-preparation.json")])
+assert old["state"] == "SOURCE_NEXT_P_PARENT_ISSUER_CLOSURE_PROPOSAL_DEFAULT_HOLD_FOR_C_PARENT_REVIEW"
+historical_E = "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/issue-and-run-reviewed-euicc15-once.py"
+historical_E_divergence = None
+unchanged_original_pins = 0
+for row in old["stable_direct_pins"]:
+    _, actual = read(Path(row["path"]))
+    if row["path"] == historical_E:
+        assert row["sha256"] == "2e0df571cdc70e0d9694cfad88b47a0412566c771933847c79d084fe84b75c2c"
+        assert actual["sha256"] == "11c5f28c17d3c8080753c16074d9d6d78bb8d5e068562e7a084ddaa0cb65de61"
+        initial_preservation = json.loads(archives[str(OUT / "preservation.json")])
+        original = next(item for item in initial_preservation["records"] if item["origin"] == historical_E)
+        _, retained = read(Path(original["archive"]))
+        assert retained["sha256"] == row["sha256"] and retained["mode"] == "0400"
+        historical_E_divergence = {
+            "original_historical_pin": row, "preserved_exact_prior_art": retained,
+            "observed_live_parent_E_NOT_ADOPTED": actual,
+            "authority": "NONE; retain archived2e0df prior art. Live11c5 is not a P binding or review acceptance.",
+        }
+    elif row["path"] not in changed:
+        assert actual == row, row["path"]
+        unchanged_original_pins += 1
+assert historical_E_divergence is not None and unchanged_original_pins == 591
+counts = {}
+for folder, manifest, count in (
+        ("cooperative-retirement-producer-control-02", "control-manifest.json", 324),
+        ("cooperative-retirement-host-control-02", "java71-control-manifest.json", 41),
+        ("cooperative-retirement-bridge-8", "control-manifest.json", 45)):
+    root = F / folder
+    rows = json_value(root / manifest)["files"]
+    assert len(rows) == count
+    for row in rows:
+        _, pin = read(root / row["path"])
+        assert all(pin[key] == row[key] for key in ("sha256", "bytes", "mode"))
+    counts[folder] = count
+bindings = json_value(OUT / "camera-producer02-current-source-bindings.json")
+P = F / "cooperative-retirement-producer-control-02"
+assert read(P / "source-seal.json")[1]["sha256"] == \
+    "6c0c8f2d5f03d17eeed0e985a459869aa47066ed69967682ada5741b7b3ae0e0"
+assert read(P / "control-manifest.json")[1]["sha256"] == \
+    "017e28c623952916cd681fa60bb9ff9dc6da5e6b94898ed783a454c7671d16a3"
+assert read(P / "source-manifest.json")[1]["sha256"] == \
+    "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+assert len(json_value(P / "source-manifest.json")["files"]) == 1227
+assert bindings["code_binding"] == "fbcc16f4c39ab33577e322b91c3aab86227bd9ba6d08fe464d6ff002afd1eeb0"
+assert bindings["coverage_binding"] == "25b2124e72b8e7befd8b2b7876ee8f651b0f1d49226fd5f08ebf0bf172769956"
+issuer = OUT / "issue-and-run-reviewed-camera-producer02-once.py"
+assert read(issuer)[1]["sha256"] == "85a02f2fbccaf8c40c47ca8309dd995e5dffed2935b2445ba9c80e6dcd75483b"
+assert read(OUT / "camera-producer02-current-source-bindings.json")[1]["sha256"] == \
+    "f103ea1ac5b2a244a2123a11a03b7e3cff66421a79488e0640d14cbdaf0ae890"
+
+def methods(raw):
+    text = raw.decode()
+    tree = ast.parse(text)
+    return {node.name: ast.get_source_segment(text, node) for cls in tree.body
+            if isinstance(cls, ast.ClassDef) for node in cls.body
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+
+
+test_path = OUT / "test_parent_producer02_source.py"
+original_methods = methods(archives[str(test_path)])
+current_methods = methods(read(test_path)[0])
+assert len(original_methods) == 25 and len(current_methods) == 27
+assert all(current_methods[name] == body for name, body in original_methods.items())
+sys.path.insert(0, str(OUT))
+tests = importlib.import_module("test_parent_producer02_source")
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromModule(tests))
+assert result.wasSuccessful() and not result.skipped and result.testsRun == 27
+publish(OUT / "source-tests-configuration-correction02.log", log.getvalue(), text=True)
+delta = ""
+for name in ("camera_producer02_parent_closure.py", "test_parent_producer02_source.py"):
+    path = OUT / name
+    delta += "".join(difflib.unified_diff(
+        archives[str(path)].decode().splitlines(True), read(path)[0].decode().splitlines(True),
+        fromfile="preserved71f95/" + name, tofile="current-correction02/" + name))
+publish(OUT / "configuration-correction02.patch", delta, text=True)
+for pin in list(PINS.values()):
+    assert read(Path(pin["path"]))[1] == pin, "SOURCE_CHANGED_DURING_CORRECTION_SEAL"
+artifact_names = (
+    "issue-and-run-reviewed-camera-producer02-once.py", "camera_producer02_parent_closure.py",
+    "test_parent_producer02_source.py", "camera-producer02-current-source-bindings.json",
+    "configuration-correction02.patch", "source-tests-configuration-correction02.log",
+)
+artifacts = [read(OUT / name)[1] for name in artifact_names]
+receipt = {
+    "state": "SOURCE_F1_F2_CORRECTION_SUCCESSOR_PROPOSAL_DEFAULT_HOLD_PENDING_C_PARENT_REVIEW",
+    "execution_authority": False, "input_admission_authority": False, "runtime_authority": False,
+    "parent_files_modified": 0, "frozen_P_B8_Host_core_modified": 0, "grants_issued": 0,
+    "SDK_payload_JVM_Gradle_kernel_proc_sys_clock_resource_actor_phone_actions": 0,
+    "preservation": PINS[str(PRES)], "preserved_records": 165, "preserved_proposal_files": 162,
+    "superseded_NONACCEPTING": PINS[str(OUT / "source-preparation.json")],
+    "correction_basis": [PINS[row["path"]] for row in preserved["rows"] if
+                         Path(row["path"]).name.startswith("settings-retirement-")],
+    "changed_existing_files": sorted(changed),
+    "artifacts": artifacts, "current_frozen_counts": counts,
+    "release_pins": bindings["release_pins"],
+    "code_binding": bindings["code_binding"], "coverage_binding": bindings["coverage_binding"],
+    "source_manifest": "c9ed/1227 byte-exact; manifest check, not full input admission",
+    "F1": "Shared validator in both independent predicates enforces exactly original3x7 outcomes; "
+          "unknown/duplicate/missing/conflicting present/absence rows reject before facet construction.",
+    "F2": "Only legitimate ABSENT_OR_NOT_RESOLVABLE outer records admitted; failed/unadmitted "
+          "outer states reject. Real present row/component/artifact schema and empty row.unresolved required.",
+    "artifact_occurrences": "Valid configuration preserves duplicate original artifacts, occurrence order "
+                            "and classpath provenance; actual-source positive passes both predicates.",
+    "source_mock_tests": {
+        "identities": 27, "original25_method_bodies_AST_source_byte_exact": True,
+        "new_identities": sorted(set(current_methods) - set(original_methods)),
+        "rejecting_mutations": 14, "both_predicate_rejections": 28,
+        "failures": 0, "errors": 0, "skips": 0,
+        "scope": "Actual SOURCE predicates/lifecycle/full closure under external process/socket/signal "
+                 "and live /proc,/sys/SDK-open denial; synthetic I/O only, not real inputs/runtime.",
+    },
+    "unchanged_contract": old["new_C_review_contract_PROPOSED_NOT_ISSUED"],
+    "unchanged_caps": old["caps"], "unchanged_rosters": old["source_methods_and_rosters"],
+    "unchanged_control_flow": old["control_flow"], "unchanged_closure_scope": old["closure_scope"],
+    "remaining_UNKNOWN": old["remaining_UNKNOWN"],
+    "review_boundary": "Original71f95 receipt/log/issuer patch and154 historical preimages retained "
+                       "byte/mode/full-stat exact; successor only replaces closure+SOURCE fixture bytes. "
+                       "No accepting C contract, parent installation, decision or release.",
+    "historical_E_prior_art_divergence": historical_E_divergence,
+    "original594_pin_accounting": {
+        "byte_mode_full_stat_unchanged": 591, "authorized_closure_fixture_changes": 2,
+        "independent_live_parent_E_changed_not_adopted": 1,
+        "no_claim_all594_live_pins_unchanged": True,
+    },
+    "first_sealer_refusal_preserved": PINS[str(failed_sealer)],
+    "stable_direct_pins": list(PINS.values()),
+}
+pin = publish(OUT / "source-preparation-configuration-correction02.json", receipt)
+print(json.dumps({"receipt": pin, "artifacts": artifacts, "tests": result.testsRun,
+                  "original_direct_pins_checked": len(old["stable_direct_pins"])}))

@@ -1,0 +1,176 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import json
+import hashlib
+import stat
+import ast
+import difflib
+import sys
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-host-bootstrap-source104/"
+NAMES = ["common.py", "raw_bus.py", "lifecycle.py", "entry.py", "bootstrap.py", "bootstrap_bus.py",
+         "ownership.py", "held_worker.py", "experiment.py", "supervisor.py"]
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_size <= 2097152
+        b = b""
+        while chunk := os.read(fd, 65536):
+            b += chunk
+        assert vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path)) and len(b) == s.st_size
+    finally:
+        os.close(fd)
+    pin = dict(path=path, sha256=hashlib.sha256(b).hexdigest(), bytes=len(b),
+               mode=format(stat.S_IMODE(s.st_mode), "04o"), Root_FD9=vec(s))
+    if expected is not None:
+        assert pin == expected
+    return b, pin
+
+
+def seal(path):
+    raw, before = read(path)
+    if before["mode"] != "0400":
+        os.chmod(path, 0o400)
+    current_raw, after = read(path)
+    assert raw == current_raw
+    return {"before": before, "current_after0400": after, "wholebyte_unchanged": True}
+
+
+def put(name, raw):
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        view = memoryview(raw)
+        while view:
+            n = os.write(fd, view)
+            assert n > 0
+            view = view[n:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(D + name)[0] == raw
+    return read(D + name)[1]
+
+
+raw, first_pin = read(F + "retained-bootstrap104-FIRST01/FIRST104.json")
+assert first_pin["sha256"] == "41724da8c0e9c679cc6b7a08d7dd54d75c197cbbad736d6db38399f5f94f5759"
+first = json.loads(raw)
+assert len(first["pairs"]) == 24
+allowed = {__file__, first_pin["path"], F + "prepare_bootstrap104_01.py",
+           F + "bootstrap104-preparation01.stdout.log", F + "bootstrap104-preparation01.stderr.log"}
+allowed.update(D + name for name in NAMES + ["bootstrap_authority.py", "preparation104.json",
+               "lifecycle96-to104.patch", "boundary104.json", "source-manifest104.json"])
+for pair in first["pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("FINITE_SOURCE104_FIRST24_AND_OWN_SOURCES_ONLY")
+    if event == "import" or event.startswith(("ctypes.", "subprocess.", "socket.", "os.exec", "os.spawn",
+                                              "os.fork", "os.system", "os.kill")):
+        raise PermissionError("NO_SOURCE_EXECUTION_LIBRARY_HEADER_ACTOR_CLOCK")
+
+
+sys.addaudithook(audit)
+for pair in first["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+assert read(D + "common.py")[0] == read(first["pairs"][17]["archive"]["path"])[0]
+assert read(D + "raw_bus.py")[0] == read(first["pairs"][18]["archive"]["path"])[0]
+source_transports = []
+sources = []
+for name in NAMES:
+    ast.parse(read(D + name)[0], filename=D + name)
+    transport = seal(D + name)
+    source_transports.append(transport)
+    sources.append(transport["current_after0400"])
+raw, before_authority = read(D + "bootstrap_authority.py")
+tree = ast.parse(raw)
+fields = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)}
+assert fields["EXPERIMENT_GRANT"] is None and fields["SOURCES"] == []
+new_raw = raw.replace(b"SOURCES = []", ("SOURCES = " + repr(sources)).encode(), 1)
+fd = os.open(D + "bootstrap_authority.py", os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
+try:
+    view = memoryview(new_raw)
+    while view:
+        n = os.write(fd, view)
+        assert n > 0
+        view = view[n:]
+    os.fsync(fd)
+finally:
+    os.close(fd)
+assert read(D + "bootstrap_authority.py")[0] == new_raw
+authority_transport = seal(D + "bootstrap_authority.py")
+authority = authority_transport["current_after0400"]
+source_transports.append(authority_transport)
+raw_runner = read(first["pairs"][20]["archive"]["path"])[0].decode()
+selected = {"UNIT_INTERFACE", "SERVICE_INTERFACE", "PROPERTIES", "failure", "CaptureWriter",
+            "Providers", "strict_worker", "verify_prework"}
+baseline = ["import os\nfrom common import require, Refusal, identity, exact_text, fd9, read_pin\n"]
+for node in ast.parse(raw_runner).body:
+    name = node.name if isinstance(node, (ast.ClassDef, ast.FunctionDef)) else (
+        node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else None)
+    if name in selected:
+        baseline.append(ast.get_source_segment(raw_runner, node) + "\n")
+before_lifecycle = "\n".join(baseline)
+after_lifecycle = read(D + "lifecycle.py")[0].decode()
+patch = "".join(difflib.unified_diff(before_lifecycle.splitlines(True), after_lifecycle.splitlines(True),
+                                  "Source96/exact-selected-lifecycle.py", "Source104/lifecycle.py"))
+patch_pin = put("lifecycle96-to104.patch", patch.encode())
+boundary = put("boundary104.json", (json.dumps({
+    "state": "DISTINCT_CONCRETE_HOST_BOOTSTRAP_SOURCE_ONLY",
+    "FIRST_count": 24, "Root_FIRST_Root_sealing": "SUPPLEMENTAL_DESCRIPTORS_INERT_NO_BODY_ACQUISITION",
+    "unchanged96_source_bodies": ["common.py", "raw_bus.py"],
+    "exact96_fragments": sorted(selected), "lifecycle_delta": "only connector targets BootstrapBus under original budget",
+    "normal96_admission": "UNCHANGED_UNCALLED_NO_OVERRIDE",
+    "layout": "ACTUAL_ROOT103_NARROW19_FIELDS_ONLY_NO_TRANSPORT_GLOBAL_QUALIFICATION",
+    "entry": "ZERO_CALLER_PARAMETERS; internal fixed outer/worker entries re-admit same grant",
+    "future_binding": "NEW_ROOT_REVIEWED_AUTHORITY_SUCCESSOR_AND_SEPARATE_FIXED_EXPERIMENT_GRANT_REQUIRED",
+    "current_EXPERIMENT_GRANT": None, "normal_EXECUTION_GRANT": None, "QUALIFICATION": None,
+    "future_supervisor": "separately granted already-supervised own scope exact identity/kernel caps plus actual RuntimeMax observation; missing envelope refuses",
+    "original_deadline": "fixed grant end_ns propagated unchanged to all waits; no reset",
+    "held_gates": "outer held until supervisor actual scope caps; service held until persistent same sender RefUnit+identity/cap bookends",
+    "terminal": "actual inactive/dead MainPID0 ControlPID0 same original nonempty InvocationID/path/sender",
+    "retirement": "separate original PID/start/boot absence or explicit reuse; original cgroup absent or same identity empty/unpopulated; own launchers actual wait/reap",
+    "child_start_ticks": "NOT_OBSERVED_NOT_INFERRED for launchers; held outer/worker PID/start/boot actually observed by future code",
+    "writers": "all owned outer tokens consumed before close attempt; ambiguous states block any seal/acceptance; no numeric retry; gate/ref retained until durable observation",
+    "kernel_transport": "retain all raw rows including independent1:net_cls:/; select exactly one0::",
+    "cleanup": "durable observation/failure before acquired-only once unref; pending/close/observer errors explicit; no signal/reset/recreate/active-exited/fakefailure",
+    "payload": "FIXED_NO_PRODUCT_WORKER_ONLY",
+    "predecessors_old_failures_P78": "FROZEN_NO_RETROPASS;99nlink and101hybrid-cgroup errors remain genuine preserved metadata",
+    "current_actors_compilers_helpers_models_clock_library_native_device": 0,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}, indent=2) + "\n").encode())
+members = [first_pin, *[p["archive"] for p in first["pairs"]], *sources, authority, patch_pin, boundary]
+transports = []
+for path in (D + "preparation104.json", F + "prepare_bootstrap104_01.py",
+             F + "bootstrap104-preparation01.stdout.log", F + "bootstrap104-preparation01.stderr.log", __file__):
+    transport = seal(path)
+    transports.append(transport)
+    members.append(transport["current_after0400"])
+assert read(F + "bootstrap104-preparation01.stderr.log")[0] == b""
+manifest = put("source-manifest104.json", (json.dumps({
+    "state": "SEALED_DISTINCT_SOURCE104_PENDING_INDEPENDENT_STATIC_REVIEW",
+    "FIRST": first_pin, "FIRST_pairs": first["pairs"], "FIRST_count": 24, "sources": sources,
+    "authority": authority, "boundary": boundary, "lifecycle_patch": patch_pin,
+    "source_mode_transports": source_transports, "authority_before_mechanical_binding": before_authority,
+    "own_operator_capture_transports": transports, "members": members, "member_count": len(members),
+    "actual_preparation_exit": 0, "EXPERIMENT_GRANT": None, "QUALIFICATION": None,
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False}, indent=2) + "\n").encode())
+for pair in first["pairs"]:
+    read(pair["original"]["path"], pair["original"])
+    read(pair["archive"]["path"], pair["archive"])
+for pin in members:
+    read(pin["path"], pin)
+read(manifest["path"], manifest)
+print(json.dumps({"source_manifest": manifest, "sources": sources, "authority": authority,
+                  "boundary": boundary, "members": len(members), "FIRST": 24}, indent=2))

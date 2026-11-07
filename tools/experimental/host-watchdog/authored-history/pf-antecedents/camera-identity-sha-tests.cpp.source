@@ -1,0 +1,15 @@
+#define main unused_identity_reader_main
+#include "camera-identity-reader.cpp"
+#undef main
+
+int main() {
+    Sha256 hash;
+    std::array<unsigned char,4096> data{};
+    while (std::cin) {
+        std::cin.read(reinterpret_cast<char*>(data.data()),data.size());
+        hash.update(data.data(),static_cast<size_t>(std::cin.gcount()));
+    }
+    if (!std::cin.eof()) return 1;
+    std::cout << hash.finish() << '\n';
+    return std::cout ? 0 : 1;
+}

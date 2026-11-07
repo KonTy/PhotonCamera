@@ -1,0 +1,31 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+root = Path(__file__).parent
+origin = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/settings-retirement-source-06")
+target = root / "source/app/src/main/java/qualified/retirement"
+pins = {
+    "ScopedRetirementTracker.java": "813e748b84058126e3a9effa8739e23a2786bfbac7fce16e66e26577e1b0a874",
+    "RetirementPublication.java": "e0aea149b0ba97b3ef0e435a0cc8dd219709587b5b08b5ff03d503a0608be774",
+    "RetirementProcessIdentity.java": "d8975476723778a3bd200dc8c084a70d33bf88a2a72be964e3d5311f7097c3dd",
+}
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+assert sha(origin / "source-seal.json") == "2591f6d4f0103b36e9d5be50628021f351501db06c895804624c1dfac8f5257a"
+assert sha(origin / "publication-contract.json") == "e7fe847e9957abca69cdb21071cabc0ea6c1a96a43ddd20050bb076671437ab3"
+assert sha(target / "ScopedRetirementTracker.java") == "0c8f6032f6e37602997bfee6ecee9e5b5e80f168ce93a8d0d1f59bb58f046a3f"
+assert not (root / "source06-import.json").exists()
+for name, digest in pins.items():
+    assert sha(origin / name) == digest, name
+for name, digest in pins.items():
+    shutil.copy2(origin / name, target / name)
+    assert sha(target / name) == digest
+with (root / "source06-import.json").open("x") as stream:
+    json.dump({"pins": pins, "seal_sha256": sha(origin / "source-seal.json"),
+               "contract_sha256": sha(origin / "publication-contract.json"),
+               "status": "SOURCEONLY_NOT_JAVA_OR_RUNTIME_ACCEPTANCE",
+               "disk_state_only_not_ready": True, "socket_prototype_not_imported_or_started": True},
+              stream, indent=2, sort_keys=True)
+    stream.write("\n")

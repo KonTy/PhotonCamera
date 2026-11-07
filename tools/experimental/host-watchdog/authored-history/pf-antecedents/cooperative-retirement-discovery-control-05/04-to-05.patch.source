@@ -1,0 +1,326 @@
+--- discovery04/job.py
++++ discovery05/job.py
+@@ -173,7 +173,8 @@
+                     "NOT_EXACT_OFFLINE_CONFIGURATION_ONLY_INVOCATION")
+     return ["/usr/bin/bwrap", "--die-with-parent", "--ro-bind", "/", "/",
+             "--bind", str(work), str(work), "--ro-bind", str(work / "source"),
+-            str(work / "source"), "--chdir", str(work / "source"), "--",
++            str(work / "source"), "--dev", "/dev", "--chdir", str(work / "source"), "--",
++            "/usr/bin/python3", "-B", str(control.BASE / "nested_launch.py"), str(work), "--",
+             *argv, "--project-cache-dir", str(work / "project-cache")]
+ 
+ 
+@@ -203,8 +204,19 @@
+ 
+ 
+ def validate_observation(work, code, token):
++    observed = work / "reports/discovery-observation.json"
++    if not observed.is_file() or observed.is_symlink():
++        write(work / "discovery-report-absent.json", {
++            "state": "FAIL_NO_DISCOVERY_REPORT", "launcher_exit": code,
++            "token": token, "graph_artifacts": "UNKNOWN", "tests_executed": 0,
++            "dynamic_closure_complete": False,
++            "nested_preflight_present": (work / "nested-launch-preflight.json").is_file(),
++            "nested_failure_present": (work / "nested-launch-failure.json").is_file(),
++            "raw_log": str(work / "gradle.log"),
++        })
++        raise control.Hold("LAUNCHER_OR_CONFIGURATION_FAILED_DISCOVERY_REPORT_ABSENT")
+     control.require(code == 1, "GRADLE_MUST_EXIT_1_AT_INTENTIONAL_PRE_ACTION_STOP")
+-    report = json.loads((work / "reports/discovery-observation.json").read_text())
++    report = json.loads(observed.read_text())
+     control.require(report["token"] == token and report["mode"] == "discover" and
+                     report["stop"] == "INTENTIONAL_PRE_ACTION_STOP" and
+                     report["taskExecution"] == "UNCONDITIONALLY_REFUSED" and
+--- discovery04/plan.json
++++ discovery05/plan.json
+@@ -18,7 +18,7 @@
+     "-Pandroid.builder.sdkDownload=false",
+     "-Porg.gradle.java.installations.auto-download=false",
+     "-I",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-04/discovery.init.gradle",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-05/discovery.init.gradle",
+     "-PcameraStartupTiming=true",
+     "-PcameraShutterGeometryCache=false",
+     "-PcameraInitialVideoRequestBatch=false",
+--- discovery04/scope.json
++++ discovery05/scope.json
+@@ -1,6 +1,7 @@
+ {
+   "state": "SOURCE_ONLY_NO_DISCOVERY_RELEASE_NO_BUDGET_NO_RUNTIME_ACCEPTANCE",
+   "purpose": "Separately releasable offline Gradle configuration/selected-task-graph/original-external-artifact observation, not a bypass of host02's complete-input gate.",
++  "source05_nested_launcher": "Preserve actual04 failure/retirement and all inputs. Nested cage adds private --dev /dev after root/work/source binds; no host-device bind, namespace/network/resource relaxation. Python nested preflight records actual mountinfo and null lstat/open-fstat/read/write/close, requires character1:3 plus access with NOFOLLOW and unchanged inode, writes fsynced owned evidence before execvpe unchanged Gradle argv/environment. No extra Popen. Failure writes explicit nested-launch-failure and missing graph report writes FAIL_NO_DISCOVERY_REPORT; neither readiness nor proven nodev diagnosis. Actual nested cause/mounts in04 remain UNKNOWN. All new checks SOURCE/mock-only until separately released.",
+   "source04_wrapper_ownership": "Built-in open(name,x+b,opener=exclusive_opener) owns the returned descriptor through intermediate wrapper construction. The opener returns exclusive NOFOLLOW/CLOEXEC dirFD-relative descriptor directly, no retained external raw-FD owner and no caller-side os.close on stream construction failure. Stream and directory context cleanup remain checked; no double-close retry. Pure mocks model pre/post-intermediate failures without claiming CPython fault-injection/runtime acceptance.",
+   "source03_private_copy_footprint": "Exclusive new private regular destination only: checked parent dirFD/no-follow, exclusive no-follow RDWR creation, owned single-link inode/path/FD and distinct source guards, source hash/stat verified, destination flush/fsync and sameFD readback/hash/stat before checked POSIX_FADV_DONTNEED then identity reread and checked closes. Advice is local and advisory, not a memory success guarantee; never advise live source/cache, global drop-caches, hard links or unverified files. Exact P12 cap/heap/events/peak and accounted-unit copy remain unchanged. Actual large copy/advice/mount/JVM UNRUN.",
+   "source02_correction": "Preserve01. Register beforeProject/Test512MiB+onefork at init scope before project configuration, outside writeReport; pure nesting/order regression rejects actual01. No Gradle lifecycle/runtime acceptance inferred.",
+--- /dev/null
++++ discovery05/nested_launch.py
+@@ -0,0 +1,79 @@
++"""Inside nested private cage: bounded null metadata/access evidence, then exec."""
++import json
++import os
++from pathlib import Path
++import stat
++import sys
++
++import control
++import job
++from v3_helpers import write
++
++
++def null_metadata(value):
++    return {"device": value.st_dev, "inode": value.st_ino, "mode": value.st_mode,
++            "uid": value.st_uid, "gid": value.st_gid, "rdev": value.st_rdev,
++            "major": os.major(value.st_rdev), "minor": os.minor(value.st_rdev),
++            "character": stat.S_ISCHR(value.st_mode)}
++
++
++def check_null(record):
++    path = Path("/dev/null")
++    before = path.lstat()
++    record["null_lstat"] = null_metadata(before)
++    control.require(stat.S_ISCHR(before.st_mode) and
++                    (os.major(before.st_rdev), os.minor(before.st_rdev)) == (1, 3),
++                    "NESTED_NULL_NOT_CHARACTER_1_3")
++    descriptor = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
++    try:
++        opened = os.fstat(descriptor)
++        record["null_fstat"] = null_metadata(opened)
++        control.require(null_metadata(opened) == null_metadata(before), "NESTED_NULL_OPEN_IDENTITY_CHANGED")
++        written = os.write(descriptor, b"\0")
++        read = os.read(descriptor, 1)
++        record["null_write_count"] = written
++        record["null_read_count"] = len(read)
++        control.require(written == 1 and read == b"", "NESTED_NULL_ACCESS_SEMANTICS_FAILED")
++    finally:
++        os.close(descriptor)
++    record["null_descriptor_close"] = "RETURNED"
++    control.require(null_metadata(path.lstat()) == null_metadata(before),
++                    "NESTED_NULL_PATH_CHANGED_AFTER_CHECK")
++
++
++def execute(work, argv):
++    record = {"state": "FAIL", "mode": "discover", "argv": argv,
++              "observations_are_not_JVM_or_graph_acceptance": True}
++    try:
++        owner = json.loads((work / "unit-binding.json").read_text())
++        control.ACTIVE_WORK = work
++        control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
++        control.remaining(work, 100)
++        plan = json.loads((control.BASE / "plan.json").read_text())
++        expected = [*plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]
++        control.require(argv == expected and os.environ.get("PHOTON_DISCOVERY_WORK") == str(work) and
++                        os.environ.get("PHOTON_DISCOVERY_TOKEN") == owner["budget_sha256"],
++                        "NESTED_EXEC_COMMAND_OR_BOUND_TOKEN_CHANGED")
++        record["binding_sha256"] = control.digest(work / "unit-binding.json")
++        record["mountinfo"] = Path("/proc/self/mountinfo").read_text()
++        job.validate_mounts(work, record["mountinfo"])
++        control.require(any(line.split()[4] == "/dev" and "rw" in line.split()[5].split(",")
++                            for line in record["mountinfo"].splitlines()),
++                        "NESTED_PRIVATE_DEV_MOUNT_UNOBSERVED")
++        check_null(record)
++        record["state"] = "PREFLIGHT_RETURNED_READY_TO_EXEC_NOT_JVM_ACCEPTANCE"
++        write(work / "nested-launch-preflight.json", record)
++        control.remaining(work, 100)
++        os.execvpe(argv[0], argv, dict(os.environ))
++        raise control.Hold("NESTED_EXEC_UNEXPECTEDLY_RETURNED")
++    except BaseException as error:
++        record["state"] = "FAIL"
++        record["error"] = {"type": type(error).__name__, "message": str(error)}
++        write(work / "nested-launch-failure.json", record)
++        raise
++
++
++if __name__ == "__main__":
++    if len(sys.argv) < 5 or sys.argv[2] != "--":
++        raise SystemExit("EXACT_NESTED_WORK_SEPARATOR_AND_GRADLE_ARGV_REQUIRED")
++    execute(Path(sys.argv[1]).resolve(strict=True), sys.argv[3:])
+--- /dev/null
++++ discovery05/test_nested_launch.py
+@@ -0,0 +1,187 @@
++"""Pure/mock nested device/preflight checks: no real device access, exec or cage."""
++import json
++import os
++from pathlib import Path
++import stat
++import tempfile
++from types import SimpleNamespace
++import unittest
++from unittest.mock import MagicMock, patch
++
++import control
++import job
++import nested_launch
++
++
++def null_stat(**changes):
++    return SimpleNamespace(**{**dict(st_dev=10, st_ino=20, st_mode=stat.S_IFCHR | 0o666,
++                                     st_uid=0, st_gid=0, st_rdev=os.makedev(1, 3)), **changes})
++
++
++class NullFixtures(unittest.TestCase):
++    def check(self, before=None, open_fault=None, close_fault=None, written=1, read=b"", changed=False):
++        path = MagicMock()
++        before = before or null_stat()
++        path.lstat.side_effect = [before, null_stat(st_ino=99) if changed else before]
++        record, order = {}, []
++        with patch.object(nested_launch, "Path", return_value=path), \
++                patch.object(nested_launch.os, "open", side_effect=open_fault,
++                             return_value=55) as opened, \
++                patch.object(nested_launch.os, "fstat", return_value=before), \
++                patch.object(nested_launch.os, "write", side_effect=lambda *args:
++                             order.append("write") or written), \
++                patch.object(nested_launch.os, "read", side_effect=lambda *args:
++                             order.append("read") or read), \
++                patch.object(nested_launch.os, "close", side_effect=lambda fd:
++                             self.close(order, close_fault)) as closed:
++            fault = open_fault or close_fault
++            invalid_type = not stat.S_ISCHR(before.st_mode) or before.st_rdev != os.makedev(1, 3)
++            if fault is not None:
++                with self.assertRaises(OSError) as raised:
++                    nested_launch.check_null(record)
++                self.assertIs(raised.exception, fault)
++            elif invalid_type or written != 1 or read != b"" or changed:
++                with self.assertRaises(control.Hold):
++                    nested_launch.check_null(record)
++            else:
++                nested_launch.check_null(record)
++                self.assertEqual(order, ["write", "read", "close"])
++                self.assertEqual(record["null_descriptor_close"], "RETURNED")
++            if invalid_type:
++                opened.assert_not_called()
++                closed.assert_not_called()
++            elif open_fault:
++                closed.assert_not_called()
++            else:
++                closed.assert_called_once_with(55)
++                flags = opened.call_args.args[1]
++                self.assertTrue(flags & os.O_NOFOLLOW)
++                self.assertTrue(flags & os.O_RDWR)
++            self.assertIn("null_lstat", record)
++        return record
++
++    @staticmethod
++    def close(order, fault):
++        order.append("close")
++        if fault is not None:
++            raise fault
++
++    def test_exact_character_null_access_and_checked_close(self):
++        self.check()
++
++    def test_regular_symlink_wrong_device_refused_before_access(self):
++        for value in (null_stat(st_mode=stat.S_IFREG | 0o666),
++                      null_stat(st_mode=stat.S_IFLNK | 0o777),
++                      null_stat(st_rdev=os.makedev(1, 5))):
++            with self.subTest(value=value):
++                self.check(before=value)
++
++    def test_null_unavailable_open_failure_explicit(self):
++        self.check(open_fault=PermissionError("null unavailable"))
++
++    def test_null_wrong_io_semantics_refused_and_closed(self):
++        self.check(written=0)
++        self.check(read=b"x")
++
++    def test_null_close_failure_explicit(self):
++        self.check(close_fault=OSError("close"))
++
++    def test_null_path_identity_change_refused(self):
++        self.check(changed=True)
++
++
++class LauncherFixtures(unittest.TestCase):
++    def test_private_dev_after_root_source_binds_before_exec_not_host_device_bind(self):
++        plan = json.loads((control.BASE / "plan.json").read_text())
++        work = Path("/synthetic/work")
++        command = job.gradle_command(work, plan)
++        dev = command.index("--dev")
++        self.assertEqual(command[dev:dev + 2], ["--dev", "/dev"])
++        self.assertGreater(dev, command.index(str(work / "source")))
++        helper = command.index(str(control.BASE / "nested_launch.py"))
++        self.assertGreater(helper, dev)
++        self.assertEqual(command[helper + 1:helper + 3], [str(work), "--"])
++        self.assertEqual(command[helper + 3:], [*plan["gradle_argv"],
++                                              "--project-cache-dir", str(work / "project-cache")])
++        self.assertNotIn("--dev-bind", command)
++        self.assertNotIn("--unshare-user", command)
++        self.assertNotIn("--share-net", command)
++
++    def execute(self, *, null_fault=None, exec_fault=None, wrong_command=False):
++        with tempfile.TemporaryDirectory() as directory:
++            work = Path(directory)
++            (work / "unit-binding.json").write_text(json.dumps({"budget_sha256": "synthetic-token"}))
++            mounts = work / "synthetic-mountinfo"
++            mounts.write_text("1 0 0:1 / / ro - tmpfs tmpfs ro\n"
++                              f"2 1 0:2 / {work} rw - tmpfs tmpfs rw\n"
++                              f"3 2 0:3 / {work}/source ro - tmpfs tmpfs ro\n"
++                              "4 1 0:4 / /dev rw - tmpfs tmpfs rw\n")
++            plan = json.loads((control.BASE / "plan.json").read_text())
++            argv = [*plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]
++            if wrong_command:
++                argv.append(":app:assembleDebug")
++            order, evidence = [], []
++            def write(path, value):
++                order.append(path.name)
++                evidence.append((path.name, dict(value)))
++            def null(record):
++                order.append("null-check")
++                if null_fault:
++                    raise null_fault
++                record["null_descriptor_close"] = "RETURNED"
++            failure = exec_fault or OSError("synthetic exec failure, not a real launch")
++            def exec_(program, args, environment):
++                order.append("exec")
++                self.assertEqual(args, argv)
++                self.assertEqual(program, plan["gradle_argv"][0])
++                self.assertEqual(environment["PHOTON_DISCOVERY_TOKEN"], "synthetic-token")
++                raise failure
++            with patch.object(nested_launch, "Path", side_effect=lambda path:
++                              mounts if str(path) == "/proc/self/mountinfo" else Path(path)), \
++                    patch.object(control, "ACTIVE_WORK", None), \
++                    patch.object(control, "ACTIVE_BUDGET_SHA", None), \
++                    patch.object(control, "remaining", side_effect=lambda *args: order.append("clock") or 10), \
++                    patch.object(control, "digest", return_value="bindinghash"), \
++                    patch.object(nested_launch, "check_null", side_effect=null), \
++                    patch.object(nested_launch, "write", side_effect=write), \
++                    patch.object(nested_launch.os, "execvpe", side_effect=exec_) as exec_mock, \
++                    patch.dict(os.environ, {"PHOTON_DISCOVERY_WORK": str(work),
++                                            "PHOTON_DISCOVERY_TOKEN": "synthetic-token"}):
++                with self.assertRaises(control.Hold if wrong_command else OSError):
++                    nested_launch.execute(work, argv)
++                if null_fault or wrong_command:
++                    exec_mock.assert_not_called()
++                    self.assertNotIn("nested-launch-preflight.json", order)
++                else:
++                    self.assertLess(order.index("null-check"), order.index("nested-launch-preflight.json"))
++                    self.assertLess(order.index("nested-launch-preflight.json"), order.index("exec"))
++                    self.assertEqual(order[order.index("exec") - 1], "clock")
++                self.assertEqual(evidence[-1][0], "nested-launch-failure.json")
++                self.assertEqual(evidence[-1][1]["state"], "FAIL")
++                if not wrong_command:
++                    self.assertIn("mountinfo", evidence[-1][1])
++            return order
++
++    def test_preflight_evidence_original_clock_then_unchanged_exec_failure_evidence(self):
++        self.execute(exec_fault=OSError("exec unavailable"))
++
++    def test_null_failure_records_mounts_without_exec(self):
++        self.execute(null_fault=PermissionError("null inaccessible"))
++
++    def test_changed_exec_command_refused_before_device_access_or_exec(self):
++        self.execute(wrong_command=True)
++
++    def test_missing_discovery_report_is_explicit_failure_not_readiness(self):
++        with tempfile.TemporaryDirectory() as directory:
++            work = Path(directory)
++            with self.assertRaisesRegex(control.Hold, "DISCOVERY_REPORT_ABSENT"):
++                job.validate_observation(work, 1, "token")
++            failure = json.loads((work / "discovery-report-absent.json").read_text())
++            self.assertEqual(failure["state"], "FAIL_NO_DISCOVERY_REPORT")
++            self.assertFalse(failure["dynamic_closure_complete"])
++            self.assertEqual(failure["graph_artifacts"], "UNKNOWN")
++            self.assertEqual(failure["tests_executed"], 0)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)

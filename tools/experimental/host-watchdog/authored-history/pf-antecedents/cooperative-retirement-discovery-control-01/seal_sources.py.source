@@ -1,0 +1,140 @@
+"""Seal SOURCE controls and pure fixtures; do not invoke discovery or set up caches."""
+import ast
+import difflib
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+F = BASE.parent
+OLD = F / "cooperative-retirement-host-control-02"
+spec = importlib.util.spec_from_file_location("source_only", F / "cooperative-retirement-bridge-2/finalize_source.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+def functions(path):
+    tree = ast.parse(path.read_text())
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(name, value):
+    m.save(BASE, name, value)
+
+
+before = m.preserved()
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+assert "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE" in (OLD / "control.py").read_text()
+assert "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE" not in (BASE / "control.py").read_text()
+assert sha(BASE / "profile.json") == sha(OLD / "profile.json")
+for name in ("v3_helpers.py", "delegation.py", "parent-policy.json"):
+    assert sha(BASE / name) == sha(OLD / name)
+for name, preserved in (
+    ("control.py", ("remaining", "pre_popen", "digest", "verify_manifest", "capability_contract",
+                    "delegation_preflight", "unit_properties", "owner_matches",
+                    "kernel_owner_contract", "kernel_owner_matches", "stop_owned", "final_evidence")),
+    ("supervise.py", ("group_for", "assert_bounds", "assert_runtime", "assert_final", "bind_owner",
+                      "verify_owner", "capture_final", "retire_descendants")),
+):
+    old, new = functions(OLD / name), functions(BASE / name)
+    for function in preserved:
+        assert old[function] == new[function], (name, function)
+source = json.loads((BASE / "source-manifest.json").read_text())["files"]
+assert len(source) == 1226 and len({row["path"] for row in source}) == 1226
+for row in source:
+    assert sha(Path(row["origin"])) == row["sha256"]
+observed = json.loads((OLD / "offline-inputs.json").read_text())
+observed_by_path = {row["path"]: row for row in observed["files"]}
+cache = json.loads((BASE / "cache-copy-inputs.json").read_text())
+assert cache["retained_manifest_sha256"] == sha(OLD / "offline-inputs.json")
+assert len({row["destination"] for row in cache["files"]}) == len(cache["files"])
+warm = json.loads((OLD / "plan.json").read_text())["warm_copy_only"]
+for row in cache["files"]:
+    assert {key: value for key, value in row.items() if key != "destination"} == observed_by_path[row["path"]]
+    matches = [(suffix, origin) for suffix, origin in warm.items() if row["path"].startswith(origin + "/")]
+    assert len(matches) == 1
+    suffix, origin = matches[0]
+    assert row["destination"] == "gradle/caches/" + suffix + "/" + row["path"].removeprefix(origin + "/")
+release = json.loads((BASE / "required-release-contract.json").read_text())
+for name in ("current_repair_reference_only", "source7_parent_acceptance_reference"):
+    record = release[name]
+    assert sha(Path(record["path"])) == record["sha256"]
+grammar = {}
+for path in sorted(BASE.glob("*.py")):
+    ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+save("grammar.json", {"python": grammar,
+                      "gradle_groovy": "UNCOMPILED_SOURCE_CONTRACT_ONLY_NO_JVM",
+                      "source_contract_checks_not_runtime": True})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 23 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 23,
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "earlier22_raw_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual_Popen": 0, "JVM_Gradle_units_native_device": "NOT_RUN",
+    "gradle_or_mount_runtime_acceptance": False,
+})
+patch = []
+for name in ("control.py", "supervise.py"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="host02/" + name, tofile="discovery01/" + name))
+with (BASE / "host02-to-discovery01.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+excluded = {"control-manifest.json", "discovery-control.json", "independent-source-check.json"}
+files = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink(), path
+    if path.name not in excluded:
+        files.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                      "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": files})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_DISCOVERY_NOT_SETUP_OR_RUNTIME_ACCEPTANCE",
+    "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json",
+              "profile.json", "plan.json", "scope.json", "required-release-contract.json",
+              "pure-fixtures.json", "grammar.json", "predecessor.json")},
+    "source_files_referenced_not_copied": 1226,
+    "cache_files_referenced_not_copied": len(cache["files"]),
+    "pure_mock_fixtures": 23, "future_discovery_executed": False,
+    "release": None, "attempt_budget": None, "work_setup": None,
+    "tests71": "UNRUN", "original156": "ACCEPTED_PRIOR_ONLY_NO_NEW_EXECUTION",
+    "requirements50": "UNRUN", "all17owners": "UNSEALED_UNKNOWN",
+    "dynamic_input_closure_complete": False,
+    "shared_core": "C06_UNCHANGED_KNOWN_PUBLIC_SDK36_COMPILE_BLOCKERS_C09_NOT_IMPORTED",
+    "retained_profile_source": "P12_4GIB_1800S_NOT_OTHER_LANE",
+    "preserved": prior["pins"],
+})
+assert before == m.preserved()
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists()
+assert not list(BASE.rglob("attempt-budget.json"))
+print(json.dumps({
+    "discovery_control_sha256": sha(BASE / "discovery-control.json"),
+    "manifest_sha256": sha(BASE / "control-manifest.json"),
+    "records": len(files), "source_references": 1226,
+    "cache_references_not_copied": len(cache["files"]),
+    "pure_fixtures": 23, "release": None, "dynamic_closure_complete": False,
+}, sort_keys=True))

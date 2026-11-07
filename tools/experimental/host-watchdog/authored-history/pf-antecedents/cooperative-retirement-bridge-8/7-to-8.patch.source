@@ -1,0 +1,470 @@
+--- bridge7/README.md
++++ bridge8/README.md
+@@ -15,7 +15,7 @@
+ The earlier exploratory bridge2 copy remains UNBOUND and unqualified.
+ Journal publication failure refuses new instrumented work before admission.
+ 
+-The corrected SOURCE06 publisher writes process-private scalar cache journals.
++The generic publisher writes process-private scalar cache journals.
+ Disk records are STATE_ONLY, never READY or publication proof. The pure
+ publicationAcknowledgement accessor reads only an already-created publisher;
+ it neither constructs a tracker nor starts any observer. No socket/forward or
+@@ -39,8 +39,24 @@
+ on the original exception and that original is rethrown. Fatal Error retains
+ its identity after best-effort close and is not wrapped for the RuntimeException
+ consumer. The new actual-caller regression sources are UNRUN.
+-The unchanged shared SOURCE06 core has confirmed public-SDK36 compile blockers
+-(O_DIRECTORY and Os.unlink); this successor does not repair or qualify it.
++SOURCE8 imports the exact accepted C SOURCE11 tracker and package-private
++RetirementFileStorage adapter, replacing the shared SOURCE06 inline storage
++that used public-SDK36-incompatible O_DIRECTORY and Os.unlink. The generic
++publisher and process-identity helpers remain byte-exact. Public tracker
++behavior and the SOURCE7 call-site handling are preserved; generated code and
++coverage hashes bind the new adapter rather than reusing SOURCE7's pins.
++This is a small private source overlay, not a prepared build/work/cache tree.
++The public atomic close-on-exec policy still refuses publisher storage on API26;
++minSdk26 and default OFF are unchanged. Checked native descriptor close is
++attempted once without assuming that Os.close invalidates its Java FD object.
++No retry of a possibly stale descriptor is added. Storage's cooperative
++private-directory contract is not atomic ancestor anchoring or adversarial
++swap-and-restore protection.
++The original 71 host-case implementations and 50 future requirements remain
++UNRUN. Historical C HOST05 compiled the imported units, but its whole late
++aggregate seal failed; that is not a bridge8 build, runtime or integration
++qualification. Android API36's 269 rows remain UNRUN/UNKNOWN. Discovery06
++observed SOURCE7 only and cannot qualify this successor.
+ All 17 owners remain unaudited, UNSEALED/UNKNOWN; default remains OFF.
+ 
+ SOURCE6 additionally preserves the original exact-JDK AbortPolicy rejection
+--- bridge7/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
++++ bridge8/app/src/main/java/com/particlesdevs/photoncamera/capture/GeneratedRetirementBindings.java
+@@ -1,8 +1,8 @@
+ package com.particlesdevs.photoncamera.capture;
+ 
+ final class GeneratedRetirementBindings {
+-    static final String SOURCE_SHA256 = "2f0a37b0259dc897e3418bf38630dbf35940cc81fc1a1fbfae0f85496fee2c1b";
+-    static final String COVERAGE_SHA256 = "7abab521d768586a38cab59e3eec65cc6b3cc1ec060dbeb7ca1e12d085f9d353";
++    static final String SOURCE_SHA256 = "df5445901cad2a1670338a307272e7eef180f2c638642661153af2b6f0a258d6";
++    static final String COVERAGE_SHA256 = "b07f04526485a18aa5a6b57f442820e794dd7a9c9cec0821abc8c369f684e239";
+ 
+     private GeneratedRetirementBindings() {}
+ }
+--- /dev/null
++++ bridge8/app/src/main/java/qualified/retirement/RetirementFileStorage.java
+@@ -0,0 +1,319 @@
++package qualified.retirement;
++
++import java.io.File;
++import java.io.FileDescriptor;
++import java.io.IOException;
++
++final class RetirementFileStorage implements RetirementPublication.Storage {
++    enum Op {
++        INITIAL_PARENT_STAT, DIRECTORY_OPEN, PARENT_STAT, DIRECTORY_STAT, INITIAL_DIRECTORY_SYNC,
++        FILE_OPEN, INITIAL_FILE_STAT, FILE_MODE, FILE_WRITE, FILE_SYNC, FINAL_FILE_STAT, FILE_CLOSE,
++        RENAME_SOURCE_STAT, RENAME, RENAME_TARGET_STAT, DIRECTORY_SYNC, DIRECTORY_CLOSE,
++        READBACK_OPEN, INITIAL_READBACK_STAT, READBACK_READ, READBACK_EOF, FINAL_READBACK_STAT,
++        READBACK_CLOSE, CLEANUP_FILE_CLOSE, CLEANUP_TEMP_STAT, CLEANUP_REMOVE, CLEANUP_DIRECTORY_SYNC,
++        CLEANUP_DIRECTORY_CLOSE
++    }
++
++    interface Observer {
++        void event(Op operation, boolean after, FileDescriptor descriptor) throws IOException;
++
++        default int transferLimit(Op operation, int requested) {
++            return requested;
++        }
++    }
++
++    private static final Observer NONE = (operation, after, descriptor) -> { };
++    private final File journal;
++    private final String temporary;
++    private final byte[] expected;
++    private final Observer observer;
++
++    RetirementFileStorage(File journal, String temporary, byte[] expected) {
++        this(journal, temporary, expected, NONE);
++    }
++
++    RetirementFileStorage(File journal, String temporary, byte[] expected, Observer observer) {
++        if (observer == null) throw new IllegalArgumentException("Qualification observer missing");
++        this.journal = journal;
++        this.temporary = temporary;
++        this.expected = expected;
++        this.observer = observer;
++    }
++
++    private FileDescriptor descriptor;
++    private FileDescriptor directory;
++    private android.system.StructStat directoryIdentity;
++    private android.system.StructStat fileIdentity;
++    private boolean created;
++    private boolean committed;
++
++    private boolean sameIdentity(android.system.StructStat first, android.system.StructStat second) {
++        return first.st_dev == second.st_dev && first.st_ino == second.st_ino;
++    }
++
++    private void requireDirectory() throws IOException, android.system.ErrnoException {
++        android.system.StructStat named = namedStat(Op.PARENT_STAT, journal.getParent());
++        if (directoryIdentity == null || !android.system.OsConstants.S_ISDIR(named.st_mode)
++                || !sameIdentity(named, directoryIdentity)) {
++            throw new IOException("Retirement directory identity changed");
++        }
++        if (directory != null) {
++            android.system.StructStat held = descriptorStat(Op.DIRECTORY_STAT, directory);
++            if (!android.system.OsConstants.S_ISDIR(held.st_mode)
++                    || !sameIdentity(held, directoryIdentity)) {
++                throw new IOException("Retirement directory descriptor identity changed");
++            }
++        }
++    }
++
++    private void requireRegular(android.system.StructStat actual) throws IOException {
++        if (fileIdentity == null || !android.system.OsConstants.S_ISREG(actual.st_mode)
++                || !sameIdentity(actual, fileIdentity)) {
++            throw new IOException("Retirement owned file identity changed");
++        }
++    }
++
++    @Override public void writeAndSync(byte[] bytes) throws IOException {
++        try {
++            int closeOnExec = checkedCloseOnExecFlag();
++            directoryIdentity = namedStat(Op.INITIAL_PARENT_STAT, journal.getParent());
++            if (!android.system.OsConstants.S_ISDIR(directoryIdentity.st_mode)) {
++                throw new IOException("Retirement parent is not a directory");
++            }
++            observer.event(Op.DIRECTORY_OPEN, false, null);
++            directory = android.system.Os.open(journal.getParent(),
++                    android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_NOFOLLOW
++                            | android.system.OsConstants.O_NONBLOCK | closeOnExec, 0);
++            observer.event(Op.DIRECTORY_OPEN, true, directory);
++            requireDirectory();
++            sync(Op.INITIAL_DIRECTORY_SYNC, directory);
++            observer.event(Op.FILE_OPEN, false, null);
++            descriptor = android.system.Os.open(temporary,
++                    android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_CREAT
++                            | android.system.OsConstants.O_EXCL | android.system.OsConstants.O_NOFOLLOW
++                            | android.system.OsConstants.O_NONBLOCK | closeOnExec, 0600);
++            created = true;
++            observer.event(Op.FILE_OPEN, true, descriptor);
++            fileIdentity = descriptorStat(Op.INITIAL_FILE_STAT, descriptor);
++            requireRegular(fileIdentity);
++            requireDirectory();
++            observer.event(Op.FILE_MODE, false, descriptor);
++            android.system.Os.fchmod(descriptor, 0600);
++            observer.event(Op.FILE_MODE, true, descriptor);
++            int offset = 0;
++            while (offset < bytes.length) {
++                observer.event(Op.FILE_WRITE, false, descriptor);
++                int written = android.system.Os.write(descriptor, bytes, offset,
++                        transferLimit(Op.FILE_WRITE, bytes.length - offset));
++                observer.event(Op.FILE_WRITE, true, descriptor);
++                if (written <= 0) throw new IOException("Retirement witness short write");
++                offset += written;
++            }
++            sync(Op.FILE_SYNC, descriptor);
++            requireRegular(descriptorStat(Op.FINAL_FILE_STAT, descriptor));
++            FileDescriptor closing = descriptor;
++            descriptor = null;
++            throwFailure(closeDescriptor(Op.FILE_CLOSE, closing, null));
++            requireDirectory();
++        } catch (android.system.ErrnoException error) {
++            throw new IOException("Retirement witness write failed", error);
++        }
++    }
++
++    @Override public void rename() throws IOException {
++        try {
++            requireDirectory();
++            requireRegular(namedStat(Op.RENAME_SOURCE_STAT, temporary));
++            observer.event(Op.RENAME, false, null);
++            android.system.Os.rename(temporary, journal.getPath());
++            committed = true;
++            observer.event(Op.RENAME, true, null);
++            requireRegular(namedStat(Op.RENAME_TARGET_STAT, journal.getPath()));
++            requireDirectory();
++        } catch (android.system.ErrnoException error) {
++            throw new IOException("Retirement witness rename failed", error);
++        }
++    }
++
++    @Override public void syncDirectory() throws IOException {
++        try {
++            requireDirectory();
++            sync(Op.DIRECTORY_SYNC, directory);
++            requireDirectory();
++        } catch (android.system.ErrnoException error) {
++            throw new IOException("Retirement witness directory sync failed", error);
++        }
++    }
++
++    @Override public void closeDirectory() throws IOException {
++        try {
++            if (directory == null) throw new IOException("Retirement directory close already attempted");
++            requireDirectory();
++            FileDescriptor closing = directory;
++            directory = null;
++            throwFailure(closeDescriptor(Op.DIRECTORY_CLOSE, closing, null));
++            requireDirectory();
++        } catch (android.system.ErrnoException error) {
++            throw new IOException("Retirement witness directory close failed", error);
++        }
++    }
++
++    @Override public byte[] readback() throws IOException {
++        FileDescriptor reading = null;
++        Throwable primary = null;
++        try {
++            requireDirectory();
++            observer.event(Op.READBACK_OPEN, false, null);
++            reading = android.system.Os.open(journal.getPath(),
++                    android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_NOFOLLOW
++                            | android.system.OsConstants.O_NONBLOCK | checkedCloseOnExecFlag(), 0);
++            observer.event(Op.READBACK_OPEN, true, reading);
++            android.system.StructStat actual = descriptorStat(Op.INITIAL_READBACK_STAT, reading);
++            requireRegular(actual);
++            if (actual.st_size != expected.length) throw new IOException("Retirement readback length changed");
++            byte[] bytes = new byte[expected.length];
++            int offset = 0;
++            while (offset < bytes.length) {
++                observer.event(Op.READBACK_READ, false, reading);
++                int count = android.system.Os.read(reading, bytes, offset,
++                        transferLimit(Op.READBACK_READ, bytes.length - offset));
++                observer.event(Op.READBACK_READ, true, reading);
++                if (count <= 0) throw new IOException("Retirement readback incomplete");
++                offset += count;
++            }
++            observer.event(Op.READBACK_EOF, false, reading);
++            int eof = android.system.Os.read(reading, new byte[1], 0, 1);
++            observer.event(Op.READBACK_EOF, true, reading);
++            if (eof != 0) {
++                throw new IOException("Retirement readback grew");
++            }
++            actual = descriptorStat(Op.FINAL_READBACK_STAT, reading);
++            requireRegular(actual);
++            if (actual.st_size != expected.length) throw new IOException("Retirement readback size changed");
++            requireDirectory();
++            return bytes;
++        } catch (android.system.ErrnoException error) {
++            IOException failure = new IOException("Retirement checked readback failed", error);
++            primary = failure;
++            throw failure;
++        } catch (IOException | RuntimeException | Error error) {
++            primary = error;
++            throw error;
++        } finally {
++            Throwable failure = closeDescriptor(Op.READBACK_CLOSE, reading, primary);
++            if (failure != primary) throwFailure(failure);
++        }
++    }
++
++    @Override public void cleanup() throws IOException {
++        FileDescriptor closing = descriptor;
++        descriptor = null;
++        Throwable failure = closeDescriptor(Op.CLEANUP_FILE_CLOSE, closing, null);
++        try {
++            if (created && !committed) {
++                requireDirectory();
++                requireRegular(namedStat(Op.CLEANUP_TEMP_STAT, temporary));
++                observer.event(Op.CLEANUP_REMOVE, false, null);
++                android.system.Os.remove(temporary);
++                observer.event(Op.CLEANUP_REMOVE, true, null);
++                sync(Op.CLEANUP_DIRECTORY_SYNC, directory);
++            }
++            if (directoryIdentity != null) requireDirectory();
++        } catch (android.system.ErrnoException error) {
++            failure = appendFailure(failure, new IOException("Retirement temporary cleanup failed", error));
++        } catch (IOException | RuntimeException | Error error) {
++            failure = appendFailure(failure, error);
++        }
++        closing = directory;
++        directory = null;
++        failure = closeDescriptor(Op.CLEANUP_DIRECTORY_CLOSE, closing, failure);
++        throwFailure(failure);
++    }
++
++    private android.system.StructStat namedStat(Op operation, String path)
++            throws IOException, android.system.ErrnoException {
++        observer.event(operation, false, null);
++        android.system.StructStat value = android.system.Os.lstat(path);
++        observer.event(operation, true, null);
++        return value;
++    }
++
++    private android.system.StructStat descriptorStat(Op operation, FileDescriptor descriptor)
++            throws IOException, android.system.ErrnoException {
++        observer.event(operation, false, descriptor);
++        android.system.StructStat value = android.system.Os.fstat(descriptor);
++        observer.event(operation, true, descriptor);
++        return value;
++    }
++
++    private void sync(Op operation, FileDescriptor descriptor)
++            throws IOException, android.system.ErrnoException {
++        observer.event(operation, false, descriptor);
++        android.system.Os.fsync(descriptor);
++        observer.event(operation, true, descriptor);
++    }
++
++    private int transferLimit(Op operation, int requested) {
++        int value = observer.transferLimit(operation, requested);
++        if (value < 0 || value > requested) {
++            throw new IllegalArgumentException("Qualification transfer limit out of range");
++        }
++        return value;
++    }
++
++    private static int checkedCloseOnExecFlag() throws IOException {
++        if (android.os.Build.VERSION.SDK_INT < 27) {
++            throw new IOException("Public atomic journal descriptor policy unsupported on API26");
++        }
++        return Api27Flags.closeOnExec();
++    }
++
++    private static final class Api27Flags {
++        static int closeOnExec() {
++            return android.system.OsConstants.O_CLOEXEC;
++        }
++    }
++
++    private static Throwable appendFailure(Throwable primary, Throwable additional) {
++        if (primary == null) return additional;
++        if (!(primary instanceof RuntimeException) && !(primary instanceof Error)
++                && (additional instanceof RuntimeException || additional instanceof Error)) {
++            if (primary != additional) additional.addSuppressed(primary);
++            return additional;
++        }
++        if (primary != additional) primary.addSuppressed(additional);
++        return primary;
++    }
++
++    private Throwable closeDescriptor(Op operation, FileDescriptor descriptor, Throwable primary) {
++        if (descriptor == null) return primary;
++        try {
++            observer.event(operation, false, descriptor);
++        } catch (IOException | RuntimeException | Error error) {
++            primary = appendFailure(primary, error);
++        }
++        // Fault injection must not strand a real owned FD or cause a second close attempt.
++        try {
++            android.system.Os.close(descriptor);
++        } catch (android.system.ErrnoException error) {
++            primary = appendFailure(primary, new IOException("Retirement descriptor close failed", error));
++        } catch (RuntimeException | Error error) {
++            primary = appendFailure(primary, error);
++        }
++        try {
++            observer.event(operation, true, descriptor);
++        } catch (IOException | RuntimeException | Error error) {
++            primary = appendFailure(primary, error);
++        }
++        return primary;
++    }
++
++    private static void throwFailure(Throwable failure) throws IOException {
++        if (failure == null) return;
++        if (failure instanceof IOException) throw (IOException) failure;
++        if (failure instanceof RuntimeException) throw (RuntimeException) failure;
++        if (failure instanceof Error) throw (Error) failure;
++        throw new IOException("Retirement unexpected checked failure", failure);
++    }
++
++}
+--- bridge7/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
++++ bridge8/app/src/main/java/qualified/retirement/ScopedRetirementTracker.java
+@@ -295,92 +295,8 @@
+         final String temporary = journal.getPath() + "." + Process.myPid() + "." + generation
+                 + "." + SystemClock.elapsedRealtimeNanos() + ".pending";
+         byte[] expected = (PREFIX + snapshotLocked("").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+-        boolean succeeded = publication.publish(expected, generation, new RetirementPublication.Storage() {
+-            private FileDescriptor descriptor;
+-            private FileDescriptor directory;
+-            private boolean created;
+-            private boolean committed;
+-
+-            @Override public void writeAndSync(byte[] bytes) throws IOException {
+-                try {
+-                    directory = android.system.Os.open(journal.getParent(),
+-                            android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_DIRECTORY
+-                                    | android.system.OsConstants.O_CLOEXEC, 0);
+-                    android.system.Os.fsync(directory);
+-                    descriptor = android.system.Os.open(temporary,
+-                            android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_CREAT
+-                                    | android.system.OsConstants.O_EXCL | android.system.OsConstants.O_NOFOLLOW
+-                                    | android.system.OsConstants.O_CLOEXEC, 0600);
+-                    created = true;
+-                    android.system.Os.fchmod(descriptor, 0600);
+-                    int offset = 0;
+-                    while (offset < bytes.length) {
+-                        int written = android.system.Os.write(descriptor, bytes, offset, bytes.length - offset);
+-                        if (written <= 0) throw new IOException("Retirement witness short write");
+-                        offset += written;
+-                    }
+-                    android.system.Os.fsync(descriptor);
+-                    FileDescriptor closing = descriptor;
+-                    descriptor = null;
+-                    android.system.Os.close(closing);
+-                } catch (android.system.ErrnoException error) {
+-                    throw new IOException("Retirement witness write failed", error);
+-                }
+-            }
+-
+-            @Override public void rename() throws IOException {
+-                try {
+-                    android.system.Os.rename(temporary, journal.getPath());
+-                    committed = true;
+-                } catch (android.system.ErrnoException error) {
+-                    throw new IOException("Retirement witness rename failed", error);
+-                }
+-            }
+-
+-            @Override public void syncDirectory() throws IOException {
+-                try {
+-                    android.system.Os.fsync(directory);
+-                } catch (android.system.ErrnoException error) {
+-                    throw new IOException("Retirement witness directory sync failed", error);
+-                }
+-            }
+-
+-            @Override public void closeDirectory() throws IOException {
+-                FileDescriptor closing = directory;
+-                directory = null;
+-                try {
+-                    android.system.Os.close(closing);
+-                } catch (android.system.ErrnoException error) {
+-                    throw new IOException("Retirement witness directory close failed", error);
+-                }
+-            }
+-
+-            @Override public byte[] readback() throws IOException {
+-                return Files.readAllBytes(journal.toPath());
+-            }
+-
+-            @Override public void cleanup() throws IOException {
+-                IOException failure = null;
+-                try {
+-                    if (descriptor != null && descriptor.valid()) android.system.Os.close(descriptor);
+-                } catch (android.system.ErrnoException error) {
+-                    failure = new IOException("Retirement file cleanup failed", error);
+-                }
+-                try {
+-                    if (directory != null && directory.valid()) android.system.Os.close(directory);
+-                } catch (android.system.ErrnoException error) {
+-                    IOException next = new IOException("Retirement directory cleanup failed", error);
+-                    if (failure == null) failure = next; else failure.addSuppressed(next);
+-                }
+-                try {
+-                    if (created && !committed) android.system.Os.unlink(temporary);
+-                } catch (android.system.ErrnoException error) {
+-                    IOException next = new IOException("Retirement temporary cleanup failed", error);
+-                    if (failure == null) failure = next; else failure.addSuppressed(next);
+-                }
+-                if (failure != null) throw failure;
+-            }
+-        });
++        boolean succeeded = publication.publish(expected, generation,
++                new RetirementFileStorage(journal, temporary, expected));
+         if (!succeeded) {
+             Log.e("ScopedRetirement", "Witness publication failed");
+         }

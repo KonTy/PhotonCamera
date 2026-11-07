@@ -1,0 +1,249 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import ast
+import re
+import sys
+ast.unparse(ast.Constant(value=None))
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper-source89/"
+H = F + "retained-helper89-installed01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    p = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+         "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for k, value in expected.items():
+            assert p[k] == value, (path, k)
+    return raw, p
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    assert read(D + name)[0] == raw
+    return read(D + name)[1]
+
+
+raw, manifest_pin = read(D + "source-manifest89.json", {
+    "sha256": "5f9abad7a998fd9de4aa3c2681f4e0f94d348abf0538ea60aee23a484a8eaf42",
+    "bytes": 37451, "mode": "0400"})
+m = json.loads(raw)
+allowed = {__file__, manifest_pin["path"], D + "independent-proof89.json", F + "preflight_retained_helper89_01.py"}
+allowed.update(p["path"] for p in m["members"])
+for pair in m["FIRST_pairs"]:
+    allowed.update((pair["original"]["path"], pair["archive"]["path"]))
+captures = [F + "retained-helper89-preflight01.stdout.log", F + "retained-helper89-preflight01.stderr.log",
+            F + "retained-helper89-sealing01.stdout.log", F + "retained-helper89-sealing01.stderr.log"]
+allowed.update(captures)
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in allowed):
+        raise PermissionError("STATIC89_FINITE_PRIVATE_SOURCE_FIRST_HEADER_CARRIERS_ONLY")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec",
+                                              "os.spawn", "os.fork", "os.system", "os.kill")):
+        raise PermissionError("NO_HELPER_SOURCE_MODEL_LIBRARY_BUS_SERVICE_NATIVE_EXECUTION")
+
+
+sys.addaudithook(audit)
+for p in m["members"]:
+    assert p["mode"] == "0400"
+    read(p["path"], p)
+assert len(m["FIRST_pairs"]) == 9
+for pair in m["FIRST_pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(read(m["FIRST_pairs"][0]["archive"]["path"], m["FIRST_pairs"][0]["archive"])[0])
+assert [p["declared"] for p in m["FIRST_pairs"][1:]] == scope["FIRST_metadata_reads"]
+pre = json.loads(read(m["installed_preflight"]["path"], m["installed_preflight"])[0])
+assert pre["errors"] == [] and len(pre["headers"]) == 4 and pre["library"]["binary_copies"] == 0
+metadata = json.loads(read(pre["route_metadata"]["path"], pre["route_metadata"])[0])
+assert [r["path"] for r in metadata["routes"]] == scope["installed_metadata_routes"]
+header_data = {}
+for h in pre["headers"]:
+    copied = h["private_wholebyte_copy"]
+    raw = read(copied["path"], copied)[0]
+    assert h["installed"]["sha256"] == copied["sha256"] and h["installed"]["bytes"] == copied["bytes"]
+    assert h["installed"]["mode"] == "0644" and copied["mode"] == "0400"
+    assert vec(os.lstat(h["installed"]["path"])) == h["installed"]["Root_FD9"]
+    header_data[os.path.basename(h["installed"]["path"])] = raw.decode()
+for row in pre["library"]["chain"]:
+    assert vec(os.lstat(row["path"])) == row["Root_FD9"]
+    if row["symlink_target_text"] is not None:
+        assert os.readlink(row["path"]) == row["symlink_target_text"]
+text = {os.path.basename(p["path"]): read(p["path"], p)[0].decode("utf-8", "strict") for p in m["sources"]}
+trees = {name: ast.parse(raw, filename=name) for name, raw in text.items()}
+
+
+def function(file, name, owner=None):
+    root = trees[file] if owner is None else next(
+        n for n in trees[file].body if isinstance(n, ast.ClassDef) and n.name == owner)
+    return next(n for n in ast.walk(root) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def code(file, name, owner=None):
+    return ast.unparse(function(file, name, owner))
+
+
+authority = {n.targets[0].id: ast.literal_eval(n.value) for n in trees["authority.py"].body if isinstance(n, ast.Assign)}
+assert authority["EXECUTION_GRANT"] is None and authority["QUALIFICATION"] is None
+assert authority["SOURCES"] == m["sources"][:4]
+assert authority["LIBRARY"]["path"] == pre["library"]["canonical_path"]
+assert authority["LIBRARY"]["sha256"] == pre["library"]["sha256"]
+admit = code("common.py", "admission")
+assert admit.index("EXECUTION_GRANT is not None") < admit.index("strict_json(read_pin(EXECUTION_GRANT))")
+for token in ("grant['qualification'] == QUALIFICATION", "grant['source_records'] == SOURCES",
+              "qualification['library'] == LIBRARY", "read_pin(source)",
+              "READONLY_SINGLE_FINITE_HOST", "actual fixed outer admission"):
+    assert token in admit
+run = function("runner.py", "run")
+runtext = ast.unparse(run)
+assert runtext.index("admission('outer')") < runtext.index("Deadline(grant['original_deadline_ns'])")
+workflow = next(n for n in run.body if isinstance(n, ast.Try))
+steps = ast.unparse(ast.Module(body=workflow.body, type_ignores=[]))
+order = ["providers.open_exclusive_user_bus(budget)", "providers.require_new_unit(bus)",
+         "Gate(providers, bus)", "verify_prework(before, gate.worker, grant)",
+         "bus.method('RefUnit'", "second = providers.snapshot(bus)", "gate.release()",
+         "providers.snapshot(bus)", "providers.retirement(before, gate.worker)",
+         "seal_capture(", "sink.write('retirement-while-ref-held.json'"]
+positions = []
+cursor = 0
+for token in order:
+    cursor = steps.index(token, cursor)
+    positions.append(cursor)
+    cursor += len(token)
+assert "v['MainPID'] == v['ControlPID'] == 0" in steps and "v['InvocationID'] == before['values']['InvocationID']" in steps
+assert "v['ActiveState'] == 'inactive'" in steps and "v['SubState'] == 'dead'" in steps
+assert "v['ExecMainStatus'] == outcomes['controller_exit']" in steps
+assert "payload_running" in steps and "payload_exit" in steps
+cleanup = ast.unparse(ast.Module(body=workflow.finalbody, type_ignores=[]))
+assert cleanup.index("gate.abort_unreleased()") < cleanup.index("gate.close_owned()")
+assert cleanup.index("gate.close_owned()") < cleanup.index("bus.method('UnrefUnit'")
+assert cleanup.index("bus.method('UnrefUnit'") < cleanup.index("bus.close()")
+assert "ref_acquired, ref_pending = (False, True)" in cleanup
+assert "report['reference_pending'] = ref_pending" in cleanup and "sink.write('observer-result.json', report)" in cleanup
+connector = code("runner.py", "open_exclusive_user_bus")
+assert connector.index("budget.seconds()") < connector.index("from raw_bus import RawBus")
+assert "RawBus(self.library, self.qualification, budget)" in connector
+constructor = code("raw_bus.py", "__init__", "RawBus")
+assert constructor.index("budget.seconds()") < constructor.index("C.CDLL(")
+assert constructor.index("budget.seconds()") < constructor.index("sock.connect_ex(address)")
+assert "sock.detach()" in constructor and constructor.index("sd_bus_set_fd") < constructor.index("sock.detach()")
+assert "budget.usec()" in constructor and "sd_bus_wait" in constructor and "sd_bus_process" in constructor
+assert "qualification['broker_identity']" in constructor and "qualified peer credential ABI" in constructor
+wait = code("common.py", "wait")
+assert "range(4)" in wait and "self.seconds(cap)" in wait and "except InterruptedError" in wait
+usec = code("common.py", "usec")
+assert "left >= 1000" in usec and "left // 1000" in usec
+assert "monotonic_ns() +" not in text["common.py"]
+method = code("raw_bus.py", "call")
+assert method.count("self.lib.sd_bus_call(") == 1 and "self.budget.usec()" in method
+assert "sd_bus_message_unref" in method and "sd_bus_error_free" in method
+assert "expected" in method and "trusted exact reply sender" in method
+bind = function("raw_bus.py", "bind")
+specs = next(n.value for n in bind.body if isinstance(n, ast.Assign) and
+             any(isinstance(t, ast.Name) and t.id == "specs" for t in n.targets))
+declaration_rows = []
+for key, value in zip(specs.keys, specs.values):
+    symbol = key.value
+    arity = len(value.elts[1].elts)
+    if symbol == "sd_bus_message_unref":
+        assert arity == 1 and "_SD_DECLARE_TRIVIAL_REF_UNREF_FUNC(sd_bus_message);" in header_data["sd-bus.h"]
+        prototype = "macro: name* name##_unref(name *p)"
+    else:
+        match = re.search(r"\b" + re.escape(symbol) + r"\(([^;\n]*)\)", header_data["sd-bus.h"])
+        assert match, symbol
+        prototype = match.group(0)
+        assert len(match.group(1).split(",")) == arity, symbol
+    declaration_rows.append({"symbol": symbol, "arity": arity, "installed_declaration": prototype,
+                             "explicit_ctypes_spec": ast.unparse(value), "symbols_or_ABI_observed": False})
+gate = code("runner.py", "__init__", "Gate")
+assert "--no-block" in gate and "StandardOutput=append:" in gate and "SO_PEERCRED" in gate
+for token in ("MemoryMax=536870912", "MemorySwapMax=0", "TasksMax=32", "AllowedCPUs=0,1",
+              "CPUAffinity=0,1", "Nice=19", "RuntimeMaxSec=60", "'-I'", "'-S'", "'-B'"):
+    assert token in gate
+worker = code("worker.py", "main")
+assert "plan['deadline_ns'] == grant['original_deadline_ns']" in worker
+assert worker.index("worker_identity(") < worker.index("receive_frame(") < worker.index("subprocess.Popen(")
+assert "identity(parent_pid) == grant['outer_identity']" in worker
+assert "UNSEALED_UNTIL_WHOLE_OWN_CGROUP_RETIRED" in worker and "TimeoutExpired" in worker
+assert "payload.kill" not in worker and "payload.terminate" not in worker
+retirement = code("runner.py", "retirement")
+assert "identity(worker['pid'])" in retirement and "current['start_ticks'] != worker['start_ticks']" in retirement
+assert "EXACT_PID_PATH_ABSENT" in retirement and "cgroup.procs" in retirement and "populated 0" in retirement
+assert "worker['cgroup_FD9']" in retirement and retirement.count("exact_text('/proc/sys/kernel/random/boot_id')") == 2
+alltext = "\n".join(text.values())
+for forbidden in ("RemainAfterExit=", "systemctl", "reset-failed", "journalctl", "os.kill(", "killpg(",
+                  "ctypes.util", "find_library", "photon-native-syntax78-p251ba4b5-01.service"):
+    assert forbidden not in alltext
+assert not any(isinstance(n, ast.Name) and n.id == "Protocol" for t in trees.values() for n in ast.walk(t))
+capture_rows = []
+for path in captures:
+    raw, before = read(path)
+    os.chmod(path, 0o400)
+    after_raw, after = read(path)
+    assert raw == after_raw
+    capture_rows.append({"before_seal": before, "current_after0400": after, "wholebyte_unchanged": True})
+assert capture_rows[1]["current_after0400"]["bytes"] == capture_rows[3]["current_after0400"]["bytes"] == 0
+assert json.loads(read(captures[2])[0])["manifest"] == manifest_pin
+preflight_operator = read(F + "preflight_retained_helper89_01.py")[1]
+os.chmod(__file__, 0o400)
+proof = emit("independent-proof89.json", {
+    "state": "FINITE_SOURCE89_AST_DECLARATION_ARITY_ORDER_AND_OWNERSHIP_STATIC_READBACK",
+    "source_manifest": manifest_pin, "sources": m["sources"], "FIRST_pairs": 9,
+    "all_exact_FIRST_original_private_fullFD9_modes": True,
+    "installed_header_private_bodies_verified": 4, "installed_route_metadata_entries": 8,
+    "selected_library_chain_current_metadata_verified_no_second_body_hash": True,
+    "explicit_binding_declarations": declaration_rows,
+    "fixed_admission_before_raw_binding_import_connector_or_work": True,
+    "original_absolute_deadline_before_connector_and_each_timed_wait_no_reset": True,
+    "reference_before_release_same_bus_through_durable_sameID_retirement_record": True,
+    "retirement_gates": ["inactive/dead", "MainPID0", "ControlPID0", "same original InvocationID/path",
+                        "exact PID/start/boot absence or explicit PID reuse", "same-own-cgroup absent or empty/unpopulated"],
+    "captures_sealed_only_after_whole_unit_writer_retirement": True,
+    "actual_payload_controller_unit_observer_outcomes_separate_and_owned_ambiguous_cleanup_explicit": True,
+    "fixed_authority_records": "UNISSUED_NONE_SEPARATE_ROOT_BINDING_AND_EXECUTION_GRANT_REQUIRED",
+    "concrete_provider_implementations_not_Protocol_or_fake_backend": True,
+    "preflight_and_sealer_actual_captures": capture_rows, "preflight_operator": preflight_operator,
+    "verifier": read(__file__)[1], "own_genuine_public_failure": m["genuine_own_failure"],
+    "genuine_failure_original": "UNCHANGED_CLI_TOOL_HISTORY_RENDERED_RESPONSE_DATA_NOT_INVENTED_REDIRECTS",
+    "AST_or_static_checks_do_not_qualify_installed_ABI_authentication_or_InvocationID_persistence": True,
+    "source_import_model_library_binding_load_busconnect_ref_service_clock_probe_compiler_native_device_calls": 0,
+    "C86_or_historical_case_count_transfer": 0, "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+read(proof["path"], proof)
+print(json.dumps({"proof": proof, "manifest": manifest_pin, "FIRST_pairs": 9,
+                  "declarations": len(declaration_rows), "model_or_helper_execution": 0}, indent=2))

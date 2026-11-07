@@ -1,0 +1,20 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source02/source/linux_watchdog_platform.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-observer-deadline-watchdog-source03/source/linux_watchdog_platform.py
+@@ -282,6 +282,7 @@
+         self.qualifications.require_preexec_postexec_unchanged_credentials_fd_exec_proof(life, request, self.bindings)
+         self.require(type(life["creator_thread_fd"]) is int and life["creator_thread_fd"] > 2 and
+                      life["creator_thread_fd"] in self.ledger.borrowed and
++                     type(life["creator_host_pid"]) is int and life["creator_host_pid"] > 1 and
+                      type(self.native.get_parent_death_signal()) is int and
+                      self.native.get_parent_death_signal() == 9 and
+                      type(self.os.getppid()) is int and self.os.getppid() == life["creator_host_pid"] and
+@@ -326,5 +327,9 @@
+     platform.validate_acquired_root_gate(packet["gate"], monitor, target, request)
+     platform.verify_self_postexec_lifetime(request)
+     platform.timeout_ms(platform, request)
++    bridge = ObserverDeadlineBridge(platform, request, monitor, target, packet["gate"])
++    platform.qualifications.bind_new_observer_original_deadline_watchdog_source_bridge(
++        bridge, request, platform.bindings)
++    bridge.require_live_original_deadline_watchdog(request["original_budget"])
+     # This exact new authority, never a frozen06 observer/context reinterpretation, owns dispatch.
+     return capture(request, packet["gate"])

@@ -1,0 +1,129 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+import os
+import stat
+import json
+import hashlib
+import subprocess
+import shutil
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-late-journal80-observation01/"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+       "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def bind(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+    if expected:
+        for key in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if key in expected:
+                assert pin[key] == expected[key], (path, key)
+    return raw, pin
+
+
+def emit(name, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return bind(D + name)[1]
+
+
+def child_limits():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (8388608, 8388608))
+
+
+raw, first_pin = bind(F + "native-late-journal80-FIRST01/FIRST80.json", {
+    "sha256": "6a9147edc91a1bc51f02b993693733df51211deb6be3060fe7eda97e8e2004cf",
+    "bytes": 14010, "mode": "0400"})
+first = json.loads(raw)
+assert len(first["pairs"]) == 9
+for pair in first["pairs"]:
+    assert bind(pair["original"]["path"], pair["original"])[0] == bind(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(bind(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert scope["unit"] == "photon-native-syntax78-p251ba4b5-01.service"
+assert scope["journal_boot_field_literal"] == "_BOOT_ID=df000c7f120b468d826d561d690c8d8c"
+assert scope["before_InvocationID"] == "23280238600740d39606af07b8d0fac8"
+os.mkdir(D, 0o700)
+result = {"state": "LATE_NEXT_JOURNAL_OBSERVATION_PENDING_OFFLINE_ASSESSMENT",
+          "FIRST": first_pin, "unit": scope["unit"],
+          "original_boot_id_UUID_verbatim": scope["original_boot_id_UUID_verbatim"],
+          "journal_boot_field_literal": scope["journal_boot_field_literal"],
+          "before_InvocationID": scope["before_InvocationID"],
+          "environment": ENV, "journal_queries": 0, "timeout_seconds": 15,
+          "max_rows": 1000, "child_file_limit": 8388608, "parent_file_limit": 16777216,
+          "no_compiler_source_service_native_device_operations": True,
+          "old78_flags": "UNCHANGED_FALSE_HELD_NOT_RETROPASS", "Sourcecopy": "HELD", "actual_after": None}
+route = shutil.which("journalctl", path="/usr/bin:/bin")
+if route is None:
+    result["state"] = "HONEST_MISSING_EXISTING_JOURNALCTL_REFUSAL"
+else:
+    argv = [route, "--user", "-u", scope["unit"], "--no-pager", "--all",
+            "-ojson", "-n1000", scope["journal_boot_field_literal"]]
+    result["argv"] = argv
+    real = os.path.realpath(route)
+    result["journal_tool"] = {"route": route, "realpath": real,
+                              "route_lstat": vec(os.lstat(route)), "real_lstat": vec(os.lstat(real))}
+    out = os.open(D + "journal.stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    err = os.open(D + "journal.stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        result["journal_queries"] = 1
+        try:
+            completed = subprocess.run(argv, env=ENV, cwd=D, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, close_fds=True, timeout=15,
+                                       preexec_fn=child_limits)
+        except subprocess.TimeoutExpired as exc:
+            result.update(state="ACTUAL_ONE_QUERY_TIMEOUT_HELD", exit=None, error=str(exc))
+        except OSError as exc:
+            result.update(state="ACTUAL_ONE_QUERY_OSERROR_HELD", exit=None,
+                          error={"type": type(exc).__name__, "errno": exc.errno, "message": str(exc)})
+        else:
+            result["exit"] = completed.returncode
+            if completed.returncode != 0:
+                result["state"] = "ACTUAL_ONE_QUERY_NONZERO_EXIT_HELD"
+        os.fsync(out)
+        os.fsync(err)
+    finally:
+        os.close(out)
+        os.close(err)
+    result["stdout"] = bind(D + "journal.stdout")[1]
+    result["stderr"] = bind(D + "journal.stderr")[1]
+    assert result["stdout"]["bytes"] <= 8388608 and result["stderr"]["bytes"] <= 8388608
+result["FIRST_originals_after"] = [bind(pair["original"]["path"], pair["original"])[1]
+                                   for pair in first["pairs"]]
+os.chmod(__file__, 0o400)
+result["operator"] = bind(__file__)[1]
+pin = emit("observation80.json", result)
+print(json.dumps({"observation": pin, "state": result["state"],
+                  "journal_queries": result["journal_queries"], "exit": result.get("exit")}, indent=2))

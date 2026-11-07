@@ -1,0 +1,238 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import os
+from pathlib import Path
+import hashlib
+import json
+import ast
+import difflib
+
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+OLD = F / "camera-source11-composition-source01"
+HERE = F / "camera-source11-composition-source02"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+CHECK = ROOT / "builtin-startup-sha256-source01-check.json"
+helper = F / "seal_camera_source11_composition01.py"
+fd = os.open(helper, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    before = os.fstat(fd)
+    source = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        source += block
+    identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                          s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    assert identity(before) == identity(os.fstat(fd)) == identity(helper.stat())
+    assert before.st_nlink == 1 and before.st_uid == os.getuid()
+finally:
+    os.close(fd)
+tool = {"__name__": "captured_metadata_definitions_no_main", "__file__": str(helper)}
+exec(compile(source, str(helper), "exec", dont_inherit=True), tool)
+read, publish, emit, require, core, methods = (tool[name] for name in
+                                            ("read", "publish", "emit", "require", "core", "methods"))
+tool["absent"]()
+old_packet_bytes, old_packet = read(OLD / "source-preparation01.json", {
+    "sha256": "8427a9358112bb021cfb880fccff13fa6700e8446c5de172e688aa266fe3a300",
+    "bytes": 4563, "mode": "0400"})
+packet01 = json.loads(old_packet_bytes)
+old_readback_bytes, old_readback = read(OLD / "final-readback01.json", {
+    "sha256": "41bc0c34c6a13b9a5b4e809bd99c05899468d42057b7aeb6e1883620b46a5e4e",
+    "bytes": 2646, "mode": "0400"})
+require(json.loads(old_readback_bytes)["packet"] == old_packet, "old packet/readback relation")
+old_manifest_bytes, old_manifest = read(packet01["manifest"]["path"], packet01["manifest"])
+manifest01 = json.loads(old_manifest_bytes)
+require(any(pin["path"] == str(helper) and hashlib.sha256(source).hexdigest() == pin["sha256"]
+            for pin in manifest01["files"]), "captured metadata helper not bound to predecessor")
+check_bytes, check_pin = read(CHECK, {
+    "sha256": "616a3f4e7e8cf2e714339768d4bbc8f08a0b8149b92944aad9a84e06f43accb8",
+    "bytes": 3615, "mode": "0400"})
+check = json.loads(check_bytes)
+function = check["source_text"].encode()
+require(type(check["source_text"]) is str and len(function) == 2620 and
+        hashlib.sha256(function).hexdigest() == check["source"]["sha256"] ==
+        "6d43623eb756f78afc3f3d859f9ab88fceb9007fdba034211cebdeeb334ece79",
+        "embedded Root hash Source not exact")
+function_ast = ast.parse(function)
+require(len(function_ast.body) == 1 and isinstance(function_ast.body[0], ast.FunctionDef) and
+        function_ast.body[0].name == "builtin_startup_sha256" and
+        not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(function_ast)),
+        "hash function import-free single definition changed")
+require(not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and
+                node.func.id in ("__import__", "exec", "eval", "open", "compile")
+                for node in ast.walk(function_ast)), "hash function startup side effect surface")
+compile(function, "Root-check-embedded-function-only", "exec", dont_inherit=True)
+
+preparation_failure_pins = [{'path': '__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/prepare_camera_source11_composition02.py', 'sha256': 'f40648cde09deebcb9ded8194a3a97407389abb1b084e28a425d482662e64512', 'bytes': 15433, 'mode': '0400', 'stat': [64768, 46970686, 33024, 1000, 1000, 15433, 1794041826126376144, 1794041963863211764, 1]}, {'path': '__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition02-preparation-failure01/first-preparer.py.retained', 'sha256': 'f40648cde09deebcb9ded8194a3a97407389abb1b084e28a425d482662e64512', 'bytes': 15433, 'mode': '0400', 'stat': [64768, 51256827, 33024, 1000, 1000, 15433, 1794041963863211764, 1794041963863211764, 1]}, {'path': '__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition02-preparation-failure01/failure01.json', 'sha256': '0f05408e2c1a2a1c2847c71d9fc0a7378c0126fbd2a92aa0b5135377737390dd', 'bytes': 1512, 'mode': '0400', 'stat': [64768, 51256828, 33024, 1000, 1000, 1512, 1794041963869878438, 1794041963869878438, 1]}, {'path': '__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/repair_camera_source11_composition02_preparation.py', 'sha256': 'c9531f083ee25bf53e184ee888e47c57a5c8511403c1a22ce715b95c95e73274', 'bytes': 4642, 'mode': '0400', 'stat': [64768, 46970688, 33024, 1000, 1000, 4642, 1794041943999853887, 1794041963876545113, 1]}, {'path': '__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition02-preparation-failure01/repair-source-deltas01.json', 'sha256': 'e10fee8fda60849c82a358049c0d0ff7aa163107c31603971da692f2eb2bf936', 'bytes': 2375, 'mode': '0400', 'stat': [64768, 51256829, 33024, 1000, 1000, 2375, 1794041963879878450, 1794041963879878450, 1]}]
+direct = {pin['path']: pin for pin in preparation_failure_pins}
+for pin in [*manifest01["original_direct_pins"], *manifest01["files"],
+            old_manifest, old_packet, old_readback, check_pin]:
+    if pin["path"] in direct:
+        require(direct[pin["path"]] == pin, "conflicting predecessor pin")
+    direct[pin["path"]] = pin
+for pin in direct.values():
+    read(pin["path"], pin)
+for row in manifest01["original_archive_pairs"]:
+    require(read(row["path"], row)[0] == read(row["archive"]["path"], row["archive"])[0],
+            "original history archive changed")
+for row in manifest01["additional_pairs"]:
+    require(read(row["original"]["path"], row["original"])[0] ==
+            read(row["archive"]["path"], row["archive"])[0], "metadata history changed")
+HERE.mkdir(mode=0o700)
+(HERE / "preimages").mkdir(mode=0o700)
+preservation_pairs = []
+predecessor_members = [*preparation_failure_pins, *manifest01["files"], old_manifest, old_packet, old_readback, check_pin]
+for index, pin in enumerate(predecessor_members):
+    archive = publish(HERE / "preimages" / f"{index:04d}-{Path(pin['path']).name}.retained",
+                      read(pin["path"], pin)[0])
+    preservation_pairs.append({"original": pin, "archive": archive})
+preservation = emit(HERE / "preservation02.json", {
+    "state": "SOURCE11_COMPOSITION01_AND_BOTH_STATIC_FAILURES_PRESERVED_BEFORE_HASH_ONLY_SUCCESSOR",
+    "direct_pins": list(direct.values()), "original_archive_pairs": preservation_pairs,
+    "inherited_original_pairs": manifest01["original_archive_pairs"],
+    "inherited_metadata_pairs": manifest01["additional_pairs"],
+    "inherited_static_failure01": manifest01["static_failure01_preimages"],
+    "inherited_static_failure02": manifest01["static_failure02_preimages"],
+    "Root_embedded_source_receipt": check_pin,
+    "Root_source_path_metadata_only_NOT_OPENED": check["source"]["path"],
+    "actual_after": None, "runtime_or_copy_authority": False})
+# Nothing above executes the embedded hash or operational Source.
+(HERE / "stage").mkdir(mode=0o700)
+old_prelude_pin = direct[str(OLD / "stage/root_startup_prelude.py")]
+old_prelude = read(old_prelude_pin["path"], old_prelude_pin)[0]
+proposed = old_prelude.decode()
+require(proposed.count('for _name in ("posix", "_stat", "_sha256"):') == 1 and
+        proposed.count('sha256 = __import__("_sha256").sha256\n') == 1 and
+        proposed.count("sha256(raw).hexdigest()") == 1 and
+        proposed.count("sha256(consumed).hexdigest()") == 1, "unexpected predecessor hash sites")
+proposed = proposed.replace("import sys\n", "import sys\n\n" + function.decode() + "\n", 1)
+proposed = proposed.replace('for _name in ("posix", "_stat", "_sha256"):',
+                            'for _name in ("posix", "_stat"):')
+proposed = proposed.replace('sha256 = __import__("_sha256").sha256\n', "")
+proposed = proposed.replace("sha256(raw).hexdigest()", "builtin_startup_sha256(raw)")
+proposed = proposed.replace("sha256(consumed).hexdigest()", "builtin_startup_sha256(consumed)")
+# Keep the historical error identifier; its native-hash branch is no longer present.
+prelude = proposed.encode()
+compile(prelude, str(HERE / "stage/root_startup_prelude.py"), "exec", dont_inherit=True)
+new_ast = ast.parse(prelude)
+embedded = next(node for node in new_ast.body if isinstance(node, ast.FunctionDef) and
+                node.name == "builtin_startup_sha256")
+require(ast.dump(embedded, include_attributes=False) ==
+        ast.dump(function_ast.body[0], include_attributes=False), "embedded hash AST changed")
+for node in ast.walk(new_ast):
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__import__":
+        require(len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and
+                node.args[0].value in ("posix", "_stat"), "prelude unexpected ordinary/native import")
+old_stage = [pin for pin in manifest01["files"] if Path(pin["path"]).parent == OLD / "stage"]
+skip = {"startup-source-manifest.json", "control-manifest.json"}
+for pin in old_stage:
+    name = Path(pin["path"]).name
+    if name not in skip:
+        publish(HERE / "stage" / name, prelude if name == "root_startup_prelude.py"
+                else read(pin["path"], pin)[0])
+wrapper = publish(HERE / "run-camera-source11-graph-once-01.py",
+                  read(packet01["wrapper"]["path"], packet01["wrapper"])[0])
+old_startup = json.loads(read(packet01["startup_manifest"]["path"], packet01["startup_manifest"])[0])
+startup = dict(old_startup)
+startup["files"] = [core(read(HERE / "stage" / row["path"])[1], row["path"])
+                    for row in old_startup["files"]]
+startup_manifest = emit(HERE / "stage/startup-source-manifest.json", startup)
+stage = [read(path)[1] for path in sorted((HERE / "stage").iterdir())]
+control_manifest = emit(HERE / "stage/control-manifest.json", {
+    "state": "PRIVATE_SOURCE11_CONTROL_MANIFEST_NO_ADOPTION",
+    "files": [core(pin, Path(pin["path"]).name) for pin in stage]})
+descriptor_value = json.loads(read(packet01["private_binding_descriptor"]["path"],
+                                  packet01["private_binding_descriptor"])[0])
+descriptor_value["control_manifest"] = core(
+    control_manifest, descriptor_value["control_manifest"]["path"])
+descriptor = emit(HERE / "discovery-control11.json", descriptor_value)
+contract_value = json.loads(read(packet01["contract"]["path"], packet01["contract"])[0])
+contract_value["Root_startup_prelude"] = (
+    "Builtin sys/posix/_stat with exact embedded Root import-free builtin_startup_sha256. "
+    "Captured bytes only; no ordinary/native hash import or fallback. Captureper262144 and "
+    "helper aggregate1048576 unchanged. Native hash requirement removed only; all startup "
+    "token/nooverwrite/FD9/prefix/outeroriginaldeadline and cap prerequisites unchanged.")
+contract_value["known_prerequisites"] = (
+    "Host builtin-name metadata reports native hash not builtin; embedded exact-byte SHA replaces "
+    "that single prerequisite. Prescript/parenttool/child/fullstdlib closure, inheritedRoot512/swap0, "
+    "originaldeadline beforeprefixcreation, Source11 adoption/newunusedcurrentinput/freshadmitting "
+    "reviews/owner-namespace observer/oneuse startup+graph grants remain UNISSUED.")
+contract_value["Source02_scope"] = "Only pre-import hash implementation, two digest callsites, and derived digest metadata; no Source01/failure rewrite."
+contract = emit(HERE / "composition-contract02.json", contract_value)
+patch = publish(HERE / "prelude-source01-to-source02.patch",
+                "".join(difflib.unified_diff(old_prelude.decode().splitlines(True),
+                                            prelude.decode().splitlines(True),
+                                            fromfile=old_prelude_pin["path"],
+                                            tofile=str(HERE / "stage/root_startup_prelude.py"))).encode())
+old_functions, new_functions = methods(old_prelude), methods(prelude)
+require(all(old_functions[name] == new_functions[name] for name in
+            old_functions if name not in ("captured", "main")), "unrelated prelude method changed")
+for pin in old_stage:
+    name = Path(pin["path"]).name
+    if name not in skip | {"root_startup_prelude.py"}:
+        require(read(pin["path"], pin)[0] == read(HERE / "stage" / name)[0], "unrelated stage Source changed")
+require(read(wrapper["path"], wrapper)[0] == read(packet01["wrapper"]["path"], packet01["wrapper"])[0],
+        "Root wrapper Source changed")
+scope = emit(HERE / "composition-deltas02.json", {
+    "state": "SOURCE11_HASH_ONLY_PRIVATE_SUCCESSOR_EXACT_STATIC_DELTAS",
+    "predecessor": old_packet, "preservation": preservation, "Root_check": check_pin,
+    "function_source": {"sha256": hashlib.sha256(function).hexdigest(), "bytes": len(function),
+                        "ast_sha256": hashlib.sha256(ast.dump(function_ast, include_attributes=False).encode()).hexdigest()},
+    "prelude_before": old_prelude_pin, "prelude_after": read(HERE / "stage/root_startup_prelude.py")[1],
+    "exact_patch": patch,
+    "method_deltas": {name: {"old": old_functions.get(name), "new": new_functions.get(name),
+                           "unchanged": old_functions.get(name) == new_functions.get(name)}
+                      for name in sorted(old_functions.keys() | new_functions.keys())},
+    "all_other_stage_and_Root_wrapper_bytes": "EXACT_SOURCE01_UNCHANGED",
+    "metadata_deltas": ["startupmanifest preludeSHA/bytes", "controlmanifest prelude and startupmanifest descriptors",
+                        "discoverycontrol controlmanifest SHA", "contract hash prerequisite only", "new private preservation/scope/packet"],
+    "capture_per_file": 262144, "helper_capture_aggregate": 1048576,
+    "Root_generated_vectors": "Retained4known/28paddingmultiblock/5exactbytesrefusals; Root evidence only, not P independent execution or composition credit",
+    "metadata_preparation_failure_pins": preparation_failure_pins,
+    "P_models": "NOT_EXECUTED", "static_validation": "Exact function text/AST, two explicit digest callsites, syntax compile only",
+    "clock_and_performance": "UNQUALIFIED; no startup timings/performance or actual clock observation",
+    "tooling": "512MiB parent selfcap before metadata/AST; ordinary parent stdlib and captured metadata helper definitions, not qualified producer bootstrap",
+    "remaining_prerequisites": contract_value["known_prerequisites"],
+    "actual_after": None, "runtime_ready": False})
+for pin in direct.values():
+    read(pin["path"], pin)
+for row in preservation_pairs:
+    require(read(row["original"]["path"], row["original"])[0] ==
+            read(row["archive"]["path"], row["archive"])[0], "new predecessor archive changed")
+tool["absent"]()
+os.chmod(__file__, 0o400)
+own = [read(__file__)[1]]
+own.extend(read(path)[1] for path in sorted(HERE.rglob("*")) if path.is_file())
+manifest = emit(HERE / "source-manifest02.json", {
+    "state": "SOURCE11_COMPOSITION_SOURCE02_PRIVATE_MANIFEST_NO_ACCEPTANCE",
+    "files": own, "direct_predecessor_pins": list(direct.values()),
+    "preservation_pairs": preservation_pairs})
+packet = emit(HERE / "source-preparation02.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION02_IMPORT_FREE_HASH_STATIC_ONLY",
+    "predecessor": old_packet, "predecessor_readback": old_readback,
+    "preservation": preservation, "manifest": manifest, "scope": scope, "contract": contract,
+    "wrapper": wrapper, "prelude": read(HERE / "stage/root_startup_prelude.py")[1],
+    "startup_manifest": startup_manifest, "control_manifest": control_manifest,
+    "private_binding_descriptor": descriptor, "Root_embedded_hash_check": check_pin,
+    "direct_predecessor_pins": len(direct), "fullbyte_archives": len(preservation_pairs),
+    "private_and_tool_members_before_packet": len(own) + 1,
+    "P_models": "NOT_EXECUTED", "Root_vectors": "EVIDENCE_ONLY_NO_COMPOSITION_TRANSFER",
+    "actual_after": None, "intended_source11_destination": str(tool["BASE"]),
+    "destination_lstat": "ABSENT_NOT_CREATED",
+    "C_review": None, "copy_input_runtime_admitting_authority": False})
+for pin in [*direct.values(), *own, manifest, packet]:
+    read(pin["path"], pin)
+tool["absent"]()
+readback = emit(HERE / "final-readback02.json", {
+    "state": "PRIVATE_SOURCE11_COMPOSITION02_STATIC_POSTSEAL_READBACK_NO_ACCEPTANCE",
+    "packet": packet, "manifest": manifest, "scope": scope, "contract": contract,
+    "wrapper": wrapper, "prelude": read(HERE / "stage/root_startup_prelude.py")[1],
+    "direct_predecessor_pins": len(direct), "fullbyte_archives": len(preservation_pairs),
+    "P_models": "NOT_EXECUTED", "actual_after": None, "destination": "ABSENT_NOT_CREATED"})
+read(readback["path"], readback)
+print(json.dumps({"packet": packet, "readback": readback, "manifest": manifest,
+                  "preservation": preservation, "scope": scope, "contract": contract,
+                  "wrapper": wrapper, "prelude": read(HERE / "stage/root_startup_prelude.py")[1],
+                  "startup_manifest": startup_manifest, "control_manifest": control_manifest,
+                  "descriptor": descriptor}, indent=2))

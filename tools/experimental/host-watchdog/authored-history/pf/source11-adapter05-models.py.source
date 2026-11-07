@@ -1,0 +1,680 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import os
+import sys
+import json
+import hashlib
+from types import SimpleNamespace
+from pathlib import PurePath
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-source11-composition-source05/"
+SUPPORT = F + "source11-composition03-selected-models.py"
+FIXTURE = F + "source11-parent-visibility-selected-models04.py"
+PROTOCOL = H + "stage/parent_visibility_protocol.py"
+GRAPH = H + "stage/graph_contract.py"
+ADAPTER = H + "adapter/linux_parent_visibility_adapter.py"
+GUARD = H + "adapter/qualified_capture_guard.py"
+CONTROL = H + "stage/control.py"
+JOB = H + "stage/job.py"
+OUT = H + "models-adapter-context04.json"
+ALLOWED = {SUPPORT, FIXTURE, PROTOCOL, GRAPH, ADAPTER, GUARD, CONTROL, JOB, OUT}
+
+
+def audit(event, args):
+    if event == "open" and (type(args[0]) is not str or args[0] not in ALLOWED):
+        raise PermissionError("FINITE_SOURCE_ONLY_OPEN")
+    if event == "import" or event.startswith(("subprocess.", "socket.", "ctypes.", "os.exec", "os.spawn",
+                                              "os.fork", "os.kill", "os.system")):
+        raise PermissionError("NO_IMPORT_CHILD_KERNEL_OR_ACTOR")
+
+
+sys.addaudithook(audit)
+pins = []
+
+
+def selected(path, names, bindings=None, constants=()):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        assert before.st_size < 262144 and len(raw) == before.st_size
+        assert key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    tree = ast.parse(raw)
+    nodes = [node for node in tree.body if
+             (isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names) or
+             (isinstance(node, ast.Assign) and all(isinstance(target, ast.Name) and
+              target.id in constants for target in node.targets))]
+    assert {node.name for node in nodes if isinstance(node, (ast.FunctionDef, ast.ClassDef))} == names
+    assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in nodes for node in ast.walk(node))
+    module = ast.Module(body=nodes, type_ignores=[])
+    scope = {"__builtins__": __builtins__, **(bindings or {})}
+    exec(compile(module, path + ":DENIED_SELECTED_AST", "exec"), scope)
+    pins.append({"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "functions_classes": sorted(names), "constants": sorted(constants),
+                 "ast_sha256": hashlib.sha256(ast.dump(module, include_attributes=False).encode()).hexdigest()})
+    return scope
+
+
+support = selected(SUPPORT, {"clone", "raw_stat", "status", "fixture"})
+fixture = selected(FIXTURE, {"descriptor", "chain", "add_context"},
+                   {"support": support, **{name: support[name] for name in ("clone", "raw_stat", "status")}})
+protocol_dict = selected(PROTOCOL, {"require", "exact_vector", "core_descriptor", "namespace_chain",
+                                   "checked_stat", "validate_parent_visibility", "acquire_parent_visibility"})
+protocol = SimpleNamespace(**protocol_dict)
+graph = selected(GRAPH, {"require", "status_numbers", "mapped_identity", "exact_fd9", "current_control_sha"},
+                 {"Path": PurePath}, constants={"P_CONTROL_SHA"})
+adapter_scope = selected(ADAPTER, {"CaptureRejected", "need", "vector", "error_record",
+                                   "LinuxParentVisibilityAdapter", "collect_parent_visibility"})
+guard_scope = selected(GUARD, {"guard_need", "QualifiedCaptureGuard"})
+launch_scope = selected(CONTROL, {"launch"})
+job_scope = selected(JOB, {"run"})
+capture_scope = selected(CONTROL, {"require", "capture_source11_context", "work_source11_context"},
+                         {"Path": PurePath})
+clone = support["clone"]
+results = []
+
+
+class Node:
+    def __init__(self, inode, directory=False, content=b"", magic=0, namespace=None):
+        self.children = {}
+        self.data = content
+        self.magic = magic
+        self.namespace = namespace
+        self.mount = 5
+        self.pin = [7, inode, 0o40700 if directory else 0o100400, 1000, 1000, 2 if directory else 1,
+                    0 if directory or magic else len(content), 1, 1]
+
+
+class FakeOS:
+    O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC, O_DIRECTORY = 0, 1, 2, 4, 8, 16, 32
+
+    def __init__(self):
+        self.fds = {}
+        self.borrowed = set()
+        self.next_inode = 1000
+        self.events = []
+        self.faults = {}
+        self.callback = None
+        self.partial_read = 65536
+        self.partial_write = 65536
+        self.reuse = False
+        self.euid = self.egid = 1000
+
+    def event(self, operation, detail=None):
+        self.events.append((operation, detail))
+        if self.callback:
+            self.callback(self, operation, detail)
+        values = self.faults.get(operation, [])
+        if values:
+            fault = values.pop(0)
+            if fault is not None:
+                raise OSError(fault, "GENERATED:" + operation)
+
+    def fd(self, node):
+        value = 3
+        while value in self.fds:
+            value += 1
+        self.fds[value] = [node, 0, False]
+        return value
+
+    def make(self, directory=False, content=b"", magic=0, namespace=None):
+        self.next_inode += 1
+        return Node(self.next_inode, directory, content, magic, namespace)
+
+    def fstat(self, fd):
+        self.event("fstat", fd)
+        values = self.fds[fd][0].pin
+        names = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink",
+                 "st_size", "st_mtime_ns", "st_ctime_ns")
+        return SimpleNamespace(**dict(zip(names, values)))
+
+    def open(self, name, flags, mode=0, dir_fd=None):
+        self.event("open", name)
+        parent = self.fds[dir_fd][0]
+        if flags & self.O_CREAT:
+            if name in parent.children:
+                raise OSError(17, "GENERATED:EEXIST")
+            parent.children[name] = self.make()
+            parent.children[name].pin[2] = 0o100000 | mode
+        if name not in parent.children:
+            raise OSError(2, "GENERATED:ENOENT")
+        return self.fd(parent.children[name])
+
+    def read(self, fd, size):
+        self.event("read", self.fds[fd][0])
+        row = self.fds[fd]
+        value = row[0].data[row[1]:row[1] + min(size, self.partial_read)]
+        row[1] += len(value)
+        return value
+
+    def write(self, fd, data):
+        self.event("write", fd)
+        count = min(len(data), self.partial_write)
+        row = self.fds[fd]
+        row[0].data += data[:count]
+        row[0].pin[6] = len(row[0].data)
+        return count
+
+    def close(self, fd):
+        assert fd not in self.borrowed, "BORROWED_FD_WAS_CLOSED"
+        self.fds.pop(fd)
+        self.event("close", fd)
+
+    def set_inheritable(self, fd, value):
+        self.event("set_inheritable", fd)
+        self.fds[fd][2] = value
+
+    def get_inheritable(self, fd):
+        return self.fds[fd][2]
+
+    def getpid(self):
+        return 100
+
+    def geteuid(self):
+        return self.euid
+
+    def getegid(self):
+        return self.egid
+
+    def fchmod(self, fd, mode):
+        self.event("fchmod", fd)
+        self.fds[fd][0].pin[2] = 0o100000 | mode
+
+    def fchown(self, fd, uid, gid):
+        self.event("fchown", fd)
+        self.fds[fd][0].pin[3:5] = [uid, gid]
+
+    def fsync(self, fd):
+        self.event("fsync", fd)
+
+    def link(self, source, destination, src_dir_fd, dst_dir_fd, follow_symlinks=False):
+        self.event("link", destination)
+        parent = self.fds[dst_dir_fd][0]
+        if destination in parent.children:
+            raise OSError(17, "GENERATED:EEXIST")
+        parent.children[destination] = self.fds[src_dir_fd][0].children[source]
+        parent.children[destination].pin[5] += 1
+
+    def unlink(self, name, dir_fd):
+        self.event("unlink", name)
+        parent = self.fds[dir_fd][0]
+        parent.children.pop(name).pin[5] -= 1
+
+
+class FakeKernel:
+    def __init__(self, fake):
+        self.os = fake
+        self.namespaces = {}
+        self.parent_fault = None
+        self.return_alias = None
+
+    def ioctl(self, fd, command):
+        self.os.event("ioctl", command)
+        node = self.os.fds[fd][0]
+        if command == 0xB703:
+            return node.namespace[2]
+        assert command == 0xB702
+        if self.parent_fault:
+            raise OSError(self.parent_fault, "GENERATED:NS_GET_PARENT")
+        if self.return_alias is not None:
+            return self.return_alias
+        return self.os.fd(self.namespaces[400])
+
+    def fstatfs_magic(self, fd):
+        self.os.event("fstatfs", fd)
+        return self.os.fds[fd][0].magic
+
+    def statx_mount_id(self, fd):
+        self.os.event("statx", fd)
+        return self.os.fds[fd][0].mount
+
+
+class FakeQualifications:
+    def __init__(self):
+        self.refuse = None
+        self.events = []
+
+    def __getattr__(self, name):
+        assert name.startswith("require_")
+        def check(*args):
+            self.events.append(name)
+            if self.refuse == name:
+                raise ValueError("GENERATED_UNISSUED:" + name)
+        return check
+
+
+def setup(outside=True):
+    startup = fixture["add_context"](support["fixture"](), outside)[0]
+    fake = FakeOS()
+    kernel = FakeKernel(fake)
+    host = fake.make(True, magic=0x9FA0)
+    meta, output, cgroup = fake.make(True), fake.make(True), fake.make(True)
+    user = fake.make(magic=0x6E736673, namespace=[7, 700, 0x10000000])
+    user.pin[1] = 700
+    for inode in (400, 500):
+        ns = fake.make(magic=0x6E736673, namespace=[7, inode, 0x20000000])
+        ns.pin[1] = inode
+        kernel.namespaces[inode] = ns
+    records = {}
+    for owner in startup["owner_map"]["roles"].values():
+        records[owner["host_pid"]] = owner
+        records.setdefault(owner["parent_observation"]["host_pid"], owner["parent_observation"])
+    filesystems = {inode: fake.make(True) for inode in (400, 500)}
+    procviews = {inode: fake.make(True, magic=0x9FA0) for inode in (400, 500)}
+    for inode in filesystems:
+        filesystems[inode].children["proc"] = procviews[inode]
+    for pid, owner in records.items():
+        directory = fake.make(True)
+        nsdir = fake.make(True)
+        nsdir.children.update(pid=kernel.namespaces[owner["pid_namespace_inodes"][-1]], user=user)
+        directory.children["ns"] = nsdir
+        for name, raw in (("stat", owner["raw_host_stat"]), ("status", owner["raw_host_status"]),
+                          ("uid_map", owner.get("raw_uid_map_to_host", "0 0 4294967295\n")),
+                          ("gid_map", owner.get("raw_gid_map_to_host", "0 0 4294967295\n")),
+                          ("mountinfo", "5 2 0:3 / /proc rw - proc proc rw\n")):
+            directory.children[name] = fake.make(content=raw.encode(), magic=0x9FA0)
+        directory.children["root"] = filesystems[owner["pid_namespace_inodes"][-1]]
+        host.children[str(pid)] = directory
+    for role, owner in startup["owner_map"]["roles"].items():
+        receipt = startup["receipts"][role]
+        inode = owner["pid_namespace_inodes"][-1]
+        visible = fake.make(True)
+        visible.children["ns"] = host.children[str(owner["host_pid"])].children["ns"]
+        visible.children["stat"] = fake.make(content=support["raw_stat"](
+            receipt["visible_pid"], receipt["visible_parent_pid"], owner["start_ticks"]).encode(), magic=0x9FA0)
+        visible.children["status"] = fake.make(content=support["status"](
+            receipt["visible_pid"], receipt["visible_parent_pid"]).encode(), magic=0x9FA0)
+        procviews[inode].children[str(receipt["visible_pid"])] = visible
+    for owner in startup["owner_map"]["roles"].values():
+        parent = owner["parent_observation"]
+        pid = parent["host_pid"]
+        if str(pid) not in procviews[400].children:
+            procviews[400].children[str(pid)] = host.children[str(pid)]
+    sysdir, kdir, rdir = fake.make(True), fake.make(True), fake.make(True)
+    host.children["sys"] = sysdir
+    sysdir.children["kernel"] = kdir
+    kdir.children["random"] = rdir
+    rdir.children["boot_id"] = fake.make(content=b"generated-boot\n", magic=0x9FA0)
+    codec = SimpleNamespace(loads=json.loads, dumps=lambda x: json.dumps(
+        x, sort_keys=True, separators=(",", ":")).encode(), sha256=lambda x: hashlib.sha256(x).hexdigest())
+    def metadata(name, value):
+        raw = codec.dumps(value)
+        meta.children[name] = fake.make(content=raw)
+        return {"path": "/generated/meta/" + name, "sha256": codec.sha256(raw), "bytes": len(raw), "mode": "0400"}
+    for role, owner in startup["owner_map"]["roles"].items():
+        owner["receipt"] = metadata(role + ".json", startup["receipts"][role])
+    owners = metadata("owners.json", startup["owner_map"])
+    authority = metadata("authority.json", {
+        "state": "ROOT_SOURCE11_PARENT_VISIBILITY_CAPTURE_AUTHORITY_ONLY",
+        "startup_owner_observation": owners, "observer_host_pid": 100,
+        "observer_pid_namespace": [7, 400, 0x20000000], "budget_sha256": "b" * 64})
+    for name, raw in (("memory.max", b"536870912\n"), ("memory.swap.max", b"0\n"),
+                      ("pids.max", b"16\n"), ("cpuset.cpus.effective", b"0-1\n")):
+        cgroup.children[name] = fake.make(content=raw, magic=0x63677270)
+    borrowed = {}
+    for name, node in (("proc_root", host), ("output_parent", output), ("meta", meta), ("original_cgroup", cgroup)):
+        fd = fake.fd(node)
+        fake.borrowed.add(fd)
+        borrowed[name] = {"fd": fd, "stat": list(node.pin)}
+    bindings = {**borrowed, "metadata_parents": {"/generated/meta": borrowed["meta"]},
+                "proc_root_acquisition": "QUALIFIED_PINNED_INITIAL_USERNS_PROC_ROOT",
+                "metadata_parent_acquisition": "QUALIFIED_NO_SYMLINK_ANCESTRY_DIRECTORY_FDS",
+                "initial_user_namespace_identity": [7, 700, 0x10000000],
+                "publication_uid": 1000, "publication_gid": 1000, "observer_euid": 1000, "observer_egid": 1000,
+                "output_parent_path": "/generated/out", "output_name": "bundle.json", "temporary_name": "bundle.tmp",
+                "startup_prefix": "/generated/empty-0500-prefix"}
+    request = {"state": "ROOT_SOURCE11_PARENT_VISIBILITY_CAPTURE_REQUEST", "capture_authority": authority,
+               "startup_owner_observation": owners, "observer_execution_authority": True,
+               "original_budget_and_deadline_bound": True, "budget_sha256": "b" * 64,
+               "original_deadline_monotonic": 1800.0, "boot_id": "generated-boot"}
+    qualifications = FakeQualifications()
+    clock = SimpleNamespace(monotonic=lambda: 1.0)
+    system = SimpleNamespace(pycache_prefix=bindings["startup_prefix"], dont_write_bytecode=True,
+                             flags=SimpleNamespace(isolated=1, no_site=1))
+    guard = guard_scope["QualifiedCaptureGuard"](fake, system, clock, qualifications, {
+        "sha256": "b" * 64, "deadline_monotonic": 1800.0,
+        "Root_pids_max": "16", "Root_cpus_effective": "0-1"})
+    adapter = adapter_scope["LinuxParentVisibilityAdapter"](
+        fake, kernel, kernel, codec, protocol, graph["status_numbers"], graph["mapped_identity"], guard, bindings)
+    return SimpleNamespace(fake=fake, kernel=kernel, adapter=adapter, request=request, guard=guard,
+                           qualifications=qualifications, bindings=bindings, output=output, host=host,
+                           procviews=procviews, meta=meta, clock=clock, system=system, cgroup=cgroup)
+
+
+def case(name, mutate=None, outside=True, success=False, extra=None):
+    fixture = setup(outside)
+    if mutate:
+        mutate(fixture)
+    error = None
+    result = None
+    try:
+        result = adapter_scope["collect_parent_visibility"](
+            fixture.adapter, fixture.request, fixture.request["capture_authority"],
+            fixture.request["startup_owner_observation"])
+    except BaseException as failure:
+        error = {"type": type(failure).__name__, "message": str(failure)}
+        if isinstance(failure, adapter_scope["CaptureRejected"]):
+            error.update(primary=failure.primary, secondary=failure.secondary, pending=failure.pending)
+    passed = (error is None) == success and set(fixture.fake.fds) == fixture.fake.borrowed
+    if success and error is None:
+        raw = fixture.output.children["bundle.json"].data
+        passed = passed and result["sha256"] == hashlib.sha256(raw).hexdigest() and result["bytes"] == len(raw)
+        passed = passed and result["stat"][5] == 1 and "bundle.tmp" not in fixture.output.children
+    if extra:
+        passed = passed and extra(fixture, error)
+    results.append({"name": name, "expected": "SOURCE_FAKE_ACCEPT" if success else "SOURCE_FAKE_REFUSE",
+                    "pass": passed, "error": error, "os_events": len(fixture.fake.events)})
+
+
+case("five_visible_roles_real_adapter_methods_fake_providers", outside=False, success=True)
+case("outside_job_parent_visible_nested_real_adapter_methods_fake_providers", success=True)
+case("short_reads_and_writes", lambda f: (setattr(f.fake, "partial_read", 7),
+                                        setattr(f.fake, "partial_write", 11)), success=True)
+case("bounded_EINTR_read_and_open", lambda f: f.fake.faults.update(read=[4, None], open=[4, None]), success=True)
+case("four_EINTR_reads_exhaust", lambda f: f.fake.faults.update(read=[4] * 4))
+for err in (1, 2, 22, 25, 38, 95):
+    case("namespace_parent_errno_" + str(err), lambda f, err=err: setattr(f.kernel, "parent_fault", err))
+case("returned_parent_borrowed_fd_never_closed", lambda f: setattr(
+    f.kernel, "return_alias", f.bindings["proc_root"]["fd"]))
+case("returned_parent_already_owned_fd", lambda f: setattr(f.kernel, "return_alias", 12))
+case("metadata_short_growth", lambda f: setattr(f.meta.children["owners.json"], "data", b"x" * 262145))
+case("proc_size_growth_limit", lambda f: setattr(f.host.children["104"].children["stat"], "data", b"x" * 262145))
+case("changing_PID_start", lambda f: setattr(f.host.children["104"].children["stat"], "data",
+                                           support["raw_stat"](104, 103, "9999").encode()))
+case("wrong_procfs_magic", lambda f: setattr(f.procviews[500], "magic", 0))
+case("wrong_proc_namespace_leaf", lambda f: f.procviews[500].children["1"].children["ns"].children.update(
+    pid=f.kernel.namespaces[400]))
+case("wrong_mount_source", lambda f: setattr(f.host.children["104"].children["mountinfo"], "data",
+                                           b"5 2 0:3 / /proc rw - tmpfs tmpfs rw\n"))
+case("wrong_initial_user_namespace", lambda f: f.bindings.update(initial_user_namespace_identity=[7, 999, 0x10000000]))
+case("child_raw_uid_map_mutation", lambda f: setattr(f.host.children["104"].children["uid_map"], "data",
+                                                   b"0 999 4294967295\n"))
+case("wrong_original_deadline_type", lambda f: f.request.update(original_deadline_monotonic=True))
+case("deadline_expired_before_any_host_capture", lambda f: setattr(f.clock, "monotonic", lambda: 1800.0))
+case("prefix_str_subclass", lambda f: setattr(f.system, "pycache_prefix", type("BadPrefix", (str,), {})(f.system.pycache_prefix)))
+case("Root_swap_changed", lambda f: setattr(f.cgroup.children["memory.swap.max"], "data", b"1\n"))
+case("Root_memory_changed", lambda f: setattr(f.cgroup.children["memory.max"], "data", b"4294967296\n"))
+case("publication_existing_target_no_overwrite", lambda f: f.output.children.update(
+    {"bundle.json": f.fake.make(content=b"UNIQUE_EXISTING_DATA")}),
+     extra=lambda f, e: f.output.children["bundle.json"].data == b"UNIQUE_EXISTING_DATA")
+case("publication_link_failure_temp_retained", lambda f: f.fake.faults.update(link=[1]),
+     extra=lambda f, e: "bundle.tmp" in f.output.children and "bundle.json" not in f.output.children)
+case("zero_write_refused_temp_retained", lambda f: setattr(f.fake, "partial_write", 0),
+     extra=lambda f, e: "bundle.tmp" in f.output.children)
+case("unlink_failure_both_links_retained", lambda f: f.fake.faults.update(unlink=[1]),
+     extra=lambda f, e: set(f.output.children) == {"bundle.tmp", "bundle.json"})
+case("close_EINTR_not_retried", lambda f: f.fake.faults.update(close=[4]),
+     extra=lambda f, e: e is not None and ("cgroup_cap_read" in e["message"] or bool(e.get("secondary"))))
+case("capture_primary_plus_cleanup_secondary", lambda f: f.fake.faults.update(read=[1], close=[4]),
+     extra=lambda f, e: e is not None and "primary" in e["message"] and "secondary" in e["message"])
+
+
+def mutate_on_read(f, node, raw, trigger=3):
+    count = [0]
+    def callback(fake, operation, detail):
+        if operation == "read" and detail is node:
+            count[0] += 1
+            if count[0] == trigger:
+                node.data = raw
+    f.fake.callback = callback
+
+
+case("host_after_start_ticks_race", lambda f: mutate_on_read(
+    f, f.host.children["104"].children["stat"], support["raw_stat"](104, 103, "9999").encode()))
+case("host_after_UID_race", lambda f: mutate_on_read(
+    f, f.host.children["104"].children["status"], support["status"](104, 103, 2000, nspids=[104, 1]).encode()))
+case("child_visible_postcapture_raw_race", lambda f: mutate_on_read(
+    f, f.procviews[500].children["1"].children["stat"], support["raw_stat"](1, 0, "9999").encode()))
+case("metadata_postpin_race", lambda f: mutate_on_read(f, f.meta.children["owners.json"], b"CHANGED"))
+case("native_statx_EINTR_retried", lambda f: f.fake.faults.update(statx=[4, None]), success=True)
+case("native_statx_ENOSYS_nonadmitting", lambda f: f.fake.faults.update(statx=[38]))
+case("native_fstatfs_ENOSYS_nonadmitting", lambda f: f.fake.faults.update(fstatfs=[38]))
+case("borrowed_cgroup_fd_return_alias", lambda f: setattr(f.kernel, "return_alias",
+                                                       f.bindings["original_cgroup"]["fd"]))
+case("cloexec_configuration_failure", lambda f: f.fake.faults.update(set_inheritable=[1]))
+case("numeric_fd_reuse_across_owned_operations", success=True,
+     extra=lambda f, e: len([value for op, value in f.fake.events if op == "close"]) >
+                       len(set(value for op, value in f.fake.events if op == "close")))
+
+
+def ns_race(f):
+    count = [0]
+    def callback(fake, operation, detail):
+        if operation == "fstat" and detail in fake.fds and fake.fds[detail][0] is f.kernel.namespaces[500]:
+            count[0] += 1
+            if count[0] == 6:
+                f.kernel.namespaces[500].pin[1] += 1
+    f.fake.callback = callback
+
+
+case("held_namespace_FD_bookend_race", ns_race)
+
+
+def primary_secondary(f):
+    f.kernel.parent_fault = 1
+    def callback(fake, operation, detail):
+        if operation == "ioctl" and detail == 0xB702:
+            fake.faults["close"] = [4]
+    f.fake.callback = callback
+
+
+case("NS_parent_primary_and_FD_cleanup_secondary", primary_secondary,
+     extra=lambda f, e: e is not None and e.get("primary") is not None and bool(e.get("secondary")))
+case("directory_fsync_failure_retains_singleton_output", lambda f: f.fake.faults.update(fsync=[None, 1]),
+     extra=lambda f, e: "bundle.json" in f.output.children and "bundle.tmp" not in f.output.children)
+
+
+def postpublication_failure(f):
+    def callback(fake, operation, detail):
+        if operation == "unlink":
+            f.qualifications.refuse = "require_exact_original_cgroup_fd_and_process_membership"
+    f.fake.callback = callback
+
+
+case("postpublication_cap_qualification_failure_not_success", postpublication_failure,
+     extra=lambda f, e: "bundle.json" in f.output.children and not f.adapter.done)
+for bad in (True, 700.0, type("IntSubclass", (int,), {})(700)):
+    case("initial_userns_identity_exact_int_" + type(bad).__name__,
+         lambda f, bad=bad: f.bindings["initial_user_namespace_identity"].__setitem__(1, bad))
+case("native_proc_magic_float_refused", lambda f: setattr(f.procviews[500], "magic", float(0x9FA0)))
+case("native_mount_id_float_refused", lambda f: setattr(f.procviews[500], "mount", 5.0))
+case("borrowed_FD9_float_refused", lambda f: f.bindings["proc_root"]["stat"].__setitem__(1, 1001.0))
+case("receipt_bytes_float_refused", lambda f: f.request["capture_authority"].update(
+    bytes=float(f.request["capture_authority"]["bytes"])))
+case("receipt_bytes_bool_refused", lambda f: f.request["capture_authority"].update(bytes=True))
+
+
+def update_bound_metadata(f, name, mutate):
+    node = f.meta.children[name]
+    value = json.loads(node.data)
+    mutate(value)
+    node.data = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    node.pin[6] = len(node.data)
+    field = "startup_owner_observation" if name == "owners.json" else "capture_authority"
+    f.request[field]["sha256"] = hashlib.sha256(node.data).hexdigest()
+    f.request[field]["bytes"] = len(node.data)
+    if name == "owners.json":
+        update_bound_metadata(f, "authority.json", lambda value: value.update(
+            startup_owner_observation=f.request["startup_owner_observation"]))
+
+
+for field in ("host_uid", "host_gid", "host_parent_pid"):
+    case("parent_owner_scalar_float_" + field, lambda f, field=field: update_bound_metadata(
+        f, "owners.json", lambda value: value["roles"]["job"]["parent_observation"].update(
+            {field: float(value["roles"]["job"]["parent_observation"][field])})))
+for method in ("require_exact_bound_source_native_and_preimport_closure",
+               "require_live_original_deadline_watchdog",
+               "require_actual_observer_boot_start_uid_gid_namespace_and_permission",
+               "require_exact_unused_output_names_and_owner_authority"):
+    case("unissued_" + method, lambda f, method=method: setattr(f.qualifications, "refuse", method))
+
+
+class StopBeforeActor(BaseException):
+    pass
+
+
+def callsite(route, kind):
+    events = []
+    base = PurePath("/generated/current-11")
+    source_raw = {str(base / "control-manifest.json"): b"generated-actual-new-control",
+                  str(base / "plan.json"): b"generated-actual-new-plan",
+                  "/generated/adoption.json": b"generated-reviewed-adoption",
+                  "/generated/input.json": b"generated-new-unused-input"}
+    release = {"release_id": "generated", "boot_id": "generated-boot",
+               "control_manifest_sha256": hashlib.sha256(source_raw[str(base / "control-manifest.json")]).hexdigest(),
+               "plan_sha256": hashlib.sha256(source_raw[str(base / "plan.json")]).hexdigest(),
+               "current_source_adoption_path": "/generated/adoption.json",
+               "current_source_adoption_sha256": hashlib.sha256(source_raw["/generated/adoption.json"]).hexdigest(),
+               "current_input_provenance_path": "/generated/input.json",
+               "current_input_provenance_sha256": hashlib.sha256(source_raw["/generated/input.json"]).hexdigest()}
+    if kind == "missing":
+        release.pop("current_input_provenance_sha256")
+    if kind == "wrongrelease":
+        release["control_manifest_sha256"] = "0" * 64
+    if kind == "stale":
+        source_raw[str(base / "control-manifest.json")] = b"stale-original-control"
+    context = None
+    def auth(*args):
+        events.append("authenticated_release" if route == "launch" else "authenticated_inner")
+        return 1800.0 if route == "launch" else ({}, {})
+    def parent_records(value):
+        events.append("required_parent_release_input_checks")
+        if kind == "unissued":
+            raise ValueError("UNISSUED_PARENT_SOURCE_OR_INPUT_REVIEW")
+    def captured(path, limit):
+        raw = source_raw[path]
+        stamp = [7, 123, 0o100400, 1000, 1000, 1, len(raw), 1, 1]
+        if kind == "malformed":
+            stamp[1] = 123.0
+        return raw, stamp
+    capture_scope.update(BASE=base, INTENDED_BASE=base, validate_current_parent_records=parent_records,
+                         hashlib=hashlib, json=json, startup_bootstrap=SimpleNamespace(captured_file=captured),
+                         graph_contract=SimpleNamespace(current_control_sha=graph["current_control_sha"]))
+    def capture(*args):
+        nonlocal context
+        events.append("source_authenticated_current_capture")
+        context = capture_scope["capture_source11_context"](release) if route == "launch" else \
+            capture_scope["work_source11_context"](args[0])
+        return context
+    def check(value=None):
+        events.append("check")
+        assert value is context
+        raise StopBeforeActor()
+    scope = launch_scope if route == "launch" else job_scope
+    function = scope["launch"] if route == "launch" else scope["run"]
+    class FakePath:
+        def __init__(self, value):
+            self.value = value
+        def is_file(self):
+            return True
+        def is_symlink(self):
+            return False
+        def read_text(self):
+            if self.value.endswith("attempt-budget.json"):
+                return json.dumps({"release_canonical_sha256": hashlib.sha256(
+                    json.dumps(release, sort_keys=True, separators=(",", ":")).encode()).hexdigest()})
+            return json.dumps(release)
+        def read_bytes(self):
+            return b"{}"
+        def __truediv__(self, value):
+            return FakePath(self.value + "/" + value)
+        def mkdir(self, *args, **kwargs):
+            events.append("original_work_metadata")
+        def resolve(self):
+            return self
+        def absolute(self):
+            return self
+        def __str__(self):
+            return "/generated/work"
+    if route == "launch":
+        # Execute the actual launch AST only up to its check call; remaining actors stay unstubbed.
+        scope.update(require=lambda ok, msg: None if ok else (_ for _ in ()).throw(ValueError(msg)),
+                     require_maintained_current_route=lambda: events.append("route"),
+                     time=SimpleNamespace(monotonic=lambda: 1.0), Path=FakePath, BASE=FakePath("/generated"),
+                     digest=lambda p: "d" * 64, json=json,
+                     validate_release=auth, capture_source11_context=capture, check=check,
+                     delegation_preflight=lambda: events.append("delegation_preflight"),
+                     hashlib=hashlib, write=lambda *a: None,
+                     remaining=lambda *a: 100, unit_properties=lambda *a: {"LoadState": "not-found"},
+                     sys=SimpleNamespace(_photon_startup_isolation={}),
+                     final_evidence=lambda *a: {"state": "CAPTURED_BOUND_FINAL_PAIR"})
+        # The real try/finally catches BaseException and queries retirement; stop outside that block
+        # after extracting its unchanged prefix through check(), recorded by AST equality below.
+        tree = ast.parse(selected_source(CONTROL))
+        original = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "launch")
+        body = []
+        for node in original.body:
+            if isinstance(node, ast.Try):
+                for inner in node.body:
+                    body.append(inner)
+                    if isinstance(inner, ast.Expr) and isinstance(inner.value, ast.Call) and \
+                            isinstance(inner.value.func, ast.Name) and inner.value.func.id == "check":
+                        break
+                break
+            body.append(node)
+        derived = ast.FunctionDef(name="launch_prefix", args=original.args, body=body,
+                                  decorator_list=[], returns=None)
+        ast.fix_missing_locations(derived)
+        exec(compile(ast.Module(body=[derived], type_ignores=[]), "EXACT_CALLSITE_PREFIX_AST", "exec"), scope)
+        function = scope["launch_prefix"]
+        args = ("discover", "/generated/release", "d" * 64)
+    else:
+        scope.update(authorize_inner=auth, control=SimpleNamespace(work_source11_context=capture, check=check))
+        args = (FakePath("/generated/work"),)
+    error = None
+    try:
+        function(*args)
+    except StopBeforeActor:
+        pass
+    except BaseException as failure:
+        error = str(failure)
+    passed = (events[-1] == "check" and error is None) if kind == "valid" else (
+        error is not None and "check" not in events and "original_work_metadata" not in events)
+    results.append({"name": route + "_callsite_" + kind, "pass": passed,
+                    "events": events, "error": error, "qualification": "SELECTED_PREFIX_AST_ORIGINAL_CALLS_FAKE_ONLY"})
+
+
+def selected_source(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+        return raw.decode()
+    finally:
+        os.close(fd)
+
+
+for route in ("launch", "job"):
+    for kind in ("valid", "missing", "malformed", "unissued", "stale", "wrongrelease"):
+        callsite(route, kind)
+value = {"state": "SOURCE05_SELECTED_AST_FAKE_OS_NATIVE_CONTEXT_MODELS_ONLY",
+         "cases": len(results), "passed": sum(row["pass"] for row in results), "results": results,
+         "source_pins": pins, "actual_syscalls_native_wholemodule_or_original129_261_66": "NOT_EXECUTED",
+         "parent_prehook_tool_and_prescript_closure": "UNQUALIFIED"}
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    offset = 0
+    while offset < len(raw):
+        offset += os.write(fd, raw[offset:])
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps({"cases": value["cases"], "passed": value["passed"],
+                  "failed": [row for row in results if not row["pass"]]}, indent=2))
+assert value["passed"] == value["cases"]

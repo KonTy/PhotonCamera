@@ -1,0 +1,130 @@
+"""Seal SOURCE05 nested launcher evidence correction; never executes a cage."""
+import ast
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+BASE = Path(__file__).resolve().parent
+OLD = BASE.parent / "cooperative-retirement-discovery-control-04"
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(name, value):
+    with (BASE / name).open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+def functions(path):
+    return {node.name: ast.dump(node, include_attributes=False)
+            for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
+
+assert sha(OLD / "discovery-control.json") == "bb138b755c80c9da2c988a9598c265bfe21e6231f6253e2efa9f7f6c5b7f1b7f"
+assert sha(OLD / "actual04-attempt-and-retirement.json") == "adeb3e1c1062960e16a2b9507ecd26de5aba667841a30fc18f916c97346e1aee"
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+prior = json.loads((BASE / "predecessor.json").read_text())
+for name, value in prior["pins"].items():
+    assert sha(Path(name)) == value
+assert sha(BASE.parent / "prepare_retirement_discovery5.py") == prior["prepare_sha256"]
+unchanged = ("control.py", "supervise.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "task-policy.json", "required-release-contract.json", "discovery.init.gradle",
+             "test_pure_controls.py", "test_private_copy.py")
+for name in unchanged:
+    assert sha(BASE / name) == sha(OLD / name), name
+old_functions, new_functions = functions(OLD / "job.py"), functions(BASE / "job.py")
+assert set(old_functions) == set(new_functions)
+changed_functions = {name for name in old_functions if new_functions[name] != old_functions[name]}
+assert changed_functions == {"gradle_command", "validate_observation"}
+old_plan = json.loads((OLD / "plan.json").read_text())
+index = old_plan["gradle_argv"].index(str(OLD / "discovery.init.gradle"))
+old_plan["gradle_argv"][index] = str(BASE / "discovery.init.gradle")
+assert old_plan == json.loads((BASE / "plan.json").read_text())
+new_scope = json.loads((BASE / "scope.json").read_text())
+assert {key: value for key, value in new_scope.items() if key != "source05_nested_launcher"} == \
+       json.loads((OLD / "scope.json").read_text())
+grammar, count, popen_count = {}, 0, 0
+for path in sorted(BASE.glob("*.py")):
+    tree = ast.parse(path.read_text())
+    grammar[path.name] = {"sha256": sha(path), "state": "PYTHON_AST_PASS"}
+    if path.name.startswith("test_"):
+        count += sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+                     for node in ast.walk(tree))
+    if path.name in ("control.py", "supervise.py", "job.py", "nested_launch.py"):
+        popen_count += sum(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and
+                           isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess" and
+                           node.func.attr == "Popen" for node in ast.walk(tree))
+assert count == 58 and popen_count == 3
+nested = (BASE / "nested_launch.py").read_text()
+assert "subprocess" not in nested and nested.count("os.execvpe(") == 1
+assert "os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC" in nested
+assert nested.index('write(work / "nested-launch-preflight.json"') < nested.index("os.execvpe(")
+assert "job.validate_mounts(work" in nested
+assert "dynamic_closure_complete" not in nested
+save("grammar.json", {"python": grammar, "Groovy": "EXACT04_SOURCE_UNRUN",
+                      "mount_null_exec_runtime": "UNRUN_MOCK_ONLY", "actual_Popen_sites": 3})
+log = (BASE / "pure-fixtures.log").read_text()
+assert re.search(r"Ran 58 tests in [0-9.]+s", log) and log.rstrip().endswith("OK")
+save("pure-fixtures.json", {
+    "state": "PURE_MOCK_SOURCE_CONTRACT_PASS", "tests": 58,
+    "retained47_fixture_sources_exact": True,
+    "new11": "Private device argv placement; null character1:3/access/open/read/write/close/path guards; metadata+evidence before original-clock/exec; absent observation explicit failure.",
+    "raw_log_sha256": sha(BASE / "pure-fixtures.log"),
+    "first58_log_sha256": sha(BASE / "pure-fixtures-first.log"),
+    "actual_null_access_mount_copy_advice_exec_JVM_unit_budget_cache_setup": "NOT_RUN",
+    "prior04_actual_nested_mount_cause": "UNKNOWN_NOT_PROVEN_NODEV",
+})
+patch = []
+for name in ("job.py", "plan.json", "scope.json"):
+    patch.extend(difflib.unified_diff((OLD / name).read_text().splitlines(True),
+                                    (BASE / name).read_text().splitlines(True),
+                                    fromfile="discovery04/" + name, tofile="discovery05/" + name))
+for name in ("nested_launch.py", "test_nested_launch.py"):
+    patch.extend(difflib.unified_diff([], (BASE / name).read_text().splitlines(True),
+                                    fromfile="/dev/null", tofile="discovery05/" + name))
+with (BASE / "04-to-05.patch").open("x") as stream:
+    stream.writelines(patch)
+    stream.flush()
+    os.fsync(stream.fileno())
+rows = []
+for path in sorted(BASE.iterdir()):
+    assert path.is_file() and not path.is_symlink()
+    rows.append({"path": path.name, "sha256": sha(path), "bytes": path.stat().st_size,
+                 "mode": f"{path.stat().st_mode & 0o7777:04o}"})
+save("control-manifest.json", {"files": rows})
+save("discovery-control.json", {
+    "state": "SOURCE_ONLY_UNRELEASED_NESTED_PRIVATE_DEV_PREFLIGHT_SUCCESSOR", "mode": "discover",
+    "pins": {name: sha(BASE / name) for name in
+             ("control-manifest.json", "source-manifest.json", "cache-copy-inputs.json", "profile.json",
+              "plan.json", "scope.json", "required-release-contract.json", "pure-fixtures.json",
+              "grammar.json", "predecessor.json", "04-to-05.patch", "nested_launch.py")},
+    "source04_control_preserved": sha(OLD / "discovery-control.json"),
+    "source04_actual_receipt_preserved": sha(OLD / "actual04-attempt-and-retirement.json"),
+    "exact_bytes_preserved": list(unchanged),
+    "source_delta": ["job.py:gradle_command_and_explicit_missing_report_only",
+                     "nested_launch.py", "test_nested_launch.py", "plan.json:init_path_only",
+                     "scope.json:launcher_note_only"],
+    "pure_mock_fixtures": 58, "release": None, "attempt_budget": None, "work_setup": None,
+    "future_discovery_executed": False, "actual_mount_null_access_copy_or_exec": False,
+    "prior04_nodev_diagnosis": "UNKNOWN_NOT_CLAIMED",
+    "dynamic_input_closure_complete": False, "tests71": "UNRUN", "requirements50": "UNRUN",
+    "original156": "PRIOR_ACCEPTANCE_UNCHANGED", "all17owners": "UNSEALED_UNKNOWN",
+    "preserved": prior["pins"],
+})
+sys.path.insert(0, str(BASE))
+import control
+assert control.check()["state"] == "HOLD"
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+print(json.dumps({"control": sha(BASE / "discovery-control.json"),
+                  "manifest": sha(BASE / "control-manifest.json"), "patch": sha(BASE / "04-to-05.patch"),
+                  "nested_helper": sha(BASE / "nested_launch.py"), "records": len(rows),
+                  "pure_fixtures": count, "actual_runtime": "UNRUN"}, sort_keys=True))

@@ -1,0 +1,90 @@
+"""Preserve accepted wrapper and maintained Source before private startup-isolation wiring."""
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OLD = F / "camera-source10-graph-wrapper-source03"
+BASE = F / "cooperative-retirement-discovery-current-10"
+OUT = F / "camera-startup-isolation-source01"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+HELPERS = ("control", "supervise", "job", "nested_launch", "graph_contract",
+           "graph_metadata_validator", "retirement_provenance", "v3_helpers", "delegation")
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    raw, packet_pin = read(OLD / "source-preparation03.json")
+    assert packet_pin["sha256"] == "3bc9e0bbc22b9a95e6a5a1790eb7139de84b0788014a7c6c67c2034a022136f2"
+    pins = {row["path"]: row for row in json.loads(raw)["direct_pins"]}
+    assert len(pins) == 1177
+    extras = {
+        OLD / "source-preparation03.json": ("3bc9e0bbc22b9a95e6a5a1790eb7139de84b0788014a7c6c67c2034a022136f2", 599712),
+        OLD / "final-readback03.json": ("378bbe168be5d861bc60754ad19c50623e2f32b1639ea2a077afd757b989353d", 1753),
+        C / "camera-graph-wrapper-source03-review.json": ("289312365760fb31fd546fb57e96359e9c2b3c3efa6a89a1bbb57060b44ac892", 26393),
+        C / "camera-graph-wrapper-source03-review-readback.json": ("554c6abab6390e525bdc6b4f970904f04ad2bd7e979178979cc69d8cd3789abc", 618),
+        ROOT / "run-camera-source10-graph-once-01.py": ("2846795611ad086a214e436834875ae7c9641f7f667ebafdb202edbbfbc07e78", 41789),
+        ROOT / "camera-source10-graph-wrapper-source03-install-receipt.json": ("b27836ea214c0dafc573be252487b68e47ce1c8b994bd5327b20548c7fe49994", 2076),
+        ROOT / "camera-source10-graph-wrapper-source03-install-readback.json": ("384120aba06f9be05bbccdbb70c67fab3ab13d9f99f4cabd818ea5b9e4dd0491", 782),
+    }
+    for path, (sha, size) in extras.items():
+        _, pin = read(path)
+        assert (pin["sha256"], pin["bytes"], pin["mode"]) == (sha, size, "0400")
+        pins[str(path)] = pin
+    proof = ROOT / "camera-source10-graph-wrapper-source03-parent-pin-verification.json"
+    _, proof_pin = read(proof)
+    assert proof_pin["sha256"].startswith("4b4c") and proof_pin["mode"] == "0400"
+    pins[str(proof)] = proof_pin
+    pins[str(Path(__file__).resolve())] = read(Path(__file__).resolve())[1]
+    for name in HELPERS:
+        path = BASE / (name + ".py")
+        assert str(path) in pins, "SOURCE_TEXT_NOT_IN_PREDECESSOR_SCOPE:" + str(path)
+        assert read(path)[1] == pins[str(path)]
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    (OUT / "preimages").mkdir(mode=0o700)
+    (OUT / "startup").mkdir(mode=0o700)
+    records = []
+    paths = {path for path in OLD.rglob("*") if path.is_file()} | set(extras) | {proof, Path(__file__).resolve()}
+    paths.update(BASE / (name + ".py") for name in HELPERS)
+    for path in sorted(paths):
+        raw, pin = read(path)
+        target = OUT / "preimages" / f"{len(records):03d}-{path.name}.retained"
+        publish(target, raw)
+        records.append({**pin, "archive": read(target)[1]})
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "startup-preservation01.json", json_bytes({
+        "state": "ACCEPTED_SOURCE03_INSTALLED_WRAPPER_CANONICAL_SOURCE10_AND_ALL_DECLARED_HISTORY_PRESERVED_BEFORE_PRIVATE_STARTUP_PROTOTYPE",
+        "direct_pins": list(pins.values()), "records": records,
+        "Root_parent_proof": proof_pin,
+        "canonical_adoption_or_input_or_runtime_authority": False,
+    }))
+    for name in HELPERS:
+        publish(OUT / "startup" / (name + ".py"), read(BASE / (name + ".py"))[0])
+    for name in ("run-camera-source10-graph-once-01.py", "preservation01.json", "preservation03.json",
+                 "test_graph_wrapper_source.py", "test_source02_corrections.py",
+                 "test_source03_review_gate.py", "run_source_models.py"):
+        publish(OUT / name, read(OLD / name)[0])
+    for dirname in ("prior-art", "root-instruction-supplement"):
+        (OUT / dirname).mkdir(mode=0o700)
+        for path in sorted((OLD / dirname).iterdir()):
+            publish(OUT / dirname / path.name, read(path)[0])
+    publish(OUT / "preimages/test_graph_metadata_source.py.fixture-source",
+            read(OLD / "preimages/test_graph_metadata_source.py.fixture-source")[0])
+    for name in ("control", "supervise", "job", "nested_launch"):
+        (OUT / "startup" / (name + ".py")).chmod(0o600)
+    (OUT / "run_source_models.py").chmod(0o600)
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    print(json.dumps({"preservation": read(OUT / "startup-preservation01.json")[1],
+                      "baseline_pins": len(pins), "archive_pairs": len(records)}))
+
+
+if __name__ == "__main__":
+    main()

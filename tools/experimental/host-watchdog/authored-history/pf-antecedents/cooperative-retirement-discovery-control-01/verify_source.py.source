@@ -1,0 +1,74 @@
+"""Independent hash/source-contract reread only; expected control pin is caller-supplied."""
+import ast
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+BASE = Path(__file__).resolve().parent
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def function(path, name):
+    tree = ast.parse(path.read_text())
+    return ast.dump(next(node for node in tree.body
+                         if isinstance(node, ast.FunctionDef) and node.name == name),
+                    include_attributes=False)
+
+
+assert len(sys.argv) == 2 and len(sys.argv[1]) == 64
+assert sha(BASE / "discovery-control.json") == sys.argv[1]
+control = json.loads((BASE / "discovery-control.json").read_text())
+for name, value in control["pins"].items():
+    assert sha(BASE / name) == value, name
+manifest = json.loads((BASE / "control-manifest.json").read_text())["files"]
+for row in manifest:
+    path = BASE / row["path"]
+    assert path.is_file() and not path.is_symlink() and sha(path) == row["sha256"]
+    assert path.stat().st_size == row["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+for name, value in control["preserved"].items():
+    assert sha(Path(name)) == value
+for row in json.loads((BASE / "source-manifest.json").read_text())["files"]:
+    assert sha(Path(row["origin"])) == row["sha256"]
+old = BASE.parent / "cooperative-retirement-host-control-02"
+assert "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE" in (old / "control.py").read_text()
+assert "COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE" not in (BASE / "control.py").read_text()
+for name in ("remaining", "pre_popen", "owner_matches", "kernel_owner_contract",
+             "kernel_owner_matches", "stop_owned", "final_evidence"):
+    assert function(BASE / "control.py", name) == function(old / "control.py", name)
+for name in ("bind_owner", "capture_final", "retire_descendants", "assert_final"):
+    assert function(BASE / "supervise.py", name) == function(old / "supervise.py", name)
+assert sha(BASE / "profile.json") == sha(old / "profile.json")
+assert control["release"] is None and control["attempt_budget"] is None and control["work_setup"] is None
+assert control["dynamic_input_closure_complete"] is False
+assert not (BASE / "work").exists() and not list(BASE.rglob("attempt-budget.json"))
+tree = ast.parse((BASE / "test_pure_controls.py").read_text())
+count = sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_") for node in ast.walk(tree))
+assert count == 23 and control["pure_mock_fixtures"] == 23
+script = (BASE / "discovery.init.gradle").read_text()
+assert script.rstrip().endswith('throw new GradleException("PHOTON_DISCOVERY_STOP_${token}")\n}')
+assert "taskExecution: 'UNCONDITIONALLY_REFUSED'" in script
+assert "REQUIRED_BUT_UNBUILT_UNRESOLVED" in script
+assert "artifactView" not in script and "onlyIf" not in script and "doLast" not in script
+assert "--dry-run" in json.loads((BASE / "plan.json").read_text())["gradle_argv"]
+receipt = {
+    "state": "INDEPENDENT_SOURCE_HASH_AND_CONTRACT_REREAD_ONLY",
+    "discovery_control_sha256": sys.argv[1],
+    "control_manifest_sha256": sha(BASE / "control-manifest.json"),
+    "manifest_records": len(manifest), "python_mock_fixtures": 23,
+    "profile_sha256": sha(BASE / "profile.json"),
+    "host02_bridge7_tests03_preserved": True,
+    "dynamic_input_closure_complete": False,
+    "discovery_JVM_Gradle_unit_compile_test_native_device": "NOT_RUN",
+    "Groovy_runtime_and_actual_mount_use": "UNQUALIFIED",
+    "verifier_sha256": sha(Path(__file__)),
+}
+with (BASE / "independent-source-check.json").open("x") as stream:
+    json.dump(receipt, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"independent_receipt_sha256": sha(BASE / "independent-source-check.json"),
+                  **receipt}, sort_keys=True))

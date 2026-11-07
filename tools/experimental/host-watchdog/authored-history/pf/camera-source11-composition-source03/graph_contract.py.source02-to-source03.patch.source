@@ -1,0 +1,368 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/graph_contract.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/graph_contract.py
+@@ -16,12 +16,54 @@
+         raise ValueError(message)
+ 
+ 
+-def validate_plan(plan, policy, intended_base):
++def exact_fd9(value):
++    return type(value) is list and len(value) == 9 and all(type(item) is int for item in value)
++
++
++def same_typed(value, expected):
++    if type(value) is not type(expected):
++        return False
++    if type(expected) is dict:
++        return set(value) == set(expected) and all(same_typed(value[key], expected[key]) for key in expected)
++    if type(expected) is list:
++        return len(value) == len(expected) and all(same_typed(a, b) for a, b in zip(value, expected))
++    return value == expected
++
++
++def current_control_sha(context, intended_base=None):
++    require(type(context) is dict and
++            context["state"] == "SOURCE11_CAPTURED_CURRENT_CONTROL_BOUND_TO_REVIEWED_RELEASE",
++            "SOURCE11_AUTHENTICATED_CURRENT_CONTEXT_UNISSUED")
++    for key in ("control_manifest", "plan", "current_source_adoption", "current_input_provenance"):
++        row = context[key]
++        require(type(row) is dict and type(row["path"]) is str and row["path"].startswith("/") and
++                all(part not in ("", ".", "..") for part in row["path"].split("/")[1:]) and
++                type(row["sha256"]) is str and len(row["sha256"]) == 64 and
++                all(ch in "0123456789abcdef" for ch in row["sha256"]) and
++                type(row["bytes"]) is int and row["bytes"] > 0 and
++                type(row["mode"]) is str and row["mode"] == "0400" and exact_fd9(row["stat"]),
++                "SOURCE11_CURRENT_CONTEXT_EXACT_CAPTURE_DESCRIPTOR")
++    manifest = context["control_manifest"]
++    require(type(context["release_control_manifest_sha256"]) is str and
++            type(context["release_plan_sha256"]) is str and manifest["sha256"] != P_CONTROL_SHA and
++            context["release_control_manifest_sha256"] == manifest["sha256"] and
++            context["release_plan_sha256"] == context["plan"]["sha256"] and
++            context["plan"]["path"] == manifest["path"].rsplit("/", 1)[0] + "/plan.json",
++            "SOURCE11_HISTORICAL_OR_UNAUTHENTICATED_CURRENT_CONTROL")
++    if intended_base is not None:
++        require(manifest["path"] == str(Path(intended_base) / "control-manifest.json"),
++                "SOURCE11_CURRENT_CONTROL_CONTEXT_PATH_CHANGED")
++    return manifest["sha256"]
++
++
++def validate_plan(plan, policy, intended_base, current_context=None):
++    current_control_sha(current_context, intended_base)
+     require(plan["mode"] == "discover" and plan["graph_metadata_only"] is True and
+             plan["dynamic_closure_complete"] is False and plan["source_inputs_count"] == 1227 and
+             plan["selected_test_classes"] == [] and plan["external_configurations"] == [] and
+             plan["source_manifest_sha256"] == SOURCE_SHA and
+-            plan["current_control_manifest_sha256"] == P_CONTROL_SHA and
++            plan["current_control_manifest_sha256"] is None and
++            plan["current_control_manifest_binding"] == "EXACT_SOURCE11_RELEASE_AND_ADOPTION_MANIFEST_REQUIRED" and
+             plan["graph_schema"] == SCHEMA and policy["selected_task"] == SELECTED_TASK and
+             policy["all_task_execution"] == "UNCONDITIONALLY_REFUSED",
+             "CURRENT_GRAPH_PLAN_SCOPE_OR_PROVENANCE_CHANGED")
+@@ -52,11 +94,12 @@
+             "CURRENT_GRAPH_OFFLINE_HEAP_OR_NO_ACTION_OPTIONS_CHANGED")
+ 
+ 
+-def validate_scope(release):
++def validate_scope(release, current_context=None):
+     require(release["graph_schema"] == SCHEMA and release["graph_metadata_only"] is True and
+             release["selected_task"] == SELECTED_TASK and release["source_inputs_count"] == 1227 and
+             release["source_manifest_sha256"] == SOURCE_SHA and
+-            release["current_P_control_manifest_sha256"] == P_CONTROL_SHA,
++            release["current_P_control_manifest_sha256"] == current_control_sha(current_context) and
++            release["control_manifest_sha256"] == current_context["control_manifest"]["sha256"],
+             "CURRENT_GRAPH_RELEASE_SCOPE_OR_P_SOURCE_CHANGED")
+     require(all(release[name] is False for name in (
+         "graph_task_execution_authority", "artifact_resolution_authority", "output_production_authority",
+@@ -74,14 +117,14 @@
+             "CURRENT_GRAPH_PARENT_SOURCE_OR_INPUT_RECORD_UNBOUND")
+ 
+ 
+-def validate_report(report, policy, token, plan):
++def validate_report(report, policy, token, plan, current_context=None):
+     from graph_metadata_validator import validate_graph_metadata
+     require(type(report["observedTaskCount"]) is int and
+             all(type(report[key]) is int for key in ("taskActionsExecuted", "testsExecuted")) and
+             all(type(row["observed_order"]) is int for row in report["tasks"]),
+             "CURRENT_GRAPH_INTEGER_OBSERVATIONS_NOT_TYPED")
+     value = validate_graph_metadata(report, policy, token, plan["source_manifest_sha256"],
+-                                    plan["current_control_manifest_sha256"])
++                                    current_control_sha(current_context))
+     selected = [row for row in report["tasks"] if row["path"] == SELECTED_TASK]
+     require(len(selected) == 1 and selected[0]["implementation_class"] == SELECTED_IMPLEMENTATION and
+             report["requiredProjectOutputs"] == [] and report["configurations"] == [] and
+@@ -90,7 +133,7 @@
+     return value
+ 
+ 
+-def validate_job_final(final, report, token, observation_sha, plan, plan_sha):
++def validate_job_final(final, report, token, observation_sha, plan, plan_sha, current_context=None):
+     require(final["state"] == "OBSERVATION_ONLY_NOT_READINESS" and final["mode"] == "discover" and
+             final["graph_schema"] == SCHEMA and final["graph_metadata_only"] is True and
+             final["child_exit"] == 0 and final["gradle_exit"] == 1 and final["post_validation_complete"] is True and
+@@ -99,23 +142,25 @@
+             final["output_readiness"] is False and final["budget_sha256"] == token and
+             final["observation_sha256"] == observation_sha and final["plan_sha256"] == plan_sha and
+             final["source_manifest_sha256"] == plan["source_manifest_sha256"] and
+-            final["current_P_control_manifest_sha256"] == plan["current_control_manifest_sha256"] and
++            final["current_P_control_manifest_sha256"] == current_control_sha(current_context) and
++            plan_sha == current_context["plan"]["sha256"] and
+             final["graph_state"] == report["graphState"] and
+             final["observed_task_count"] == report["observedTaskCount"] and
+             final["outputs"] == "UNKNOWN_NOT_OPENED_OR_PRODUCED",
+             "CURRENT_GRAPH_FINAL_BINDING_OR_AUTHORITY_CHANGED")
+ 
+ 
+-def validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy):
+-    value = validate_report(report, policy, token, plan)
+-    validate_job_final(final, report, token, observation_sha, plan, plan_sha)
++def validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy, current_context=None):
++    value = validate_report(report, policy, token, plan, current_context)
++    validate_job_final(final, report, token, observation_sha, plan, plan_sha, current_context)
+     return {"state": "NO_ACTION_GRAPH_OBSERVATION_ONLY_NOT_INPUT_OR_RUNTIME_READINESS",
+             "observed_count": value["observed_count"], "forbidden_graph": value["forbidden_graph"],
+             "runtime_authority": False, "output_readiness": False, "input_readiness": False}
+ 
+ 
+ def validate_parent_retired_closure(final, report, token, observation_sha, plan, plan_sha, policy,
+-                                   controller, retirement, retirement_sha, budget, budget_sha, binding, binding_sha, parent_pid):
++                                   controller, retirement, retirement_sha, budget, budget_sha, binding, binding_sha, parent_pid,
++                                   current_context=None):
+     from retirement_provenance import validate_retirement
+     require(controller["state"] == "PASS_DISCOVERY_CONTROL_EXACT_RETIRED_NOT_READINESS" and
+             controller["parent_retirement_raw_sha256"] == retirement_sha and
+@@ -123,10 +168,129 @@
+             controller["original_deadline_monotonic"] == budget["deadline_monotonic"] and
+             retirement["query_finished_monotonic"] <= controller["finished_monotonic"] <= budget["deadline_monotonic"],
+             "FAILED_CONTROLLER_CANNOT_PROMOTE_PARENT_CLOSURE")
+-    value = validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy)
++    value = validate_parent_closure(final, report, token, observation_sha, plan, plan_sha, policy, current_context)
+     validate_retirement(retirement, budget, budget_sha, binding, binding_sha, parent_pid)
+     require(token == budget_sha, "PARENT_GRAPH_AND_DIRECT_RETIREMENT_BUDGET_DIFFER")
+     return value
++
++
++def status_numbers(raw, label, count=None):
++    require(type(raw) is str, "SOURCE11_RAW_STATUS_NOT_EXACT_TEXT")
++    rows = [line.split()[1:] for line in raw.splitlines() if line.startswith(label + ":")]
++    require(len(rows) == 1 and 0 < len(rows[0]) <= 8 and
++            (count is None or len(rows[0]) == count) and
++            all(item.isascii() and item.isdecimal() and str(int(item)) == item for item in rows[0]),
++            "SOURCE11_RAW_STATUS_NUMERIC_RECORD_CHANGED:" + label)
++    return [int(item) for item in rows[0]]
++
++
++def mapped_identity(raw_map, visible, host):
++    require(type(raw_map) is str and type(visible) is int and visible >= 0 and
++            type(host) is int and host >= 0, "SOURCE11_RAW_ID_MAP_TYPES")
++    rows = raw_map.splitlines()
++    require(0 < len(rows) <= 8, "SOURCE11_RAW_ID_MAP_BOUNDS")
++    ranges, matches = [], []
++    for line in rows:
++        fields = line.split()
++        require(len(fields) == 3 and all(item.isascii() and item.isdecimal() and
++                str(int(item)) == item for item in fields), "SOURCE11_RAW_ID_MAP_FIELDS")
++        inside, outside, length = [int(item) for item in fields]
++        require(length > 0 and inside + length <= 4294967296 and outside + length <= 4294967296 and
++                all(inside + length <= a or a + n <= inside for a, _, n in ranges) and
++                all(outside + length <= b or b + n <= outside for _, b, n in ranges),
++                "SOURCE11_RAW_ID_MAP_OVERLAP_OR_RANGE")
++        ranges.append((inside, outside, length))
++        if inside <= visible < inside + length:
++            matches.append(outside + visible - inside)
++    require(matches == [host], "SOURCE11_VISIBLE_ID_NOT_MAPPED_TO_ACTUAL_HOST_ID")
++
++
++def validate_namespace_owner(owner, receipt, boot):
++    require(type(owner) is dict and type(receipt) is dict, "SOURCE11_OWNER_RECEIPT_TYPES")
++    for key in ("host_pid", "host_parent_pid", "visible_pid", "visible_parent_pid"):
++        require(type(owner[key]) is int and owner[key] > 0, "SOURCE11_OWNER_PID_EXACT_INT:" + key)
++    for key in ("host_uid", "host_gid", "visible_uid", "visible_gid"):
++        require(type(owner[key]) is int and owner[key] >= 0, "SOURCE11_OWNER_ID_EXACT_INT:" + key)
++    for key in ("visible_pid", "visible_parent_pid"):
++        require(type(receipt[key]) is int and receipt[key] > 0 and receipt[key] == owner[key],
++                "SOURCE11_RECEIPT_OWNER_VISIBLE_PID_OR_PARENT:" + key)
++    for key in ("visible_uid", "visible_gid"):
++        require(type(receipt[key]) is int and receipt[key] >= 0 and receipt[key] == owner[key],
++                "SOURCE11_RECEIPT_OWNER_VISIBLE_ID:" + key)
++    require(type(owner["start_ticks"]) is str and owner["start_ticks"].isascii() and
++            owner["start_ticks"].isdecimal() and
++            type(owner["raw_host_stat"]) is str and type(owner["raw_boot"]) is str and
++            type(owner["boot_id"]) is str and owner["raw_boot"].strip() == owner["boot_id"] == boot,
++            "SOURCE11_RAW_OWNER_TEXT_OR_BOOT")
++    fields = owner["raw_host_stat"].rsplit(") ", 1)[1].split()
++    require(owner["raw_host_stat"].split(" (", 1)[0] == str(owner["host_pid"]) and
++            int(fields[1]) == owner["host_parent_pid"] and fields[19] == owner["start_ticks"],
++            "SOURCE11_RAW_HOST_OWNER_CHANGED")
++    require(status_numbers(owner["raw_host_status"], "Pid", 1) == [owner["host_pid"]] and
++            status_numbers(owner["raw_host_status"], "PPid", 1) == [owner["host_parent_pid"]] and
++            status_numbers(owner["raw_host_status"], "Uid", 4) == [owner["host_uid"]] * 4 and
++            status_numbers(owner["raw_host_status"], "Gid", 4) == [owner["host_gid"]] * 4,
++            "SOURCE11_RAW_HOST_PID_PARENT_UID_GID")
++    ids = status_numbers(owner["raw_host_status"], "NSpid")
++    require(ids[0] == owner["host_pid"] and ids[-1] == owner["visible_pid"],
++            "SOURCE11_NAMESPACE_VISIBLE_PID_NOT_HOST_OWNER_PROOF")
++    mapped_identity(owner["raw_uid_map_to_host"], owner["visible_uid"], owner["host_uid"])
++    mapped_identity(owner["raw_gid_map_to_host"], owner["visible_gid"], owner["host_gid"])
++    parent = owner["parent_observation"]
++    require(type(parent) is dict and parent["acquired_observation"] is True and
++            type(parent["host_pid"]) is int and parent["host_pid"] == owner["host_parent_pid"] and
++            type(parent["host_parent_pid"]) is int and parent["host_parent_pid"] > 0 and
++            type(parent["start_ticks"]) is str and parent["start_ticks"].isascii() and
++            parent["start_ticks"].isdecimal() and type(parent["raw_host_stat"]) is str and
++            type(parent["raw_boot"]) is str and parent["raw_boot"].strip() == boot,
++            "SOURCE11_PARENT_ACQUIRED_RAW_IDENTITY_REQUIRED")
++    require(all(type(parent[key]) is int and parent[key] >= 0 for key in ("host_uid", "host_gid")) and
++            status_numbers(parent["raw_host_status"], "Uid", 4) == [parent["host_uid"]] * 4 and
++            status_numbers(parent["raw_host_status"], "Gid", 4) == [parent["host_gid"]] * 4 and
++            status_numbers(parent["raw_host_status"], "Pid", 1) == [parent["host_pid"]] and
++            status_numbers(parent["raw_host_status"], "PPid", 1) == [parent["host_parent_pid"]],
++            "SOURCE11_PARENT_RAW_HOST_UID_GID_PID")
++    for label, raw_map, host in (
++        ("Uid", owner["raw_uid_map_to_host"], parent["host_uid"]),
++        ("Gid", owner["raw_gid_map_to_host"], parent["host_gid"]),
++    ):
++        values = status_numbers(parent["raw_status_in_child_namespace"], label, 4)
++        require(values == [values[0]] * 4, "SOURCE11_PARENT_CHILD_NAMESPACE_IDS_DIFFER")
++        mapped_identity(raw_map, values[0], host)
++    parent_fields = parent["raw_host_stat"].rsplit(") ", 1)[1].split()
++    require(parent["raw_host_stat"].split(" (", 1)[0] == str(parent["host_pid"]) and
++            int(parent_fields[1]) == parent["host_parent_pid"] and
++            parent_fields[19] == parent["start_ticks"], "SOURCE11_PARENT_RAW_STAT_IDENTITY")
++    parent_ids = status_numbers(parent["raw_host_status"], "NSpid")
++    child_ns, parent_ns = owner["pid_namespace_inodes"], parent["pid_namespace_inodes"]
++    require(type(child_ns) is list and type(parent_ns) is list and
++            len(child_ns) == len(ids) and len(parent_ns) == len(parent_ids) and
++            all(type(item) is int and item > 0 for item in child_ns + parent_ns) and
++            len(parent_ns) >= len(child_ns) and parent_ns[:len(child_ns)] == child_ns and
++            parent_ids[0] == parent["host_pid"] and
++            parent_ids[len(child_ns) - 1] == receipt["visible_parent_pid"],
++            "SOURCE11_PARENT_NAMESPACE_VISIBLE_PPID_MAPPING_UNPROVEN")
++    require(status_numbers(parent["raw_status_in_child_namespace"], "Pid", 1) ==
++            [receipt["visible_parent_pid"]] and
++            status_numbers(parent["raw_status_in_child_namespace"], "NSpid")[0] ==
++            receipt["visible_parent_pid"], "SOURCE11_PARENT_CHILD_NAMESPACE_RAW_STATUS")
++    return owner["host_uid"], owner["host_gid"]
++
++
++def validate_receipt_source_census(receipt, owner, expected_stats, manifest_stat):
++    require(type(receipt["source_stats"]) is dict and
++            set(receipt["source_stats"]) == set(expected_stats) and
++            exact_fd9(receipt["manifest_stat"]) and exact_fd9(manifest_stat),
++            "SOURCE11_RECEIPT_SOURCE_OR_MANIFEST_FD9_TYPES")
++    for observed, expected in [(receipt["manifest_stat"], manifest_stat),
++                               *[(receipt["source_stats"][name], expected_stats[name])
++                                 for name in expected_stats]]:
++        require(exact_fd9(observed) and exact_fd9(expected), "SOURCE11_RECEIPT_SOURCE_FD9_EXACT_INTS")
++        projected = list(observed)
++        mapped_identity(owner["raw_uid_map_to_host"], projected[3], expected[3])
++        mapped_identity(owner["raw_gid_map_to_host"], projected[4], expected[4])
++        projected[3:5] = expected[3:5]
++        require(projected == expected, "SOURCE11_STARTUP_SOURCE_CENSUS_OR_MANIFEST_POSTPIN_CHANGED")
+ 
+ 
+ def validate_startup_composition(startup, budget, budget_sha, binding, root_owner):
+@@ -134,7 +298,7 @@
+     owner_map = startup["owner_map"]
+     require(owner_map["state"] == "ACTUAL_SOURCE11_STARTUP_OWNER_MAP_BOUND_TO_ORIGINAL_BUDGET" and
+             owner_map["budget_sha256"] == budget_sha and
+-            owner_map["original_deadline_monotonic"] == budget["deadline_monotonic"] and
++            same_typed(owner_map["original_deadline_monotonic"], budget["deadline_monotonic"]) and
+             owner_map["boot_id"] == budget["boot_id"] and
+             owner_map["unit"] == budget["unit"] and
+             type(owner_map["query_finished_monotonic"]) in (int, float) and
+@@ -152,16 +316,24 @@
+     for role in sorted(roles):
+         receipt, observed, owner = startup["receipts"][role], startup["prefixes"][role], owner_map["roles"][role]
+         prefix = receipt["prefix"]
++        host_uid, host_gid = validate_namespace_owner(owner, receipt, budget["boot_id"])
++        require(exact_fd9(receipt["prefix_stat"]) and exact_fd9(observed["stat"]),
++                "SOURCE11_RECEIPT_AND_OBSERVED_PREFIX_FD9_EXACT_INTS")
++        projected_stat = list(receipt["prefix_stat"])
++        require(projected_stat[3] == receipt["visible_uid"] and projected_stat[4] == receipt["visible_gid"],
++                "SOURCE11_RECEIPT_PREFIX_NAMESPACE_OWNER")
++        projected_stat[3:5] = [host_uid, host_gid]
+         require(type(prefix) is str and prefix == expected_parents[role] and
+-                observed["path"] == prefix and observed["empty"] is True and
+-                receipt["prefix_stat"] == observed["stat"] and type(observed["stat"]) is list and
+-                len(observed["stat"]) == 9 and all(type(item) is int for item in observed["stat"]) and
+-                observed["stat"][2] & 0o7777 == 0o500 and observed["stat"][3] == receipt["visible_uid"],
++                type(observed["path"]) is str and observed["path"] == prefix and observed["empty"] is True and
++                projected_stat == observed["stat"] and
++                observed["stat"][2] & 0o7777 == 0o500 and observed["stat"][3] == host_uid,
+                 "SOURCE11_STARTUP_PREFIX_ROLE_OWNER_OR_FD_IDENTITY_CHANGED")
+         require(receipt["state"] == "STARTUP_PREFIX_AND_SOURCE_CENSUS_ONLY_NOT_IMPORT_USE_OR_GRAPH_ACCEPTANCE" and
+-                receipt["role"] == role and receipt["bytecode_writes_disabled"] is True and
++                type(receipt["role"]) is str and receipt["role"] == role and receipt["bytecode_writes_disabled"] is True and
+                 type(receipt["no_site"]) is int and receipt["no_site"] == 1 and
+                 type(receipt["isolated"]) is int and receipt["isolated"] == 1 and
++                type(receipt["manifest_sha256"]) is str and
++                type(receipt["startup_consumption_sha256"]) is str and
+                 receipt["manifest_sha256"] == startup["manifest_sha256"] and
+                 receipt["startup_consumption_sha256"] == startup["startup_consumption_sha256"],
+                 "SOURCE11_STARTUP_INTERPRETER_OR_CONSUMPTION_NOT_BOUND")
+@@ -169,32 +341,30 @@
+                 type(owner["host_parent_pid"]) is int and owner["host_parent_pid"] > 1 and
+                 type(receipt["visible_pid"]) is int and type(receipt["visible_parent_pid"]) is int and
+                 type(receipt["visible_uid"]) is int and receipt["visible_uid"] >= 0 and
+-                owner["boot_id"] == budget["boot_id"] and owner["visible_pid"] == receipt["visible_pid"] and
+-                owner["visible_uid"] == receipt["visible_uid"] and
++                owner["boot_id"] == budget["boot_id"] and
+                 owner["acquired_observation"] is True and
+                 type(owner["observed_monotonic"]) in (int, float) and
+                 0 <= owner["observed_monotonic"] <= owner_map["query_finished_monotonic"],
+                 "SOURCE11_VISIBLE_OWNER_IS_NOT_BOUND_ACTUAL_HOST_OBSERVATION")
+-        fields = owner["raw_host_stat"].rsplit(") ", 1)[1].split()
+-        require(owner["raw_host_stat"].split(" (", 1)[0] == str(owner["host_pid"]) and
+-                int(fields[1]) == owner["host_parent_pid"] and fields[19] == owner["start_ticks"] and
+-                owner["raw_boot"].strip() == budget["boot_id"], "SOURCE11_RAW_HOST_OWNER_CHANGED")
+-        status = owner["raw_host_status"].splitlines()
+-        namespace_ids = [line.split()[1:] for line in status if line.startswith("NSpid:")]
+-        require(len(namespace_ids) == 1 and namespace_ids[0][0] == str(owner["host_pid"]) and
+-                namespace_ids[0][-1] == str(receipt["visible_pid"]),
+-                "SOURCE11_NAMESPACE_VISIBLE_PID_NOT_HOST_OWNER_PROOF")
+         require(owner["host_pid"] not in host_ids, "SOURCE11_STARTUP_ROLE_HOST_PID_REUSED")
+         host_ids.add(owner["host_pid"])
+         if role in ("supervise", "job", "nested_launch"):
+-            require(receipt["budget"] == budget and receipt["budget_sha256"] == budget_sha and
++            require(same_typed(receipt["budget"], budget) and
++                    type(receipt["budget_sha256"]) is str and receipt["budget_sha256"] == budget_sha and
+                     receipt["work"] == owner_map["work"] and
+                     owner["raw_host_cgroup"].strip() == "0::" + binding["exact_cgroup_path"].removeprefix("/sys/fs/cgroup"),
+                     "SOURCE11_UNIT_BUDGET_OR_CGROUP_ROLE_CHANGED")
+     require(owner_map["roles"]["root"]["host_pid"] == root_owner["parent_pid"] and
++            type(root_owner["parent_pid"]) is int and type(root_owner["pid"]) is int and
++            type(root_owner["parent_uid"]) is int and root_owner["parent_uid"] >= 0 and
++            all(owner_map["roles"][role]["host_uid"] == root_owner["parent_uid"] for role in roles) and
+             owner_map["roles"]["control"]["host_pid"] == root_owner["pid"] and
+             owner_map["roles"]["control"]["host_parent_pid"] == root_owner["parent_pid"] and
+             owner_map["roles"]["control"]["start_ticks"] == root_owner["start_ticks"] and
++            type(binding["actual_unit"]["ExecMainPID"]) is str and
++            binding["actual_unit"]["ExecMainPID"].isascii() and
++            binding["actual_unit"]["ExecMainPID"].isdecimal() and
++            str(int(binding["actual_unit"]["ExecMainPID"])) == binding["actual_unit"]["ExecMainPID"] and
+             owner_map["roles"]["supervise"]["host_pid"] == int(binding["actual_unit"]["ExecMainPID"]),
+             "SOURCE11_STARTUP_ROOT_CONTROL_SUPERVISOR_ACQUIRED_BINDING_CHANGED")
+     job = owner_map["roles"]["job"]
+@@ -207,6 +377,9 @@
+         require(type(bridge["host_pid"]) is int and bridge["host_pid"] == parent and
+                 parent not in seen and type(bridge["host_parent_pid"]) is int and
+                 bridge["acquired_observation"] is True and bridge["boot_id"] == budget["boot_id"] and
++                type(bridge["raw_boot"]) is str and type(bridge["raw_host_stat"]) is str and
++                type(bridge["raw_host_cgroup"]) is str and type(bridge["start_ticks"]) is str and
++                bridge["start_ticks"].isascii() and bridge["start_ticks"].isdecimal() and
+                 bridge["raw_boot"].strip() == budget["boot_id"] and
+                 type(bridge["observed_monotonic"]) in (int, float) and
+                 0 <= bridge["observed_monotonic"] <= owner_map["query_finished_monotonic"] and
+@@ -223,5 +396,13 @@
+             chain[-1]["start_ticks"] == owner_map["roles"]["supervise"]["start_ticks"] and
+             owner_map["roles"]["nested_launch"]["host_parent_pid"] == job["host_pid"],
+             "SOURCE11_JOB_NESTED_STARTUP_PARENT_CHAIN_CHANGED")
++    for role in roles:
++        parent = owner_map["roles"][role]["parent_observation"]
++        known = [owner_map["roles"][name] for name in roles if
++                 owner_map["roles"][name]["host_pid"] == parent["host_pid"]]
++        if known:
++            require(parent["start_ticks"] == known[0]["start_ticks"] and
++                    parent["host_uid"] == known[0]["host_uid"] and parent["host_gid"] == known[0]["host_gid"],
++                    "SOURCE11_PARENT_OBSERVATION_NOT_SAME_ACQUIRED_ROLE")
+     return {"state": "SOURCE11_STARTUP_OWNER_PREFIX_AND_ORIGINAL_BUDGET_BOUND_NOT_MODULE_USE",
+             "roles": sorted(roles), "runtime_or_input_readiness": False}

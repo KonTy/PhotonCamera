@@ -1,0 +1,39 @@
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+previous = ROOT.parent / "cooperative-retirement-bridge-3"
+script = ROOT.parent / "cooperative-retirement-bridge-2/finalize_source.py"
+spec = importlib.util.spec_from_file_location("source_only", script)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+before = module.preserved()
+module.verify(previous, json.loads((previous / "control.json").read_text())["pins"])
+module.verify(previous / "source", json.loads((previous / "source-manifest.json").read_text())["files"])
+assert module.sha(script) == json.loads((ROOT.parent / "cooperative-retirement-bridge-2/control.json").read_text())["pins"]["finalize_source.py"]
+prior = json.loads((module.INTERVAL / "source13-snapshot.json").read_text())["files"]
+coverage = json.loads((previous / "coverage.json").read_text())
+future = json.loads((previous / "future-tests.json").read_text())
+future["cases"].append({
+    "id": "duplicate-root-with-held-child",
+    "requirement": "Root confirmation twice while child cleanup is blocked must call retirementFailed, retain the ticket and allow existing child cleanup; no retiredAfterConfirmation call on duplicate. Repeat cleanup confirmation also faults without decrementing an active ticket.",
+})
+future["count"] = len(future["cases"])
+module.save(ROOT, "merge.json", {
+    "accepted_source13_manifest_sha256": module.sha(module.INTERVAL / "source13-snapshot.json"),
+    "private_source3_merge_sha256": module.sha(previous / "merge.json"),
+    "source3_control_sha256": module.sha(previous / "control.json"),
+    "predecessor_sha256": module.sha(ROOT / "predecessor.json"),
+    "prepare_script_sha256": module.sha(ROOT.parent / "prepare_retirement_bridge4.py"),
+    "seal_script_sha256": module.sha(Path(__file__)),
+    "correction": "Duplicate confirmation now faults before an active ticket can retire; documentation corrected. SOURCE13 guards/RAW outer barrier/test sources unchanged.",
+    "scope": "SOURCE_ONLY_NOT_JAVA_OR_RUNTIME_ACCEPTANCE",
+})
+result = module.seal(ROOT, ROOT / "source", prior, module.INTERVAL / "source13-snapshot",
+                     coverage, future, {**before, "source3_control_sha256": module.sha(previous / "control.json")}, True)
+assert before == module.preserved()
+module.verify(previous / "source", json.loads((previous / "source-manifest.json").read_text())["files"])
+module.save(ROOT, "preservation.json", {"pins_before_and_after": before, "result": result,
+                                       "source2_source3_unqualified_history_unchanged": True})
+print(json.dumps(result, sort_keys=True))

@@ -1,0 +1,132 @@
+"""Seal the private executable wrapper and denied models; never invoke canonical controls."""
+import ast
+import json
+import os
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+OUT = F / "camera-source10-graph-wrapper-source01"
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+BASE = F / "cooperative-retirement-discovery-current-10"
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(ROOT / "run-camera-source10-graph-once-01.py")
+    raw, preservation_pin = read(OUT / "preservation01.json")
+    assert preservation_pin["sha256"] == "cba8516cf6ab42d1500084efa12f5f5bf903a99b58ae477e3e6fcc4b141becdc"
+    preservation = json.loads(raw)
+    assert len(preservation["direct_pins"]) == 810
+    direct = [preservation_pin]
+    for pin in preservation["direct_pins"]:
+        assert read(pin["path"])[1] == pin
+        direct.append(pin)
+    for row in preservation["records"]:
+        pin = {key: row[key] for key in ("path", "sha256", "bytes", "mode", "stat")}
+        assert read(pin["path"])[1] == pin
+        assert read(row["archive"]["path"])[1] == row["archive"]
+        direct.extend((pin, row["archive"]))
+    status = json.loads(read(OUT / "models-04.json")[0])
+    assert status == {"state": "PASS_SOURCE_MODELS_ONLY", "tests": 27, "failures": 0,
+                      "errors": 0, "skips": 0, "actual_invocation_or_capacity_or_graph": False}
+    for name in ("graph_contract.py", "graph_metadata_validator.py", "retirement_provenance.py"):
+        assert read(OUT / "prior-art" / name)[0] == read(BASE / name)[0]
+    for path in sorted(OUT.rglob("*")):
+        if path.is_file():
+            if path.suffix == ".py":
+                raw = read(path)[0]
+                ast.parse(raw)
+                compile(raw, str(path), "exec")
+            if read(path)[1]["mode"] != "0400":
+                os.chmod(path, 0o400)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            direct.append(read(path)[1])
+    test_tree = ast.parse(read(OUT / "test_graph_wrapper_source.py")[0])
+    assert sum(isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+               for node in ast.walk(test_tree)) == 27
+    wrapper_pin = read(OUT / "run-camera-source10-graph-once-01.py")[1]
+    contract_pin = read(OUT / "contract01.json")[1]
+    for historical, state in (
+        ("first16-preimages/preservation.json", "FIRST16_PASS_SOURCE_BEFORE_ADDITIONAL_BOUNDARY_MODELS"),
+        ("first23-preimages/preservation.json", "23_PASS_WITH_SYNTHETIC_CLOSE_DESTRUCTOR_WARNING_PRESERVED")):
+        value = json.loads(read(OUT / historical)[0])
+        assert value["state"] == state
+        # Their original unsealed Source snapshots are historical; current bytes are intentionally successors.
+        for row in value["records"]:
+            assert read(row["archive"]["path"])[1] == row["archive"]
+    for pin in preservation["direct_pins"]:
+        assert read(pin["path"])[1] == pin
+    direct.extend(read(path)[1] for path in (Path(__file__).resolve(), F / "prepare_camera_graph_wrapper_source01.py"))
+    unique = {}
+    for pin in direct:
+        if pin["path"] in unique:
+            assert unique[pin["path"]] == pin
+        unique[pin["path"]] = pin
+    for pin in unique.values():
+        assert read(pin["path"])[1] == pin
+    manifest_rows = [{"path": str(path.relative_to(OUT)), **{key: read(path)[1][key]
+                      for key in ("sha256", "bytes", "mode")}}
+                     for path in sorted(OUT.rglob("*")) if path.is_file()]
+    publish(OUT / "source-manifest01.json", json_bytes({
+        "state": "PRIVATE_WRAPPER_SOURCE_AND_METADATA_ONLY_NOT_RUNTIME_INPUT_MANIFEST",
+        "files": manifest_rows, "wrapper": wrapper_pin, "runtime_authority": False}))
+    direct_manifest_pin = read(OUT / "source-manifest01.json")[1]
+    unique[direct_manifest_pin["path"]] = direct_manifest_pin
+    packet = {
+        "state": "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE01_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY",
+        "wrapper": wrapper_pin, "contract": contract_pin, "manifest": direct_manifest_pin,
+        "preservation": preservation_pin, "direct_pins": list(unique.values()),
+        "unique_direct_pins": len(unique), "private_files": len(manifest_rows),
+        "canonical_wrapper_destination": str(ROOT / "run-camera-source10-graph-once-01.py"),
+        "canonical_wrapper_destination_lstat": "ABSENT_NOT_COPIED_ADOPTED_OR_INVOKED",
+        "source10_canonical_and_all_old_producer_D07_09_evidence": "UNCHANGED",
+        "accepted_input": "EXACT_ROOT2940_CC11_EDF5_C412_AND_C3E_METADATA_BOUND_NOT_CURRENT_PAYLOAD_READ",
+        "SOURCE_models": status, "first_models": "16PASS_THEN23PASS_WARNING_THEN26PASS_THEN27PASS_ALL_RETAINED",
+        "historical_preimages": [
+            read(OUT / "first16-preimages/preservation.json")[1],
+            read(OUT / "first23-preimages/preservation.json")[1]],
+        "preserved_preparation_error": "First preservation command import failed before filesystem writes; explicit private helper import path corrected; retained in9413 preservation.",
+        "preserved_model_warning": "Synthetic Stream.close fault raised during destructor after23PASS; preimages/log/status/114d warning receipt retained; only model finally-close corrected.",
+        "runtime_entrypoint": "FOUR_UNISSUED_EXACT_SHA_CLI_INPUTS_AND_CANONICAL_ROOT_PLACEMENT_REQUIRED_DEFAULT_HOLD",
+        "guarded_authorities": "ROOT_ONE_USE_AUTHORIZATION_AND_RELEASE_AND_SEPARATE15372_CACHE_SDK_CONFIGURATION_READ_GRANT_UNISSUED",
+        "raw_owner_cleanup_publication": "EXCLUSIVE_RAW_BEFORE_BUFFER_ALWAYS_PRESENCE_SHA_LENGTH_READBACK; ACQUIRED_PIDFD_ONLY_PLUS_MAINTAINED_UNIT_BUDGET_GUARD; PRIMARY_SECONDARY_ERRORS_FAILED_NO_RETRY",
+        "independent_parent_predicate": "EXACT_RETAINED_GRAPH_CONTRACT_VALIDATE_PARENT_RETIRED_CLOSURE_NOT_CLI0_SUPERVISORPASS",
+        "Root_parent_binding": "ROOT_TO_ACQUIRED_DISCOVER_PPID_START_BOOT_REAP; SYSTEMD_RUN_RAW_PARENT_IS_DISCOVER_PID_FOR_MAINTAINED_RETIREMENT_PREDICATE",
+        "source_input_boundary": "FUTURE_CURRENT1270_SOURCE_ORIGIN_CONTROL_MANIFEST_MODE_SHA_BYTES_FD_PATH9_BEFORE_AFTER_ONLY_UNDER_SEPARATE_PERMISSION; NO_LIVE1270_READ_NOW",
+        "current_input_helper": "CANONICAL_SHA_SIZE_ONLY_UNCHANGED; NO_RETROACTIVEFD9_OR_FILESYSTEM_HISTORY_CLAIM",
+        "profile": "ORIGINAL_ABSOLUTE1800S_P4GiB_SWAP0_CPU01_NICE19_PIDS256_GRADLE1024M_WORKER1_ROOT512MIB_FRESH9GIB_PLUS512MIB_RESERVE5GIB_SHARED_EXCLUSIVE_LANE",
+        "graph_output": "ACTUAL_COUNT_ORDER_DEPS_IMPLEMENTATION_TYPED_TEST_UNKNOWN_NOW_NO_PREDETERMINED60_TESTS0_ACTIONS0_OUTPUTSUNKNOWN_NO59PLUS9_UPGRADE",
+        "review_order": "C_AFTER_CURRENT_E11_PARENT09_REVIEWS",
+        "limits": [
+            "Pure denied syscall mocks/synthetic graph only, not genuine invocation or capacity.",
+            "Root must arrange actual512MiB swap0 execution envelope and genuinely shared heavy-lane protocol under a new grant.",
+            "Fresh current boot/delegation/host repair, cache15372/SDK configuration payload permission and original immutable deadline remain separate.",
+            "Whole-owner atomic-kernel and hard blocking-syscall deadline qualification remains UNKNOWN.",
+            "Final admitting canonical wrapper/adoption/release is not granted by this private Source packet."
+        ],
+        "actual_graph_JVM_cache_SDK_resource_clock_actor_device_actions": False,
+    }
+    publish(OUT / "source-preparation01.json", json_bytes(packet))
+    for pin in unique.values():
+        assert read(pin["path"])[1] == pin
+    require_absent(ROOT / "run-camera-source10-graph-once-01.py")
+    publish(OUT / "final-readback01.json", json_bytes({
+        "state": "PRIVATE_GRAPH_WRAPPER_SOURCE01_FSYNC_FD_PATH9_READBACK_NO_ACTUAL_GRANT",
+        "packet": read(OUT / "source-preparation01.json")[1], "wrapper": wrapper_pin,
+        "manifest": direct_manifest_pin, "verified_unique_direct_pins": len(unique),
+        "SOURCE_models": status, "actual_runtime_authority": False}))
+    print(json.dumps({"packet": read(OUT / "source-preparation01.json")[1],
+                      "readback": read(OUT / "final-readback01.json")[1],
+                      "wrapper": wrapper_pin, "manifest": direct_manifest_pin,
+                      "contract": contract_pin, "unique_pins": len(unique), "private_files": len(manifest_rows)}))
+
+
+if __name__ == "__main__":
+    main()

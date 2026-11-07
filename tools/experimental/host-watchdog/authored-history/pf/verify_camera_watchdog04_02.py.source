@@ -1,0 +1,52 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+fd = os.open(F + "verify_camera_watchdog04.py", os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    raw = b""
+    while True:
+        block = os.read(fd, 65536)
+        if not block:
+            break
+        raw += block
+        assert len(raw) <= 262144
+finally:
+    os.close(fd)
+tree = ast.parse(raw)
+patched = []
+count = 0
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "preparation"
+                                            for t in node.targets):
+        patched.extend(ast.parse("""
+third_pin = d["preparation_failure"]
+fourth_path = F + "camera-watchdog04-preparation-failure04/failure-preservation04.json"
+fourth_pin = next(pin for pin in direct if pin["path"] == fourth_path)
+preparation = json.loads(read(fourth_path, fourth_pin)[0])
+assert read(third_pin["path"], third_pin)[1]["sha256"] == preparation["prior_failure"]["sha256"]
+""").body)
+        count += 1
+    else:
+        patched.append(node)
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "value" for t in node.targets):
+        patched.extend(ast.parse("""
+failure_path = F + "camera-watchdog04-verification-failure01/failure-preservation01.json"
+failure_raw, failure_pin = read(failure_path)
+failed_reader = json.loads(failure_raw)
+for pair in failed_reader["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+value["own_postreader_failure"] = failure_pin
+value["reader_derivation"] = read(F + "verify_camera_watchdog04.py")[1]
+value["metadata_only_correction"] = "SELECT_EXACT_FOURTH_PIN_ALREADY_IN_SEALED_DIRECT_LEDGER; THIRD_POINTER_UNCHANGED"
+""").body)
+assert count == 1
+n = {"__builtins__": __builtins__, "__file__": __file__, "resource": resource, "os": os,
+     "stat": stat, "ast": ast, "json": json, "hashlib": hashlib}
+exec(compile(ast.fix_missing_locations(ast.Module(body=patched, type_ignores=[])),
+             __file__ + ":INDEPENDENT_METADATA_READER_SUCCESSOR", "exec"), n)

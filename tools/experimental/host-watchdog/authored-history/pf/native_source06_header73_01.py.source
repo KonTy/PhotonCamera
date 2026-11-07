@@ -1,0 +1,114 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-source06-header73-01/"
+os.mkdir(D, 0o700)
+
+
+def vector(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def read(path, expected):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        assert vector(before) == expected
+        assert stat.S_ISREG(before.st_mode) and before.st_size <= 2097152
+        raw = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+            assert len(raw) <= 2097152
+        assert len(raw) == before.st_size
+        assert vector(before) == vector(os.fstat(fd)) == vector(os.lstat(path))
+    finally:
+        os.close(fd)
+    return raw, {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                 "mode": format(stat.S_IMODE(before.st_mode), "04o"), "Root_FD9": vector(before)}
+
+
+def write(name, raw):
+    assert len(raw) <= 16777216
+    path = D + name
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            count = os.write(fd, raw[n:])
+            assert count > 0
+            n += count
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return read(path, vector(os.lstat(path)))[1]
+
+
+first_path = F + "native-source06-FIRST73-01/FIRST73.json"
+first_raw, first_pin = read(first_path, vector(os.lstat(first_path)))
+assert first_pin["sha256"] == "2b596f014c993956b21d0f6b8de53fdf14aba26b672d9147baf4ed23fe55af4d"
+assert first_pin["bytes"] == 26254 and first_pin["mode"] == "0400"
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 17
+for pair in first["pairs"]:
+    raw, pin = read(pair["original"]["path"], pair["original"]["Root_FD9"])
+    assert pin == pair["original"]
+    copied, pin = read(pair["archive"]["path"], pair["archive"]["Root_FD9"])
+    assert pin == pair["archive"] and raw == copied
+issuer = first["pairs"][0]["archive"]
+scope = json.loads(read(issuer["path"], issuer["Root_FD9"])[0])
+routes = scope["header_preflight_exception"]["candidate_routes"]
+observations = []
+for path in routes:
+    try:
+        s = os.lstat(path)
+    except FileNotFoundError:
+        observations.append({"path": path, "state": "ABSENT", "errno": 2, "body_read": False})
+    else:
+        observations.append({"path": path, "state": "CURRENT_NOFOLLOW_ROUTE_METADATA",
+                             "Root_FD9_before_body": vector(s), "body_read": False,
+                             "regular": stat.S_ISREG(s.st_mode)})
+# Persist literal installed metadata before reading any header body.
+metadata = write("installed-route-metadata-before-body73.json",
+                 (json.dumps(observations, indent=2) + "\n").encode())
+selected_paths = ("/usr/include/sys/pidfd.h", "/usr/include/bits/pidfd.h",
+                  "/usr/include/bits/fcntl-linux.h", "/usr/include/linux/pidfd.h",
+                  "/usr/include/asm-generic/fcntl.h")
+headers = []
+for index, row in enumerate(observations):
+    if row["path"] not in selected_paths:
+        continue
+    if row["state"] == "ABSENT" or not row["regular"]:
+        headers.append({"route_observation": row, "body_read": False})
+        continue
+    before = row["Root_FD9_before_body"]
+    assert all(type(item) is int for item in before)
+    assert before[3] == 0 and stat.S_IMODE(before[2]) & 0o022 == 0
+    raw, original = read(row["path"], before)
+    private = write("header-" + str(index).zfill(2) + ".data", raw)
+    assert read(private["path"], private["Root_FD9"])[0] == raw
+    text = raw.decode("utf-8", "strict")
+    headers.append({"route_observation": row, "body_read": True,
+                    "installed_original": original, "independent_private": private,
+                    "installed_root_owner_mode_not_private_semantics": True,
+                    "relevant_lines": [
+                        {"line": n, "text": line} for n, line in enumerate(text.splitlines(), 1)
+                        if any(token in line for token in ("PIDFD_THREAD", "PIDFD_NONBLOCK", "O_EXCL",
+                                                           "__USE_GNU", "ifndef", "include", "define"))]})
+os.chmod(__file__, 0o400)
+operator_raw, operator = read(__file__, vector(os.lstat(__file__)))
+report = {"state": "STATIC_INSTALLED_HEADER_PROVENANCE_ACQUIRED_NOT_PREPROCESSOR_PROOF",
+          "FIRST": first_pin, "route_metadata_before_any_header_body": metadata,
+          "headers": headers, "operator": operator, "compile_preprocess_native_model_calls": 0,
+          "recursive_include_expansion": False, "Sourcecopy": "HELD", "actual_after": None}
+pin = write("header-preflight73.json", (json.dumps(report, indent=2) + "\n").encode())
+print(json.dumps({"report": pin, "headers": headers}, indent=2))

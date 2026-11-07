@@ -1,0 +1,257 @@
+"""Mocked destination advice/copy checks: no file copy, actual advice, cache or JVM."""
+from contextlib import contextmanager
+import hashlib
+import io
+from pathlib import Path
+import stat
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import control
+import job
+
+
+def identity(**changes):
+    values = dict(st_dev=10, st_ino=20, st_mode=stat.S_IFREG | 0o600,
+                  st_uid=1000, st_gid=1000, st_size=3, st_mtime_ns=1,
+                  st_ctime_ns=2, st_nlink=1)
+    return SimpleNamespace(**{**values, **changes})
+
+
+class PrivateAdviceFixtures(unittest.TestCase):
+    def objects(self):
+        target = MagicMock()
+        target.name = "destination"
+        target.parent.resolve.return_value = target.parent
+        target.parent.stat.return_value = identity(st_dev=10, st_ino=30, st_mode=stat.S_IFDIR | 0o700)
+        outgoing = MagicMock()
+        outgoing.fileno.return_value = 55
+        return target, outgoing
+
+    def test_destination_guard_requires_owned_single_link_regular_exact_path_inode_and_not_source(self):
+        target, outgoing = self.objects()
+        created = identity()
+        source = identity(st_ino=99)
+        parent = identity(st_ino=30, st_mode=stat.S_IFDIR | 0o700)
+        for bad in (identity(st_nlink=2), identity(st_uid=2000),
+                    identity(st_mode=stat.S_IFLNK | 0o777), identity(st_ino=99),
+                    identity(st_ino=21)):
+            with self.subTest(bad=bad), patch.object(job.os, "geteuid", return_value=1000), \
+                    patch.object(job.os, "fstat", side_effect=[bad, parent]), \
+                    patch.object(job.os, "stat", return_value=bad):
+                with self.assertRaises(control.Hold):
+                    job.verify_private_destination(target, 44, outgoing, created, source)
+
+    def test_linked_path_replacement_or_symlink_is_refused(self):
+        target, outgoing = self.objects()
+        parent = identity(st_ino=30, st_mode=stat.S_IFDIR | 0o700)
+        for linked in (identity(st_ino=999), identity(st_mode=stat.S_IFLNK | 0o777)):
+            with self.subTest(linked=linked), patch.object(job.os, "geteuid", return_value=1000), \
+                    patch.object(job.os, "fstat", side_effect=[identity(), parent]), \
+                    patch.object(job.os, "stat", return_value=linked):
+                with self.assertRaises(control.Hold):
+                    job.verify_private_destination(target, 44, outgoing, identity(), identity(st_ino=99))
+
+    def test_parent_path_redirect_refused(self):
+        target, outgoing = self.objects()
+        target.parent.resolve.return_value = Path("/different")
+        with patch.object(job.os, "fstat", side_effect=[identity(), identity(st_ino=30)]), \
+                patch.object(job.os, "stat", return_value=identity()):
+            with self.assertRaises(control.Hold):
+                job.verify_private_destination(target, 44, outgoing, identity(), identity(st_ino=99))
+
+    def advice(self, *, expected=None, fault=None, changed=False):
+        target, outgoing = self.objects()
+        order = []
+        outgoing.flush.side_effect = lambda: order.append("flush")
+        outgoing.seek.side_effect = lambda _: order.append("seek")
+        outgoing.read.side_effect = [b"abc", b""]
+        checks = [identity(), identity(), identity(st_nlink=2) if changed else identity()]
+        def verify(*args):
+            order.append("identity")
+            return checks.pop(0)
+        def advise(*args):
+            order.append("advice")
+            self.assertEqual(args, (55, 0, 3, job.os.POSIX_FADV_DONTNEED))
+            if fault is not None:
+                raise fault
+        with patch.object(job, "verify_private_destination", side_effect=verify), \
+                patch.object(job.os, "fsync", side_effect=lambda fd: order.append("fsync")), \
+                patch.object(job.os, "posix_fadvise", side_effect=advise) as advice, \
+                patch.object(control, "remaining", return_value=100):
+            invoke = lambda: job.verify_and_advise_private_copy(
+                Path("/synthetic/work"), target, 44, outgoing, identity(), identity(st_ino=99),
+                expected or hashlib.sha256(b"abc").hexdigest())
+            if fault is not None:
+                with self.assertRaises(OSError) as raised:
+                    invoke()
+                self.assertIs(fault, raised.exception)
+            elif changed or expected is not None:
+                with self.assertRaises(control.Hold):
+                    invoke()
+            else:
+                invoke()
+            if expected is not None:
+                advice.assert_not_called()
+        return order
+
+    def test_flush_fsync_hash_identity_precede_advice_destination_fd_only(self):
+        self.assertEqual(self.advice(), ["flush", "fsync", "identity", "seek",
+                                       "identity", "advice", "identity"])
+
+    def test_bad_readback_hash_refuses_advice(self):
+        self.advice(expected="wrong")
+
+    def test_advice_oserror_is_explicit_original_failure(self):
+        self.advice(fault=OSError("advisory failure"))
+
+    def test_post_advice_identity_change_is_failure_not_success(self):
+        self.advice(changed=True)
+
+    def test_fsync_failure_prevents_advice(self):
+        target, outgoing = self.objects()
+        fault = OSError("fsync")
+        with patch.object(job.os, "fsync", side_effect=fault), \
+                patch.object(job.os, "posix_fadvise") as advice:
+            with self.assertRaises(OSError) as raised:
+                job.verify_and_advise_private_copy(None, target, 44, outgoing, identity(),
+                                                  identity(st_ino=99), "unused")
+            self.assertIs(raised.exception, fault)
+            advice.assert_not_called()
+
+    def test_nonstandard_advice_result_is_failure(self):
+        target, outgoing = self.objects()
+        outgoing.read.side_effect = [b"abc", b""]
+        with patch.object(job, "verify_private_destination", return_value=identity()), \
+                patch.object(job.os, "fsync"), patch.object(control, "remaining", return_value=100), \
+                patch.object(job.os, "posix_fadvise", return_value=1):
+            with self.assertRaises(control.Hold):
+                job.verify_and_advise_private_copy(None, target, 44, outgoing, identity(),
+                                                  identity(st_ino=99), hashlib.sha256(b"abc").hexdigest())
+
+    def test_readback_identity_change_prevents_advice(self):
+        target, outgoing = self.objects()
+        outgoing.read.side_effect = [b"abc", b""]
+        with patch.object(job, "verify_private_destination",
+                          side_effect=[identity(), identity(st_mtime_ns=9)]), \
+                patch.object(job.os, "fsync"), patch.object(control, "remaining", return_value=100), \
+                patch.object(job.os, "posix_fadvise") as advice:
+            with self.assertRaises(control.Hold):
+                job.verify_and_advise_private_copy(None, target, 44, outgoing, identity(),
+                                                  identity(st_ino=99), hashlib.sha256(b"abc").hexdigest())
+            advice.assert_not_called()
+
+    def test_private_parent_open_nofollow_and_checked_close(self):
+        target, _ = self.objects()
+        parent = identity(st_dev=10, st_ino=30, st_mode=stat.S_IFDIR | 0o700)
+        target.parent.stat.return_value = parent
+        fault = OSError("directory close")
+        with patch.object(job.os, "open", return_value=44) as opened, \
+                patch.object(job.os, "fstat", return_value=parent), \
+                patch.object(job.os, "close", side_effect=fault) as closed:
+            with self.assertRaises(OSError) as raised:
+                with job.private_parent(target) as descriptor:
+                    self.assertEqual(descriptor, 44)
+            self.assertIs(raised.exception, fault)
+            flags = opened.call_args.args[1]
+            self.assertTrue(flags & job.os.O_DIRECTORY)
+            self.assertTrue(flags & job.os.O_NOFOLLOW)
+            closed.assert_called_once_with(44)
+
+    def test_private_parent_symlink_refused_before_open(self):
+        target, _ = self.objects()
+        target.parent.resolve.return_value = Path("/redirected")
+        with patch.object(job.os, "open") as opened:
+            with self.assertRaises(control.Hold):
+                with job.private_parent(target):
+                    self.fail("must not yield")
+            opened.assert_not_called()
+
+
+class CopyOrderingFixtures(unittest.TestCase):
+    def copy(self, close_fault=None, source_changed=False, fdopen_fault=None):
+        work, target, source = MagicMock(), MagicMock(), MagicMock()
+        work.resolve.return_value = work
+        work.__truediv__.return_value = target
+        target.name = "new-copy"
+        before = identity(st_ino=99)
+        source.stat.return_value = identity(st_ino=999) if source_changed else before
+        incoming, outgoing = MagicMock(), MagicMock()
+        incoming.fileno.return_value = 66
+        outgoing.fileno.return_value = 55
+        incoming.read.side_effect = [b"abc", b""]
+        source.open.return_value.__enter__.return_value = incoming
+        output_context = MagicMock()
+        output_context.__enter__.return_value = outgoing
+        output_context.__exit__.side_effect = close_fault
+        item = {"origin": "original", "path": "gradle/caches/new-copy",
+                "sha256": hashlib.sha256(b"abc").hexdigest()}
+        events = []
+        @contextmanager
+        def parent(_):
+            yield 44
+        outgoing.write.side_effect = lambda chunk: events.append("write")
+        outgoing.flush.side_effect = lambda: events.append("flush")
+        with patch.object(job, "Path", side_effect=lambda value: source if value == "original" else Path(value)), \
+                patch.object(job, "pinned_stat", return_value=before), \
+                patch.object(job, "private_parent", side_effect=parent), \
+                patch.object(job.os, "open", return_value=55) as opened, \
+                patch.object(job.os, "fdopen", return_value=output_context, side_effect=fdopen_fault), \
+                patch.object(job.os, "close") as closed, \
+                patch.object(job.os, "fstat", side_effect=[identity(), before, before]), \
+                patch.object(job.os, "fchmod", side_effect=lambda *args: events.append("chmod")), \
+                patch.object(job, "verify_private_destination") as verified, \
+                patch.object(job, "verify_and_advise_private_copy",
+                             side_effect=lambda *args: events.append("verified-advice")) as advice, \
+                patch.object(control, "remaining", return_value=100), \
+                patch.object(control, "digest") as digest:
+            if fdopen_fault is not None:
+                with self.assertRaises(OSError) as raised:
+                    job.copy_input(work, item)
+                self.assertIs(raised.exception, fdopen_fault)
+                closed.assert_called_once_with(55)
+                advice.assert_not_called()
+            elif close_fault is not None:
+                with self.assertRaises(OSError) as raised:
+                    job.copy_input(work, item)
+                self.assertIs(raised.exception, close_fault)
+            elif source_changed:
+                with self.assertRaises(control.Hold):
+                    job.copy_input(work, item)
+                advice.assert_not_called()
+            else:
+                job.copy_input(work, item)
+                self.assertEqual(events, ["write", "flush", "chmod", "verified-advice"])
+                advice.assert_called_once()
+            flags = opened.call_args.args[1]
+            for flag in (job.os.O_CREAT, job.os.O_EXCL, job.os.O_NOFOLLOW, job.os.O_RDWR):
+                self.assertTrue(flags & flag)
+            self.assertEqual(opened.call_args.kwargs, {"dir_fd": 44})
+            digest.assert_not_called()
+
+    def test_exclusive_copy_source_validation_then_owned_destination_advice_no_recache(self):
+        self.copy()
+
+    def test_destination_stream_close_failure_is_not_success(self):
+        self.copy(close_fault=OSError("destination stream close"))
+
+    def test_changed_source_refuses_destination_advice(self):
+        self.copy(source_changed=True)
+
+    def test_fdopen_failure_closes_exclusive_descriptor_and_never_advises(self):
+        self.copy(fdopen_fault=OSError("fdopen"))
+
+    def test_destination_traversal_absolute_or_nonprivate_root_refused(self):
+        work = MagicMock()
+        work.resolve.return_value = work
+        for path in ("/live/cache/file", "../file", "other/file", "source"):
+            with self.subTest(path=path), patch.object(control, "remaining", return_value=100), \
+                    patch.object(job.os, "posix_fadvise") as advice:
+                with self.assertRaises(control.Hold):
+                    job.copy_input(work, {"origin": "/not/opened", "path": path})
+                advice.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

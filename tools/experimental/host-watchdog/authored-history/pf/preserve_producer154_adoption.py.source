@@ -1,0 +1,90 @@
+"""Preserve accepted154 controls before coordinated shared-source adoption; no runtime."""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+F = Path(__file__).parent
+B = F / "cooperative-retirement-producer-control-02"
+H = B / "provenance/accepted154-before-shared-adoption"
+EXPECTED = "9bdea2767b65c790ea3646edaab86756060bb2ae61ba4af42ddd833dc601f900"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+assert not H.exists(), "PRESERVATION_ALREADY_EXISTS_NO_OVERWRITE"
+assert sha(B / "source-seal.json") == EXPECTED
+manifest = json.loads((B / "control-manifest.json").read_text())
+assert len(manifest["files"]) == 154
+assert sha(B / "control-manifest.json") == "97e82a165d2be43987b0315e0580c011b271e34dfe71a4f2ae88346a402eadb0"
+rows = manifest["files"] + [
+    {"path": name, "sha256": sha(B / name), "bytes": (B / name).stat().st_size,
+     "mode": f"{(B / name).stat().st_mode & 0o7777:04o}"}
+    for name in ("control-manifest.json", "source-seal.json")]
+for row in rows:
+    path = B / row["path"]
+    assert sha(path) == row["sha256"] and path.stat().st_size == row["bytes"]
+    assert f"{path.stat().st_mode & 0o7777:04o}" == row["mode"]
+H.mkdir()
+(H / "objects").mkdir()
+records = []
+for row in rows:
+    path = B / row["path"]
+    target = H / "objects" / (row["sha256"] + ".source")
+    if not target.exists():
+        save(target, path.read_bytes())
+        target.chmod(0o400)
+    assert sha(target) == row["sha256"]
+    records.append({**row, "original_path": str(path), "origin": str(target),
+                    "archived_changed_text": True, "archive_mode": "0400"})
+source = json.loads((B / "source-manifest.json").read_text())
+assert len(source["files"]) == 1227
+affected_origins = [
+    row for row in source["files"]
+    if "/cooperative-retirement-bridge-8/source-overlay/" in row["origin"]
+    or row["path"] in (
+        "app/src/main/java/qualified/retirement/RetirementPublication.java",
+        "app/src/main/java/qualified/retirement/RetirementProcessIdentity.java",
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraRetirementBridge.java")]
+for row in affected_origins:
+    path = Path(row["origin"])
+    assert sha(path) == row["sha256"]
+    target = H / "objects" / (row["sha256"] + ".source")
+    if not target.exists():
+        save(target, path.read_bytes())
+        target.chmod(0o400)
+    row["preserved_origin"] = str(target)
+index = {
+    "state": "INERT_ACCEPTED154_PRESERVATION_BEFORE_SHARED_SOURCE_ADOPTION",
+    "accepted_seal_sha256": EXPECTED, "original_controls": 154,
+    "files": records, "source_manifest_original": source,
+    "changed_shared_origin_preservation": affected_origins,
+    "resolution_rule": "Original154 control records resolve only through these exact readonly objects. Original source-manifest bytes stay intact; affected live shared origins resolve through preserved_origin, never new adopted bytes.",
+    "new_runtime_authority": False, "consumed_work_changed": False,
+    "SDK_seed_requalification": False,
+}
+save(H / "reconstruction-index.json", (json.dumps(index, sort_keys=True, indent=2) + "\n").encode())
+descriptor = os.open(H, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+for row in records:
+    assert sha(Path(row["origin"])) == row["sha256"]
+for row in affected_origins:
+    assert sha(Path(row["preserved_origin"])) == row["sha256"]
+assert sha(B / "source-seal.json") == EXPECTED
+print(json.dumps({"index": str(H / "reconstruction-index.json"),
+                  "index_sha256": sha(H / "reconstruction-index.json"),
+                  "preserved_control_records": len(records),
+                  "preserved_affected_shared_origins": len(affected_origins),
+                  "current154_seal_unchanged": EXPECTED}, sort_keys=True))

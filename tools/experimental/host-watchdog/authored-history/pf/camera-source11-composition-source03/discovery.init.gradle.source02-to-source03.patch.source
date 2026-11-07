@@ -1,0 +1,26 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source02/stage/discovery.init.gradle
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source03/stage/discovery.init.gradle
+@@ -14,6 +14,14 @@
+ def parser = new JsonSlurper()
+ def plan = parser.parse(new File(packet, 'plan.json'))
+ def policy = parser.parse(new File(packet, 'task-policy.json'))
++def release = parser.parse(new File(work, 'release.json'))
++def currentControlSha = release.control_manifest_sha256
++if (!(currentControlSha instanceof String) || !(currentControlSha ==~ /[0-9a-f]{64}/) ||
++        release.current_P_control_manifest_sha256 != currentControlSha ||
++        plan.current_control_manifest_sha256 != null ||
++        plan.current_control_manifest_binding != 'EXACT_SOURCE11_RELEASE_AND_ADOPTION_MANIFEST_REQUIRED') {
++    throw new GradleException('SOURCE11_CURRENT_CONTROL_CONTEXT_UNISSUED')
++}
+ def start = gradle.startParameter
+ if (plan.mode != 'discover' || plan.graph_metadata_only != true ||
+         plan.dynamic_closure_complete != false || !plan.selected_test_classes.empty ||
+@@ -61,7 +69,7 @@
+     def observation = [
+         token: token, mode: 'discover', selectedTask: policy.selected_task,
+         source_manifest_sha256: plan.source_manifest_sha256,
+-        current_control_manifest_sha256: plan.current_control_manifest_sha256,
++        current_control_manifest_sha256: currentControlSha,
+         tasks: [], observedTaskOrder: paths, observedTaskCount: tasks.size(),
+         forbiddenTasks: blocked, graphState: blocked.empty ? 'OBSERVED_ONLY' : 'REFUSED_FORBIDDEN_GRAPH',
+         taskExecution: 'UNCONDITIONALLY_REFUSED', taskActionsExecuted: 0,

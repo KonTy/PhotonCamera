@@ -1,0 +1,632 @@
+--- a/README.md
++++ b/README.md
+@@ -426,6 +426,51 @@
+ subject processing. No parameter values, scene coordinates, object hashes or
+ device/lens identifiers are logged. Identity replacement and source attribution
+ do not alone prove semantic redundancy or justify changing AF/reset behavior.
++
++The same default-OFF timing flag adds a finite initialization-boundary trace:
++at most 64 admitted boundaries and 192 extra numeric `PhotonStartup` records per
++process. Events 0/1/2/3 are queued/begun/body returned/exception unwind.
++IDs and parent IDs correlate application work, and `owner` is only the existing
++process-local open generation, never a camera identifier. Records include
++monotonic queue/wall durations, current-thread CPU milliseconds, numeric Java/
++Linux thread IDs, a main-looper flag and the last globally completed boundary,
++phase and thread. Global completion is not causal attribution across threads.
++Fixed `PhotonInit.N` Android trace sections bracket execution, including the
++original session-configuration monitor wait; they add no tracing service or
++collector. Wall time versus CPU time includes scheduling/GC/probe overhead and
++does not independently identify a blocking cause.
++
++Boundary phases 101..112 cover application module initialization, the queued
++open worker, enumeration callback, output setup, queued preview UI transform,
++open callback, configured callback, open API, session-create API, FlowNet library
++load, KernelNet library load and the existing NativeEngine library load.
++No native initialization/policy call is added. Successful body return includes
++handled stale/rejected callbacks: it is not camera readiness or capture success.
++After the finite budget, original work continues without extra boundary records.
++Existing boot/main/view/request milestones retain their independent limits.
++
++Try-with-resources preserves the original Java throwable and cause chain through
++these boundaries; no uncaught handler, replacement exception, upload or crash
++reporting service is installed. A diagnostic close failure is suppressed on the
++original throwable by Java rather than replacing it. Existing catches/recovery,
++UI dispatch, owner guards and camera/native calls retain their behavior.
++An unwind marker is not itself proof of a fatal crash; an unfinished boundary
++is not proof of the failing native instruction. Android's original fatal trace
++and, for native faults, the tombstone/native backtrace are still required.
++The retained 27219 safe projection has split sanitized application/platform
++frames, not the complete original interleaving/message/cause/thread-name record.
++It identifies only that observed warm-reuse `requestLayout` thread violation.
++The UI-thread guard repair and instrumentation compiled in a fresh isolated
++normal Gradle/AGP+CMake build for both original ABIs. Canonical debug APK 27222
++(0.97) has verified packaged timing ON, UI dispatch/owner guards and original-
++throwable propagation, with consistent Java/manifest/native build definitions.
++The same production/test source passed 29 selected JUnit methods with each of
++`cameraStartupTiming=false` and `true` before the version-only 27222 rebuild.
++Both gates reported zero failures/errors/XML skips; two diagnostic-only methods
++return early with timing OFF and one disabled-gate method returns early with
++timing ON. The source default remains OFF. This is host compilation, targeted
++regression and package verification, not handset crash-repair/native-runtime
++acceptance or an installed update; separately admitted on-phone checks remain.
+ 
+ `-PcameraInitialVideoRequestBatch=true` enables an experimental, default-OFF
+ initial VIDEO UI transaction. Only an already configured, ordinary current-open
+--- a/app/src/main/java/com/particlesdevs/photoncamera/api/NativeEngine.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/api/NativeEngine.java
+@@ -13,7 +13,11 @@
+     private static boolean initialized = false;
+     
+     static {
+-        System.loadLibrary("camera2native");
++        try (var trace = com.particlesdevs.photoncamera.util.CameraBootTiming.beginBoundary(
++                com.particlesdevs.photoncamera.util.CameraBootTiming.NATIVE_ENGINE_LIBRARY_LOAD)) {
++            System.loadLibrary("camera2native");
++            trace.complete();
++        }
+     }
+     
+     /**
+--- a/app/src/main/java/com/particlesdevs/photoncamera/app/PhotonCamera.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/app/PhotonCamera.java
+@@ -223,7 +223,11 @@
+         androidx.fragment.app.FragmentManager.enablePredictiveBack(true);
+         sPhotonCamera = this;
+         Log.d("PhotonCamera", "Initializing PhotonCamera Modules");
+-        initModules();
++        try (CameraBootTiming.Boundary trace =
++                     CameraBootTiming.beginBoundary(CameraBootTiming.APPLICATION_INITIALIZATION)) {
++            initModules();
++            trace.complete();
++        }
+         super.onCreate();
+         CameraBootTiming.mark(CameraBootTiming.APPLICATION_READY);
+     }
+--- a/app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java
+@@ -59,6 +59,7 @@
+ 
+ import com.particlesdevs.photoncamera.util.Allocator;
+ import com.particlesdevs.photoncamera.util.CameraRequestTiming;
++import com.particlesdevs.photoncamera.util.CameraBootTiming;
+ import com.particlesdevs.photoncamera.util.Log;
+ import android.util.Range;
+ import android.util.Rational;
+@@ -1507,8 +1508,12 @@
+ 
+             @Override
+             public void onOpened(@NonNull CameraDevice cameraDevice) {
+-                openingCompleted(cameraDevice);
+-                handleCameraOpened(cameraDevice, token);
++                try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                        CameraBootTiming.CAMERA_OPEN_CALLBACK, token)) {
++                    openingCompleted(cameraDevice);
++                    handleCameraOpened(cameraDevice, token);
++                    boundary.complete();
++                }
+             }
+ 
+             @Override
+@@ -3343,7 +3348,7 @@
+         final GLPreview preview = mTextureView;
+         final Activity owner = activity;
+         if (preview == null || owner == null) return;
+-        runOnMain(() -> {
++        runOnMain(CameraBootTiming.asyncBoundary(CameraBootTiming.PREVIEW_UI_TRANSFORM, token, () -> {
+             if (token != openToken.get() || !isCameraResumed || mSubjectClosing
+                     || mTextureView != preview || activity != owner || owner.isDestroyed()) return;
+             int rotation = owner.getWindowManager().getDefaultDisplay().getRotation();
+@@ -3351,7 +3356,7 @@
+             View frame = owner.findViewById(R.id.viewfinder_frame);
+             if (frame != null) frame.requestLayout();
+             if (updateMirror) updatePreviewMirror();
+-        });
++        }));
+     }
+ 
+     private void updatePreviewMirror() {
+@@ -4498,7 +4503,7 @@
+             traceRun = startupRun;
+         }
+         //Open camera in non ui thread
+-        processExecutor.execute(()->{
++        processExecutor.execute(CameraBootTiming.asyncBoundary(CameraBootTiming.CAMERA_OPEN_WORK, token, () -> {
+             if (abandonStaleOpen(token)) return;
+             CameraFragment.mSelectedMode = PhotonCamera.getSettings().selectedMode;
+             if (ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA)
+@@ -4511,7 +4516,11 @@
+             }
+             if (abandonStaleOpen(token)) return;
+             markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.CAMERA_ENUMERATION_BEGIN);
+-            cameraEventsListener.onOpenCamera(this.mCameraManager);
++            try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                    CameraBootTiming.CAMERA_ENUMERATION, token)) {
++                cameraEventsListener.onOpenCamera(this.mCameraManager);
++                boundary.complete();
++            }
+             if (rejectDepthOnlyCamera(PhotonCamera.getSettings().mCameraID)) {
+                 synchronized (mVideoLock) {
+                     if (token == openToken.get()) mCameraOpening.set(false);
+@@ -4520,7 +4529,11 @@
+             }
+             markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OUTPUTS_BEGIN);
+             try (var trace = startupRequests.scope(CameraRequestTiming.OUTPUT_SETUP, traceRun, token)) {
+-                setUpCameraOutputs(width, height, token);
++                try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                        CameraBootTiming.CAMERA_OUTPUT_SETUP, token)) {
++                    setUpCameraOutputs(width, height, token);
++                    boundary.complete();
++                }
+             }
+             configureTransform(width, height, token);
+             markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OUTPUTS_READY);
+@@ -4537,7 +4550,11 @@
+                 if (abandonStaleOpen(token)) return;
+                 // Split x-y, x - logical, y - physical
+                 parseCameraIds(PhotonCamera.getSettings().mCameraID);
+-                this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
++                try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                        CameraBootTiming.CAMERA_OPEN_API, token)) {
++                    this.mCameraManager.openCamera(logicalID, makeStateCallback(token), mBackgroundHandler);
++                    boundary.complete();
++                }
+                 markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.OPEN_ISSUED);
+                 issued = true;
+             } catch (CameraAccessException e) {
+@@ -4558,7 +4575,7 @@
+                     mCameraOpenCloseLock.release();
+                 }
+             }
+-    });
++    }));
+     }
+ 
+     private boolean abandonStaleOpen(int token) {
+@@ -5177,8 +5194,12 @@
+                     new CameraCaptureSession.StateCallback() {
+                 @Override
+                 public void onConfigured(@NonNull CameraCaptureSession cameraCaptureSession) {
+-                    synchronized (mVideoLock) {
+-                        configuredLocked(cameraCaptureSession);
++                    try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                            CameraBootTiming.SESSION_CONFIGURED_CALLBACK, sessionToken)) {
++                        synchronized (mVideoLock) {
++                            configuredLocked(cameraCaptureSession);
++                        }
++                        boundary.complete();
+                     }
+                 }
+ 
+@@ -5410,11 +5431,19 @@
+                 }
+                 if (recordingAttempt != null) recordingAttempt.configurationPending = true;
+                 submittingVideoSession = recordingAttempt != null;
+-                mCameraDevice.createCaptureSession(configuration);
++                try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                        CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
++                    mCameraDevice.createCaptureSession(configuration);
++                    boundary.complete();
++                }
+             } else {
+                 if (recordingAttempt != null) recordingAttempt.configurationPending = true;
+                 submittingVideoSession = recordingAttempt != null;
+-                mCameraDevice.createCaptureSession(surfaces, stateCallback, mBackgroundHandler);
++                try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
++                        CameraBootTiming.SESSION_CREATE_API, sessionToken)) {
++                    mCameraDevice.createCaptureSession(surfaces, stateCallback, mBackgroundHandler);
++                    boundary.complete();
++                }
+             }
+         } catch (Exception e) {
+             if (burstCallback != null) burstCallback.submissionFailed(e, true);
+--- a/app/src/main/java/com/particlesdevs/photoncamera/processing/ml/FlowNetNcnnProcessor.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/ml/FlowNetNcnnProcessor.java
+@@ -46,7 +46,11 @@
+     static {
+         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                 com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_BEGIN);
+-        System.loadLibrary("ncnnMl");
++        try (var trace = com.particlesdevs.photoncamera.util.CameraBootTiming.beginBoundary(
++                com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_LOAD)) {
++            System.loadLibrary("ncnnMl");
++            trace.complete();
++        }
+         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                 com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_READY);
+     }
+--- a/app/src/main/java/com/particlesdevs/photoncamera/processing/ml/KernelNetNcnnProcessor.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/processing/ml/KernelNetNcnnProcessor.java
+@@ -33,7 +33,11 @@
+     static {
+         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                 com.particlesdevs.photoncamera.util.CameraBootTiming.KERNEL_LIBRARY_BEGIN);
+-        System.loadLibrary("ncnnMl");
++        try (var trace = com.particlesdevs.photoncamera.util.CameraBootTiming.beginBoundary(
++                com.particlesdevs.photoncamera.util.CameraBootTiming.KERNEL_LIBRARY_LOAD)) {
++            System.loadLibrary("ncnnMl");
++            trace.complete();
++        }
+         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
+                 com.particlesdevs.photoncamera.util.CameraBootTiming.KERNEL_LIBRARY_READY);
+     }
+--- a/app/src/main/java/com/particlesdevs/photoncamera/util/CameraBootTiming.java
++++ b/app/src/main/java/com/particlesdevs/photoncamera/util/CameraBootTiming.java
+@@ -1,6 +1,9 @@
+ package com.particlesdevs.photoncamera.util;
+ 
+ import android.os.SystemClock;
++import android.os.Looper;
++import android.os.Process;
++import android.os.Trace;
+ 
+ import com.particlesdevs.photoncamera.BuildConfig;
+ 
+@@ -46,12 +49,147 @@
+     public static final int VIEW_MODE_PICKER_READY = 7;
+     public static final int VIEW_MODE_STATE_READY = 8;
+     public static final int VIEW_CONTROLLERS_READY = 9;
++    public static final int APPLICATION_INITIALIZATION = 101;
++    public static final int CAMERA_OPEN_WORK = 102;
++    public static final int CAMERA_ENUMERATION = 103;
++    public static final int CAMERA_OUTPUT_SETUP = 104;
++    public static final int PREVIEW_UI_TRANSFORM = 105;
++    public static final int CAMERA_OPEN_CALLBACK = 106;
++    public static final int SESSION_CONFIGURED_CALLBACK = 107;
++    public static final int CAMERA_OPEN_API = 108;
++    public static final int SESSION_CREATE_API = 109;
++    public static final int FLOW_LIBRARY_LOAD = 110;
++    public static final int KERNEL_LIBRARY_LOAD = 111;
++    public static final int NATIVE_ENGINE_LIBRARY_LOAD = 112;
+ 
+     private static int seen;
+     private static int seenMain;
+     private static int seenView;
++    private static int boundaryCount;
++    private static int lastCompletedBoundary;
++    private static int lastCompletedPhase;
++    private static int lastCompletedTid;
++    private static final ThreadLocal<Integer> currentBoundary = new ThreadLocal<>();
+ 
+     private CameraBootTiming() {}
++
++    public static Boundary beginBoundary(int phase) {
++        return beginBoundary(phase, 0);
++    }
++
++    public static Boundary beginBoundary(int phase, int owner) {
++        if (!BuildConfig.CAMERA_STARTUP_TIMING) return Boundary.NONE;
++        return reserveBoundary(phase, owner).start();
++    }
++
++    public static Runnable asyncBoundary(int phase, Runnable task) {
++        return asyncBoundary(phase, 0, task);
++    }
++
++    public static Runnable asyncBoundary(int phase, int owner, Runnable task) {
++        if (!BuildConfig.CAMERA_STARTUP_TIMING) return task;
++        Boundary boundary = reserveBoundary(phase, owner);
++        if (boundary == Boundary.NONE) return task;
++        boundary.record(0);
++        return () -> {
++            try (Boundary running = boundary.start()) {
++                task.run();
++                running.complete();
++            }
++        };
++    }
++
++    private static synchronized Boundary reserveBoundary(int phase, int owner) {
++        if (phase < APPLICATION_INITIALIZATION || phase > NATIVE_ENGINE_LIBRARY_LOAD) {
++            throw new IllegalArgumentException("Unknown camera initialization boundary");
++        }
++        if (boundaryCount >= 64) return Boundary.NONE;
++        Integer parent = currentBoundary.get();
++        return new Boundary(++boundaryCount, phase, owner, parent == null ? 0 : parent,
++                SystemClock.elapsedRealtimeNanos());
++    }
++
++    public static final class Boundary implements AutoCloseable {
++        private static final Boundary NONE = new Boundary(0, 0, 0, 0, 0);
++        private final int id, phase, owner, parent;
++        private final long queuedNs;
++        private long startedNs, startedCpuMs;
++        private Integer previous;
++        private boolean started, completed, closed;
++
++        private Boundary(int id, int phase, int owner, int parent, long queuedNs) {
++            this.id = id;
++            this.phase = phase;
++            this.owner = owner;
++            this.parent = parent;
++            this.queuedNs = queuedNs;
++        }
++
++        private synchronized Boundary start() {
++            if (id == 0 || started || closed) return NONE;
++            started = true;
++            startedNs = SystemClock.elapsedRealtimeNanos();
++            startedCpuMs = SystemClock.currentThreadTimeMillis();
++            previous = currentBoundary.get();
++            currentBoundary.set(id);
++            boolean sectionOpened = false;
++            boolean ready = false;
++            try {
++                Trace.beginSection("PhotonInit." + phase);
++                sectionOpened = true;
++                record(1);
++                ready = true;
++                return this;
++            } finally {
++                if (!ready) {
++                    closed = true;
++                    if (previous == null) currentBoundary.remove();
++                    else currentBoundary.set(previous);
++                    if (sectionOpened) Trace.endSection();
++                }
++            }
++        }
++
++        public void complete() {
++            if (id != 0) completed = true;
++        }
++
++        @Override public void close() {
++            if (id == 0 || closed) return;
++            closed = true;
++            try {
++                record(completed ? 2 : 3);
++            } finally {
++                if (previous == null) currentBoundary.remove();
++                else currentBoundary.set(previous);
++                Trace.endSection();
++            }
++        }
++
++        private void record(int event) {
++            long now = SystemClock.elapsedRealtimeNanos();
++            int tid = Process.myTid();
++            Looper mainLooper = Looper.getMainLooper();
++            synchronized (CameraBootTiming.class) {
++                android.util.Log.i("PhotonStartup", "boundary=" + id + " boundary_phase=" + phase
++                        + " boundary_event=" + event + " owner=" + owner + " parent=" + parent
++                        + " ns=" + now + " queued_ns=" + queuedNs
++                        + " queue_ns=" + (event == 0 ? 0 : startedNs - queuedNs)
++                        + " wall_ns=" + (event < 2 ? 0 : now - startedNs)
++                        + " cpu_ms=" + (event < 2 ? 0
++                        : SystemClock.currentThreadTimeMillis() - startedCpuMs)
++                        + " thread=" + Thread.currentThread().getId() + " tid=" + tid
++                        + " main=" + (mainLooper != null && Looper.myLooper() == mainLooper ? 1 : 0)
++                        + " last_boundary=" + lastCompletedBoundary
++                        + " last_phase=" + lastCompletedPhase + " last_tid=" + lastCompletedTid);
++                if (event == 2) {
++                    lastCompletedBoundary = id;
++                    lastCompletedPhase = phase;
++                    lastCompletedTid = tid;
++                }
++            }
++        }
++    }
+ 
+     public static synchronized void mark(int phase) {
+         if (phase < APPLICATION_BEGIN || phase > KERNEL_LIBRARY_READY) {
+--- /dev/null
++++ b/app/src/test/java/com/particlesdevs/photoncamera/util/CameraInitializationTimingTest.java
+@@ -0,0 +1,210 @@
++package com.particlesdevs.photoncamera.util;
++
++import android.os.Looper;
++import android.os.Process;
++import android.os.SystemClock;
++import android.os.Trace;
++
++import com.particlesdevs.photoncamera.BuildConfig;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.mockito.MockedStatic;
++
++import java.io.IOException;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicLong;
++
++import static org.junit.Assert.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++public class CameraInitializationTimingTest {
++    @Before @After public void resetFixture() throws ReflectiveOperationException {
++        for (String name : new String[]{"boundaryCount", "lastCompletedBoundary",
++                "lastCompletedPhase", "lastCompletedTid"}) {
++            Field field = CameraBootTiming.class.getDeclaredField(name);
++            field.setAccessible(true);
++            field.setInt(null, 0);
++        }
++        Field field = CameraBootTiming.class.getDeclaredField("currentBoundary");
++        field.setAccessible(true);
++        ((ThreadLocal<?>) field.get(null)).remove();
++    }
++
++    @Test public void disabledGateReturnsOriginalRunnableWithoutAndroidCalls() {
++        if (BuildConfig.CAMERA_STARTUP_TIMING) return;
++        Runnable task = mock(Runnable.class);
++        try (MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class)) {
++            assertSame(task, CameraBootTiming.asyncBoundary(CameraBootTiming.CAMERA_OPEN_WORK, task));
++            try (CameraBootTiming.Boundary boundary =
++                         CameraBootTiming.beginBoundary(CameraBootTiming.CAMERA_OPEN_API)) {
++                boundary.complete();
++            }
++            clock.verifyNoInteractions();
++            log.verifyNoInteractions();
++            trace.verifyNoInteractions();
++        }
++    }
++
++    @Test public void asyncExceptionKeepsExactThrowableAndCauseWithoutLoggingMessage() {
++        RuntimeException cause = new IllegalArgumentException("synthetic private cause");
++        RuntimeException original = new IllegalStateException("synthetic private message", cause);
++        List<String> records = new ArrayList<>();
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            log.when(() -> android.util.Log.i(eq("PhotonStartup"), anyString()))
++                    .thenAnswer(call -> { records.add(call.getArgument(1)); return 0; });
++            Runnable wrapped = CameraBootTiming.asyncBoundary(CameraBootTiming.PREVIEW_UI_TRANSFORM,
++                    7, () -> { throw original; });
++            assertSame(original, assertThrows(IllegalStateException.class, wrapped::run));
++            assertSame(cause, original.getCause());
++            assertEquals(BuildConfig.CAMERA_STARTUP_TIMING ? 3 : 0, records.size());
++            if (BuildConfig.CAMERA_STARTUP_TIMING) {
++                assertTrue(records.get(2).contains("boundary_event=3 owner=7"));
++                assertTrue(records.get(2).contains(" main=0 "));
++            }
++            for (String record : records) assertFalse(record.contains("synthetic private"));
++        }
++    }
++
++    @Test public void checkedExceptionAndErrorAreNotWrappedOrSwallowed() {
++        IOException checked = new IOException("synthetic");
++        Error error = new UnsatisfiedLinkError("synthetic");
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            assertSame(checked, assertThrows(IOException.class, () -> {
++                try (CameraBootTiming.Boundary boundary =
++                             CameraBootTiming.beginBoundary(CameraBootTiming.CAMERA_OPEN_API)) {
++                    throw checked;
++                }
++            }));
++            assertSame(error, assertThrows(UnsatisfiedLinkError.class,
++                    () -> CameraBootTiming.asyncBoundary(CameraBootTiming.FLOW_LIBRARY_LOAD,
++                            () -> { throw error; }).run()));
++        }
++    }
++
++    @Test public void queueExecutionWallCpuAndMainThreadAreSeparateNumericEvidence() {
++        AtomicLong ns = new AtomicLong(100);
++        AtomicLong cpu = new AtomicLong(20);
++        List<String> records = new ArrayList<>();
++        Looper main = mock(Looper.class);
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            clock.when(SystemClock::elapsedRealtimeNanos).thenAnswer(call -> ns.get());
++            clock.when(SystemClock::currentThreadTimeMillis).thenAnswer(call -> cpu.get());
++            process.when(Process::myTid).thenReturn(41);
++            loopers.when(Looper::getMainLooper).thenReturn(main);
++            loopers.when(Looper::myLooper).thenReturn(main);
++            log.when(() -> android.util.Log.i(eq("PhotonStartup"), anyString()))
++                    .thenAnswer(call -> { records.add(call.getArgument(1)); return 0; });
++            Runnable wrapped = CameraBootTiming.asyncBoundary(CameraBootTiming.PREVIEW_UI_TRANSFORM,
++                    () -> { ns.set(160); cpu.set(22); });
++            ns.set(130);
++            wrapped.run();
++            assertEquals(BuildConfig.CAMERA_STARTUP_TIMING ? 3 : 0, records.size());
++            if (BuildConfig.CAMERA_STARTUP_TIMING) {
++                assertTrue(records.get(2).contains("queue_ns=30 wall_ns=30 cpu_ms=2"));
++                assertTrue(records.get(2).contains(" tid=41 main=1 "));
++                trace.verify(() -> Trace.beginSection("PhotonInit.105"));
++                trace.verify(Trace::endSection);
++            }
++        }
++    }
++
++    @Test public void nestedCompletionAndParentAreRetainedWithoutExceptionReclassification() {
++        List<String> records = new ArrayList<>();
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            log.when(() -> android.util.Log.i(eq("PhotonStartup"), anyString()))
++                    .thenAnswer(call -> { records.add(call.getArgument(1)); return 0; });
++            CameraBootTiming.asyncBoundary(CameraBootTiming.CAMERA_OPEN_WORK, () -> {
++                try (CameraBootTiming.Boundary child =
++                             CameraBootTiming.beginBoundary(CameraBootTiming.CAMERA_OUTPUT_SETUP)) {
++                    child.complete();
++                }
++            }).run();
++            if (BuildConfig.CAMERA_STARTUP_TIMING) {
++                assertTrue(records.get(2).contains("parent=1 "));
++                assertTrue(records.get(4).contains("last_boundary=2 last_phase=104"));
++            } else assertTrue(records.isEmpty());
++        }
++    }
++
++    @Test public void finiteBudgetDoesNotSuppressOrRepeatOriginalWork() {
++        AtomicInteger calls = new AtomicInteger();
++        List<String> records = new ArrayList<>();
++        Runnable task = calls::incrementAndGet;
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            log.when(() -> android.util.Log.i(eq("PhotonStartup"), anyString()))
++                    .thenAnswer(call -> { records.add(call.getArgument(1)); return 0; });
++            for (int i = 0; i < 80; i++) {
++                Runnable wrapped = CameraBootTiming.asyncBoundary(CameraBootTiming.CAMERA_OPEN_WORK, task);
++                if (!BuildConfig.CAMERA_STARTUP_TIMING || i >= 64) assertSame(task, wrapped);
++                wrapped.run();
++            }
++            assertEquals(80, calls.get());
++            assertEquals(BuildConfig.CAMERA_STARTUP_TIMING ? 192 : 0, records.size());
++        }
++    }
++
++    @Test public void diagnosticCloseFailureCannotReplaceOriginalThrowable() {
++        if (!BuildConfig.CAMERA_STARTUP_TIMING) return;
++        RuntimeException original = new IllegalStateException("synthetic original");
++        RuntimeException diagnostic = new IllegalArgumentException("synthetic diagnostic");
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class);
++             MockedStatic<Process> process = mockStatic(Process.class);
++             MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
++            log.when(() -> android.util.Log.i(eq("PhotonStartup"), anyString()))
++                    .thenAnswer(call -> {
++                        if (((String) call.getArgument(1)).contains("boundary_event=3 ")) throw diagnostic;
++                        return 0;
++                    });
++            assertSame(original, assertThrows(IllegalStateException.class,
++                    () -> CameraBootTiming.asyncBoundary(CameraBootTiming.CAMERA_OPEN_WORK,
++                            () -> { throw original; }).run()));
++            assertArrayEquals(new Throwable[]{diagnostic}, original.getSuppressed());
++        }
++    }
++
++    @Test public void failedBoundaryStartRestoresScalarThreadContext() throws Exception {
++        if (!BuildConfig.CAMERA_STARTUP_TIMING) return;
++        RuntimeException diagnostic = new IllegalStateException("synthetic trace start failure");
++        try (MockedStatic<android.util.Log> log = mockStatic(android.util.Log.class);
++             MockedStatic<SystemClock> clock = mockStatic(SystemClock.class);
++             MockedStatic<Trace> trace = mockStatic(Trace.class)) {
++            trace.when(() -> Trace.beginSection("PhotonInit.108")).thenThrow(diagnostic);
++            assertSame(diagnostic, assertThrows(IllegalStateException.class,
++                    () -> CameraBootTiming.beginBoundary(CameraBootTiming.CAMERA_OPEN_API)));
++            Field field = CameraBootTiming.class.getDeclaredField("currentBoundary");
++            field.setAccessible(true);
++            assertNull(((ThreadLocal<?>) field.get(null)).get());
++            trace.verify(Trace::endSection, never());
++        }
++    }
++}
+--- a/app/version.properties
++++ b/app/version.properties
+@@ -1,3 +1,3 @@
+ #Thu Sep 17 21:48:27 KGT 2026
+-VERSION_BUILD=27214
+-VERSION_NAME=0.93
++VERSION_BUILD=27222
++VERSION_NAME=0.97

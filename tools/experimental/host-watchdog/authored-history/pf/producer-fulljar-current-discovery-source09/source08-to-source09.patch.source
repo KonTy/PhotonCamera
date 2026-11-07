@@ -1,0 +1,481 @@
+--- frozen-SOURCE08/current-graph-source-contract.json
++++ private-SOURCE09/current-graph-source-contract.json
+@@ -1,7 +1,7 @@
+ {
+-  "state": "PRIVATE_SOURCE08_FULLY_COUPLED_MAINTAINED_CURRENT_ROUTE_NOT_ADOPTED",
++  "state": "PRIVATE_SOURCE09_EXACT_ANTECEDENT_RECOVERY_REQUIRES_FRESH_C_REVIEW",
+   "intended_route": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-control-07",
+-  "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/stage",
++  "private_stage": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/stage",
+   "no_new_launcher": true,
+   "current_source": "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8",
+   "current_P_control": "ccfa0d4f934f9236e7d1664107dea54fb4381f8ba08634bec2a7c5cb9992e87a",
+@@ -52,36 +52,127 @@
+   },
+   "actual03_raw_retirement_gap": "PRESERVED_NOT_RETROFITTED",
+   "whole_owner_atomic_kernel_or_hard_syscall_deadline_qualification": false,
+-  "historical_provenance_complete": false,
+-  "missing_exact_historical_source": [
+-    {
+-      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
+-      "expected_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
+-      "current_source": {
+-        "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
+-        "sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
+-        "bytes": 6276,
+-        "mode": "0644",
+-        "stat": [
+-          64768,
+-          47220998,
+-          33188,
+-          1000,
+-          1000,
+-          6276,
+-          1794007883438288523,
+-          1794007883438288523,
+-          1
+-        ]
+-      }
+-    }
+-  ],
+-  "historical_rejection_gate": "Even adopted location refuses before clock/kernel/action; no old hash rewritten or original reconstructed.",
++  "historical_provenance_complete": true,
++  "missing_exact_historical_source": [],
++  "historical_rejection_gate": "Unchanged strict gate; now supplied genuine exact retained Source bytes. Private actor entrypoints remain refused.",
+   "SOURCE_tests": {
+     "reviewed11": 11,
+-    "new_current18": 18,
+-    "total": 29,
++    "current18": 18,
++    "recovery4": 4,
++    "total": 33,
+     "result": "PASS0_FAILURE_ERROR_SKIP",
+-    "attempt01_count_assertion_failure": "PRESERVED"
+-  }
++    "frozen08_failures": "PRESERVED"
++  },
++  "SOURCE09_recovery": {
++    "original_declared_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
++    "expected_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "recovered_source": {
++      "path": "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-bridge08-original-control-recovery-01/original-control-f73f.json",
++      "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++      "bytes": 7512,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224650,
++        33024,
++        1000,
++        1000,
++        7512,
++        1794027908734757539,
++        1794027908734757539,
++        1
++      ]
++    },
++    "exact_retained_source": {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++      "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++      "bytes": 7512,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224657,
++        33024,
++        1000,
++        1000,
++        7512,
++        1794028051496698640,
++        1794028051508314646,
++        1
++      ]
++    },
++    "current_changed_bytes": {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
++      "sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++      "bytes": 6276,
++      "mode": "0644",
++      "stat": [
++        64768,
++        47220998,
++        33188,
++        1000,
++        1000,
++        6276,
++        1794007883438288523,
++        1794007883438288523,
++        1
++      ]
++    },
++    "scope": "Only the missing historical Source-byte antecedent; no legacy1220 inputs, old control members, closure or runtime qualification imported."
++  },
++  "frozen_SOURCE08_rejection": {
++    "packet": {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/source-preparation08.json",
++      "sha256": "7e90ecc24f96be857912e4ba05d00ca3611d49ad6a8f28145348f2607861f754",
++      "bytes": 159872,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224596,
++        33024,
++        1000,
++        1000,
++        159872,
++        1794027263069245429,
++        1794027263070486665,
++        1
++      ]
++    },
++    "review": {
++      "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-current-discovery-source08-review.json",
++      "sha256": "f532574c7a335d232f2516aa941fa59774013ec91223aad3ccbf30e00b21a6f9",
++      "bytes": 12719,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47752551,
++        33024,
++        1000,
++        1000,
++        12719,
++        1794027611595255851,
++        1794027611595255851,
++        1
++      ]
++    }
++  },
++  "SOURCE09_current_source_and_input_adoption": "ABSENT_NOT_INFERRED_FROM_RECOVERY",
++  "recovered_CONTENT_provenance": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/stage/recovery-content-provenance09.json",
++    "sha256": "a8317d4a27ffe041a6332d40c26ca93187137d74bc38cd8be998ebe8e208062d",
++    "bytes": 3057,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224710,
++      33024,
++      1000,
++      1000,
++      3057,
++      1794028332868256200,
++      1794028332872097284,
++      1
++    ]
++  },
++  "original_control_filesystem_nine_stats": "UNKNOWN_NOT_RECOVERED",
++  "historical_antecedents_complete_scope": "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY"
+ }
+--- frozen-SOURCE08/grammar.json
++++ private-SOURCE09/grammar.json
+@@ -63,5 +63,23 @@
+     }
+   },
+   "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
+-  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success.",
++  "SOURCE09_exact_historical_source_recovery": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++    "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "bytes": 7512,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224657,
++      33024,
++      1000,
++      1000,
++      7512,
++      1794028051496698640,
++      1794028051508314646,
++      1
++    ]
++  },
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
+ }
+--- frozen-SOURCE08/predecessor.json
++++ private-SOURCE09/predecessor.json
+@@ -275,34 +275,124 @@
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/019-control.json.retained": "70b95e38180c51ed7ac31e680e81bd62d4432ba36cc0d06ae792262cbae2e098",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preimages/020-combined-input-seal.json.retained": "d2d1c2ca5a54c9ef26f0054474ffdd6c1f885963a6326aee54a0f767f2b2bde9",
+     "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/historical-preservation.json": "98f746e67b0e2cf74cc17954738a81b50e2f04950821fc264c2f0a39376adcca",
+-    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/parent-prior-art/preservation.json": "c0867a6208ad08d42f7863e72df4f69cfbd97b8ab1deffe3d3f6131248e027b1"
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/parent-prior-art/preservation.json": "c0867a6208ad08d42f7863e72df4f69cfbd97b8ab1deffe3d3f6131248e027b1",
++    "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4"
+   },
+   "prepare_sha256": "19fd0b61a20cacce5f11e287395d72665d40b53b25767d04ade68e591bc7f836",
+-  "state": "HOLD_MISSING_EXACT_HISTORICAL_SOURCE_NO_CLOCK_GRAPH_OR_RUNTIME_AUTHORITY",
++  "state": "SOURCE_RECOVERED_HISTORICAL_BYTES_NOT_ADOPTION_INPUT_OR_GRAPH_AUTHORITY",
+   "historical_actual05_06": "Original records retained exactly as history, not current graph/count/input evidence.",
+   "current_static_creator": "Actual manager05/CreationAction06/task-provider07 metadata only; configured graph UNKNOWN.",
+-  "historical_antecedents_complete": false,
+-  "missing_exact_historical_source": [
+-    {
++  "historical_antecedents_complete": true,
++  "missing_exact_historical_source": [],
++  "historical_recovery": {
++    "original_declared_path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
++    "expected_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "recovered_source": {
++      "path": "__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files/camera-bridge08-original-control-recovery-01/original-control-f73f.json",
++      "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++      "bytes": 7512,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224650,
++        33024,
++        1000,
++        1000,
++        7512,
++        1794027908734757539,
++        1794027908734757539,
++        1
++      ]
++    },
++    "exact_retained_source": {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++      "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++      "bytes": 7512,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224657,
++        33024,
++        1000,
++        1000,
++        7512,
++        1794028051496698640,
++        1794028051508314646,
++        1
++      ]
++    },
++    "current_changed_bytes": {
+       "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
+-      "expected_sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
+-      "current_source": {
+-        "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-bridge-8/control.json",
+-        "sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
+-        "bytes": 6276,
+-        "mode": "0644",
+-        "stat": [
+-          64768,
+-          47220998,
+-          33188,
+-          1000,
+-          1000,
+-          6276,
+-          1794007883438288523,
+-          1794007883438288523,
+-          1
+-        ]
+-      }
++      "sha256": "f55332735aca0de94065f82198ebb234bada0ce0e074613b22337c602baf2915",
++      "bytes": 6276,
++      "mode": "0644",
++      "stat": [
++        64768,
++        47220998,
++        33188,
++        1000,
++        1000,
++        6276,
++        1794007883438288523,
++        1794007883438288523,
++        1
++      ]
++    },
++    "scope": "Only the missing historical Source-byte antecedent; no legacy1220 inputs, old control members, closure or runtime qualification imported."
++  },
++  "frozen_SOURCE08_rejection": {
++    "packet": {
++      "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source08/source-preparation08.json",
++      "sha256": "7e90ecc24f96be857912e4ba05d00ca3611d49ad6a8f28145348f2607861f754",
++      "bytes": 159872,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47224596,
++        33024,
++        1000,
++        1000,
++        159872,
++        1794027263069245429,
++        1794027263070486665,
++        1
++      ]
++    },
++    "review": {
++      "path": "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/producer-current-discovery-source08-review.json",
++      "sha256": "f532574c7a335d232f2516aa941fa59774013ec91223aad3ccbf30e00b21a6f9",
++      "bytes": 12719,
++      "mode": "0400",
++      "stat": [
++        64768,
++        47752551,
++        33024,
++        1000,
++        1000,
++        12719,
++        1794027611595255851,
++        1794027611595255851,
++        1
++      ]
+     }
+-  ]
++  },
++  "recovered_CONTENT_provenance": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/stage/recovery-content-provenance09.json",
++    "sha256": "a8317d4a27ffe041a6332d40c26ca93187137d74bc38cd8be998ebe8e208062d",
++    "bytes": 3057,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224710,
++      33024,
++      1000,
++      1000,
++      3057,
++      1794028332868256200,
++      1794028332872097284,
++      1
++    ]
++  },
++  "original_control_filesystem_nine_stats": "UNKNOWN_NOT_RECOVERED",
++  "historical_antecedents_complete_scope": "EXPECTED_SOURCE_CONTENT_SHA_BYTES_ONLY"
+ }
+--- frozen-SOURCE08/proof-shape.json
++++ private-SOURCE09/proof-shape.json
+@@ -39,5 +39,23 @@
+     "version": "ALL_SELECTION_OCCURRENCES_V2"
+   },
+   "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
+-  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success.",
++  "SOURCE09_exact_historical_source_recovery": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++    "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "bytes": 7512,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224657,
++      33024,
++      1000,
++      1000,
++      7512,
++      1794028051496698640,
++      1794028051508314646,
++      1
++    ]
++  },
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
+ }
+--- frozen-SOURCE08/pure-fixtures.json
++++ private-SOURCE09/pure-fixtures.json
+@@ -22,5 +22,23 @@
+     "tests": 73
+   },
+   "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
+-  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success.",
++  "SOURCE09_exact_historical_source_recovery": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++    "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "bytes": 7512,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224657,
++      33024,
++      1000,
++      1000,
++      7512,
++      1794028051496698640,
++      1794028051508314646,
++      1
++    ]
++  },
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
+ }
+--- frozen-SOURCE08/required-release-contract.json
++++ private-SOURCE09/required-release-contract.json
+@@ -68,5 +68,23 @@
+     "reviewed_SOURCE_packet_path",
+     "reviewed_SOURCE_packet_sha256"
+   ],
+-  "parent_record_basis": "Parent verifies exact current C review and reviewed SOURCE packet; no guessed C receipt schema or SOURCE-to-runtime grant conversion."
++  "parent_record_basis": "Parent verifies exact current C review and reviewed SOURCE packet; no guessed C receipt schema or SOURCE-to-runtime grant conversion.",
++  "SOURCE09_exact_historical_source_recovery": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++    "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "bytes": 7512,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224657,
++      33024,
++      1000,
++      1000,
++      7512,
++      1794028051496698640,
++      1794028051508314646,
++      1
++    ]
++  },
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
+ }
+--- frozen-SOURCE08/run_current_source_tests.py
++++ private-SOURCE09/run_current_source_tests.py
+@@ -15,6 +15,7 @@
+ sys.path.insert(0, str(HERE))
+ import test_graph_metadata_source
+ import test_current_graph_route_source
++import test_recovered_antecedent_source
+ 
+ 
+ def denied(*args, **kwargs):
+@@ -39,6 +40,7 @@
+ suite = unittest.TestSuite((
+     unittest.defaultTestLoader.loadTestsFromModule(test_graph_metadata_source),
+     unittest.defaultTestLoader.loadTestsFromModule(test_current_graph_route_source),
++    unittest.defaultTestLoader.loadTestsFromModule(test_recovered_antecedent_source),
+ ))
+ stream = io.StringIO()
+ result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+@@ -48,6 +50,7 @@
+     "tests": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+     "skips": len(result.skipped), "reviewed11": "RERUN_FROM_EXACT_STAGED_SOURCE",
+     "old_D07_73_Java71_or105": "NOT_RERUN_NOT_CREDITED",
++    "source09_recovery_models": "EXACT_SOURCE_ONLY_NOT_TRANSITIVE_INPUT_OR_RUNTIME_QUALIFICATION",
+     "graph_JVM_SDK_payload_proc_sys_resource_actor_device_evidence": False,
+ }
+ for name, raw in (
+--- frozen-SOURCE08/scope.json
++++ private-SOURCE09/scope.json
+@@ -53,5 +53,23 @@
+     "validation_claim": "Pure/mock Python and static source-contract checks only. Groovy/Gradle/public SDK/compiler/runtime acceptance UNRUN. No claim that configuration-only observation completes closure or constitutes any71/156-case execution."
+   },
+   "parent_retired_closure_entrypoint": "graph_contract.validate_parent_retired_closure",
+-  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success."
++  "current_owned_raw_required": "Exact current direct owner/reap and SAME query raw; partial UNKNOWN never closure success.",
++  "SOURCE09_exact_historical_source_recovery": {
++    "path": "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/producer-fulljar-current-discovery-source09/new-preimages/00-original-control-f73f.json.retained",
++    "sha256": "f73f7566262f0d2f9767385e8357d692cd032511e02a03ce797d51f8145283d4",
++    "bytes": 7512,
++    "mode": "0400",
++    "stat": [
++      64768,
++      47224657,
++      33024,
++      1000,
++      1000,
++      7512,
++      1794028051496698640,
++      1794028051508314646,
++      1
++    ]
++  },
++  "SOURCE09_current_review_adoption_input_oneuse_runtime_authority": false
+ }

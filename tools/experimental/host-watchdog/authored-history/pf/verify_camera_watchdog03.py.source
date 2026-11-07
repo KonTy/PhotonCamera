@@ -1,0 +1,123 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source03/"
+OUT = F + "camera-watchdog03-postreadback-proof.json"
+
+
+def read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": key(before)}
+    if expected:
+        assert all(pin[name] == value for name, value in expected.items() if name in pin), path
+    return raw, pin
+
+
+p_raw, p_pin = read(H + "source-preparation03.json", {
+    "sha256": "9333d386e5c8bcb253ebce1796bbc2429ef31ded55ad0ae1cddaa1e27f651f81", "bytes": 7314, "mode": "0400"})
+p = json.loads(p_raw)
+m_raw, m_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(m_raw)
+r_raw, r_pin = read(H + "final-readback03.json", {
+    "sha256": "e55c5f8cf4d2ba94fb5681590d73ce01c7c85edbc388eb7ca98e5994839b2268", "bytes": 2108, "mode": "0400"})
+r = json.loads(r_raw)
+assert r["packet"] == p_pin and r["manifest"] == m_pin and p["actual_after"] is None
+assert p["Sourcecopy"] == "HELD" and p["acceptance"] is None and not p["actual_monitor_capture_live_receipt_or_permission"]
+for pin in m["files"]:
+    read(pin["path"], pin)
+
+
+def ledger_rows(ledger):
+    rows = []
+    for part in ledger["parts"]:
+        raw, _ = read(part["part"]["path"], part["part"])
+        assert len(raw) <= 2097152
+        body = json.loads(raw)
+        assert body["start"] == part["start"] == len(rows) and body["count"] == part["count"] == len(body["rows"])
+        rows.extend(body["rows"])
+    assert len(rows) == ledger["total"]
+    return rows
+
+
+direct = ledger_rows(m["direct_predecessors"])
+for pin in direct:
+    read(pin["path"], pin)
+counts = {}
+for name, ledger in m["wholebyte_pair_ledgers"].items():
+    pairs = ledger_rows(ledger)
+    counts[name] = len(pairs)
+    for pair in pairs:
+        # Content equality does not conflate original and archive modes/stat provenance.
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+delta = json.loads(read(p["scope"]["path"], p["scope"])[0])
+for pin in p["sources"]:
+    raw, _ = read(pin["path"], pin)
+    if pin["path"].endswith(".py"):
+        tree = ast.parse(raw)
+        assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
+        recorded = next(row for row in delta["deltas"] if row["path"] == pin["path"])
+        assert recorded["ast_sha256"] == hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+model = json.loads(read(p["models"]["path"], p["models"])[0])
+assert model["cases"] == model["passed"] == 202 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+failure = json.loads(read(delta["genuine_failure"]["path"], delta["genuine_failure"])[0])
+for pair in failure["pairs"]:
+    raw, _ = read(pair["archive"]["path"], pair["archive"])
+    assert len(raw) == pair["preimage"]["bytes"] and hashlib.sha256(raw).hexdigest() == pair["preimage"]["sha256"]
+history = json.loads(read(delta["passed04_content_history"]["path"], delta["passed04_content_history"])[0])
+for row in history["records"]:
+    expected = row.get("model_source_descriptor", row.get("original"))
+    raw, _ = read(row["archive"]["path"], row["archive"])
+    assert len(raw) == expected["bytes"] and hashlib.sha256(raw).hexdigest() == expected["sha256"]
+os.chmod(__file__, 0o400)
+value = {"state": "WATCHDOG_SOURCE03_INDEPENDENT_POSTREADBACK_METADATA_SOURCE_ONLY",
+         "packet": p_pin, "manifest": m_pin, "readback": r_pin, "verifier": read(__file__)[1],
+         "direct_pins": len(direct), "members": len(m["files"]), "pair_counts": counts,
+         "held_pair": 1, "models_checked_from_sealed_report": 202, "models_reexecuted": False,
+         "sources": p["sources"], "all_files_le16MiB_and_ledgers_le2MiB": True,
+         "actual_after": None, "Sourcecopy": "HELD", "acceptance_runtime_or_permission": False}
+try:
+    os.lstat(F + "cooperative-retirement-discovery-current-11")
+except FileNotFoundError:
+    value["canonical11"] = "ABSENT"
+else:
+    raise AssertionError("CANONICAL11_EXISTS")
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps(read(OUT)[1]))

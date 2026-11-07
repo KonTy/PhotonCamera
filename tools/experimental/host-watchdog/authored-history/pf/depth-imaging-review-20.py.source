@@ -1,0 +1,180 @@
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path("__CANONICAL_CAMERA_SOURCE__")
+OUT = pathlib.Path(__file__).with_suffix("")
+BASE = "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+REFERENCE = pathlib.Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/fn-anr-host-16-r4/source-test-receipt.json")
+EXPECTED_REFERENCE = "db6e349394b510d5fcf21d22cc575369eec0fcc2dac68ec1442920a8c41dbc9e"
+PATHS = [
+    "README.md",
+    "app/src/main/java/com/particlesdevs/photoncamera/api/CameraManager2.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/api/LogicalCameraResolver.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/settings/PreferenceKeys.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/CameraFragment.java",
+    "app/src/main/java/com/particlesdevs/photoncamera/ui/camera/views/AuxButtonsLayout.java",
+    "app/src/main/res/values/strings.xml",
+    "app/src/test/java/com/particlesdevs/photoncamera/capture/StartupOpenLifecycleTest.java",
+    "app/src/test/java/com/particlesdevs/photoncamera/settings/QuickModePreferenceTest.java",
+    "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/AuxButtonsSelectionGuardTest.java",
+    "app/src/test/java/com/particlesdevs/photoncamera/api/CameraImagingEligibilityTest.java",
+]
+NEW = PATHS[-1]
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def method(text, name):
+    match = re.search(r"^    (?:@Test\s+)?(?:private|public).*?\b" + re.escape(name) + r"\(", text, re.M)
+    if not match:
+        raise RuntimeError("Missing method " + name)
+    start = match.start()
+    brace = text.index("{", match.end())
+    depth = 1
+    end = brace + 1
+    while depth:
+        if text[end] == "{":
+            depth += 1
+        elif text[end] == "}":
+            depth -= 1
+        end += 1
+    return text[start:end]
+
+
+assert not OUT.exists(), "Never overwrite a frozen review"
+assert git("rev-parse", "HEAD").decode().strip() == BASE
+assert git("branch", "--show-current").decode().strip() == "dev"
+assert not git("diff", "--cached", "--name-only")
+assert set(git("diff", "--name-only", "-z").decode().split("\0")) - {""} == set(PATHS[:-1])
+assert set(git("ls-files", "--others", "--exclude-standard", "-z").decode().split("\0")) - {""} == {NEW}
+subprocess.run(["git", "diff", "--check"], cwd=ROOT, check=True)
+assert sha(REFERENCE.read_bytes()) == EXPECTED_REFERENCE
+reference = json.loads(REFERENCE.read_text())["source_hashes"]
+assert len(reference) == 1148
+hashes = {path: sha((ROOT / path).read_bytes()) for path in reference}
+changed_bindings = {path for path in reference if hashes[path] != reference[path]}
+assert changed_bindings == set(PATHS[:-1]) & set(reference)
+hashes[NEW] = sha((ROOT / NEW).read_bytes())
+
+controller = PATHS[3]
+startup = PATHS[8]
+unchanged_methods = {}
+for path, names in [
+    (controller, ["runOnMain"]),
+    (startup, [
+        "restartUnderPreviewMonitorDefersRealTeardownUntilCallbacksCanDrain",
+        "mainDispatchOutsidePreviewMonitorRemainsInline",
+    ]),
+]:
+    old = git("show", BASE + ":" + path).decode()
+    current = (ROOT / path).read_text()
+    for name in names:
+        original = method(old, name)
+        assert original == method(current, name)
+        unchanged_methods[path + "::" + name] = sha(original.encode())
+
+quick = "app/src/test/java/com/particlesdevs/photoncamera/ui/camera/CameraQuickControlsTest.java"
+assert sha((ROOT / quick).read_bytes()) == reference[quick]
+ET.parse(ROOT / "app/src/main/res/values/strings.xml")
+
+patch = git("diff", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", BASE, "--", *PATHS[:-1])
+new_patch = subprocess.run(
+    ["git", "diff", "--no-index", "--binary", "--full-index",
+     "--src-prefix=a/", "--dst-prefix=b/", "/dev/null", NEW],
+    cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+)
+assert new_patch.returncode == 1, new_patch.stderr.decode()
+patch += new_patch.stdout
+OUT.mkdir()
+(OUT / "source.patch").write_bytes(patch)
+(OUT / "full-source-bindings.json").write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+pins = {}
+for path in PATHS:
+    source = ROOT / path
+    mode = stat.S_IMODE(source.stat().st_mode)
+    if path != NEW:
+        baseline_mode = git("ls-tree", BASE, "--", path).decode().split()[0]
+        assert baseline_mode == "100644" and mode == 0o644
+    else:
+        assert mode == 0o644
+    destination = OUT / "source" / path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    assert source.read_bytes() == destination.read_bytes()
+    pins[path] = {"sha256": sha(source.read_bytes()), "bytes": source.stat().st_size, "mode": "100644"}
+
+selectors = {
+    "canonical_core_fresh_jvm": {
+        "com.particlesdevs.photoncamera.capture.StartupOpenLifecycleTest": 17,
+        "com.particlesdevs.photoncamera.ui.camera.CameraQuickControlsTest": 12,
+        "com.particlesdevs.photoncamera.capture.LensSwitchSchedulerTest": 10,
+    },
+    "robolectric_sdk35_fresh_jvm": {
+        "com.particlesdevs.photoncamera.api.CameraImagingEligibilityTest": 11,
+    },
+    "aux_fresh_jvm": {
+        "com.particlesdevs.photoncamera.ui.camera.AuxButtonsSelectionGuardTest": 10,
+    },
+    "preferences_fresh_jvm": {
+        "com.particlesdevs.photoncamera.settings.QuickModePreferenceTest": 4,
+    },
+}
+for group in selectors.values():
+    for selector, expected in group.items():
+        path = ROOT / ("app/src/test/java/" + selector.replace(".", "/") + ".java")
+        assert len(re.findall(r"@Test\b", path.read_text())) == expected
+
+receipt = {
+    "status": "SOURCE_AND_PROPOSED_REGRESSIONS_FROZEN_FOR_PARENT_REVIEW_NOT_EXECUTED",
+    "base_head_unchanged": BASE,
+    "base_tree": git("rev-parse", BASE + "^{tree}").decode().strip(),
+    "branch_unchanged": "dev",
+    "index_unstaged_and_unchanged_by_task": True,
+    "index_sha256": sha((ROOT / git("rev-parse", "--git-path", "index").decode().strip()).read_bytes()),
+    "changed_paths": pins,
+    "patch": "source.patch",
+    "patch_sha256": sha(patch),
+    "full_source_bindings": "full-source-bindings.json",
+    "full_source_bindings_sha256": sha((OUT / "full-source-bindings.json").read_bytes()),
+    "accepted_reference_receipt_sha256": EXPECTED_REFERENCE,
+    "accepted_reference_bindings": len(reference),
+    "reference_binding_changes": sorted(changed_bindings),
+    "other_reference_bindings_unchanged": len(reference) - len(changed_bindings),
+    "candidate_binding_count_including_new_test": len(hashes),
+    "held_monitor_dispatch_and_existing_tests_byte_unchanged": unchanged_methods,
+    "existing_quick_controls_test_sha256_unchanged": reference[quick],
+    "predicate": "Positive DEPTH_OUTPUT and absence of BACKWARD_COMPATIBLE only; unknown or non-depth capability sets retained.",
+    "stored_state_policy": "No automatic selected-ID substitution, per-lens rewrite, cache deletion or migration. Runtime projection and explicit rejection; ordinary eligible user selection remains normal.",
+    "fresh_discovery_save": "Existing unfiltered discovery save remains before the runtime projection; this patch does not change persistent discovery policy.",
+    "new_positive_status_cache": "Controller-owned manager instance retains positively known static depth-only IDs in a thread-safe in-memory set; no persistent flag.",
+    "proposed_selectors_not_run": selectors,
+    "proposed_total_case_count": 64,
+    "flags": "Existing canonical debug; initial video batch OFF; no flag/build configuration changes. New metadata tests explicitly use Robolectric SDK35, not handset SDK36.",
+    "source_review_checks_only": ["Expected exact changed/untracked paths", "No staged delta", "diff --check", "Resource XML parsing", "Hash/binding review", "Held-monitor code and existing regression body equivalence"],
+    "not_performed": ["Gradle", "JUnit", "native compilation", "build", "version/APK creation", "device/USB/app actions", "settings mutation", "commit", "push"],
+    "historical_provenance_limit": "Installed APK is bound by parent to 27212-r2 b5cc18d4...; exact frozen r2 controller retained. R2 changed-path source snapshots omit CameraManager2/LogicalCameraResolver; exact r2 full roster bytes are NOT proven by later27213 pins.",
+    "device_resolution": "NOT CLAIMED; parent review, separately authorized host execution and handset qualification remain pending.",
+}
+(OUT / "source-review-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+print(json.dumps({
+    "directory": str(OUT),
+    "patch_sha256": receipt["patch_sha256"],
+    "receipt_sha256": sha((OUT / "source-review-receipt.json").read_bytes()),
+    "changed_paths": len(pins),
+    "reference_bindings_changed": len(changed_bindings),
+    "reference_bindings_unchanged": receipt["other_reference_bindings_unchanged"],
+    "proposed_cases_not_run": 64,
+}, indent=2))

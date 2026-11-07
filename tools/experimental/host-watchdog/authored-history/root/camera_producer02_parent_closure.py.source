@@ -1,0 +1,812 @@
+"""Parent-only P intermediate accounting; never complete input or Test readiness."""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+import time
+import zipfile
+
+LIMIT = 4 * 1024 ** 3
+PASS = "PASS_PARENT_P_INTERMEDIATES_BOUND_REHASHED_RETIRED_NO_READINESS"
+CONFIGURATIONS = (
+    "debugCompileClasspath", "debugRuntimeClasspath",
+    "debugUnitTestCompileClasspath", "debugUnitTestRuntimeClasspath",
+    "debugAnnotationProcessor", "debugUnitTestAnnotationProcessor", "kotlinCompilerClasspath",
+)
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def number(value):
+    require(type(value) in (int, float) and math.isfinite(value), "INVALID_ORIGINAL_CLOCK")
+    return value
+
+
+def remaining(issued, reserve=0, minimum=0):
+    basis = number(issued["release_basis_monotonic"])
+    deadline = number(issued["deadline_monotonic"])
+    require(deadline - basis == 1800, "P1800_ISSUED_WINDOW_CHANGED")
+    left = deadline - time.monotonic() - reserve
+    require(left > 0 and left >= minimum, "ORIGINAL_P_BUDGET_EXHAUSTED")
+    return left
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def canonical(value):
+    return sha(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+
+
+def identity(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+
+
+def read_regular(path, issued, keep=True):
+    remaining(issued)
+    require(path.resolve(strict=True) == path, "EVIDENCE_REDIRECTED")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode), "EVIDENCE_NOT_REGULAR")
+        require(not keep or before.st_size <= 64 * 1024 ** 2, "METADATA_BUFFER_LIMIT")
+        digest = hashlib.sha256()
+        chunks = []
+        while True:
+            remaining(issued)
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            if keep:
+                chunks.append(chunk)
+            digest.update(chunk)
+        after = os.fstat(fd)
+        require(identity(before) == identity(after) == identity(path.lstat()), "EVIDENCE_CHANGED")
+    finally:
+        os.close(fd)
+    remaining(issued)
+    return b"".join(chunks), {
+        "path": str(path), "sha256": digest.hexdigest(), "bytes": before.st_size,
+        "mode": f"{before.st_mode & 0o7777:04o}",
+        "stat_before": identity(before), "stat_after": identity(after),
+    }
+
+
+def publish_exclusive(path, value):
+    raw = (json.dumps(value, indent=2) + "\n").encode()
+    require(path.parent.resolve(strict=True) == path.parent, "PUBLICATION_PARENT_REDIRECTED")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    require(path.resolve(strict=True) == path and path.read_bytes() == raw and
+            stat.S_IMODE(path.lstat().st_mode) == 0o600, "PUBLICATION_READBACK_CHANGED")
+    return sha(raw)
+
+
+def diagnostic(errors, phase, error):
+    errors.append({"phase": phase, "type": type(error).__name__, "reason": str(error)})
+
+
+def counters(raw):
+    result = {}
+    for line in raw.splitlines():
+        parts = line.split()
+        require(len(parts) == 2 and parts[0] not in result and
+                re.fullmatch("[0-9]+", parts[1]) is not None, "MALFORMED_COUNTERS")
+        result[parts[0]] = int(parts[1])
+    return result
+
+
+def expected_environment(base, work, token):
+    return {
+        "PATH": "/usr/lib/jvm/java-17-openjdk/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
+        "HOME": str(work / "home"), "JAVA_HOME": "/usr/lib/jvm/java-17-openjdk",
+        "ANDROID_HOME": "__PRIVATE_HOME__/Android/Sdk", "ANDROID_SDK_ROOT": "__PRIVATE_HOME__/Android/Sdk",
+        "GRADLE_USER_HOME": str(work / "gradle"), "TMPDIR": str(work / "tmp"),
+        "OMP_NUM_THREADS": "1", "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+        "JAVA_TOOL_OPTIONS": "-Duser.home=" + str(work / "home") + " -Djava.io.tmpdir=" +
+                             str(work / "tmp") + " -XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
+        "PHOTON_DISCOVERY_WORK": str(work), "PHOTON_DISCOVERY_PACKET": str(base),
+        "PHOTON_DISCOVERY_TOKEN": token,
+    }
+
+
+def configuration_outcomes(observation):
+    expected = {(project, name) for project in (":app", ":circularbarlib", ":") for name in CONFIGURATIONS}
+    outcomes = {}
+    require(isinstance(observation["configurations"], list) and isinstance(observation["unresolved"], list),
+            "CONFIGURATION_OUTCOMES_NOT_LISTS")
+    for row in observation["configurations"]:
+        require(isinstance(row, dict) and set(row) ==
+                {"project", "name", "attributes", "components", "externalArtifacts", "unresolved"},
+                "PRESENT_CONFIGURATION_SCHEMA_CHANGED")
+        require(isinstance(row["project"], str) and isinstance(row["name"], str),
+                "CONFIGURATION_IDENTITY_NOT_STRINGS")
+        pair = row["project"], row["name"]
+        require(pair in expected and pair not in outcomes, "UNKNOWN_OR_DUPLICATE_PRESENT_CONFIGURATION")
+        require(isinstance(row["attributes"], dict) and
+                all(isinstance(k, str) and isinstance(v, str) for k, v in row["attributes"].items()) and
+                isinstance(row["components"], list) and isinstance(row["externalArtifacts"], list) and
+                row["unresolved"] == [], "PRESENT_CONFIGURATION_FAILED_OR_MALFORMED")
+        for component in row["components"]:
+            require(isinstance(component, dict) and set(component) == {"id", "reason", "type"} and
+                    all(isinstance(value, str) for value in component.values()),
+                    "PRESENT_COMPONENT_SCHEMA_CHANGED")
+        for artifact in row["externalArtifacts"]:
+            require(isinstance(artifact, dict) and set(artifact) == {
+                "component", "artifact", "name", "type", "extension", "classifier", "originalFile", "selection"} and
+                all(isinstance(value, str) for key, value in artifact.items() if key != "classifier") and
+                (artifact["classifier"] is None or isinstance(artifact["classifier"], str)) and
+                artifact["selection"] == "ACTUAL_LEGACY_ORIGINAL_EXTERNAL_ARTIFACT_NOT_TRANSFORMED",
+                "PRESENT_ARTIFACT_SCHEMA_CHANGED")
+        outcomes[pair] = True
+    for row in observation["unresolved"]:
+        require(isinstance(row, dict) and set(row) == {"project", "configuration", "state"} and
+                row["state"] == "ABSENT_OR_NOT_RESOLVABLE", "FAILED_OR_UNADMITTED_OUTER_CONFIGURATION")
+        require(isinstance(row["project"], str) and isinstance(row["configuration"], str),
+                "ABSENT_CONFIGURATION_IDENTITY_NOT_STRINGS")
+        pair = row["project"], row["configuration"]
+        require(pair in expected and pair not in outcomes, "UNKNOWN_DUPLICATE_OR_CONFLICTING_ABSENCE")
+        outcomes[pair] = False
+    require(set(outcomes) == expected and len(outcomes) == 21, "ORIGINAL21_CONFIGURATION_OUTCOMES_MISSING")
+    return outcomes
+
+
+def facet_contract(observation, policy, plan):
+    require(plan["external_configurations"] == list(CONFIGURATIONS), "ORIGINAL_SEVEN_CONFIGURATIONS_CHANGED")
+    outcomes = configuration_outcomes(observation)
+    phases = {p: "OBSERVED" for p in ("testDebugUnitTest.realization", "testDebugUnitTest.classpath",
+                                      "testDebugUnitTest.testClassesDirs", "unitResourceArchive")}
+    for task in policy["tasks"]:
+        implementation = task["implementation_class"]
+        if implementation == "org.gradle.api.tasks.compile.JavaCompile":
+            for field in ("classpath", "annotationProcessorPath"):
+                phases[task["path"] + "." + field] = "OBSERVED"
+        elif implementation == "org.jetbrains.kotlin.gradle.tasks.KotlinCompile":
+            phases[task["path"] + ".libraries"] = "OBSERVED"
+    for project in (":app", ":circularbarlib", ":"):
+        for name in plan["external_configurations"]:
+            present = outcomes[project, name]
+            prefix = project + ":" + name
+            phases[prefix + ".configuration"] = "OBSERVED"
+            children = ["attributes", "components", "unresolvedOriginals", "externalArtifacts"]
+            children.extend("view." + row["artifact_type"] for row in policy["transformed_views"]
+                            if row["configuration"] == name)
+            for child in children:
+                phases[prefix + "." + child] = "OBSERVED" if present else "UNREACHED_ABSENT_OR_NOT_RESOLVABLE"
+    return phases
+
+
+def resource(value, owner, start, deadline):
+    require(value["path"] == owner["exact_cgroup_path"] and
+            start <= number(value["monotonic"]) < deadline, "RESOURCE_CLOCK_OR_GROUP_CHANGED")
+    require(value["memory.max"] == str(LIMIT) and value["memory.swap.max"] == "0" and
+            value["memory.swap.current"] == "0" and value["pids.max"] == "256" and
+            value["cpuset.cpus.effective"] == "0-1" and value["affinity"] == [0, 1] and
+            value["nice"] == 19 and value["MemAvailable"] >= 5 * 1024 ** 3, "P_CAPS_OR_RESERVE_FAILED")
+    for key in ("memory.current", "memory.peak", "pids.current"):
+        require(isinstance(value[key], str) and re.fullmatch("[0-9]+", value[key]) is not None,
+                "NONDECIMAL_RESOURCE_COUNTER")
+    require(0 <= int(value["memory.current"]) <= int(value["memory.peak"]) <= LIMIT and
+            0 <= int(value["pids.current"]) <= 256, "RESOURCE_COUNTER_OUT_OF_BOUNDS")
+    events = counters(value["memory.events"])
+    require({"low", "high", "max", "oom", "oom_kill", "oom_group_kill"} <= events.keys() and
+            all(count == 0 for count in events.values()), "MEMORY_EVENTS_NONZERO_OR_MISSING")
+    pids = counters(value["pids.events"])
+    require("max" in pids and all(count == 0 for count in pids.values()), "PID_EVENTS_FAILED")
+    require({"usage_usec", "user_usec", "system_usec"} <= counters(value["cpu.stat"]).keys(),
+            "CPU_COUNTERS_MISSING")
+
+
+def verify_evidence(e, release, context, work, controller_exit):
+    """Independent pure predicate over P's actual existing schemas."""
+    require(controller_exit == 0 and type(controller_exit) is int, "DIRECT_CONTROLLER_FAILED")
+    start, deadline = number(release["release_basis_monotonic"]), number(release["deadline_monotonic"])
+    require(deadline - start == 1800 and release["memory_max_bytes"] == LIMIT and
+            release["swap_max_bytes"] == 0 and release["cpus"] == [0, 1] and
+            release["nice"] == 19 and release["pids_max"] == 256, "P_RELEASE_CAPS_CHANGED")
+    require(release["producer_authority"] is True and all(release[key] is False for key in (
+        "test_authority", "discovery_authority", "complete_dynamic_closure_claim",
+        "native_authority", "package_authority", "device_authority")), "AUTHORITY_WIDENED")
+    budget, owner = e["attempt-budget.json"], e["unit-binding.json"]
+    require(budget["release_sha256"] == e["release_sha256"] and
+            budget["release_canonical_sha256"] == canonical(release) and
+            budget["boot_id"] == release["boot_id"] and budget["deadline_monotonic"] == deadline and
+            start <= number(budget["start_monotonic"]) < deadline, "ORIGINAL_BUDGET_CHANGED_OR_MISSING")
+    unit = "photon-retirement-producer02-" + release["release_id"] + ".service"
+    actual = owner["actual_unit"]
+    require(budget["unit"] == unit and owner["budget_sha256"] == e["budget_sha256"] and
+            owner["boot_id"] == release["boot_id"] and
+            actual["Description"] == "Photon retirement immutable budget SHA256 " + e["budget_sha256"] and
+            actual["InvocationID"] and int(actual["ExecMainPID"]) > 1 and
+            int(actual["ExecMainStartTimestampMonotonic"]) > 0 and int(owner["exec_main_start_ticks"]) > 0 and
+            owner["exact_cgroup_path"] == "/sys/fs/cgroup" + actual["ControlGroup"] and
+            owner["exact_cgroup_path"] == context["app_parent_path"] + "/" + unit,
+            "EXACT_OWNER_CHANGED")
+    startup = e["unit-startup.json"]
+    baseline = startup["baseline"]
+    require(startup["owner"] == owner and startup["actual_entry_members"] == baseline and
+            startup["original_deadline_monotonic"] == deadline and set(baseline) == {actual["ExecMainPID"]} and
+            baseline[actual["ExecMainPID"]]["start_ticks"] == owner["exec_main_start_ticks"] and
+            baseline[actual["ExecMainPID"]]["cgroup"].splitlines() == ["0::" + actual["ControlGroup"]],
+            "LEADER_BASELINE_CHANGED")
+    samples = e["resource-samples.jsonl"]
+    require(samples and all(a["monotonic"] <= b["monotonic"] for a, b in zip(samples, samples[1:])),
+            "MISSING_OR_REORDERED_SAMPLES")
+    finals = []
+    for name in ("actual-final-before-rehash.json", "actual-final-after-rehash.json"):
+        final = e[name]
+        require(final["state"] == "CAPTURED_BOUND_COUNTERS" and
+                final["binding_sha256"] == e["binding_sha256"] and final["members"] == baseline and
+                final["kernel_cgroup_device"] == owner["kernel_cgroup_device"] and
+                final["kernel_cgroup_inode"] == owner["kernel_cgroup_inode"], "RAW_FINAL_OWNER_CHANGED")
+        v = final["actual"]
+        require(v["descendant_cgroup_pids"] == [int(actual["ExecMainPID"])] and
+                v["cgroup.procs"] == actual["ExecMainPID"], "FINAL_DESCENDANTS_NOT_RETIRED")
+        finals.append(v)
+    require(e["actual-entry-counters.json"]["monotonic"] <= startup["actual"]["monotonic"] <=
+            samples[0]["monotonic"] <= samples[-1]["monotonic"] <=
+            finals[0]["monotonic"] <= finals[1]["monotonic"], "RAW_COUNTER_SEQUENCE_CHANGED")
+    for v in [e["actual-entry-counters.json"], startup["actual"], *samples, *finals]:
+        resource(v, owner, budget["start_monotonic"], deadline)
+    require(e["actual-entry-counters.json"]["MemAvailable"] >= 9 * 1024 ** 3,
+            "ENTRY_FRESH9_NOT_PROVEN")
+    controller, supervisor = e["controller-final.json"], e["supervisor-final.json"]
+    require(controller["state"] == "PASS_PRODUCER_CONTROL_EXACT_RETIRED_NOT_READINESS" and
+            controller["cli_exit"] == 0 and controller["heavy_commands"] == 1 and
+            controller["unit"] == unit and not controller["errors"] and
+            controller["original_deadline_monotonic"] == deadline and
+            controller["final_evidence"]["state"] == "CAPTURED_BOUND_FINAL_PAIR" and
+            supervisor["state"] == "PASS" and not supervisor["errors"] and
+            supervisor["child_exit"] == 0 and supervisor["source_control_offline_rehash"] == "PASS" and
+            supervisor["descendants"]["state"] == "CONFIRMED_NO_NEW_OWNED_DESCENDANTS" and
+            supervisor["descendants"]["members"] == baseline and
+            finals[1]["monotonic"] <= number(supervisor["finished_monotonic"]) <=
+            number(controller["finished_monotonic"]) < deadline, "CONTROLLER_OR_SUPERVISOR_FAILED")
+    job = e["final.json"]
+    require(job["state"] == "PRODUCED_BINDINGS_ONLY_NOT_READINESS" and job["child_exit"] == 0 and
+            job["gradle_exit"] == 0 and job["post_validation_complete"] is True and
+            job["mode"] == "produce" and job["tests_executed"] == 0 and
+            job["dynamic_closure_complete"] is False and job["task_completion_events"] == 59,
+            "INTERMEDIATE_JOB_NOT_EXACT_NONQUALIFYING_SHAPE")
+    obs = e["reports/producer-observation.json"]
+    require(obs["token"] == e["budget_sha256"] and obs["mode"] == "produce" and
+            obs["state"] == "PRODUCERS_FINISHED_BINDINGS_OBSERVED_NOT_CLOSURE" and
+            obs["graphState"] == "EXACT_INTERMEDIATE_PRODUCER_GRAPH" and obs["failure"] is None and
+            obs["testsExecuted"] == 0 and obs["dynamicClosureComplete"] is False and
+            obs["excludedTasks"] == [] and obs["collectionFailures"] == [] and
+            obs["firstCollectionFailure"] is None and obs["bindingFailures"] == [], "COLLECTION_FAILED_OR_UNKNOWN")
+    policy, origins = context["policy"], context["implementations"]["archives"]
+    wanted = {r["path"]: r for r in policy["tasks"]}
+    require(len(wanted) == len(obs["tasks"]) == len(obs["taskEvents"]) == 59 and
+            len({r["path"] for r in obs["tasks"]}) == len({r["task"] for r in obs["taskEvents"]}) == 59,
+            "ORIGINAL59_ROSTER_DUPLICATED_OR_MISSING")
+    for row in obs["tasks"]:
+        w = wanted.get(row["path"])
+        require(w is not None and all(row[k] == w[k] for k in (
+            "type", "implementation_class", "semantic_role")) and
+            row.get("absent_output_policy") == w.get("absent_output_policy") and
+            row.get("optional_output_policy") == w.get("optional_output_policy") and
+            row["implementation_verified"] is True, "GRAPH_IMPLEMENTATION_NOT_REVIEWED")
+        proof = row["implementation"]
+        member = w["implementation_class"].replace(".", "/") + ".class"
+        require(proof["member"] == member and any(
+            item["sha256"] == proof["sha256"] and item["classes"].get(member) == proof["class_sha256"]
+            for item in origins), "IMPLEMENTATION_ARCHIVE_CLASS_UNBOUND")
+        if w["execution"] == "NO_ACTION_ANCHOR":
+            require(row["original_action_count"] == 0, "ANCHOR_HAS_ACTIONS")
+        if w["execution"] == "EMPTY_SHADER_SKIP_ONLY":
+            require(row["shader_source_files"] == [], "NATIVE_SHADER_INPUT")
+    for event in obs["taskEvents"]:
+        require(event["task"] in wanted and event["failure"] is None, "TASK_FAILURE_OR_UNREVIEWED_EVENT")
+        if wanted[event["task"]]["execution"] == "EMPTY_SHADER_SKIP_ONLY":
+            require(event["skipped"] is True and event["skipMessage"] == "NO-SOURCE" and
+                    event["didWork"] is False, "NATIVE_SHADER_ACTION_NOT_REFUSED")
+    facets = {row["phase"]: row for row in obs["collectionFacets"]}
+    require(len(facets) == len(obs["collectionFacets"]), "DUPLICATE_COLLECTION_FACET")
+    contract = facet_contract(obs, policy, context["plan"])
+    require(set(facets) == set(contract), "EXACT_COLLECTION_FACET_CENSUS_CHANGED")
+    for phase, state in contract.items():
+        require(facets[phase]["state"] == state, "REQUIRED_BINDING_FACET_UNKNOWN")
+    bindings = e["producer-output-bindings.json"]
+    require(bindings["state"] == "ACTUAL_PRODUCER_AND_SELECTED_TRANSFORMED_BINDINGS_NOT_COMPLETE_CLOSURE" and
+            bindings["token"] == e["budget_sha256"] and bindings["unresolved"] == [] and
+            bindings["dynamic_closure_complete"] is False and bindings["tests_executed"] == 0,
+            "INTERMEDIATE_BINDINGS_UNRESOLVED_OR_WIDENED")
+    labels = [row["label"] for row in obs["classpathBindings"]]
+    required_labels = {"testDebugUnitTest.classpath", "testDebugUnitTest.testClassesDirs"}
+    required_labels.update(task["path"] + ".classpath" for task in policy["tasks"]
+                           if task["implementation_class"] == "org.gradle.api.tasks.compile.JavaCompile")
+    required_labels.update(task["path"] + ".libraries" for task in policy["tasks"]
+                           if task["implementation_class"] == "org.jetbrains.kotlin.gradle.tasks.KotlinCompile")
+    optional_labels = {task["path"] + ".annotationProcessorPath" for task in policy["tasks"]
+                       if task["implementation_class"] == "org.gradle.api.tasks.compile.JavaCompile"}
+    require(len(labels) == len(set(labels)) and required_labels <= set(labels) <= required_labels | optional_labels,
+            "ACTUAL_COMPILE_TEST_BINDING_LABELS_MISSING_OR_DUPLICATED")
+    require(all(row["files"] for row in obs["classpathBindings"] if
+                row["label"] in ("testDebugUnitTest.classpath", "testDebugUnitTest.testClassesDirs")),
+            "ACTUAL_TEST_BINDING_FILES_EMPTY")
+    require([(r["label"], r["files"], r["producerDependencies"]) for r in bindings["classpaths"]] ==
+            [(r["label"], r["files"], r["producerDependencies"]) for r in obs["classpathBindings"]] and
+            any(r["label"] == "testDebugUnitTest.classpath" and r["files"] for r in bindings["classpaths"]),
+            "ACTUAL_TEST_CLASSPATH_MISSING_OR_CHANGED")
+    selected = e["selected-artifact-hashes.json"]
+    require(selected["dynamic_closure_complete"] is False and selected["unresolved"] == [] and
+            selected["proof_shape"] == "ALL_SELECTION_OCCURRENCES_V2", "SELECTED_OCCURRENCES_UNRESOLVED")
+    expected = [(i, j, cfg, artifact) for i, cfg in enumerate(obs["configurations"])
+                for j, artifact in enumerate(cfg["externalArtifacts"])]
+    require(len(expected) == len(selected["files"]) == selected["occurrence_count"] ==
+            len(selected["occurrence_order"]), "SELECTED_OCCURRENCE_CENSUS_CHANGED")
+    require(selected["configuration_metadata"] ==
+            [{k: v for k, v in cfg.items() if k != "externalArtifacts"} for cfg in obs["configurations"]],
+            "SELECTED_CONFIGURATION_METADATA_CHANGED")
+    seen = {}
+    for n, ((i, j, cfg, artifact), row) in enumerate(zip(expected, selected["files"]), 1):
+        require(row["project"] == cfg["project"] and row["configuration"] == cfg["name"] and
+                row["configuration_index"] == i and row["artifact_index"] == j and
+                row["artifact"] == artifact and row["occurrence"] == n and
+                row["state"] == "HASHED_STABLE_ORIGINAL_ARTIFACT" and
+                selected["occurrence_order"][n - 1] == {"outcome": "files", "index": n - 1},
+                "SELECTED_FACET_PROVENANCE_CHANGED")
+        key = (row["project"], row["configuration"], artifact["component"], artifact["originalFile"])
+        previous = seen.get(key)
+        require(row["first_occurrence"] == (previous["first_occurrence"] if previous else n) and
+                row["previous_occurrence"] == (previous["occurrence"] if previous else None) and
+                row["selection_occurrence"] == (previous["selection_occurrence"] + 1 if previous else 1),
+                "REPEATED_SELECTED_OCCURRENCE_CHAIN_CHANGED")
+        if previous:
+            require(all(previous[k] == row[k] for k in ("artifact", "sha256", "bytes", "stat_before", "stat_after")),
+                    "REPEATED_SELECTED_BYTES_OR_STAT_CHANGED")
+        seen[key] = row
+    for row in selected["files"]:
+        key = (row["project"], row["configuration"], row["artifact"]["component"], row["artifact"]["originalFile"])
+        require(row["selection_occurrence_count"] == seen[key]["selection_occurrence"],
+                "REPEATED_SELECTED_FINAL_COUNT_CHANGED")
+    require(len(policy["requested_tasks"]) == 9 and
+            context["plan"]["requested_tasks"] == policy["requested_tasks"], "FIXED9_CHANGED")
+    require(e["exact-gradle-command.json"]["argv"] == context["expected_gradle_command"],
+            "ACTUAL_FIXED9_COMMAND_CHANGED")
+    require(e["exact-gradle-command.json"]["environment"] ==
+            expected_environment(work.parent.parent, work, e["budget_sha256"]),
+            "ACTUAL_PRODUCER_ENVIRONMENT_CHANGED")
+    mounts = {}
+    for line in obs["mountInfo"].splitlines():
+        fields = line.split()
+        require(len(fields) >= 10 and "-" in fields, "MALFORMED_MOUNT_EVIDENCE")
+        path = fields[4]
+        for escaped, literal in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+            path = path.replace(escaped, literal)
+        mounts[path] = fields[5].split(",")
+    require("ro" in mounts.get("/", []) and "rw" in mounts.get(str(work), []) and
+            "ro" in mounts.get(str(work / "source"), []), "PRODUCER_MOUNT_BOUNDARIES_UNKNOWN")
+    retirement = e["retirement-final-observation.json"]
+    require(retirement["binding_sha256"] == e["binding_sha256"] and
+            retirement["exact_cgroup_absent"] is True and
+            retirement["live"]["LoadState"] == "not-found" and
+            retirement["live"]["ActiveState"] == "inactive" and retirement["live"]["SubState"] == "dead" and
+            retirement["live"]["ExecMainPID"] == "0" and not retirement["live"]["InvocationID"] and
+            not retirement["live"]["ControlGroup"], "EXACT_RETIREMENT_UNKNOWN")
+    return {"state": PASS, "tests_executed": 0, "dynamic_closure_complete": False,
+            "task_completion_events": 59, "requested_tasks": 9,
+            "Java71": "UNRUN", "runtime50": "UNRUN", "owners17": "UNKNOWN",
+            "current_Test_graph": "UNKNOWN", "complete_tool_selected_Test_inputs": "UNKNOWN",
+            "per_action_count": "UNKNOWN_NOT_COMPLETION_COUNT"}
+
+
+def manifest_rehash(manifest, resolve, issued):
+    seen = set()
+    pins = []
+    for row in manifest["files"]:
+        relative = Path(row["path"])
+        require(relative not in seen and not relative.is_absolute() and ".." not in relative.parts,
+                "UNSAFE_OR_DUPLICATE_MANIFEST_ROW")
+        seen.add(relative)
+        _, actual = read_regular(resolve(row), issued, keep=False)
+        require(all(actual[k] == row[k] for k in ("sha256", "bytes", "mode")), "FULL_REHASH_CHANGED")
+        pins.append(actual)
+    return pins
+
+
+def expected_command(base, work, plan):
+    return [
+        "/usr/bin/bwrap", "--die-with-parent", "--ro-bind", "/", "/", "--bind", str(work), str(work),
+        "--ro-bind", str(work / "source"), str(work / "source"), "--dev", "/dev", "--chdir",
+        str(work / "source"), "--", "/usr/bin/python3", "-B", str(base / "nested_launch.py"),
+        str(work), "--", *plan["gradle_argv"], "--project-cache-dir", str(work / "project-cache")]
+
+
+def output_census(work, rows, observation, policy, source_manifest):
+    """Pure provenance/absence checks; live tree and byte checks occur separately."""
+    graph = {r["path"]: r for r in observation["tasks"]}
+    events = {r["task"]: r for r in observation["taskEvents"]}
+    expected = [(event["task"], name, i, j)
+                for i, event in enumerate(observation["taskEvents"], 1)
+                for j, name in enumerate(event["outputs"], 1)]
+    require([(r["task"], r["declared"], r["task_event_occurrence"], r["output_occurrence"])
+             for r in rows] == expected, "OUTPUT_DECLARATION_CENSUS_CHANGED")
+    producers, directories = {}, {}
+    for row in rows:
+        root = Path(row["declared"])
+        task = row["task"]
+        require(root.is_relative_to(work / "build" / task.split(":")[1]), "OUTPUT_OUTSIDE_PROJECT")
+        if row["state"] == "ACTUAL_TASK_RETURNED_OUTPUT_TREE":
+            directories.setdefault(root, []).append(task)
+            for file in row["files"]:
+                require(Path(file["path"]) == root or Path(file["path"]).is_relative_to(root),
+                        "OUTPUT_FILE_OUTSIDE_DECLARATION")
+                producers.setdefault(file["path"], set()).add(task)
+            continue
+        require(row["state"] == "DECLARED_OUTPUT_ABSENT_ALLOWED_NO_SOURCE_NOT_PRODUCED" and
+                not row["refusals"] and row["files"] == [] and row["produced"] is False and
+                row["required_selected_bindings"] == [], "OUTPUT_ABSENCE_NOT_ADMITTED")
+        w = next(r for r in policy["tasks"] if r["path"] == task)
+        key = w.get("absent_output_policy") or w.get("optional_output_policy")
+        rules = {**policy["absent_output_policies"], **policy.get("optional_output_policies", {})}
+        require(key in rules and row["absence_policy"] == key, "ABSENCE_RULE_UNREVIEWED")
+        rule, event = rules[key], events[task]
+        require(task in rule["tasks"] and w["implementation_class"] == rule["implementation_class"] and
+                graph[task]["outputs"] == event["declaredOutputsBefore"] == event["outputs"] and
+                row["declared_outputs_graph"] == graph[task]["outputs"] and
+                row["declared_outputs_before"] == event["declaredOutputsBefore"] and
+                row["declared_outputs_after"] == event["outputs"] and
+                row["empty_source_evidence"] == event["emptySourceEvidence"], "ABSENCE_SOURCE_BINDING_CHANGED")
+        require(event["executed"] is True and event["noSource"] is True and event["skipped"] is True and
+                event["skipMessage"] == "NO-SOURCE" and event["didWork"] is False and
+                event["failure"] is None, "ABSENCE_NOT_REAL_NO_SOURCE_COMPLETION")
+        for phase in ("before", "after"):
+            s = event["emptySourceEvidence"][phase]
+            require(s["declares_source_files"] is True and s["gradle_source_files"] == [] and
+                    (rule["implementation_class"] != "org.jetbrains.kotlin.gradle.tasks.KotlinCompile" or
+                     s["kotlin_sources"] == []), "ABSENCE_SOURCE_NOT_EMPTY")
+        if key in policy.get("optional_output_policies", {}):
+            optional = event["optionalOutputEvidence"]
+            require(optional["before"] == optional["after"] and
+                    optional["before"]["copy_source_files"] == [] and
+                    optional["before"]["source"] == event["emptySourceEvidence"]["before"] and
+                    optional["before"]["output_directory"] == str(root) and
+                    root == work / "build" / task.split(":")[1] / rule["output_relative_by_task"][task],
+                    "OPTIONAL_COPY_SOURCE_NOT_EMPTY_OR_OUTPUT_CHANGED")
+        required = [p for binding in observation["classpathBindings"] for p in binding["files"]]
+        required += [observation["unitResourceArchive"]]
+        required += [r["file"] for r in observation["transformedArtifacts"]]
+        require(not any(Path(p) == root or Path(p).is_relative_to(root) for p in required),
+                "SELECTED_REQUIRED_INPUT_NOT_WAIVABLE")
+    return producers, directories
+
+
+def verify_binding_provenance(bindings, selected, obs, policy, work, source):
+    configuration_outcomes(obs)
+    producers, directories = output_census(work, bindings["outputs"], obs, policy, source)
+    require(len(bindings["transformedArtifacts"]) == len(obs["transformedArtifacts"]),
+            "TRANSFORMED_OCCURRENCE_COUNT_CHANGED")
+    for enriched, actual in zip(bindings["transformedArtifacts"], obs["transformedArtifacts"]):
+        require(all(enriched[k] == value for k, value in actual.items() if k != "file") and
+                enriched["file"]["path"] == actual["file"] and actual["requested"] in policy["transformed_views"],
+                "TRANSFORMED_VIEW_NOT_ACTUAL_SELECTED_FACET")
+        originals = [r["occurrence"] for r in selected["files"] if
+                     r["project"] == actual["project"] and
+                     r["configuration"] == actual["requested"]["configuration"] and
+                     r["artifact"]["component"] == actual["component"]]
+        owners = sorted(producers.get(actual["file"], set()))
+        require(enriched["original_selection_occurrences"] == originals and
+                sorted(enriched["actual_producer_tasks"]) == owners and (originals or owners) and
+                enriched["transform_action_chain"] == "UNKNOWN_PUBLIC_API_NO_EXECUTION_ATTRIBUTION",
+                "TRANSFORMED_ORIGINAL_PRODUCER_PROVENANCE_CHANGED")
+    for binding in bindings["classpaths"]:
+        require([r["path"] for r in binding["entries"]] == binding["files"] and
+                set(binding["producerDependencies"]) <= {r["path"] for r in policy["tasks"]},
+                "CLASSPATH_OCCURRENCE_OR_PRODUCER_DEPENDENCY_CHANGED")
+        for index, entry in enumerate(binding["entries"], 1):
+            require(entry["occurrence"] == index, "CLASSPATH_OCCURRENCE_CHANGED")
+            path = Path(entry["path"])
+            owners = set(producers.get(str(path), set()))
+            if entry.get("state") == "ACTUAL_DIRECTORY":
+                for file in entry["files"]:
+                    require(file["path"] in producers, "CLASSPATH_DIRECTORY_FILE_NOT_PRODUCED")
+                    owners.update(producers[file["path"]])
+                for root, tasks in directories.items():
+                    if path == root or path.is_relative_to(root):
+                        owners.update(tasks)
+            if binding["label"] == "testDebugUnitTest.testClassesDirs":
+                require(entry.get("state") == "ACTUAL_DIRECTORY" and
+                        owners & {":app:compileDebugUnitTestJavaWithJavac", ":app:compileDebugUnitTestKotlin"},
+                        "TEST_CLASS_DIRECTORY_NOT_ACTUAL_UNIT_COMPILER_OUTPUT")
+            require(sorted(entry["producer_tasks"]) == sorted(owners), "CLASSPATH_PRODUCER_OWNER_CHANGED")
+            transformed = [n for n, r in enumerate(bindings["transformedArtifacts"], 1)
+                           if r["file"]["path"] == str(path)]
+            original = [r["occurrence"] for r in selected["files"] if r["artifact"]["originalFile"] == str(path)]
+            require(entry["transformed_artifact_occurrences"] == transformed and
+                    entry["original_selection_occurrences"] == original, "CLASSPATH_SELECTION_CHANGED")
+            sdk = path.is_relative_to(Path("__PRIVATE_HOME__/Android/Sdk"))
+            source_row = None
+            if path.is_relative_to(work / "source"):
+                source_row = next((r for r in source["files"] if
+                                   r["path"] == str(path.relative_to(work / "source"))), None)
+                require(source_row is not None and entry.get("source_manifest_reference") == source_row and
+                        entry.get("sha256") == source_row["sha256"], "CLASSPATH_SOURCE_UNBOUND")
+            require(owners or transformed or original or
+                    (sdk and entry.get("sdk_input") == "ACTUAL_SELECTED_SDK_FILE_HASH_NOT_COMPLETE_TOOLCHAIN_CLOSURE") or
+                    source_row is not None, "CLASSPATH_INPUT_PROVENANCE_UNKNOWN")
+    archive = bindings["unitResourceArchive"]["path"]
+    require(archive == obs["unitResourceArchive"] and
+            Path(archive).name == "apk-for-local-test.ap_" and
+            producers.get(archive) == {":app:packageDebugUnitTestForUnitTest"}, "UNIT_RESOURCE_ARCHIVE_UNBOUND")
+    return producers
+
+
+def tree_files(root, issued):
+    remaining(issued)
+    require(root.resolve(strict=True) == root, "OUTPUT_TREE_REDIRECTED")
+    if root.is_file():
+        return [str(root)]
+    require(root.is_dir(), "OUTPUT_TREE_NOT_DIRECTORY")
+    files = []
+    def fail(error):
+        raise error
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=fail):
+        remaining(issued)
+        for name in dirs + names:
+            p = Path(directory) / name
+            require(not p.is_symlink(), "OUTPUT_TREE_LINK")
+        files.extend(str(Path(directory) / name) for name in sorted(names))
+        require(len(files) <= 100000, "OUTPUT_TREE_COUNT_EXCEEDED")
+    return sorted(files)
+
+
+def unsigned_resource_archive(path, expected_names, issued):
+    remaining(issued)
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(max(0, size - 65557))
+        tail = stream.read()
+        at = tail.rfind(b"PK\x05\x06")
+        require(at >= 0 and len(tail) - at >= 22, "UNIT_ARCHIVE_EOCD_MISSING")
+        _, disk, directory_disk, count, total, length, offset, comment = struct.unpack("<4s4H2LH", tail[at:at + 22])
+        require(disk == directory_disk == 0 and count == total < 65535 and
+                length < 0xffffffff and offset < 0xffffffff and
+                len(tail) - at == 22 + comment and offset + length <= size, "UNIT_ARCHIVE_LAYOUT_UNREVIEWED")
+        if offset >= 16:
+            stream.seek(offset - 16)
+            require(stream.read(16) != b"APK Sig Block 42", "SIGNING_BLOCK_FORBIDDEN")
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        require(names == expected_names and len(names) == len(set(names)) <= 100000 and
+                "AndroidManifest.xml" in names and any(n in names for n in ("resources.arsc", "resources.pb")),
+                "UNIT_ARCHIVE_NAMES_CHANGED")
+        for item in archive.infolist():
+            name = item.filename
+            require(not Path(name).is_absolute() and ".." not in Path(name).parts and "\\" not in name and
+                    not stat.S_ISLNK(item.external_attr >> 16) and
+                    (name in ("AndroidManifest.xml", "resources.arsc", "resources.pb") or
+                     name.startswith(("res/", "assets/"))) and
+                    not name.lower().endswith((".dex", ".so", ".class", ".jar", ".rsa", ".dsa", ".sf")),
+                    "UNIT_ARCHIVE_CODE_NATIVE_OR_SIGNATURE")
+    remaining(issued)
+
+
+def close_attempt(base, grant, grant_sha, issued, code, live, output, completion,
+                  context, actor_errors=(), actor_failed=True):
+    """Missing grants/budgets never supply a replacement identity or clock."""
+    deadline = number(issued["deadline_monotonic"])
+    result = {"state": "FAIL_OR_UNKNOWN_PARENT_P_INTERMEDIATES", "errors": [],
+              "actor_failed": actor_failed, "release_sha256": grant_sha,
+              "original_deadline_monotonic": deadline, "remaining_authority": "NONE",
+              "readiness": False, "records": []}
+    accepted = False
+    work = base / "work" / issued["release_id"]
+
+    def load(path, text=False):
+        raw, pin = read_regular(path, issued)
+        result["records"].append(pin)
+        return raw.decode() if text else json.loads(raw)
+
+    try:
+        remaining(issued)
+        raw, pin = read_regular(grant, issued)
+        require(pin["sha256"] == grant_sha and json.loads(raw) == issued, "ORIGINAL_GRANT_MISSING_OR_CHANGED")
+        require(work.resolve(strict=True) == work, "WORK_REDIRECTED")
+        names = ("attempt-budget.json", "unit-binding.json", "unit-startup.json",
+                 "actual-entry-counters.json", "actual-final-before-rehash.json",
+                 "actual-final-after-rehash.json", "supervisor-final.json", "controller-final.json",
+                 "final.json", "reports/producer-observation.json", "producer-output-bindings.json",
+                 "selected-artifact-hashes.json", "exact-gradle-command.json",
+                 "retirement-final-observation.json")
+        e = {name: load(work / name) for name in names}
+        require(load(work / "release.json") == issued, "WORK_RELEASE_CHANGED")
+        e["resource-samples.jsonl"] = [json.loads(line) for line in load(work / "resource-samples.jsonl", True).splitlines()]
+        e["release_sha256"] = grant_sha
+        e["budget_sha256"] = next(r["sha256"] for r in result["records"] if r["path"] == str(work / "attempt-budget.json"))
+        e["binding_sha256"] = next(r["sha256"] for r in result["records"] if r["path"] == str(work / "unit-binding.json"))
+        direct_path = Path(context["direct_controller_owner_path"])
+        parent_log_path = Path(context["parent_controller_log_path"])
+        require(direct_path.is_absolute() and direct_path.parent == grant.parent and
+                parent_log_path.is_absolute() and parent_log_path.parent == grant.parent,
+                "PARENT_OWNER_OR_LOG_OUTSIDE_GRANTED_PARENT")
+        direct = load(direct_path)
+        require(type(direct["pid"]) is int and direct["pid"] > 1 and direct["pid"] != os.getpid() and
+                direct["parent_pid"] == os.getpid() and int(direct["start_ticks"]) > 0 and
+                direct["boot_id"] == issued["boot_id"] and
+                direct["ownership"] == "EXACT_ACQUIRED_POPEN_CHILD" and
+                not Path("/proc").joinpath(str(direct["pid"])).exists(), "DIRECT_POPEN_OWNER_NOT_REAPED")
+        raw_log = load(work / "gradle.log", True)
+        require("BUILD SUCCESSFUL" in raw_log and "BUILD FAILED" not in raw_log,
+                "RAW_PRODUCER_BUILD_NOT_SUCCESSFUL")
+        _, parent_log_pin = read_regular(parent_log_path, issued, keep=False)
+        result["records"].append(parent_log_pin)
+        ctx = dict(context)
+        ctx["expected_gradle_command"] = expected_command(base, work, ctx["plan"])
+        require(not actor_failed and not actor_errors, "ACTOR_ACCOUNTING_LATCH_FAILED")
+        qualification = verify_evidence(e, issued, ctx, work, code)
+        rehash = {}
+        for filename, key in (
+                ("producer-policy.json", "producer_policy_sha256"),
+                ("implementation-origins.json", "implementation_origins_sha256"),
+                ("transform-semantics.json", "transform_semantics_sha256"),
+                ("plan.json", "plan_sha256"), ("profile.json", "profile_sha256"),
+                ("cache-copy-inputs.json", "cache_copy_manifest_sha256"),
+                ("source-seal.json", "source_seal_sha256"), ("parent-policy.json", "parent_policy_sha256")):
+            current = load(base / filename)
+            require(result["records"][-1]["sha256"] == issued[key], "CLOSURE_CURRENT_CONTEXT_CHANGED")
+            if filename == "producer-policy.json":
+                require(current == ctx["policy"], "CONTEXT_POLICY_NOT_CURRENT")
+            elif filename == "implementation-origins.json":
+                require(current == ctx["implementations"], "CONTEXT_IMPLEMENTATIONS_NOT_CURRENT")
+            elif filename == "plan.json":
+                require(current == ctx["plan"], "CONTEXT_PLAN_NOT_CURRENT")
+            elif filename == "cache-copy-inputs.json":
+                cache = current
+        require(type(context["control_record_count"]) is int and context["control_record_count"] > 0,
+                "MISSING_REVIEWED_CONTROL_RECORD_COUNT")
+        for name, resolver, count in (
+                ("control-manifest.json", lambda row: base / row["path"], context["control_record_count"]),
+                ("source-manifest.json", lambda row: Path(row["origin"]), 1227)):
+            manifest = load(base / name)
+            require(len(manifest["files"]) == count and
+                    result["records"][-1]["sha256"] == issued[
+                        "control_manifest_sha256" if name.startswith("control") else "source_manifest_sha256"],
+                    "FROZEN_CURRENT_MANIFEST_CHANGED")
+            rehash[name] = manifest_rehash(manifest, resolver, issued)
+            if name.startswith("source"):
+                rehash["private_source"] = manifest_rehash(manifest, lambda row: work / "source" / row["path"], issued)
+        evidence_pins = []
+
+        def rehash_pins(value):
+            if isinstance(value, dict):
+                if all(k in value for k in ("path", "sha256", "bytes", "stat_before", "stat_after")):
+                    path = Path(value["path"])
+                    require(path.is_absolute() and any(path.is_relative_to(root) for root in (
+                        work / "build", work / "gradle", work / "source", Path("__PRIVATE_HOME__/Android/Sdk"))),
+                        "OUTPUT_PIN_OUTSIDE_ACTUAL_ALLOWED_ROOT")
+                    _, actual = read_regular(path, issued, keep=False)
+                    require(all(actual[k] == value[k] for k in (
+                        "sha256", "bytes", "stat_before", "stat_after")), "ACTUAL_OUTPUT_REHASH_CHANGED")
+                    evidence_pins.append(actual)
+                for child in value.values():
+                    rehash_pins(child)
+            elif isinstance(value, list):
+                for child in value:
+                    rehash_pins(child)
+        rehash_pins(e["producer-output-bindings.json"])
+        rehash_pins(e["selected-artifact-hashes.json"])
+        require(evidence_pins, "NO_ACTUAL_OUTPUT_HASH_PROVENANCE")
+        cache_pins = []
+        for item in cache["files"]:
+            relative = Path(item["destination"])
+            require(not relative.is_absolute() and ".." not in relative.parts and
+                    relative.parts[0] == "gradle", "PRIVATE_CACHE_MAPPING_UNSAFE")
+            source, destination = Path(item["path"]), work / relative
+            _, before = read_regular(source, issued, keep=False)
+            _, copied = read_regular(destination, issued, keep=False)
+            require(all(before[k] == copied[k] == item[k] for k in ("sha256", "bytes", "mode")) and
+                    copied["stat_before"][8] == 1 and copied["stat_before"][3] == os.geteuid() and
+                    copied["stat_before"][:2] != before["stat_before"][:2], "PRIVATE_CACHE_COPY_UNBOUND")
+            cache_pins.extend((before, copied))
+        require(cache_pins, "PRIVATE_SELECTED_TOOL_SEED_MISSING")
+        rehash["cache_copy_origins_and_destinations"] = cache_pins
+        rehash["predecessors"] = []
+        for path, expected in load(base / "predecessor.json")["pins"].items():
+            _, current = read_regular(Path(path), issued, keep=False)
+            require(current["sha256"] == expected, "ORIGINAL_PREDECESSOR_REHASH_CHANGED")
+            rehash["predecessors"].append(current)
+        verify_binding_provenance(e["producer-output-bindings.json"], e["selected-artifact-hashes.json"],
+                                  e["reports/producer-observation.json"], ctx["policy"], work,
+                                  load(base / "source-manifest.json"))
+        for row in e["producer-output-bindings.json"]["outputs"]:
+            root = Path(row["declared"])
+            if row["state"] == "ACTUAL_TASK_RETURNED_OUTPUT_TREE":
+                require(tree_files(root, issued) == sorted(r["path"] for r in row["files"]),
+                        "ACTUAL_OUTPUT_TREE_CENSUS_CHANGED")
+            else:
+                require(root.resolve(strict=False) == root and not root.is_symlink() and not root.exists(),
+                        "ACTUAL_ABSENT_OUTPUT_NOW_PRESENT")
+        for binding in e["producer-output-bindings.json"]["classpaths"]:
+            for entry in binding["entries"]:
+                if entry.get("state") == "ACTUAL_DIRECTORY":
+                    require(tree_files(Path(entry["path"]), issued) == sorted(r["path"] for r in entry["files"]),
+                            "CLASSPATH_TREE_CENSUS_CHANGED")
+        archive = e["producer-output-bindings.json"]["unitResourceArchive"]
+        unsigned_resource_archive(Path(archive["path"]),
+                                  e["producer-output-bindings.json"]["unitResourceArchiveEntryNames"], issued)
+        rehash["all_actual_build_files"] = [
+            read_regular(Path(path), issued, keep=False)[1] for path in tree_files(work / "build", issued)]
+        for task in e["reports/producer-observation.json"]["tasks"]:
+            proof = task["implementation"]
+            archive_path = Path(proof["archive"])
+            require(archive_path.is_relative_to(work / "gradle") or any(
+                row["origin"] == str(archive_path) and row.get("private_destination") is None
+                for row in ctx["implementations"]["archives"]), "IMPLEMENTATION_ARCHIVE_PATH_UNREVIEWED")
+            _, pin = read_regular(archive_path, issued, keep=False)
+            require(pin["sha256"] == proof["sha256"], "ACTUAL_IMPLEMENTATION_ARCHIVE_CHANGED")
+            with zipfile.ZipFile(archive_path) as archive_stream:
+                h = hashlib.sha256()
+                with archive_stream.open(proof["member"]) as member:
+                    while True:
+                        remaining(issued)
+                        chunk = member.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                require(h.hexdigest() == proof["class_sha256"], "ACTUAL_IMPLEMENTATION_MEMBER_CHANGED")
+        require((live.get("LoadState") == "not-found" or
+                 (live.get("ActiveState") == "inactive" and live.get("SubState") == "dead")) and
+                live.get("ExecMainPID") == "0" and not live.get("InvocationID") and
+                not live.get("ControlGroup") and live.get("ActiveState") == "inactive" and
+                live.get("SubState") == "dead" and
+                not Path(e["unit-binding.json"]["exact_cgroup_path"]).exists() and
+                not Path("/proc").joinpath(e["unit-binding.json"]["actual_unit"]["ExecMainPID"]).exists(),
+                "ACTUAL_OWNER_UNIT_OR_GROUP_NOT_RETIRED")
+        parent = Path(ctx["app_parent_path"]).stat()
+        require([parent.st_dev, parent.st_ino] == ctx["app_parent_device_inode"] and
+                Path("/proc/sys/kernel/random/boot_id").read_text().strip() == issued["boot_id"],
+                "ORIGINAL_PARENT_OR_BOOT_CHANGED")
+        result["qualification"] = qualification
+        result["rehash"] = rehash
+        result["state"] = PASS
+        accepted = True
+    except BaseException as error:
+        diagnostic(result["errors"], "independent_intermediate_closure", error)
+    finally:
+        if not accepted:
+            result["state"] = "FAIL_OR_UNKNOWN_PARENT_P_INTERMEDIATES"
+        result["actor_failed"] = actor_failed
+        result["verification_finished_monotonic"] = time.monotonic()
+        if result["verification_finished_monotonic"] >= deadline:
+            accepted = False
+            result["state"] = "FAIL_LATE_PARENT_P_INTERMEDIATES"
+        aggregate_sha = publish_exclusive(output, result)
+        at = time.monotonic()
+        completion_sha = publish_exclusive(completion, {
+            "state": "ON_TIME_NONQUALIFYING_CLOSURE" if at < deadline else "LATE_FAIL",
+            "aggregate_state": result["state"], "aggregate_sha256": aggregate_sha,
+            "release_sha256": grant_sha, "original_deadline_monotonic": deadline,
+            "aggregate_fsync_readback_monotonic": at, "readiness": False})
+        observed = time.monotonic()
+        proof_sha = publish_exclusive(completion.with_name(completion.stem + "-readback.json"), {
+            "state": "ON_TIME_NONQUALIFYING_READBACK" if observed < deadline else "LATE_FAIL",
+            "completion_sha256": completion_sha, "aggregate_sha256": aggregate_sha,
+            "release_sha256": grant_sha, "original_deadline_monotonic": deadline,
+            "completion_fsync_readback_monotonic": observed, "readiness": False})
+        require(time.monotonic() < deadline, "ORIGINAL_CLOCK_LATE_PUBLICATION_NO_ACCEPTANCE")
+        require(accepted and result["state"] == PASS, "SEALED_FAIL_OR_UNKNOWN_NOT_READINESS")
+    return {"aggregate_sha256": aggregate_sha, "completion_sha256": completion_sha,
+            "readback_sha256": proof_sha, "state": PASS}

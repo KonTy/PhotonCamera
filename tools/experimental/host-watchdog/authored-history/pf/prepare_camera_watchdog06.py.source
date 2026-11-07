@@ -1,0 +1,58 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+from pathlib import Path
+F = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files")
+raw = (F / "prepare_camera_watchdog05.py").read_bytes()
+tree = ast.parse(raw)
+patched = []
+for node in tree.body:
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and \
+            isinstance(node.value.func, ast.Attribute) and node.value.func.attr == "mkdir":
+        patched.extend(ast.parse("assert H.is_dir()\nassert (H / 'preimages').is_dir()\n").body)
+    elif isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple) and \
+            [v.value for v in node.iter.elts if isinstance(v, ast.Constant)] == ["source", "preimages", "ledgers"]:
+        patched.extend(ast.parse("assert all((H / name).is_dir() for name in ('source','preimages','ledgers'))\n").body)
+    elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "read" for t in node.targets):
+        patched.append(node)
+        patched.extend(ast.parse("""
+base_read = read
+def read(path, expected=None):
+    return base_read(str(path), expected)
+scope["read"] = read
+""").body)
+    elif isinstance(node, ast.For) and isinstance(node.iter, ast.Call) and \
+            isinstance(node.iter.func, ast.Name) and node.iter.func.id == "enumerate":
+        patched.extend(ast.parse("""
+existing = {int(path.name[:4]): path for path in (H / "preimages").iterdir()}
+assert set(existing) == set(range(358))
+for index, pin in enumerate(current):
+    content = read(pin["path"], pin)[0]
+    if index in existing:
+        archive_raw, archive = read(existing[index])
+        assert archive_raw == content
+    else:
+        archive = emit(H / "preimages" / ("%04d.retained" % index), content, True)
+    pairs.append({"original": pin, "archive": archive})
+""").body)
+    else:
+        patched.append(node)
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and \
+            isinstance(node.value.func, ast.Attribute) and node.value.func.attr == "extend" and \
+            isinstance(node.value.func.value, ast.Name) and node.value.func.value.id == "current":
+        patched.extend(ast.parse("""
+current.extend(read(path)[1] for path in (
+    F / "camera-watchdog04-preparation-failure02/failure-preservation02.json",
+    F / "preserve_watchdog04_preparation_failure02.py",
+    F / "watchdog04-preparation-failure02.stdout.log",
+    F / "watchdog04-preparation-failure02.stderr.log"))
+""").body)
+scope = {"__builtins__": __builtins__, "__file__": __file__, "resource": resource, "os": os,
+         "stat": stat, "ast": ast, "json": json, "hashlib": hashlib, "Path": Path}
+exec(compile(ast.fix_missing_locations(ast.Module(body=patched, type_ignores=[])),
+             __file__ + ":PRESERVED_PREPARER_METADATA_SUCCESSOR", "exec"), scope)

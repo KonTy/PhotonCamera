@@ -1,0 +1,178 @@
+"""Metadata/reference-only triage of four exact retired discovery work trees."""
+import collections
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import time
+
+F = Path(__file__).parent
+versions = ("04", "05", "06", "07")
+roots = {v: F / f"cooperative-retirement-discovery-control-{v}" for v in versions}
+work = {v: roots[v] / "work" / f"discovery{v}-observe-01" for v in versions}
+now = time.time()
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def strings(value, location=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield location + ".KEY", key
+            yield from strings(item, location + "." + key)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item, location + "[]")
+    elif isinstance(value, str):
+        yield location, value
+
+
+current = [F / name for name in (
+    "cooperative-retirement-producer-control-02", "cooperative-retirement-host-control-02",
+    "cooperative-retirement-host-tests-02", "cooperative-retirement-bridge-8")]
+references = []
+input_origins = []
+for base in current:
+    for path in sorted(base.glob("*.json")):
+        value = load(path)
+        if path.name in ("source-manifest.json", "cache-copy-inputs.json", "offline-inputs.json"):
+            records = value.get("files", [])
+            if isinstance(records, dict):
+                records = []
+            for row in records:
+                origin = row.get("origin", row.get("path", ""))
+                if path.parent.name == "cooperative-retirement-host-control-02" and path.name == "source-manifest.json":
+                    origin = str(F / "cooperative-retirement-host-control-01/source" / origin)
+                input_origins.append((str(path), origin))
+        for location, text in strings(value):
+            for v, target in work.items():
+                if str(target) in text:
+                    references.append({"document": str(path), "location": location,
+                                       "version": v, "text": text})
+current_direct = {v: [] for v in versions}
+producer = load(current[0] / "predecessor.json")
+for path in producer["pins"]:
+    for v, target in work.items():
+        if Path(path).is_relative_to(target):
+            current_direct[v].append(path)
+result = {
+    "scope": "FOUR_EXACT_DISCOVERY_TREES_METADATA_AND_NAMED_CURRENT_REFERENCE_DOCUMENTS_ONLY",
+    "read_time_epoch": now, "payload_content_or_media_read": False,
+    "no_delete_move_pin_change_build_test_JVM_unit_or_runtime_authority": True,
+    "current_consuming_input_origins_scanned": len(input_origins),
+    "current_consuming_origins_under_four_work_trees": [
+        {"manifest": manifest, "origin": origin} for manifest, origin in input_origins
+        if any(Path(origin).is_relative_to(target) for target in work.values())],
+    "reference_mentions": references, "trees": [],
+}
+for v in versions:
+    base, attempt = roots[v], work[v]
+    assert base.resolve(strict=True) == base and attempt.resolve(strict=True) == attempt
+    receipt_path = base / f"actual{v}-attempt-and-retirement.json"
+    receipt = load(receipt_path)
+    raw = receipt["raw_pins"]
+    raw_checked = {}
+    for path, digest in raw.items():
+        assert sha(Path(path)) == digest, "RAW_EVIDENCE_CHANGED:" + path
+        raw_checked[path] = digest
+    source = load(base / "source-manifest.json")["files"]
+    cache = load(base / "cache-copy-inputs.json")["files"]
+    expected = {"source/" + row["path"]: row for row in source}
+    expected.update({row["destination"]: row for row in cache})
+    expected_paths = set(expected)
+    retained_origin_errors = []
+    for relative, row in expected.items():
+        origin = Path(row.get("origin", row.get("path")))
+        try:
+            info = origin.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size != row["bytes"] or origin.resolve() != origin:
+                retained_origin_errors.append(str(origin))
+        except OSError as error:
+            retained_origin_errors.append({"path": str(origin), "error": str(error)})
+    counters = {}
+    all_files = {}
+    locks = []
+    for parent, directories, files in os.walk(base, followlinks=False):
+        for name in [".", *directories, *files]:
+            path = Path(parent) if name == "." else Path(parent) / name
+            if name != "." and path.is_dir() and not path.is_symlink():
+                continue
+            info = path.lstat()
+            relative = path.relative_to(base)
+            # Directory allocation is counted on its own walk iteration.
+            bucket = "controls"
+            if path.is_relative_to(attempt):
+                parts = path.relative_to(attempt).parts
+                bucket = parts[0] if parts and parts[0] in (
+                    "gradle", "source", "reports", "project-cache", "home", "tmp") else "attempt-root-evidence"
+            entry = counters.setdefault(bucket, {"allocated_bytes": 0, "regular_files": 0,
+                "logical_file_bytes": 0, "symlinks": 0, "multi_link_regular_files": 0,
+                "recent24h_entries": 0, "newest_mtime": 0, "unlisted_regular_files": []})
+            entry["allocated_bytes"] += info.st_blocks * 512
+            entry["recent24h_entries"] += info.st_mtime >= now - 86400
+            entry["newest_mtime"] = max(entry["newest_mtime"], info.st_mtime)
+            if stat.S_ISREG(info.st_mode):
+                entry["regular_files"] += 1
+                entry["logical_file_bytes"] += info.st_size
+                entry["multi_link_regular_files"] += info.st_nlink != 1
+                all_files[str(path)] = info
+                if bucket in ("gradle", "source") and str(path.relative_to(attempt)) not in expected_paths:
+                    entry["unlisted_regular_files"].append(str(path.relative_to(attempt)))
+            entry["symlinks"] += stat.S_ISLNK(info.st_mode)
+            if path.name.startswith("inuse.") and path.name.endswith(".lock"):
+                locks.append(str(path))
+    expected_metadata_errors = []
+    for relative, row in expected.items():
+        path = attempt / relative
+        info = all_files.get(str(path))
+        if info is None or info.st_size != row["bytes"]:
+            expected_metadata_errors.append(relative)
+    raw_by_bucket = collections.Counter()
+    for path in raw:
+        relative = Path(path).relative_to(attempt)
+        raw_by_bucket[relative.parts[0] if len(relative.parts) > 1 else "attempt-root-evidence"] += 1
+    leader = receipt["actual_unit"]["ExecMainPID"]
+    cgroup = Path(receipt["kernel_bound_cgroup"]["path"])
+    tree = {"version": v, "root": str(base), "attempt": str(attempt), "allocation": counters,
+            "receipt_sha256": sha(receipt_path), "raw_pins_verified": len(raw_checked),
+            "raw_pin_counts_by_bucket": dict(raw_by_bucket),
+            "current_producer_direct_pins_into_work": current_direct[v],
+            "copied_source_manifest_rows": len(source), "copied_cache_manifest_rows": len(cache),
+            "source_logical_manifest_bytes": sum(row["bytes"] for row in source),
+            "cache_logical_manifest_bytes": sum(row["bytes"] for row in cache),
+            "retained_origins_stat_errors": retained_origin_errors,
+            "expected_copied_file_size_errors": expected_metadata_errors,
+            "copied_payloads_rehashed": False, "source_and_binary_payloads_not_opened": True,
+            "inuse_locks_found": locks, "original_leader_pid": leader,
+            "original_pid_path_present_now": Path("/proc", leader).exists(),
+            "exact_original_cgroup_present_now": cgroup.exists(),
+            "retirement_receipt_claim": receipt["kernel_bound_cgroup"],
+            "new_unrelated_writer_or_all_open_fds_check": "NOT_PERFORMED_NO_DELETE_AUTHORITY"}
+    if v == "07":
+        proof = load(attempt / "selected-artifact-hashes.json")
+        proof_rows = proof["files"]
+        mapping_errors = []
+        for row in proof_rows:
+            relative = str(Path(row["artifact"]["originalFile"]).relative_to(attempt))
+            entry = expected.get(relative)
+            if entry is None or entry["sha256"] != row["sha256"] or entry["bytes"] != row["bytes"]:
+                mapping_errors.append(relative)
+        tree["selected07_occurrences"] = len(proof_rows)
+        tree["selected07_paths"] = len({row["artifact"]["originalFile"] for row in proof_rows})
+        tree["selected07_hash_and_size_to_retained_input_manifest_errors"] = mapping_errors
+    result["trees"].append(tree)
+result["conclusion"] = {
+    "rebuildable_candidates": "Exact gradle and source subdirectories only, conditional on cleanup/liveness/provenance approval. Generated cache extensions are rebuildable, not project producer task outputs.",
+    "must_keep": "All controls/manifests/receipts, attempt-root logs/raw proofs and reports including05 pending report. Preserve daemon diagnostics pending parent decision rather than delete all gradle blindly.",
+    "reference_limits": "No current producer/Host02 consuming origins bind these copies. Historical artifact metadata/proofs refer to original04-07 paths and stat/inode identities; deleting copies loses direct in-place rehash, even when original dependency bytes remain.",
+    "fresh_guards_needed": "Recent24h entries and live-session containment are blockers under standing cleanup rules; historical retirement is not a full current no-writer proof. No cleanup authorization inferred.",
+    "shared_immutable_input": "One sealed content-addressed dependency/source seed can replace redundant retained seed bytes conceptually, not mutable Gradle user homes or source7 versus bridge8 composition. Existing exact origin/inode/mtime pins and private-copy/cgroup accounting require separately reviewed migration; no hard-link live mutable caches or silently repoint pins.",
+}
+print(json.dumps(result, indent=2, sort_keys=True))

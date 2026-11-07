@@ -1,0 +1,296 @@
+--- __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source10-graph-wrapper-source03/run-camera-source10-graph-once-01.py
++++ __PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/camera-source11-composition-source01/run-camera-source11-graph-once-01.py
+@@ -1,4 +1,16 @@
+ """Guarded prospective Root graph observation; private/default invocation has no authority."""
++import sys
++
++_startup = getattr(sys, "_photon_startup_isolation", {})
++if not (type(_startup) is dict and _startup.get("role") == "root" and
++        _startup.get("state") == "ENTRY_PREFIX_VALIDATED_NOT_IMPORT_USE_QUALIFICATION" and
++        _startup.get("startup_consumption_state") == "ROOT_STARTUP_ONEUSE_CONSUMED_BEFORE_PREFIX_CREATION" and
++        type(sys.pycache_prefix) is str and type(_startup.get("prefix")) is str and
++        sys.pycache_prefix == _startup["prefix"] and sys.dont_write_bytecode is True and
++        sys.flags.isolated == 1 and sys.flags.no_site == 1):
++    raise RuntimeError("SOURCE11_ROOT_BUILTIN_PRELUDE_AND_ONEUSE_PREREQUISITE_MISSING")
++import startup_bootstrap
++
+ import argparse
+ import fcntl
+ import hashlib
+@@ -16,20 +28,21 @@
+ import types
+ 
+ ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+-BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-10")
++BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-discovery-current-11")
+ C_FILES = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+-CANONICAL = ROOT / "run-camera-source10-graph-once-01.py"
+-AUTHORIZATION = ROOT / "camera-source10-graph-authorization-01.json"
+-PREFIX = "camera-source10-graph-"
++CANONICAL = ROOT / "run-camera-source11-graph-once-01.py"
++AUTHORIZATION = ROOT / "camera-source11-graph-authorization-01.json"
++PREFIX = "camera-source11-graph-"
+ SOURCE_SHA = "c9ed587cf529c1769612f1e8991a1b2244be515f6ed5a7b94c8f6641fb2202c8"
+-MANIFEST_SHA = "a5b92999a65b212fc329f30aca30c16f214c13eedec00ab1fdc83f91653e125e"
+-PLAN_SHA = "de17e60344dab08b8e9de8830d54dad8d8d393619ebd9092c6ded57891e6b902"
++MANIFEST_SHA = None
++PLAN_SHA = None
+ CACHE_SHA = "8499d0cc88fa497de3be4a429a0e852a675b5e1e2ada8e8d8a92038a79b0e3e1"
+-ADOPTION = ROOT / "camera-source10-current-graph-source-adoption01.json"
+-INPUT = ROOT / "camera-source10-current-graph-input-provenance01.json"
+-ADOPTION_SHA = "2940883f23a1e27f87f74fbd7c725cf156bc92eab96de81dfd2478287bf95420"
+-INPUT_SHA = "cc11aff233d2289d4bc7948e0853bb34757c9bbce590dde35ad129e6d31a7f3b"
+-ACTUAL_C_SHA = "412009aa64e01cdd312f1dc198009822ab9689b5282bac81bf8573ac939f06ee"
++ADOPTION = ROOT / "camera-source11-current-graph-source-adoption01.json"
++INPUT = ROOT / "camera-source11-current-graph-input-provenance01.json"
++ADOPTION_SHA = None
++INPUT_SHA = None
++ACTUAL_C_SHA = None
++SOURCE11_BINDING = None
+ LIMITS = {
+     "whole_clock_seconds": 1800, "memory_max_bytes": 4294967296, "swap_max_bytes": 0,
+     "cpus": [0, 1], "nice": 19, "pids_max": 256, "gradle_heap_mib": 1024, "workers": 1,
+@@ -42,8 +55,8 @@
+     "output_production_authority", "graph_task_execution_authority", "complete_dynamic_closure_claim",
+     "E_lane_authority",
+ )
+-WRAPPER_REVIEW_STATE = "CAMERA_SOURCE10_GRAPH_WRAPPER_SOURCE03_CONFORMANCE_ONLY"
+-WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_GRAPH_WRAPPER_SOURCE03_REQUIRES_FRESH_C_REVIEW_NO_GRAPH_AUTHORITY"
++WRAPPER_REVIEW_STATE = "CAMERA_SOURCE11_COMPOSITION_CONFORMANCE_ONLY"
++WRAPPER_PACKET_STATE = "PRIVATE_CAMERA_SOURCE11_COMPOSITION_REQUIRES_REVIEW_NO_ADOPTION_OR_RUNTIME"
+ CANONICAL_HELPERS = ("graph_metadata_validator", "retirement_provenance", "graph_contract",
+                      "v3_helpers", "delegation", "control", "job", "nested_launch", "supervise")
+ 
+@@ -108,13 +121,21 @@
+             auth["reviewed_wrapper_packet"]["sha256"] == packet_sha and
+             auth["Root_independently_verified_fresh_wrapper_C_review"] is True,
+             "EXACT_FRESH_WRAPPER_SOURCE_REVIEW_NOT_BOUND")
+-    require(auth["argv"] == ["/usr/bin/python3", "-B", str(BASE / "control.py"), "discover",
+-                            "--release", auth["release"]["path"], "--release-sha256", auth["release"]["sha256"]],
++    require(SOURCE11_BINDING is not None and
++            auth["control_startup_parent"] == str(ROOT / "camera-source11-control-startup-01") and
++            auth["argv"] == startup_bootstrap.command(
++                "control", auth["control_startup_parent"],
++                ["discover", "--release", auth["release"]["path"],
++                 "--release-sha256", auth["release"]["sha256"]]) and
++            auth["startup_permission_consumption"]["sha256"] == _startup["startup_consumption_sha256"] and
++            auth["control_environment"] == startup_bootstrap.environment(
++                {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "control", auth["control_startup_parent"]),
+             "ONLY_EXACT_MAINTAINED_DISCOVER_ARGV_ALLOWED")
+     require(all(auth[key] is True for key in (
+         "host_only_no_action_graph_authority", "clock_authority", "resource_authority",
+         "current_source_rehash_authority", "globally_shared_heavy_lane_lock",
+-        "canonical_helper_bytecode_presence_check_authority")) and
++        "canonical_helper_bytecode_presence_check_authority",
++        "startup_receipt_prefix_observation_authority", "startup_owner_map_observation_authority")) and
+         all(auth[key] is False for key in DENIED), "GRAPH_SCOPE_OR_SEPARATE_ACTUAL_PERMISSIONS_MISSING")
+     require(auth["limits"] == LIMITS and
+             all(type(auth["limits"][key]) is type(value) for key, value in LIMITS.items()) and
+@@ -129,6 +150,29 @@
+             "WRONG_ISSUER_PATH_FOR_FUTURE_GRANT")
+     require(auth["heavy_lane_lock_path"] == str(ROOT / "host-heavy-lane.lock"),
+             "NOT_EXACT_GLOBALLY_SHARED_ROOT_HEAVY_LANE_LOCK")
++
++
++def configure_source11(binding):
++    global SOURCE11_BINDING, MANIFEST_SHA, PLAN_SHA, ADOPTION_SHA, INPUT_SHA, ACTUAL_C_SHA
++    require(binding["state"] == "SOURCE11_ADOPTED_AND_FRESH_INPUT_BOUND_FOR_SEPARATE_GRAPH_DECISION" and
++            binding["actual_after"] is not None and binding["intended_base"] == str(BASE) and
++            type(binding["control_file_count"]) is int and binding["control_file_count"] > 0 and
++            type(binding["current_input_count"]) is int and
++            binding["current_input_count"] == 1227 + binding["control_file_count"] + 1 and
++            binding["current_input_state"] == "CAMERA_SOURCE11_ACTUAL_INPUT_CONFORMANCE_ONLY",
++            "SOURCE11_LAYOUT_ADOPTION_AND_NEW_INPUT_UNISSUED")
++    for name in ("control_manifest", "plan", "adoption", "input", "actual_C_review", "startup_manifest",
++                 "source_C_review", "source_packet"):
++        review_descriptor_core(binding[name])
++    require(binding["control_manifest"]["path"] == str(BASE / "control-manifest.json") and
++            binding["plan"]["path"] == str(BASE / "plan.json") and
++            binding["adoption"]["path"] == str(ADOPTION) and binding["input"]["path"] == str(INPUT) and
++            binding["startup_manifest"]["sha256"] == _startup["manifest_sha256"],
++            "SOURCE11_LIVE_BINDING_PATH_OR_STARTUP_SOURCE_CHANGED")
++    MANIFEST_SHA, PLAN_SHA = binding["control_manifest"]["sha256"], binding["plan"]["sha256"]
++    ADOPTION_SHA, INPUT_SHA = binding["adoption"]["sha256"], binding["input"]["sha256"]
++    ACTUAL_C_SHA = binding["actual_C_review"]["sha256"]
++    SOURCE11_BINDING = binding
+ 
+ 
+ def review_descriptor_core(row):
+@@ -179,9 +223,9 @@
+             release["current_input_provenance_path"] == str(INPUT) and
+             release["current_input_provenance_sha256"] == INPUT_SHA and
+             release["current_SOURCE_C_review_sha256"] ==
+-            "9de3e5e1161ff318a50ffabc3d00db953cb5d4bfc0edc6411cbfe90787247bcc" and
++            SOURCE11_BINDING["source_C_review"]["sha256"] and
+             release["reviewed_SOURCE_packet_sha256"] ==
+-            "38e0bd707254bcff15947854f5b8d54bdaa3462cf371d021df25d32ec19d98a0",
++            SOURCE11_BINDING["source_packet"]["sha256"],
+             "MAINTAINED_ROOT_ADAPTERS_UNBOUND")
+     require(type(release["deadline_monotonic"]) in (int, float) and
+             math.isfinite(release["deadline_monotonic"]) and
+@@ -371,21 +415,23 @@
+ 
+     def current_inputs(self, review):
+         rows = review["C_fresh_current_observation"]["observations"]
+-        require(review["state"] == "CAMERA_SOURCE10_ACTUAL_INPUT01_CONFORMANCE_ONLY" and
+-                review["result"] == "PASS_NO_REMAINING_SCOPED_INPUT_FINDINGS" and len(rows) == 1270,
+-                "ACCEPTED_EXACT1270_REVIEW_REQUIRED")
++        require(review["state"] == "CAMERA_SOURCE11_ACTUAL_INPUT_CONFORMANCE_ONLY" and
++                review["result"] == "PASS_NO_REMAINING_SCOPED_INPUT_FINDINGS",
++                "NEW_SOURCE11_INPUT_REVIEW_REQUIRED_NOT_OLD1270")
+         controls, _ = self.json(BASE / "control-manifest.json", {"sha256": MANIFEST_SHA})
+         source, _ = self.json(BASE / "source-manifest.json", {"sha256": SOURCE_SHA})
+         declared = {str(BASE / row["path"]): row for row in controls["files"]}
+-        require(len(declared) == 42 and len(source["files"]) == 1227, "CURRENT_MANIFEST_COUNTS_CHANGED")
++        require(len(declared) == len(controls["files"]) and len(source["files"]) == 1227 and
++                type(SOURCE11_BINDING["current_input_count"]) is int and
++                len(declared) == SOURCE11_BINDING["control_file_count"], "CURRENT_MANIFEST_COUNTS_CHANGED")
+         for row in source["files"]:
+             require(type(row["path"]) is str and str(Path(row["path"])) == row["path"] and
+                     not Path(row["path"]).is_absolute() and ".." not in Path(row["path"]).parts,
+                     "UNSAFE_CURRENT_SOURCE_RELATIVE_PATH")
+             require(row["origin"] not in declared, "DUPLICATE_CURRENT1270_SOURCE")
+             declared[row["origin"]] = row
+-        declared[str(BASE / "control-manifest.json")] = {"sha256": MANIFEST_SHA, "bytes": 7616, "mode": "0400"}
+-        require(len(declared) == len({row["path"] for row in rows}) == 1270 and
++        declared[str(BASE / "control-manifest.json")] = SOURCE11_BINDING["control_manifest"]
++        require(len(declared) == len({row["path"] for row in rows}) == SOURCE11_BINDING["current_input_count"] and
+                 set(declared) == {row["path"] for row in rows}, "CURRENT1270_PATH_SET_CHANGED")
+         pins = []
+         for row in rows:
+@@ -460,8 +506,69 @@
+         self.remaining(90)
+         self.root_cap({})
+         require(self.memory_available() >= LIMITS["fresh_memory_bytes"], "IMMEDIATE_ROOT_CLI_FRESH_MEMORY_UNAVAILABLE")
++        startup_bootstrap.validate_prefix(_startup)
++        Path(auth["control_startup_parent"]).mkdir(mode=0o700, exist_ok=False)
++        environment = startup_bootstrap.environment(
++            {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, "control", auth["control_startup_parent"])
++        require(environment == auth["control_environment"], "SOURCE11_ACQUIRE_ENV_CHANGED")
+         return subprocess.Popen(auth["argv"], stdout=streams["stdout"], stderr=streams["stderr"],
+-                                cwd=ROOT, stdin=subprocess.DEVNULL, close_fds=True)
++                                cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, close_fds=True)
++
++    def startup_evidence(self, auth, evidence):
++        observation, observation_pin = self.json(
++            Path(auth["startup_owner_observation"]["path"]), auth["startup_owner_observation"])
++        rows = observation["roles"]
++        require(observation["state"] == "ACTUAL_SOURCE11_STARTUP_OWNER_MAP_BOUND_TO_ORIGINAL_BUDGET" and
++                observation["budget_sha256"] == evidence["budget_sha"] and
++                observation["work"] == evidence["work"] and
++                set(rows) == {"root", "control", "supervise", "job", "nested_launch"},
++                "SOURCE11_STARTUP_OWNER_MAP_UNISSUED_OR_WRONG_SCOPE")
++        manifest, manifest_pin = self.json(BASE / "startup-source-manifest.json",
++                                          {"sha256": _startup["manifest_sha256"]})
++        expected_stats, metadata = {}, [observation_pin, manifest_pin]
++        require(len(manifest["files"]) == 11, "SOURCE11_STARTUP_CENSUS_COUNT_CHANGED")
++        for row in manifest["files"]:
++            require(type(row["path"]) is str and row["path"] in
++                    {name + ".py" for name in startup_bootstrap.HELPERS} |
++                    {"startup_bootstrap.py", "root_startup_prelude.py"} and
++                    row["path"] not in expected_stats, "SOURCE11_STARTUP_CENSUS_SCOPE_CHANGED")
++            _, source_pin = self.bound(BASE / row["path"],
++                                       {key: row[key] for key in ("sha256", "bytes", "mode")})
++            expected_stats[row["path"]] = source_pin["stat"]
++            metadata.append(source_pin)
++        receipts, prefixes = {}, {}
++        for role, record in rows.items():
++            receipt_path = Path(record["receipt"]["path"])
++            prefix_path = Path(record["prefix"]["path"])
++            expected_prefix = (
++                _startup["prefix"] if role == "root" else
++                auth["control_startup_parent"] + "/control" if role == "control" else
++                observation["work"] + "/python-startup/" + role)
++            require(type(record["prefix"]["path"]) is str and str(prefix_path) == expected_prefix and
++                    receipt_path == prefix_path.parent / (role + "-startup.json"),
++                    "SOURCE11_STARTUP_OBSERVATION_PATH_SCOPE_CHANGED")
++            startup_bootstrap.no_symlink_ancestry(str(prefix_path))
++            receipt, receipt_pin = self.json(receipt_path, record["receipt"])
++            require(receipt["source_stats"] == expected_stats and
++                    receipt["manifest_stat"] == manifest_pin["stat"] and
++                    all(type(pin) is list and len(pin) == 9 and
++                        all(type(item) is int for item in pin) for pin in receipt["source_stats"].values()),
++                    "SOURCE11_STARTUP_SOURCE_CENSUS_OR_MANIFEST_POSTPIN_CHANGED")
++            before = nine(prefix_path.lstat())
++            fd = os.open(prefix_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
++            try:
++                require(before == nine(os.fstat(fd)) == nine(prefix_path.lstat()) and
++                        stat.S_IMODE(before[2]) == 0o500 and before[3] == os.getuid() and os.listdir(fd) == [],
++                        "SOURCE11_PREFIX_PARENT_FD_OWNER_MODE_OR_EMPTY_CHANGED")
++            finally:
++                close_owned(fd, "startup_prefix_close")
++            receipts[role] = receipt
++            prefixes[role] = {"path": str(prefix_path), "stat": before, "empty": True}
++            metadata.append(receipt_pin)
++        return {"owner_map": observation, "receipts": receipts, "prefixes": prefixes,
++                "startup_consumption_sha256": _startup["startup_consumption_sha256"],
++                "manifest_sha256": _startup["manifest_sha256"],
++                "root_prefix": _startup["prefix"], "control_parent": auth["control_startup_parent"]}, metadata
+ 
+     def capture_owner(self, process, release):
+         self.pidfd = os.pidfd_open(process.pid, 0)
+@@ -539,7 +646,7 @@
+         value["policy"], pins["policy"] = self.json(BASE / "task-policy.json")
+         value.update(budget_sha=pins["budget"]["sha256"], binding_sha=pins["binding"]["sha256"],
+                      retirement_sha=pins["retirement"]["sha256"], observation_sha=pins["report"]["sha256"],
+-                     release_sha256=release["_raw_sha256"])
++                     release_sha256=release["_raw_sha256"], work=str(work))
+         return value, pins
+ 
+     def close(self):
+@@ -564,6 +671,8 @@
+     require(Path(__file__).resolve(strict=True) == CANONICAL, "PRIVATE_GRAPH_WRAPPER_REFUSED_BEFORE_CLOCK_OR_ACTOR")
+     rt = runtime or Runtime()
+     auth, auth_pin = rt.json(AUTHORIZATION, {"sha256": authorization_sha})
++    binding, binding_pin = rt.json(Path(auth["source11_binding"]["path"]), auth["source11_binding"])
++    configure_source11(binding)
+     validate_authorization(auth, wrapper_sha, review_sha, packet_sha)
+     _, wrapper_pin = rt.bound(CANONICAL, {"sha256": wrapper_sha})
+     outputs = output_paths()
+@@ -623,13 +732,13 @@
+         plan, plan_pin = rt.json(BASE / "plan.json", {"sha256": PLAN_SHA})
+         policy, policy_pin = rt.json(BASE / "task-policy.json")
+         for record, state in (
+-            (adoption, "CURRENT_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
+-            (inputs, "CURRENT_GRAPH_INPUT_PROVENANCE_ACCEPTED_FOR_LATER_SEPARATE_DECISION")):
++            (adoption, "SOURCE11_GRAPH_SOURCE_ADOPTED_FOR_LATER_SEPARATE_DECISION"),
++            (inputs, "SOURCE11_GRAPH_INPUT_ACCEPTED_FOR_LATER_SEPARATE_DECISION")):
+             graph.validate_parent_record(record, state, ROOT.parent.name, SOURCE_SHA, MANIFEST_SHA, PLAN_SHA, CACHE_SHA)
+         validate_release_metadata(release, auth, graph, plan, policy)
+-        metadata_pins = [auth_pin, wrapper_pin, review_pin, packet_pin, release_pin, payload_pin, adoption_pin,
++        metadata_pins = [binding_pin, auth_pin, wrapper_pin, review_pin, packet_pin, release_pin, payload_pin, adoption_pin,
+                          input_pin, actual_pin, acceptance_pin, plan_pin, policy_pin] + current_metadata_pins
+-        rt.publish(outputs["preimages"], {"metadata": metadata_pins, "current1270": input_pins,
++        rt.publish(outputs["preimages"], {"metadata": metadata_pins, "Source11_current_input": input_pins,
+                                           "actual_rehash": True, "not_sdk_or_cache_body_qualification": True})
+         rt.preflight(auth, release, result)
+         process = rt.acquire(auth, streams)
+@@ -686,14 +795,17 @@
+         result["root_cli_retirement"] = root_reap
+         stdout, stdout_pin = rt.bound(outputs["stdout"], result["raw_final"]["stdout"])
+         stderr, stderr_pin = rt.bound(outputs["stderr"], result["raw_final"]["stderr"])
++        startup, startup_pins = rt.startup_evidence(auth, evidence)
++        result["startup_composition"] = graph.validate_startup_composition(
++            startup, evidence["budget"], evidence["budget_sha"], evidence["binding"], owner)
+         result["independent_closure"] = independent_closure(
+             graph, evidence, release, owner, root_reap, stdout, stderr, result["cli_exit"])
+         rt.refuse_canonical_bytecode()
+-        for pin in metadata_pins + list(evidence_pins.values()):
++        for pin in metadata_pins + startup_pins + list(evidence_pins.values()):
+             rt.bound(Path(pin["path"]), pin)
+         for pin in input_pins:
+             rt.bound(Path(pin["path"]), dict(pin, retain_bytes=False))
+-        result["input_after"] = "EXACT_CURRENT1270_FULLBYTES_MODE_FD_PATH9_UNCHANGED"
++        result["input_after"] = "EXACT_FRESH_SOURCE11_INPUT_FULLBYTES_MODE_FD_PATH9_UNCHANGED"
+         result["evidence_pins"] = evidence_pins
+         result["raw_final"] = {"stdout": stdout_pin, "stderr": stderr_pin}
+         result["state"] = "CANDIDATE_INDEPENDENT_NO_ACTION_GRAPH_CLOSURE_REQUIRES_FINAL_SEAL"
+@@ -711,7 +823,7 @@
+         rt.publish(outputs["readback"], {
+             "state": "PASS_INDEPENDENT_NO_ACTION_GRAPH_CLOSURE_ONLY" if passed else "FAILED_NONADMITTING_PRESERVED",
+             "result": result_pin, "raw_presence": result["raw_presence"], "raw_final": result["raw_final"],
+-            "current1270": result["input_after"], "runtime_or_input_readiness": False})
++            "Source11_current_input": result["input_after"], "runtime_or_input_readiness": False})
+         return result, 0 if passed else 1
+     except BaseException as error:
+         result["state"] = "FAIL_OR_UNKNOWN_GRAPH_NO_ACTION_NOT_READINESS"

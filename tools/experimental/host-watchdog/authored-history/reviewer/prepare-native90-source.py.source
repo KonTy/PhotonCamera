@@ -1,0 +1,215 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-decoder-lifetime-source-scope90.json",
+             "sha256": "3be2f8ce69fd61d345141d9d4cdbd6a8519502681a38527ae1353b6b36a77a60",
+             "bytes": 8736, "mode": "0400"}
+first_pin = {"path": C + "native90-FIRST.json",
+             "sha256": "a9e818a31b77e346e89f9d95dc0bd16dc1d0d58620cc55d418c5a8348f1020c4",
+             "bytes": 13053, "mode": "0400"}
+allowed = {scope_pin["path"], first_pin["path"]}
+new_path = C + "native90-decoder-runner.py"
+new_fd = os.open(new_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+out = os.open(C + "native90-source-preparation.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, first_stat = acquire(first_pin)
+first = json.loads(raw)
+assert first["scope"] == scope_observed and len(first["pairs"]) == 10
+assert first["Source_preparation_before_preservation"] == 0
+admit([row for pair in first["pairs"] for row in (pair["original"], pair["archive"])])
+for pair in first["pairs"]:
+    original, before = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and before == pair["original_Root_FD9"]
+preimage_pin = scope["FIRST_metadata_reads"][0]
+old, old_stat = acquire(preimage_pin)
+text = old.decode()
+marker = "def run_from_fixed_inputs():\n"
+assert text.count(marker) == 1
+prefix, old_run = text.split(marker, 1)
+old_quarantine = "_QUARANTINE = [None, None]"
+new_quarantine = "_QUARANTINE = [None, None, None, None, None, None, None, None, None, None, None, None]"
+assert prefix.count(old_quarantine) == 1
+prefix = prefix.replace(old_quarantine, new_quarantine)
+contract_tail = '"Actual measurements and bridge identity/ABI/provenance independently admitted; static4096 reservation is not allocation credit.")'
+new_contract_tail = (
+    '"Actual measurements and bridge identity/ABI/provenance independently admitted; static4096 reservation is not allocation credit.",\n'
+    '    "Dropping a local reference is not disposal proof; traceback/exception cycles and partial construction stay accounted until independently qualified disposal or owned-helper retirement.",\n'
+    '    "Allocator begin/finalization can fail after side effects; an absent handle or failed receipt means unknown held state, not transactional rollback or inactive accounting.")')
+assert prefix.count(contract_tail) == 1
+prefix = prefix.replace(contract_tail, new_contract_tail)
+helpers = '''
+def _quarantine_failure(error, arguments, session, finalization=False):
+    _QUARANTINE[11] = "ACCOUNTING_STATE_UNKNOWN_HELD_PENDING_QUALIFIED_HELPER_RETIREMENT"
+    if arguments is not None and _QUARANTINE[1] is None:
+        _QUARANTINE[1] = arguments
+    if session is not None and _QUARANTINE[10] is None:
+        _QUARANTINE[10] = session
+    if finalization:
+        slot = 8
+    elif _QUARANTINE[2] is None:
+        slot = 2
+    elif _QUARANTINE[4] is None:
+        slot = 4
+    else:
+        slot = 6
+    # Linear fail-stop control flow permits at most two nonfinal catches and one final catch.
+    _QUARANTINE[slot] = error
+    _QUARANTINE[slot + 1] = BaseException.__traceback__.__get__(error)
+
+
+def _quarantine_return(returned, arguments, session):
+    _QUARANTINE[11] = "ACCOUNTING_STATE_UNKNOWN_HELD_PENDING_QUALIFIED_HELPER_RETIREMENT"
+    _QUARANTINE[0] = returned
+    _QUARANTINE[1] = arguments
+    _QUARANTINE[10] = session
+
+
+'''
+new_run = '''def run_from_fixed_inputs():
+    reports = [{"id": row[0], "status": "UNRUN", "execution": "NOT_EXECUTED", "actual_result": None,
+                "pass_credit": "NONE", "failure_code": None} for row in _ROW_CONTRACTS]
+    report = {"status": "PREPARATION_PENDING", "rows": reports, "allocator_receipt": None,
+              "accepting_record": False, "Sourcecopy": "HELD", "allocator_status": None,
+              "allocator_transaction": None, "allocation_transaction": None,
+              "failure_code": None, "exception_type": None, "allocation_finalization_error": None}
+    if _QUARANTINE[11] is not None:
+        report["status"] = "PREPARATION_FAILED"
+        report["failure_code"] = "OWNED_HELPER_QUARANTINE_NOT_RETIRED"
+        report["allocator_status"] = _QUARANTINE[11]
+        return report
+    session = None
+    accounting_begin_attempted = False
+    arguments = None
+    try:
+        _require(_LOADER_ADMISSION == "QUALIFIED_FIXED_PINNED_LOADER"
+                 and _ALLOCATOR_ADMISSION == "QUALIFIED_HARD_CUMULATIVE_ACTUAL_ALLOCATOR",
+                 "SOURCE_ONLY_RUNTIME_QUALIFICATIONS_UNISSUED")
+        rows, digests, source_lines = _bind_inputs()
+        native = _qualified_fixed_loader()
+        accounting_begin_attempted = True
+        session = _qualified_allocator_begin()
+    except BaseException as error:
+        if accounting_begin_attempted:
+            _quarantine_failure(error, arguments, session)
+            report["status"] = "PREPARATION_FAILED_ALLOCATION_ACQUISITION_UNKNOWN_HELD"
+            report["allocator_status"] = _QUARANTINE[11]
+            report["allocation_transaction"] = "Begin may have side effects before raising; absent handle is not rollback proof."
+        else:
+            report["status"] = "PREPARATION_FAILED"
+        report["failure_code"] = error.code if type(error) is PreparationFailure else "PREPARATION_UNEXPECTED_EXCEPTION"
+        report["exception_type"] = _exception_tag(error)
+        return report
+    try:
+        for index, contract in enumerate(_ROW_CONTRACTS):
+            row_report = reports[index]
+            arguments = None
+            try:
+                _bind_row(rows[index], contract, source_lines)
+                _require(_row_digest(rows[index]) == digests[index], "ROW_CHANGED_BEFORE_DECODE")
+                arguments = tuple(_decode(value, 1, session) for value in rows[index]["arguments"])
+                _allocator_checkpoint(session)
+                _bind_row(rows[index], contract, source_lines)
+                _require(_row_digest(rows[index]) == digests[index]
+                         and len(arguments) == contract[3], "ROW_CHANGED_BEFORE_ENTRY")
+                _require((contract[2] == "METH_O" and len(arguments) == 1)
+                         or (contract[2] == "METH_VARARGS" and len(arguments) == contract[3]),
+                         "DISPATCH_ARITY_REFUSAL")
+                function = _prepare_fixed_method(native, contract[1])
+                _allocator_checkpoint(session)
+                if contract[4] == "TypeError":
+                    expected = TypeError
+                elif contract[4] == "ValueError":
+                    expected = ValueError
+                else:
+                    raise PreparationFailure("EXPECTED_EXCEPTION_CLASS_UNISSUED")
+            except BaseException as error:
+                _quarantine_failure(error, arguments, session)
+                row_report.update(status="PREPARATION_FAILED", actual_result={"exception_type": _exception_tag(error)},
+                                  failure_code=error.code if type(error) is PreparationFailure else "DECODE_UNEXPECTED_EXCEPTION")
+                report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                arguments = None
+                return report
+            row_report["execution"] = "ENTRY_ATTEMPTED"
+            try:
+                returned = function(*arguments)
+            except BaseException as error:
+                if type(error) is expected:
+                    row_report.update(status="EXPECTED_EXACT_EXCEPTION", execution="EXECUTED",
+                                      actual_result={"exception_type": contract[4], "expected_exact_type_observed": True})
+                else:
+                    _quarantine_failure(error, arguments, session)
+                    row_report.update(status="UNEXPECTED_EXCEPTION", execution="EXECUTED",
+                                      actual_result={"exception_type": _exception_tag(error), "expected_exact_type_observed": False})
+                    report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                    return report
+            else:
+                _quarantine_return(returned, arguments, session)
+                row_report.update(status="UNEXPECTED_RETURN", execution="EXECUTED",
+                                  actual_result={"returned": True, "value_not_inspected": True})
+                report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+                return report
+            finally:
+                # Only drop this local root; no assertion that traceback/GC roots are disposed.
+                arguments = None
+            _allocator_checkpoint(session)
+        report["status"] = "OBSERVATIONS_COMPLETE_NOT_ACCEPTANCE"
+        return report
+    except BaseException as error:
+        _quarantine_failure(error, arguments, session)
+        report["status"] = "FAILED_STOPPED_REQUIRES_OWNED_HELPER_RETIREMENT"
+        report["failure_code"] = error.code if type(error) is PreparationFailure else "RUNNER_UNEXPECTED_EXCEPTION"
+        report["exception_type"] = _exception_tag(error)
+        return report
+    finally:
+        try:
+            if _QUARANTINE[11] is not None:
+                report["allocator_status"] = _QUARANTINE[11]
+                report["allocator_transaction"] = "Held; no snapshot/finalize/retry/disable after failure. Separate qualified helper retirement required."
+            else:
+                report["allocator_receipt"] = _allocator_finish(session)
+        except BaseException as error:
+            _quarantine_failure(error, arguments, session, finalization=True)
+            report["status"] = "FAILED_ALLOCATION_FINALIZATION_UNKNOWN_HELD"
+            report["allocator_receipt"] = None
+            report["allocator_status"] = _QUARANTINE[11]
+            report["allocation_finalization_error"] = _exception_tag(error)
+            report["allocator_transaction"] = "Finish/control reporting may have side effects before raising; active/inactive and disposal remain unknown. No retry or rollback claim."
+'''
+new = (prefix + helpers + new_run).encode()
+ast.parse(new.decode(), filename="<NEW_SOURCE90_STATIC_SYNTAX_ONLY>")
+offset = 0
+while offset < len(new):
+    count = os.write(new_fd, new[offset:])
+    assert 0 < count <= len(new) - offset
+    offset += count
+os.fsync(new_fd)
+os.close(new_fd)
+new_pin = {"path": new_path, "sha256": hashlib.sha256(new).hexdigest(), "bytes": len(new), "mode": "0400"}
+admit([new_pin])
+again, new_stat = acquire(new_pin)
+assert again == new
+old_after, after = acquire(preimage_pin)
+assert old_after == old and after == old_stat
+pin = emit(out, C + "native90-source-preparation.json", {
+    "state": "NEW_PRIVATE_SOURCE90_LIFETIME_SUCCESSOR_PREPARED_NOT_EXECUTED",
+    "scope": scope_observed, "FIRST": {"pin": first_pin, "Root_FD9": first_stat},
+    "preimage": {"pin": preimage_pin, "Root_FD9": old_stat},
+    "successor": {"pin": new_pin, "Root_FD9": new_stat},
+    "delta": {"old_quarantine": old_quarantine, "new_quarantine": new_quarantine,
+              "old_contract_tail": contract_tail, "new_contract_tail": new_contract_tail,
+              "added_helpers": helpers, "old_run": marker + old_run, "new_run": new_run},
+    "actual_candidate_or_runner_execution": 0, "genuine_own_failures": [],
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+os.close(out)
+print(json.dumps({"Source": new_pin, "preparation": pin}, sort_keys=True))

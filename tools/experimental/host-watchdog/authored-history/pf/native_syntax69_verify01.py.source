@@ -1,0 +1,204 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+import subprocess
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "native-syntax69-unit01/"
+UNIT = "photon-native-syntax69-p251ba4b5-01.service"
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+       "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+
+
+def vector(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def bind(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and s.st_nlink == 1
+        assert s.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == s.st_size and vector(s) == vector(os.fstat(fd)) == vector(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vector(s)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "Root_FD9"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+    return raw, pin
+
+
+def text(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        data = os.read(fd, 65536)
+        assert len(data) < 65536
+    finally:
+        os.close(fd)
+    return data.decode("ascii", "strict")
+
+
+def emit(name, raw):
+    assert len(raw) <= 16777216
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return bind(D + name)[1]
+
+
+first_raw, first_pin = bind(F + "native-syntax69-FIRST01/FIRST69.json", {
+    "sha256": "e64fc59d55ea539d1c88db2d034049f5c5deb84fa64d9bf848e7ab391545f106",
+    "bytes": 17197, "mode": "0400"})
+first = json.loads(first_raw)
+assert len(first["pairs"]) == 11
+for pair in first["pairs"]:
+    assert bind(pair["original"]["path"], pair["original"])[0] == bind(pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(bind(first["pairs"][0]["archive"]["path"], first["pairs"][0]["archive"])[0])
+assert [row["declared"] for row in first["pairs"][1:]] == scope["FIRST_metadata_reads"]
+native = first["pairs"][10]["original"]
+assert native == scope["source_input"] and native["bytes"] == 15179
+result_raw, result_pin = bind(D + "unit-result69.json")
+result = json.loads(result_raw)
+assert result["compiler_attempts"] == 1 and result["compiler"]["exit"] == 1
+assert result["state"] == "ACTUAL_COMPILER_FAILURE_NOT_REPAIRED"
+assert "failure" not in result and result["effective_unit_gates_verified_before_compiler"]
+identity = result["identity_caps_before_compiler"]
+properties = identity["systemd_properties"]
+caps = identity["effective_files"]
+assert properties["Id"] == UNIT and properties["Delegate"] == "yes"
+assert int(properties["MainPID"]) == identity["pid"] and properties["InvocationID"]
+assert properties["MemoryMax"] == caps["memory.max"] == "536870912"
+assert properties["MemorySwapMax"] == caps["memory.swap.max"] == "0"
+assert properties["TasksMax"] == caps["pids.max"] == "32"
+assert properties["RuntimeMaxUSec"] == "1min"
+assert properties["Nice"] == "19" and identity["nice"] == 19
+assert identity["affinity"] == [0, 1] and caps["cpuset.cpus.effective"] == "0-1"
+assert str(identity["pid"]) in caps["cgroup.procs"].splitlines()
+assert identity["cgroup"].splitlines()[-1] == "0::" + properties["ControlGroup"]
+assert int(identity["proc_stat"].split(") ", 1)[1].split()[19]) == identity["start_ticks"]
+assert text("/proc/sys/kernel/random/boot_id").strip() == identity["boot_id"]
+commands = [result["unit_gate_command"], result["version"], result["compiler"]]
+for command in commands:
+    bind(command["stdout"]["path"], command["stdout"])
+    bind(command["stderr"]["path"], command["stderr"])
+gate_text = bind(result["unit_gate_command"]["stdout"]["path"])[0].decode()
+assert dict(line.split("=", 1) for line in gate_text.splitlines()) == properties
+assert result["version"]["argv"] == ["/usr/bin/gcc", "--version"] and result["version"]["exit"] == 0
+assert result["compiler"]["argv"] == ["/usr/bin/gcc", "-fsyntax-only", "-std=gnu11",
+                                      "-Wall", "-Wextra", "-H", "-I", "/usr/include/python3.14",
+                                      D + "watchdog_native.c"]
+assert result["compiler"]["environment"] == {
+    "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C", "HOME": D, "TMPDIR": D,
+    "XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}
+assert bind(native["path"], native)[0] == bind(D + "watchdog_native.c", result["native_private_before"])[0]
+assert result["native_original_before"] == result["native_original_after"] == native
+assert result["native_private_before"] == result["native_private_after"]
+assert result["source_current_after"] == [row["original"] for row in first["pairs"]]
+stderr_raw = bind(result["compiler"]["stderr"]["path"], result["compiler"]["stderr"])[0]
+diagnostics = stderr_raw.decode("utf-8", "strict")
+errors = [line for line in diagnostics.splitlines() if ": error:" in line]
+warnings = [line for line in diagnostics.splitlines() if ": warning:" in line]
+assert len(errors) == 3 and all("redefinition of" in line for line in errors)
+assert all(any(name in line for line in errors) for name in ("f_owner_ex", "flock", "flock64"))
+assert bind(result["compiler"]["stdout"]["path"])[0] == b""
+for header in result["actual_included_header_metadata"]:
+    assert vector(os.lstat(header["realpath"])) == header["lstat"]
+retirement_raw, retirement_pin = bind(D + "launch-retirement69.json")
+retirement = json.loads(retirement_raw)
+assert retirement["before"]["argv"][-1] == "--property=LoadState"
+assert bind(retirement["before"]["stdout"])[0].strip() == b"LoadState=not-found"
+assert retirement["retirement_properties"]["InvocationID"] == properties["InvocationID"]
+assert retirement["retirement_properties"]["MainPID"] == "0"
+assert retirement["retirement_properties"]["ActiveState"] == "failed"
+assert retirement["retirement_properties"]["ExecMainStatus"] == "3"
+assert retirement["invocation"]["exit"] != 0
+outfd = os.open(D + "independent-retirement.stdout", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+errfd = os.open(D + "independent-retirement.stderr", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+try:
+    shown = subprocess.run(["/usr/bin/systemctl", "--user", "--no-pager", "show", UNIT,
+                            "--property=Id,MainPID,ActiveState,SubState,Result,ExecMainStatus,InvocationID,ControlGroup"],
+                           env=ENV, stdin=subprocess.DEVNULL, stdout=outfd, stderr=errfd,
+                           close_fds=True, timeout=8)
+    os.fsync(outfd)
+    os.fsync(errfd)
+finally:
+    os.close(outfd)
+    os.close(errfd)
+assert shown.returncode == 0
+current = dict(line.split("=", 1) for line in bind(D + "independent-retirement.stdout")[0].decode().splitlines())
+assert current["Id"] == UNIT and current["InvocationID"] == properties["InvocationID"]
+assert current["MainPID"] == "0" and current["ActiveState"] == "failed" and current["ControlGroup"] == ""
+try:
+    pid_raw = text("/proc/" + str(identity["pid"]) + "/stat")
+except FileNotFoundError:
+    pid_retirement = {"state": "EXACT_UNIT_MAIN_PID_ABSENT", "pid": identity["pid"], "errno": 2}
+else:
+    fresh_start = int(pid_raw[pid_raw.rfind(")") + 2:].split()[19])
+    assert fresh_start != identity["start_ticks"]
+    pid_retirement = {"state": "OLD_EXACT_PID_START_RETIRED_PID_REUSED_NOT_OUR_ACTOR",
+                      "pid": identity["pid"], "new_start": fresh_start, "raw": pid_raw}
+assert not os.path.exists(identity["cgroup_path"])
+names = sorted(os.listdir(D))
+assert not any(name.endswith((".o", ".so", ".a", ".out", ".exe")) for name in names)
+members = [bind(D + name)[1] for name in names]
+for name in ("native_syntax69_preflight01.py", "native_syntax69_unit01.py", "native_syntax69_launch01.py"):
+    members.append(bind(F + name)[1])
+for name in ("native-syntax69-preflight01.stdout.log", "native-syntax69-preflight01.stderr.log",
+             "native-syntax69-launch01.stdout.log", "native-syntax69-launch01.stderr.log"):
+    os.chmod(F + name, 0o400)
+    members.append(bind(F + name)[1])
+members.append(bind(F + "native-syntax69-preflight01/preflight69.json")[1])
+members.append(first_pin)
+members.extend(pair["archive"] for pair in first["pairs"])
+os.chmod(__file__, 0o400)
+members.append(bind(__file__)[1])
+manifest = emit("sealed-manifest69.json", (json.dumps({
+    "state": "ONE_GENUINE_HOST_SYNTAX_FAILURE_PRESERVED_NO_RETRY",
+    "members": members, "FIRST_pairs": first["pairs"], "compiler_attempts": 1,
+    "compiler_exit": 1, "Sourcecopy": "HELD", "actual_after": None}, indent=2) + "\n").encode())
+proof = emit("independent-proof69.json", (json.dumps({
+    "state": "INDEPENDENT_PINS_GATES_ARGS_ACTUAL_EXIT_SOURCE_STABILITY_RETIREMENT_VERIFIED_NOT_SYNTAX_PASS",
+    "manifest": manifest, "result": result_pin, "retirement": retirement_pin,
+    "FIRST": first_pin, "FIRST_exact_pairs": 11, "verifier": bind(__file__)[1],
+    "compiler_attempts": 1, "compiler_exit": 1, "exact_errors": errors,
+    "warning_count": len(warnings), "exact_warnings": warnings,
+    "compiler_version": bind(result["version"]["stdout"]["path"])[0].decode(),
+    "current_unit_retirement": current, "pid_retirement": pid_retirement,
+    "owned_unit_cgroup_retired": True, "runtime_ms_systemd_record_only": 283,
+    "peak_memory_systemd_record_only": "56.7M", "swap_systemd_record_only": "0B",
+    "effective_gates_precompiler_record_verified": identity,
+    "all11_original_private_fullbytes_modes_FD9_unchanged": True,
+    "native_private_byteexact15179": True, "no_binary_outputs": True,
+    "helper_operator_failures": [], "actual_compiler_failure_preserved": True,
+    "readback69_excluded": True, "Source_counts_transfer": 0,
+    "Sourcecopy": "HELD", "actual_after": None,
+    "main_native_ABI_provider_watchdog_current_canonical_device_authority": "UNISSUED"},
+    indent=2) + "\n").encode())
+bind(manifest["path"], manifest)
+bind(proof["path"], proof)
+print(json.dumps({"manifest": manifest, "proof": proof,
+                  "compiler_attempts": 1, "compiler_exit": 1,
+                  "errors": len(errors), "warnings": len(warnings)}, indent=2))

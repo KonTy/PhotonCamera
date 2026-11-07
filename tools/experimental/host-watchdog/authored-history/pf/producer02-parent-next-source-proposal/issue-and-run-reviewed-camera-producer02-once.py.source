@@ -1,0 +1,282 @@
+"""Proposal for the SAME parent issuer; default HOLD, no alternate workload route."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from camera_producer02_parent_closure import (
+    close_attempt, diagnostic, number, publish_exclusive, remaining, require, sha)
+
+FILES = Path(__file__).resolve().parent
+PARENT_FILES = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+BASE = Path("__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/cooperative-retirement-producer-control-02")
+IDENTIFIER = "producer02-intermediates-02"
+PARENT = "a8f018da-272c-4a44-a8e9-7273d301d94a"
+PREFIXES = ("photon-retirement-", "retirement-java-", "retirement-storage-package-",
+            "retirement-storage-sign-", "retirement-storage-device-",
+            "retirement-storage-qualification-", "removable-delivery-", "settings-canonical-")
+GRANT = FILES / "camera-producer02-parent-release-02.json"
+LOG = FILES / "camera-producer02-parent-cli-02.log"
+RESULT = FILES / "camera-producer02-parent-result-verification-02.json"
+COMPLETION = FILES / "camera-producer02-parent-result-completion-02.json"
+DECISION = FILES / "camera-producer02-parent-invocation-decision-02.json"
+DIRECT_OWNER = FILES / "camera-producer02-parent-direct-controller-02.json"
+
+
+def digest(path):
+    require(path.resolve(strict=True) == path and path.is_file() and not path.is_symlink(),
+            "CURRENT_PIN_NOT_DIRECT_REGULAR")
+    return sha(path.read_bytes())
+
+
+def fresh():
+    kib = int(next(line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines()
+                   if line.startswith("MemAvailable:")))
+    require(type(kib) is int and kib >= 9961472, "PARENT_FRESH9_PLUS_512MIB_NO_WAIT_OR_RETRY")
+    return kib
+
+
+def build_release(context, basis, kib, source_review_sha):
+    require(type(kib) is int and kib >= 9961472, "PARENT_HEADROOM_CHANGED")
+    basis = number(basis)
+    r = {
+        "state": "RELEASED_UNIT_INTERMEDIATE_PRODUCERS_ONLY", "issuer_session": PARENT,
+        "release_id": IDENTIFIER, "mode": "produce", "boot_id": context["repair"]["boot_id"],
+        "producer_authority": True, "private_cache_setup_authority": True,
+        "java_compile_authority": True, "kotlin_compile_authority": True,
+        "unit_resource_archive_authority": True, "selected_artifact_transform_authority": True,
+        "aapt2_resource_authority": True, "jdk_image_transform_authority": True,
+        "test_authority": False, "discovery_authority": False, "complete_dynamic_closure_claim": False,
+        "native_authority": False, "package_authority": False, "device_authority": False,
+        "memory_max_bytes": 4294967296, "swap_max_bytes": 0, "cpus": [0, 1],
+        "nice": 19, "pids_max": 256, "whole_clock_seconds": 1800,
+        "release_basis_monotonic": basis, "deadline_monotonic": basis + 1800,
+        "last_parent_MemAvailable_kB": kib,
+        "host_repair_acceptance_path": context["repair_pin"]["path"],
+        "host_repair_acceptance_sha256": context["repair_pin"]["sha256"],
+        "parent_issuer_current_source_review_sha256": source_review_sha,
+        "current_P_source_review_sha256": context["current_P_source_review_pin"]["sha256"],
+        "source_seal_sha256": context["release_pins"]["source_seal_sha256"],
+        "history": "ONE new P02 INTERMEDIATES ONLY; historical123/20ac/source06a/01 consumed, no retries or replacement clocks. No E authority, complete selected/tool/Test inputs, current Test graph or Java71/runtime50/owner17 acceptance.",
+    }
+    r.update(context["release_pins"])
+    return r
+
+
+def direct_controller_owner(process, issued):
+    fields = (Path("/proc") / str(process.pid) / "stat").read_text().rsplit(") ", 1)[1].split()
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    require(process.pid > 1 and int(fields[1]) == os.getpid() and fields[19].isdecimal() and
+            boot == issued["boot_id"], "ACQUIRED_POPEN_CHILD_IDENTITY_CHANGED")
+    return {"pid": process.pid, "start_ticks": fields[19], "parent_pid": os.getpid(),
+            "boot_id": boot, "ownership": "EXACT_ACQUIRED_POPEN_CHILD"}
+
+
+def stop_bound_unit(work, issued):
+    remaining(issued, reserve=20)
+    raw = (work / "attempt-budget.json").read_bytes()
+    owner = json.loads((work / "unit-binding.json").read_bytes())
+    require(owner["budget_sha256"] == sha(raw) and
+            json.loads(raw)["deadline_monotonic"] == issued["deadline_monotonic"],
+            "NO_ORIGINAL_BOUND_STOP_BUDGET")
+    sys.path.insert(0, str(BASE))
+    import control
+    require(Path(control.__file__).resolve() == BASE / "control.py", "WRONG_STOP_CONTROL_MODULE")
+    control.ACTIVE_WORK = work
+    control.ACTIVE_BUDGET_SHA = owner["budget_sha256"]
+    control.stop_owned(work)
+
+
+def cleanup_direct_controller(process, issued, errors):
+    if process is None:
+        return True
+    ok = True
+    try:
+        try:
+            process.kill()
+        except BaseException as error:
+            ok = False
+            diagnostic(errors, "direct_kill", error)
+    finally:
+        try:
+            process.wait(timeout=5)
+        except BaseException as error:
+            ok = False
+            diagnostic(errors, "direct_reap", error)
+    remaining(issued, reserve=20)
+    return ok
+
+
+def close_controller_log(log):
+    try:
+        log.flush()
+    finally:
+        try:
+            os.fsync(log.fileno())
+        finally:
+            log.close()
+
+
+def open_controller_log(path):
+    require(path.parent.resolve(strict=True) == path.parent, "LOG_PARENT_REDIRECTED")
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        return os.fdopen(descriptor, "w")
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def retirement_query(issued):
+    unit = "photon-retirement-producer02-" + issued["release_id"] + ".service"
+    result = subprocess.run(
+        ["systemctl", "--user", "show", unit, "--no-pager",
+         "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
+         "-p", "ExecMainPID", "-p", "InvocationID", "-p", "ControlGroup"],
+        capture_output=True, text=True, timeout=min(5, remaining(issued, reserve=20)))
+    live = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    require(result.returncode == 0 or live.get("LoadState") == "not-found", "UNIT_QUERY_FAILED")
+    return live
+
+
+def execute_issued_release(release, context):
+    raw = (json.dumps(release, indent=2) + "\n").encode()
+    issued, issued_sha = json.loads(raw), sha(raw)
+    process = log = owner = None
+    errors = []
+    code = -1
+    body_ok = cleanup_ok = log_ok = query_ok = False
+    failed = True
+    live = {}
+    stop_attempted = False
+    try:
+        try:
+            require(publish_exclusive(GRANT, issued) == issued_sha, "ISSUED_GRANT_BYTES_CHANGED")
+            log = open_controller_log(LOG)
+            fresh()
+            require(Path("/proc/sys/kernel/random/boot_id").read_text().strip() == issued["boot_id"],
+                    "BOOT_CHANGED_BEFORE_ACQUISITION")
+            argv = ["/usr/bin/python3", "-B", str(BASE / "control.py"), "produce",
+                    "--release", str(GRANT), "--release-sha256", issued_sha]
+            remaining(issued, minimum=140)
+            process = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+            owner = direct_controller_owner(process, issued)
+            publish_exclusive(DIRECT_OWNER, owner)
+            code = process.wait(timeout=remaining(issued, reserve=30))
+            body_ok = type(code) is int and code == 0
+        except BaseException as error:
+            diagnostic(errors, "post_grant_actor", error)
+    finally:
+        try:
+            try:
+                if process is not None and not body_ok and not stop_attempted:
+                    stop_attempted = True
+                    stop_bound_unit(BASE / "work" / issued["release_id"], issued)
+            except BaseException as error:
+                diagnostic(errors, "bound_unit_stop", error)
+            finally:
+                cleanup_ok = cleanup_direct_controller(process, issued, errors)
+        finally:
+            try:
+                try:
+                    if log is not None:
+                        close_controller_log(log)
+                    log_ok = True
+                except BaseException as error:
+                    diagnostic(errors, "log_finalization", error)
+            finally:
+                try:
+                    try:
+                        live = retirement_query(issued)
+                        query_ok = True
+                    except BaseException as error:
+                        diagnostic(errors, "retirement_query", error)
+                finally:
+                    if body_ok and cleanup_ok and log_ok and query_ok and not errors and sys.exc_info()[0] is None:
+                        failed = False
+                    close_attempt(BASE, GRANT, issued_sha, issued, code, live, RESULT, COMPLETION,
+                                  context, actor_errors=errors, actor_failed=failed)
+    return 0
+
+
+def load_current_context():
+    path = FILES / "camera-producer02-current-source-bindings.json"
+    context = json.loads(path.read_bytes())
+    require(context["state"] == "SOURCE_ONLY_CURRENT_P_BINDINGS_NO_AUTHORITY", "UNREVIEWED_BINDING_SCOPE")
+    for item in context["pins"]:
+        p = Path(item["path"])
+        require(digest(p) == item["sha256"] and p.stat().st_size == item["bytes"] and
+                f"{p.stat().st_mode & 0o7777:04o}" == item["mode"], "CURRENT_SOURCE_PIN_CHANGED")
+    source = json.loads((BASE / "source-manifest.json").read_bytes())
+    controls = json.loads((BASE / "control-manifest.json").read_bytes())
+    require(len(source["files"]) == 1227 and len(controls["files"]) == 324,
+            "CURRENT1227_OR324_CHANGED")
+    for item in controls["files"]:
+        path = BASE / item["path"]
+        require(digest(path) == item["sha256"] and path.stat().st_size == item["bytes"] and
+                f"{path.stat().st_mode & 0o7777:04o}" == item["mode"], "FROZEN_CONTROL_CHANGED")
+    review = json.loads(Path(context["current_P_source_review_pin"]["path"]).read_bytes())
+    require(review["runtime_authority"] is False and
+            review["P"]["source_seal_sha256"] == context["release_pins"]["source_seal_sha256"] and
+            review["P"]["control_manifest_sha256"] == context["release_pins"]["control_manifest_sha256"] and
+            review["P"]["source_manifest_sha256"] == context["release_pins"]["source_manifest_sha256"] and
+            review["P"]["source_binding"] == context["code_binding"] and
+            review["P"]["coverage_binding"] == context["coverage_binding"],
+            "STALE_CURRENT_P_REVIEW_REFUSED")
+    require(context["repair"]["state"] == "HOST_REPAIR_ACCEPTED" and
+            context["repair"]["issuer_session"] == PARENT and
+            context["repair"]["independently_verified"] is True, "REPAIR_METADATA_NOT_ACCEPTED")
+    return context
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--execute-reviewed", metavar="EXACT_NEW_C_ISSUER_SOURCE_REVIEW_SHA")
+    parser.add_argument("--parent-one-use", choices=(IDENTIFIER,))
+    args = parser.parse_args(argv)
+    if args.execute_reviewed is None or args.parent_one_use is None:
+        print(json.dumps({"state": "HOLD", "reason": "NO_NEW_C_REVIEW_AND_EXPLICIT_PARENT_ONE_USE_DECISION",
+                          "heavy_commands": 0, "device_commands": 0}))
+        return 2
+    require(FILES == PARENT_FILES and Path(__file__).resolve() ==
+            PARENT_FILES / "issue-and-run-reviewed-camera-producer02-once.py",
+            "SOURCE_PROPOSAL_NOT_ADOPTED_NO_ALTERNATE_LAUNCHER")
+    review_path = FILES / "camera-producer02-parent-issuer-closure-source-review-02.json"
+    require(digest(review_path) == args.execute_reviewed, "NEW_C_ISSUER_REVIEW_PIN_CHANGED")
+    reviewed = json.loads(review_path.read_bytes())
+    require(reviewed["state"] == "P_PARENT_ISSUER_CLOSURE_SOURCE_CONFORMANCE_ONLY" and
+            reviewed["execution_authority"] is False and reviewed["input_admission_authority"] is False and
+            reviewed["issuer_sha256"] == digest(Path(__file__)) and
+            reviewed["closure_sha256"] == digest(FILES / "camera_producer02_parent_closure.py") and
+            reviewed["binding_document_sha256"] == digest(FILES / "camera-producer02-current-source-bindings.json"),
+            "NO_EXACT_NEW_CURRENT_ISSUER_CLOSURE_REVIEW")
+    context = load_current_context()
+    for path in (BASE / "work" / IDENTIFIER, GRANT, LOG, RESULT, COMPLETION, DECISION, DIRECT_OWNER,
+                 COMPLETION.with_name(COMPLETION.stem + "-readback.json")):
+        require(not path.exists() and not path.is_symlink(), "NEXT_ID_OR_OUTPUT_ALREADY_CONSUMED")
+    publish_exclusive(DECISION, {
+        "state": "PARENT_ONE_USE_DECISION_CONSUMED_BEFORE_PREFLIGHT_AND_BASIS",
+        "release_id": IDENTIFIER, "C_source_review_sha256": args.execute_reviewed,
+        "issuer_sha256": digest(Path(__file__)),
+        "closure_sha256": digest(FILES / "camera_producer02_parent_closure.py"),
+        "execution_scope": "ONE P1800/4GiB intermediate invocation and original-deadline independent closure"})
+    require(Path("/proc/sys/kernel/random/boot_id").read_text().strip() == context["repair"]["boot_id"],
+            "REPAIR_NOT_VALID_ON_CURRENT_BOOT")
+    parent = Path(context["app_parent_path"]).stat()
+    require([parent.st_dev, parent.st_ino] == context["app_parent_device_inode"], "ORIGINAL_APP_PARENT_CHANGED")
+    units = subprocess.run(["systemctl", "--user", "list-units", "--all", "--type=service",
+                            "--no-pager", "--plain", "--no-legend"],
+                           capture_output=True, text=True, timeout=10, check=True)
+    require(not any(prefix in line for line in units.stdout.splitlines() for prefix in PREFIXES),
+            "EXCLUSIVE_HEAVY_LANE_NOT_FREE")
+    kib = fresh()
+    basis = time.monotonic()
+    return execute_issued_release(build_release(context, basis, kib, args.execute_reviewed), context)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

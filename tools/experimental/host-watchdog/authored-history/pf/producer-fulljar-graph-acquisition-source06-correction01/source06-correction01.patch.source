@@ -1,0 +1,97 @@
+--- frozen-source06/discovery.init.gradle
++++ private-correction01/discovery.init.gradle
+@@ -99,6 +99,7 @@
+                 if (location == null) throw new GradleException('GRAPH_METADATA_IMPLEMENTATION_ORIGIN_UNKNOWN')
+                 observation.tasks.add([
+                     path: task.path, type: task.class.name, implementation_class: implementation.name,
++                    is_test_task: task instanceof Test,
+                     implementation_member: implementation.name.replace('.', '/') + '.class',
+                     implementation_location: location.toExternalForm(),
+                     implementation_hash_qualification: 'UNKNOWN_NOT_OPENED',
+--- frozen-source06/graph_metadata_validator.py
++++ private-correction01/graph_metadata_validator.py
+@@ -26,7 +26,7 @@
+     for index, row in enumerate(rows):
+         name = row["path"].rsplit(":", 1)[-1].lower()
+         require(row["project"] in (":", ":app", ":circularbarlib") and
+-                row["path"].rsplit(":", 1)[0] == row["project"] and
++                (row["path"].rsplit(":", 1)[0] or ":") == row["project"] and
+                 row["observed_order"] == index and len(row["dependencies"]) == len(set(row["dependencies"])) and
+                 set(row["dependencies"]) <= set(paths) and
+                 row["implementation_member"] == row["implementation_class"].replace(".", "/") + ".class" and
+@@ -36,7 +36,8 @@
+                 "TASK_DESCRIPTOR_OR_DEPENDENCY_METADATA_CHANGED")
+         require(isinstance(row["action_types"], list) and isinstance(row["declared_outputs"], list),
+                 "DECLARATION_SCHEMA_CHANGED")
+-        if (row["type"].startswith(("org.gradle.api.tasks.testing.", "com.android.build.gradle.tasks.factory.AndroidUnitTest")) or
++        require(type(row["is_test_task"]) is bool, "TASK_TEST_CLASSIFICATION_NOT_BOOLEAN")
++        if (row["is_test_task"] or
+                 any(value in name for value in policy["forbidden_contains"]) or
+                 any(name.startswith(value) for value in policy["forbidden_prefixes"])):
+             blocked.append(row["path"])
+--- frozen-source06/test_graph_metadata_source.py
++++ private-correction01/test_graph_metadata_source.py
+@@ -15,6 +15,7 @@
+ def fixture(count=1):
+     paths = [f":circularbarlib:syntheticDependency{i}" for i in range(count - 1)] + [policy["selected_task"]]
+     rows = [{"path": path, "project": ":circularbarlib", "type": "synthetic.UnknownTask_Decorated",
++             "is_test_task": False,
+              "implementation_class": "synthetic.UnknownTask", "implementation_member": "synthetic/UnknownTask.class",
+              "implementation_location": "file:/synthetic-not-admitted.jar",
+              "implementation_hash_qualification": "UNKNOWN_NOT_OPENED", "observed_order": i,
+@@ -119,6 +120,55 @@
+             "// Register before project callbacks; no later graph callback or task action is needed.")
+         self.assertEqual(old_block, new[new.index(start):new.index(end)])
+ 
++    def test_root_owner_normalization_preserves_real_root_and_nonroot_dependencies(self):
++        report = fixture(2)
++        root = report["tasks"][0]
++        root["path"] = ":rootDependency"
++        root["project"] = ":"
++        report["observedTaskOrder"][0] = root["path"]
++        report["tasks"][1]["dependencies"] = [root["path"]]
++        value = validate(report)
++        self.assertEqual(value["observed_count"], 2)
++        self.assertFalse(value["execution_authority"])
++        for wrong_owner in ("", ":app", ":circularbarlib"):
++            root["project"] = wrong_owner
++            with self.subTest(wrong_owner=wrong_owner), self.assertRaises(ValueError):
++                validate(report)
++
++    def test_custom_test_subclass_refusal_uses_callback_boolean_not_namespace_or_task_name(self):
++        report = fixture(2)
++        custom = report["tasks"][0]
++        custom["type"] = "custom.application.InnocuousTask_Decorated"
++        custom["implementation_class"] = "custom.application.InnocuousTask"
++        custom["implementation_member"] = "custom/application/InnocuousTask.class"
++        custom["is_test_task"] = True
++        report["forbiddenTasks"] = [custom["path"]]
++        report["graphState"] = "REFUSED_FORBIDDEN_GRAPH"
++        value = validate(report)
++        self.assertTrue(value["forbidden_graph"])
++        self.assertFalse(value["execution_authority"])
++        report["forbiddenTasks"] = []
++        report["graphState"] = "OBSERVED_ONLY"
++        with self.assertRaises(ValueError):
++            validate(report)
++
++    def test_callback_test_boolean_schema_and_false_namespace_positive_are_exact(self):
++        report = fixture()
++        row = report["tasks"][0]
++        for invalid in (None, 0, 1, "", "false", [], {}):
++            row["is_test_task"] = invalid
++            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
++                validate(report)
++        del row["is_test_task"]
++        with self.assertRaises(KeyError):
++            validate(report)
++        row["is_test_task"] = False
++        row["type"] = "org.gradle.api.tasks.testing.NamespaceOnlyNotTest"
++        self.assertFalse(validate(report)["forbidden_graph"])
++        text = (HERE / "discovery.init.gradle").read_text()
++        self.assertEqual(text.count("is_test_task: task instanceof Test"), 1)
++        self.assertIn("task instanceof Test ||", text)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

@@ -1,0 +1,170 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+D = F + "retained-helper89-installed01/"
+
+
+def vec(s):
+    return [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+            s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def pin(path, raw, s):
+    return {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+            "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s)}
+
+
+def owned_read(path, expected=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert stat.S_ISREG(s.st_mode) and s.st_size <= 2097152
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    p = pin(path, raw, s)
+    if expected:
+        for k, value in expected.items():
+            assert p[k] == value, (path, k)
+    return raw, p
+
+
+def write(name, raw):
+    fd = os.open(D + name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+    try:
+        n = 0
+        while n < len(raw):
+            k = os.write(fd, raw[n:])
+            assert k > 0
+            n += k
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    got, p = owned_read(D + name)
+    assert got == raw
+    return p
+
+
+raw, first = owned_read(F + "retained-helper89-FIRST01/FIRST89.json",
+                        {"sha256": "279933b375ff89313f2eb216f845f451ae4517a6dd3b4d29927ae421b4e6e013",
+                         "bytes": 14388, "mode": "0400"})
+pairs = json.loads(raw)["pairs"]
+assert len(pairs) == 9
+for pair in pairs:
+    assert owned_read(pair["original"]["path"], pair["original"])[0] == owned_read(
+        pair["archive"]["path"], pair["archive"])[0]
+scope = json.loads(owned_read(pairs[0]["archive"]["path"], pairs[0]["archive"])[0])
+routes = scope["installed_metadata_routes"]
+assert len(routes) == 8
+os.mkdir(D, 0o700)
+metadata = []
+for path in routes:
+    try:
+        s = os.lstat(path)
+    except FileNotFoundError:
+        metadata.append({"path": path, "state": "ABSENT", "body_read": False})
+    else:
+        metadata.append({"path": path, "state": "PRESENT", "lstat_Root_FD9": vec(s),
+                         "mode": format(stat.S_IMODE(s.st_mode), "04o"),
+                         "symlink_target_text": os.readlink(path) if stat.S_ISLNK(s.st_mode) else None,
+                         "body_read": False})
+metadata_pin = write("all-eight-route-metadata-before-bodies89.json",
+                     (json.dumps({"FIRST": first, "routes": metadata}, indent=2) + "\n").encode())
+headers = []
+errors = []
+for row in metadata[:4]:
+    path = row["path"]
+    if row["state"] != "PRESENT":
+        errors.append({"path": path, "error": "REQUIRED_HEADER_ABSENT"})
+        continue
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(fd)
+        assert vec(s) == row["lstat_Root_FD9"] == vec(os.lstat(path))
+        assert stat.S_ISREG(s.st_mode) and s.st_uid == 0 and s.st_gid == 0 and stat.S_IMODE(s.st_mode) == 0o644
+        assert 0 < s.st_size <= 2097152
+        before_pin = write(os.path.basename(path) + ".installed-before-body.json",
+                           (json.dumps({"path": path, "Root_FD9": vec(s), "mode": "0644",
+                                        "uid": 0, "gid": 0, "body_read_yet": False}, indent=2) + "\n").encode())
+        chunks = []
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            chunks.append(b)
+        raw = b"".join(chunks)
+        assert len(raw) == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    copy = write(os.path.basename(path) + ".data", raw)
+    headers.append({"installed": pin(path, raw, s), "before_body_metadata": before_pin,
+                    "private_wholebyte_copy": copy, "recursive_include_reads": 0})
+
+library = None
+selected = next((row for row in metadata[4:] if row["state"] == "PRESENT"), None)
+if selected is None:
+    errors.append({"error": "NO_GRANTED_LIBSYSTEMD_ROUTE_PRESENT"})
+else:
+    path = selected["path"]
+    chain = []
+    seen = set()
+    for attempt in range(8):
+        assert path not in seen
+        seen.add(path)
+        s = os.lstat(path)
+        assert s.st_uid == 0 and s.st_gid == 0
+        link = os.readlink(path) if stat.S_ISLNK(s.st_mode) else None
+        chain.append({"path": path, "Root_FD9": vec(s), "symlink_target_text": link})
+        if link is None:
+            break
+        path = os.path.normpath(link if os.path.isabs(link) else os.path.join(os.path.dirname(path), link))
+    else:
+        raise ValueError("BOUNDED_LIBRARY_CHAIN_EXCEEDED")
+    assert stat.S_ISREG(s.st_mode) and 0 < s.st_size <= 8388608 and stat.S_IMODE(s.st_mode) & 0o022 == 0
+    before = write("selected-library-chain-before-hash89.json",
+                   (json.dumps({"selected_route": selected["path"], "chain": chain,
+                                "canonical_target": path, "canonical_Root_FD9": vec(s),
+                                "no_binary_copy_load_or_symbols": True}, indent=2) + "\n").encode())
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        assert vec(os.fstat(fd)) == vec(s)
+        h = hashlib.sha256()
+        n = 0
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            n += len(b)
+            assert n <= 8388608
+            h.update(b)
+        assert n == s.st_size and vec(s) == vec(os.fstat(fd)) == vec(os.lstat(path))
+    finally:
+        os.close(fd)
+    for entry in chain:
+        assert vec(os.lstat(entry["path"])) == entry["Root_FD9"]
+        if entry["symlink_target_text"] is not None:
+            assert os.readlink(entry["path"]) == entry["symlink_target_text"]
+    library = {"selected_route": selected["path"], "canonical_path": path, "sha256": h.hexdigest(),
+               "bytes": n, "mode": format(stat.S_IMODE(s.st_mode), "04o"), "Root_FD9": vec(s),
+               "chain": chain, "before_hash_metadata": before, "binary_copies": 0,
+               "loaded_or_symbols_observed": False}
+report = {"state": "INSTALLED_DECLARATIONS_PREFLIGHT_ONLY" if not errors else "HELD_PREFLIGHT",
+          "FIRST": first, "route_metadata": metadata_pin, "headers": headers, "library": library,
+          "errors": errors, "installed_symbol_ABI_authentication_Ref_lifetime": "UNQUALIFIED",
+          "runtime_helper_models_clock_bus_service_compiler_native_calls": 0,
+          "Sourcecopy": "HELD", "actual_after": None}
+os.chmod(__file__, 0o400)
+print(json.dumps(write("installed-declarations89.json", (json.dumps(report, indent=2) + "\n").encode()), indent=2))

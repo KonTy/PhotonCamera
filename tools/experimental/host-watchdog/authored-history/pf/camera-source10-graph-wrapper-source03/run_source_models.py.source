@@ -1,0 +1,58 @@
+"""Source tests with actual actors, kernel, payloads and real monotonic clock denied."""
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = Path(__file__).resolve().parent
+import test_graph_wrapper_source
+import test_source02_corrections
+import test_source03_review_gate
+
+
+def denied(*args, **kwargs):
+    raise AssertionError("SOURCE_MODEL_ACTUAL_ACTOR_CLOCK_KERNEL_OR_PAYLOAD_DENIED")
+
+
+def audit(event, args):
+    if event.startswith(("subprocess.", "socket.", "os.spawn", "os.exec")) or event in (
+            "os.system", "os.kill", "os.killpg", "os.fork", "os.forkpty", "os.posix_spawn", "ctypes.dlopen"):
+        denied()
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        path = os.fsdecode(args[0])
+        if path.startswith(("/proc/", "/sys/", "__PRIVATE_HOME__/Android/Sdk/", "__PRIVATE_HOST_SCRATCH__/")) or path.endswith(
+                (".jar", ".class", ".zip", ".apk", ".png", ".jpg", ".jpeg", ".mp4")):
+            denied()
+
+
+if __name__ == "__main__":
+    attempt = sys.argv[1] if len(sys.argv) == 2 else "01"
+    if not attempt.isdecimal():
+        raise SystemExit("EXACT_SOURCE_ATTEMPT_REQUIRED")
+    sys.addaudithook(audit)
+    time.monotonic = denied
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise = denied
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(unittest.TestSuite((
+        unittest.defaultTestLoader.loadTestsFromModule(test_graph_wrapper_source),
+        unittest.defaultTestLoader.loadTestsFromModule(test_source02_corrections),
+        unittest.defaultTestLoader.loadTestsFromModule(test_source03_review_gate),
+    )))
+    status = {"state": "PASS_SOURCE_MODELS_ONLY" if result.wasSuccessful() else "FAIL_SOURCE_MODELS_ONLY",
+              "tests": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+              "skips": len(result.skipped), "actual_invocation_or_capacity_or_graph": False}
+    for name, raw in (("models-" + attempt + ".log", stream.getvalue().encode()),
+                      ("models-" + attempt + ".json", (json.dumps(status, indent=2) + "\n").encode())):
+        fd = os.open(HERE / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+        with os.fdopen(fd, "wb") as output:
+            output.write(raw)
+            output.flush()
+            os.fsync(output.fileno())
+    print(stream.getvalue())
+    print(json.dumps(status))
+    raise SystemExit(0 if result.wasSuccessful() else 1)

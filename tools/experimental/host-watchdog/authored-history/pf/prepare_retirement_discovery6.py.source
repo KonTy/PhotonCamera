@@ -1,0 +1,107 @@
+"""Prepare SOURCE06; read-only archive/source evidence, never runtime setup."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import urllib.request
+import zipfile
+
+F = Path(__file__).parent
+OLD = F / "cooperative-retirement-discovery-control-05"
+NEW = F / "cooperative-retirement-discovery-control-06"
+GRADLE = Path("__PRIVATE_HOME__/.gradle/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1/lib")
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def save(path, value):
+    with path.open("x") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+assert sha(OLD / "discovery-control.json") == "93f4bfcc2454eeccc7b4dcbd34c54e67aedd8538964affde7cf0fb3ad95f45f9"
+assert sha(OLD / "actual05-attempt-and-retirement.json") == "4f80a5a636d3d5be816b7365fb210d9e7d7c7cd02bb498c2985f78a0b4dff741"
+assert not NEW.exists()
+for row in json.loads((OLD / "control-manifest.json").read_text())["files"]:
+    assert sha(OLD / row["path"]) == row["sha256"]
+actual = json.loads((OLD / "actual05-attempt-and-retirement.json").read_text())
+for name, value in actual["raw_pins"].items():
+    assert sha(Path(name)) == value
+pending = next(Path(name) for name in actual["raw_pins"] if name.endswith("discovery-observation.json.pending"))
+observation = json.loads(pending.read_text())
+assert len(observation["tasks"]) == 60 and len(observation["forbiddenTasks"]) == 6
+assert observation["configurations"] == [] and observation["dynamicClosureComplete"] is False
+NEW.mkdir(mode=0o700)
+for name in ("control.py", "supervise.py", "job.py", "v3_helpers.py", "delegation.py",
+             "profile.json", "parent-policy.json", "source-manifest.json", "cache-copy-inputs.json",
+             "plan.json", "task-policy.json", "scope.json", "required-release-contract.json",
+             "discovery.init.gradle", "test_pure_controls.py", "test_private_copy.py",
+             "nested_launch.py", "test_nested_launch.py"):
+    shutil.copy2(OLD / name, NEW / name)
+prior = json.loads((OLD / "predecessor.json").read_text())
+save(NEW / "predecessor.json", {
+    "pins": {**prior["pins"], str(OLD / "discovery-control.json"): sha(OLD / "discovery-control.json"),
+             str(OLD / "control-manifest.json"): sha(OLD / "control-manifest.json"),
+             str(OLD / "actual05-attempt-and-retirement.json"): sha(OLD / "actual05-attempt-and-retirement.json")},
+    "prepare_sha256": sha(Path(__file__)),
+    "state": "SOURCE_ONLY_PUBLIC_GETFD_AND_PROVEN_CLI_DIAGNOSTIC_DISABLE_NO_RUNTIME_AUTHORITY",
+    "actual05_partial_pending": {"path": str(pending), "sha256": sha(pending),
+                                "tasks": 60, "forbidden": 6, "accepted_report": False,
+                                "empty_configuration_lists": "NOT_REACHED_NOT_CLOSURE"},
+})
+sources = [
+    ("subprojects/core/src/main/java/org/gradle/initialization/StartParameterBuildOptions.java",
+     "public static class ProblemReportGenerationOption", None),
+    ("platforms/core-runtime/build-option/src/main/java/org/gradle/internal/buildoption/BooleanBuildOption.java",
+     "private String getDisabledCommandLineOption", "public abstract void applyTo"),
+    ("platforms/ide/problems/src/main/java/org/gradle/problems/internal/services/ProblemsBuildTreeServices.java",
+     "        if (startParameter.isProblemReportGenerationEnabled())", None),
+]
+source_evidence = []
+for relative, start, end in sources:
+    url = "https://raw.githubusercontent.com/gradle/gradle/v8.11.1/" + relative
+    data = urllib.request.urlopen(url, timeout=30).read()
+    text = data.decode()
+    begin = text.index(start)
+    excerpt = text[begin:text.index(end, begin) if end else len(text)].strip()
+    assert len(excerpt) < 1500
+    source_evidence.append({"url": url, "sha256": hashlib.sha256(data).hexdigest(),
+                            "line_start": text[:begin].count("\n") + 1, "excerpt": excerpt})
+assert 'LONG_OPTION = "problems-report"' in source_evidence[0]["excerpt"]
+assert "disables HTML problems report" in source_evidence[0]["excerpt"]
+assert 'return "no-" + config.getLongOption();' in source_evidence[1]["excerpt"]
+assert "return new NoOpProblemReportCreator();" in source_evidence[2]["excerpt"]
+archives = {}
+for filename, members in (
+    ("gradle-core-8.11.1.jar", ["org/gradle/initialization/StartParameterBuildOptions$ProblemReportGenerationOption.class"]),
+    ("gradle-build-option-8.11.1.jar", ["org/gradle/internal/buildoption/BooleanBuildOption.class"]),
+    ("gradle-problems-8.11.1.jar", ["org/gradle/problems/internal/services/ProblemsBuildTreeServices.class",
+                                  "org/gradle/problems/internal/NoOpProblemReportCreator.class"])):
+    path = GRADLE / filename
+    with zipfile.ZipFile(path) as archive:
+        rows = {name: {"sha256": hashlib.sha256(archive.read(name)).hexdigest(),
+                       "bytes": len(archive.read(name))} for name in members}
+        data = archive.read(members[0])
+        required = {"gradle-core-8.11.1.jar": [b"problems-report", b"org.gradle.problems.report", b"enableProblemReportGeneration"],
+                    "gradle-build-option-8.11.1.jar": [b"getDisabledCommandLineOption", b"no-"],
+                    "gradle-problems-8.11.1.jar": [b"isProblemReportGenerationEnabled", b"NoOpProblemReportCreator"]}[filename]
+        assert all(value in data for value in required)
+    archives[str(path)] = {"sha256": sha(path), "members": rows,
+                           "required_symbol_constants": [value.decode() for value in required]}
+save(NEW / "gradle811-diagnostics-evidence.json", {
+    "state": "EXACT_RETAINED_ARCHIVE_AND_VERSIONED_SOURCE_INSPECTED_NO_JVM",
+    "version": "8.11.1", "public_cli_option": "--no-problems-report",
+    "help_description": "(Experimental) disables HTML problems report",
+    "support": "Versioned CLI registration/help, BooleanBuildOption documented no- spelling, and disabled report creator branch. Retained class members/symbol constants corroborate source; no internal API is called.",
+    "sources": source_evidence, "retained_archives": archives,
+    "effect": "Disable only Gradle experimental HTML problems report; no buildDirectory/output-path reassignment, task exclusion, project output creation or RO relaxation. Raw logs and independent discovery JSON remain retained.",
+    "not_claimed": "No Groovy/CLI/JVM runtime qualification or complete dynamic closure.",
+    "versioned_userguide_cli_page": {"url": "https://docs.gradle.org/8.11.1/userguide/command_line_interface.html",
+                                   "option_mention_found": False,
+                                   "documentation_basis": "Exact version CLI help registration and BooleanBuildOption Javadoc/source, not a claimed userguide paragraph."},
+})
+print(json.dumps({"prepared": str(NEW), "old25_and_actual22_pins": "PRESERVED_VERIFIED",
+                  "diagnostic_evidence": sha(NEW / "gradle811-diagnostics-evidence.json")}))

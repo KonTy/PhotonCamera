@@ -1,0 +1,137 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+import ast
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+C = "__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files/"
+with open(C + "watchdog05-reader.py") as stream:
+    own_reader = stream.read(65536)
+exec(compile(ast.parse(own_reader), "<RETAINED_OWN_READER_DEFINITIONS>", "exec", dont_inherit=True), globals())
+scope_pin = {"path": R + "cooperative-concrete-allocator-loader-source-scope91.json",
+             "sha256": "27b4fbc8b780f60c55dd56f9fcd61de9e4d178cfc0e86c0070a63d4742e8730d", "bytes": 10627, "mode": "0400"}
+manifest_pin = {"path": C + "native91-source-manifest.json", "sha256": "5b59c490620918b47510095861f3e69e63087fb4d482b03b13239e5e4043ee4c", "bytes": 80736, "mode": "0400"}
+readback_pin = {"path": C + "native91-source-readback.json", "sha256": "77a8ea0e1777102d6a2a18c68b0b8f5df42e0fd32a2c4727f7f4027391a38ba7", "bytes": 5057, "mode": "0400"}
+self_path = C + "postread-native91-source.py"
+fd = os.open(self_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+before = os.fstat(fd)
+assert stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid() and before.st_nlink == 1
+raw = os.read(fd, 65536)
+assert len(raw) == before.st_size and os.read(fd, 1) == b""
+os.fchmod(fd, 0o400)
+self_pin = {"path": self_path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+            "mode": "0400", "Root_FD9": stamp(os.fstat(fd))}
+os.close(fd)
+allowed = {pin["path"] for pin in (scope_pin, manifest_pin, readback_pin, self_pin)}
+out = os.open(C + "native91-source-postreadback.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+sys.addaudithook(deny)
+scope, scope_observed = load_scope()
+raw, manifest_stat = acquire(manifest_pin)
+manifest = json.loads(raw)
+raw, rb_stat = acquire(readback_pin)
+rb = json.loads(raw)
+assert rb["scope"] == manifest["scope"] == scope_observed
+assert rb["manifest"] == {"pin": manifest_pin, "Root_FD9": manifest_stat}
+assert rb["Sources"] == manifest["Sources"] and rb["FIRST_pairs"] == 11
+assert manifest["actual_cases_or_candidate_materializations"] == 0 and manifest["genuine_own_failures"] == []
+assert manifest["execution"] == "NOT_EXECUTED" and manifest["pass_credit"] == "NONE" and manifest["actual_result"] is None
+admit(manifest["Sources"] + manifest["own_operator_Sources"] +
+      [manifest[key]["pin"] for key in ("FIRST", "declarations", "witness_preparation")] +
+      [pin for pair in manifest["FIRST"]["pairs"] for pin in (pair["original"], pair["archive"])])
+raw, first_stat = acquire(manifest["FIRST"]["pin"])
+first = json.loads(raw)
+assert first_stat == manifest["FIRST"]["Root_FD9"]
+assert first["pairs"] == manifest["FIRST"]["pairs"] and len(first["pairs"]) == 11
+assert [pair["original"] for pair in first["pairs"]] == scope["FIRST_metadata_reads"] + [scope_pin]
+for pair in first["pairs"]:
+    original, original_stat = acquire(pair["original"])
+    archive, _ = acquire(pair["archive"])
+    assert original == archive and original_stat == pair["original_Root_FD9"]
+raw, declaration_stat = acquire(manifest["declarations"]["pin"])
+declarations = json.loads(raw)
+assert declaration_stat == manifest["declarations"]["Root_FD9"]
+assert declarations["rows"] == manifest["declarations"]["rows"]
+assert [row["path"] for row in declarations["rows"]] == scope["bounded_installed_declaration_preflight"]["candidate_routes_metadata_first"]
+admit([row["carrier"] for row in declarations["rows"]])
+allowed.update(row["path"] for row in declarations["rows"])
+metadata = []
+for row in declarations["rows"]:
+    current = os.stat(row["path"], follow_symlinks=False)
+    assert stamp(current) == row["Root_FD9"] and current.st_uid == 0 and current.st_nlink == 1
+    assert stat.S_ISREG(current.st_mode) and stat.S_IMODE(current.st_mode) == 0o644 and current.st_size <= 1048576
+    metadata.append(current)
+total = 0
+for row, current in zip(declarations["rows"], metadata):
+    fd = os.open(row["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        assert stamp(os.fstat(fd)) == stamp(current)
+        blocks, size = [], 0
+        while True:
+            block = os.read(fd, min(65536, current.st_size-size+1))
+            assert size+len(block) <= current.st_size
+            if not block: break
+            blocks.append(block)
+            size += len(block)
+        assert stamp(os.fstat(fd)) == stamp(os.stat(row["path"], follow_symlinks=False)) == stamp(current)
+    finally:
+        os.close(fd)
+    body, _ = acquire(row["carrier"])
+    assert b"".join(blocks) == body
+    total += size
+assert total == 118434 and total <= 8388608
+texts = {}
+for pin in manifest["Sources"]:
+    raw, _ = acquire(pin)
+    texts[pin["path"].split("/")[-1]] = raw.decode("ascii")
+for pin in manifest["own_operator_Sources"]:
+    raw, _ = acquire(pin)
+    ast.parse(raw.decode(), filename="<OWN_STATIC_OPERATOR_NOT_PRODUCT>")
+table = texts["native91-witnesses.c"]
+node_section = table.split("const struct N91Node n91_nodes[] = {\n",1)[1].split("\n};",1)[0]
+nodes = re.findall(r"    \{(N91_[A-Z]+), (-?\d+), (\d+), \{(\d+), (\d+), (\d+)\}\},",node_section)
+rows = re.findall(r'    \{"(N79-\d\d)", "([0-9a-f]{64})", (\d+), (\d+), (METH_O|METH_VARARGS), ([01]), \{([0-9, ]+)\}\},',table)
+assert len(nodes) == 117 and len(rows) == 37
+raw, prep_stat = acquire(manifest["witness_preparation"]["pin"])
+prep = json.loads(raw)
+assert prep_stat == manifest["witness_preparation"]["Root_FD9"]
+for node, expected in zip(nodes,prep["nodes"]):
+    assert [node[0], int(node[1]), int(node[2]), [int(value) for value in node[3:]]] == expected
+for row, expected in zip(rows,prep["row_declarations"]):
+    assert [row[0],row[1],int(row[2]),int(row[3]),row[4],int(row[5]),
+            [int(value) for value in row[6].split(",")]] == expected
+assert all(row[3:5] == ["1","METH_O"] if isinstance(row,list) else row[3:5] == ("1","METH_O") for row in rows[10:24])
+for item in manifest["function_line_evidence"]:
+    text = texts[item["Source"]["path"].split("/")[-1]]
+    segment = "\n".join(text.splitlines()[item["lines"][0]-1:item["lines"][1]])
+    assert hashlib.sha256(segment.encode()).hexdigest() == item["sha256_literal_function"]
+allocator, launcher, loader = (texts["native91-"+leaf+".c"] for leaf in ("allocator","launcher","loader"))
+assert allocator.index("span > N91_LIMIT - state.cumulative") < allocator.index("offsets[(*count)++]")
+assert "state.cumulative -=" not in allocator and "ctx->previous.realloc" in allocator
+assert "if (active) return NULL;" in allocator
+assert "const struct N91Admission n91_admission = {0};" in texts["native91-admission.c"]
+assert "state.live_blocks == 0 && state.live_bytes == 0" in allocator
+assert launcher.index("begin_attempted=1") < launcher.index("if (!n91_begin())")
+assert "expected_errors[i] = error;" in launcher and "row_frames[index] = argument_frame;" in launcher
+assert "quarantine[slot] = error;" in launcher and "quarantine[slot+1] = traceback;" in launcher
+assert "quarantine[8]" in launcher and "quarantine[9]" in launcher and "quarantine[10]" in launcher
+assert loader.index("F_ADD_SEALS") < loader.index("dlopen(descriptor_path, RTLD_NOW | RTLD_LOCAL)")
+assert "dlclose(" not in loader and "PyErr_GetRaisedException" in launcher
+assert "unsigned char frame[304]" in launcher and "ppoll(&control,1,&timeout,NULL)" in launcher
+assert manifest["Sourcecopy"] == "HELD" and manifest["actual_after"] is None and manifest["accepting_record"] is False
+acquire(self_pin, False)
+pin = emit(out, C + "native91-source-postreadback.json", {
+    "state": "DISTINCT_POSTSEAL91_STATIC_SOURCE_AND_HEADER_WHOLEBYTE_BINDING",
+    "scope": scope_observed, "manifest": {"pin": manifest_pin, "Root_FD9": manifest_stat},
+    "readback": {"pin": readback_pin, "Root_FD9": rb_stat}, "postreader_Source": self_pin,
+    "Sources": manifest["Sources"], "FIRST": manifest["FIRST"]["pin"], "FIRST_pairs_rechecked": 11,
+    "eight_original_headers_metadata_first_rechecked_and_wholebytes_equal_carriers": True,
+    "header_wholebytes": total, "parsed_C_declarations": {"nodes":117,"rows":37,"METH_O_unary_rows":14},
+    "input_and_literal_function_pins_rechecked": True, "genuine_own_failures": [],
+    "actual_candidate_or_C_execution": 0, "execution": "NOT_EXECUTED", "actual_result": None,
+    "pass_credit": "NONE", "runtime_enforcement_ABI_compiler_bootstrap_foreign_cache_loader_retirement": "UNISSUED",
+    "Sourcecopy": "HELD", "actual_after": None, "accepting_record": False})
+os.close(out)
+print(json.dumps(pin, sort_keys=True))

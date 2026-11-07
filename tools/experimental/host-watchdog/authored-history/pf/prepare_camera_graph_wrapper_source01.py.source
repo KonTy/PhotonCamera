@@ -1,0 +1,79 @@
+"""Preserve metadata/source only before preparing the Root graph invocation wrapper."""
+import json
+from pathlib import Path
+import sys
+
+from prepare_fulljar_relocation_source10 import audit, json_bytes, publish, read, require_absent
+
+F = Path(__file__).resolve().parent
+ROOT = Path("__PRIVATE_SESSION_STATE__/a8f018da-272c-4a44-a8e9-7273d301d94a/files")
+C = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+OUT = F / "camera-source10-graph-wrapper-source01"
+BASE = F / "cooperative-retirement-discovery-current-10"
+
+
+def main():
+    sys.addaudithook(audit)
+    require_absent(OUT)
+    require_absent(ROOT / "run-camera-source10-graph-once-01.py")
+    packet_raw, packet_pin = read(F / "producer-fulljar-current-discovery-source10/source-preparation10.json")
+    assert packet_pin["sha256"] == "38e0bd707254bcff15947854f5b8d54bdaa3462cf371d021df25d32ec19d98a0"
+    pins = {row["path"]: row for row in json.loads(packet_raw)["direct_pins"]}
+    copy_receipt = json.loads(read(F / "source10-canonical-source-copy01/installation-receipt01.json")[0])
+    for row in copy_receipt["canonical_pins"]:
+        pins[row["path"]] = row
+    names = {
+        ROOT / "camera-source10-current-graph-source-adoption01.json": "2940883f23a1e27f87f74fbd7c725cf156bc92eab96de81dfd2478287bf95420",
+        ROOT / "camera-source10-current-graph-input-provenance01.json": "cc11aff233d2289d4bc7948e0853bb34757c9bbce590dde35ad129e6d31a7f3b",
+        ROOT / "camera-source10-actual-input01-parent-acceptance.json": "edf5a364f598f1fea91355053df59b7bb2829d2aaf1fd2eb6fb613f884be7477",
+        C / "camera-source10-actual-input01-review.json": "412009aa64e01cdd312f1dc198009822ab9689b5282bac81bf8573ac939f06ee",
+        C / "camera-source10-actual-input01-review-readback.json": "c3e4e34ec5ff9b2ffe9fbd898454c5767200cec8521eb47c00e11023f4c5ecb4",
+        C / "producer-current-discovery-source10-review.json": "9de3e5e1161ff318a50ffabc3d00db953cb5d4bfc0edc6411cbfe90787247bcc",
+    }
+    preserve = {BASE / row["path"] for row in json.loads(read(BASE / "control-manifest.json")[0])["files"]}
+    preserve.update((BASE / "control-manifest.json", BASE / "discovery-control.json"))
+    preserve.update(names)
+    preserve.update((Path(__file__).resolve(), ROOT / "run-camera-source10-genuine-input-check-01.py",
+                     F / "producer-fulljar-current-discovery-source10/source-preparation10.json",
+                     F / "producer-fulljar-current-discovery-source10/final-readback10.json"))
+    for path in preserve:
+        _, pin = read(path)
+        if path in names:
+            assert pin["sha256"] == names[path]
+        if str(path) in pins:
+            assert pins[str(path)] == pin
+        pins[str(path)] = pin
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    OUT.mkdir(mode=0o700)
+    (OUT / "preimages").mkdir(mode=0o700)
+    (OUT / "prior-art").mkdir(mode=0o700)
+    records = []
+    for path in sorted(preserve):
+        raw, pin = read(path)
+        target = OUT / "preimages" / f"{len(records):03d}-{path.name}.retained"
+        publish(target, raw)
+        records.append({**pin, "archive": read(target)[1]})
+    for name in ("graph_contract.py", "graph_metadata_validator.py", "retirement_provenance.py"):
+        publish(OUT / "prior-art" / name, read(BASE / name)[0])
+    # These are pure generated fixture modules, not another operational implementation.
+    fixture_stage = F / "producer-fulljar-current-discovery-source10/stage"
+    for name in ("test_graph_metadata_source.py", "test_current_graph_route_source.py"):
+        publish(OUT / "preimages" / (name + ".fixture-source"), read(fixture_stage / name)[0])
+    for pin in pins.values():
+        assert read(pin["path"])[1] == pin
+    publish(OUT / "preservation01.json", json_bytes({
+        "state": "SOURCE_GRAPH_WRAPPER_PREPARATION_METADATA_ONLY_NO_LIVE1270_PAYLOAD_SCAN",
+        "direct_pins": list(pins.values()), "records": records,
+        "actual_input_review_observations": "RETAINED_METADATA_ONLY_NOT_CURRENT_SOURCE_ORIGIN_READS",
+        "canonical_wrapper_destination": str(ROOT / "run-camera-source10-graph-once-01.py"),
+        "canonical_wrapper_destination_lstat": "ABSENT",
+        "source10_and_historical_producer_D07_09": "UNCHANGED",
+        "authority": "PRIVATE_SOURCE_IMPLEMENTATION_AND_DENIED_MODELS_ONLY",
+    }))
+    print(json.dumps({"preservation": read(OUT / "preservation01.json")[1],
+                      "direct_pins": len(pins), "archived_source_metadata_records": len(records)}))
+
+
+if __name__ == "__main__":
+    main()

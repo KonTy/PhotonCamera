@@ -1,0 +1,117 @@
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+BASE = Path("__PRIVATE_SESSION_STATE__/27980962-5210-468f-af97-d16e38e36863/files")
+MANIFEST_SHA = "662e2355cee857dcfa185636860b6359047f6a2020d80adb37d3c83a3bc327f9"
+MANIFEST03_SHA = "84a2bbdcafac43362f576f139a47bee28101d262f892fe4946f08eebb4a96de8"
+REVIEW_SHA = "d3eec166990c97de3b002c5664ee1b7a09ba1421db79eeeaed0e3b1f9ccc9307"
+
+
+def require(value, reason):
+    if not value:
+        raise RuntimeError(reason)
+
+
+def identity(info):
+    return [info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+grant = json.loads((HERE / "camera-native-platform-read-window-grant-01.json").read_bytes())
+window_end = datetime.datetime.fromisoformat(grant["deadline_timestamp"])
+
+
+def check_time(deadline):
+    require(time.monotonic() <= deadline, "LOGICAL_FILE_DEADLINE")
+    require(datetime.datetime.now(datetime.timezone.utc) <= window_end, "READ_WINDOW_EXPIRED")
+
+
+def pin(path, expected_sha, expected_bytes=None, expected=None, json_result=False):
+    path = Path(path)
+    require(path.is_absolute(), "ABSOLUTE_PATH_REQUIRED")
+    require("/oppo-lineage/android" not in str(path), "ANDROID_ACCESS_DENIED")
+    deadline = time.monotonic() + 30
+    check_time(deadline)
+    logical = identity(path.lstat())
+    resolved = path.resolve(strict=True)
+    require("/oppo-lineage/android" not in str(resolved), "ANDROID_ALIAS_DENIED")
+    info = resolved.lstat()
+    require(stat.S_ISREG(info.st_mode), "REGULAR_FILE_REQUIRED")
+    require(0 <= info.st_size <= 256 * 1024 * 1024, "FILE_CAP")
+    require(not json_result or info.st_size <= 65536, "PRIVATE_JSON_CAP")
+    require(expected_bytes is None or info.st_size == expected_bytes, "FILE_SIZE_CHANGED")
+    if expected is not None:
+        require(str(resolved) == expected["resolved"] and logical == expected["logical_identity"]
+                and identity(info) == expected["identity"], "DECLARED_IDENTITY_CHANGED")
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    digest = hashlib.sha256()
+    raw_json = bytearray()
+    try:
+        require(identity(os.fstat(fd)) == identity(info), "OPENED_IDENTITY_CHANGED")
+        remaining = info.st_size
+        while remaining:
+            check_time(deadline)
+            data = os.read(fd, min(remaining, 1024 * 1024))
+            require(bool(data), "SHORT_READ")
+            remaining -= len(data)
+            digest.update(data)
+            if json_result:
+                raw_json.extend(data)
+        require(os.read(fd, 1) == b"", "EOF_NOT_OBSERVED")
+        require(identity(os.fstat(fd)) == identity(info)
+                and identity(resolved.lstat()) == identity(info)
+                and identity(path.lstat()) == logical
+                and path.resolve(strict=True) == resolved, "FINAL_IDENTITY_CHANGED")
+        check_time(deadline)
+    finally:
+        os.close(fd)
+    require(digest.hexdigest() == expected_sha, "SEALED_HASH_CHANGED")
+    if json_result:
+        return json.loads(raw_json)
+    return {"path": str(path), "resolved": str(resolved), "bytes": info.st_size,
+            "identity": identity(info), "logical_identity": logical, "sha256": digest.hexdigest()}
+
+
+require(sys.argv[1:] in (["before"], ["after"]), "EXACT_PHASE_REQUIRED")
+require(os.getuid() == 1000, "EXPECTED_OWN_UID")
+phase = sys.argv[1]
+manifest = pin(BASE / "camera-native-known-inputs-01.json", MANIFEST_SHA, json_result=True)
+manifest03 = pin(BASE / "camera-native-known-inputs-03.json", MANIFEST03_SHA, json_result=True)
+review = pin(BASE / "camera-native-platform-fixture-review-03.json", REVIEW_SHA, 10152, json_result=True)
+entries = manifest["files"] + manifest03["controls"]
+require(len(entries) == 24 and len({item["path"] for item in entries}) == 24
+        and sum(item["bytes"] for item in entries) == 223310310, "EXACT_DECLARED_CLOSURE")
+inputs = [pin(item["path"], item["sha256"], item["bytes"], item) for item in entries]
+controls = [pin(BASE / name, item["sha256"], item["bytes"])
+            for name, item in sorted(review["files"].items())]
+report_entry = review["files"]["camera-native-platform-fixture-host-tests-03.json"]
+report = pin(BASE / "camera-native-platform-fixture-host-tests-03.json",
+             report_entry["sha256"], report_entry["bytes"], json_result=True)
+controls += [pin(item["path"], item["sha256"], item["bytes"], item) for item in report["controls"]]
+result = {"status": "PASS_FRESH_DECLARED_SEALS_ONLY", "phase": phase, "inputs": inputs,
+          "fixture_controls": controls, "declared_bytes": 223310310,
+          "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          "qualification": "Declared byte/FD/path witnesses only; no tools executed, full loaded HOST closure or runtime/service/namespace proof."}
+if phase == "after":
+    before = json.loads((HERE / "camera-native-platform-independent-before-01.json").read_bytes())
+    require(inputs == before["inputs"] and controls == before["fixture_controls"], "BEFORE_AFTER_CHANGED")
+raw = (json.dumps(result, sort_keys=True, indent=2) + "\n").encode("ascii")
+require(len(raw) <= 65536, "EVIDENCE_CAP")
+output = HERE / ("camera-native-platform-independent-" + phase + "-01.json")
+fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+try:
+    require(os.write(fd, raw) == len(raw), "EVIDENCE_SHORT_WRITE")
+    os.fsync(fd)
+finally:
+    os.close(fd)
+require(output.read_bytes() == raw, "PERSISTED_EVIDENCE_CHANGED")
+print(json.dumps({"status": result["status"], "phase": phase, "inputs": len(inputs),
+                  "declared_bytes": result["declared_bytes"], "path": str(output),
+                  "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}))

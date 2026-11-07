@@ -1,0 +1,395 @@
+import hashlib
+import json
+import stat
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO = Path("__CANONICAL_CAMERA_SOURCE__")
+FILES = Path(__file__).parent
+OPERATOR = Path("__PRIVATE_SESSION_STATE__/35451f4e-feb5-4821-acad-2d92cde2a918/files")
+JAVA = "app/src/main/java/com/particlesdevs/photoncamera/"
+FREEZE = FILES / "launcher-task-reuse-ownership-fixture-r3"
+CATALOGUE = FILES / "fn-exhaustive-qa-catalogue-51.json"
+INVENTORY = OPERATOR / "handset-qualification27218/post149-all-hal-capabilities-background-memory.json"
+OUTPUT = FILES / "fn-exhaustive-operator-ledger"
+EXPECTED_MAP = "2c4f04919f7ef20fc7777622c37991a0f5477b0a3023e9b825cc848b19e2ef1b"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def bind(path):
+    return {"path": str(path), "sha256": digest(path), "bytes": path.stat().st_size}
+
+
+def snapshot():
+    pins = json.loads((FREEZE / "full-source-file-pins.json").read_text())
+    assert len(pins) == 1152
+    for relative, expected in pins.items():
+        path = REPO / relative
+        assert path.is_file() and not path.is_symlink(), relative
+        actual = {
+            "bytes": path.stat().st_size,
+            "mode": f"{stat.S_IFREG | stat.S_IMODE(path.stat().st_mode):o}",
+            "sha256": digest(path),
+        }
+        assert actual == expected, (relative, actual, expected)
+    head = subprocess.check_output(
+        ["git", "--no-optional-locks", "rev-parse", "HEAD"], cwd=REPO, text=True
+    ).strip()
+    result = {
+        "head": head,
+        "index_sha256": digest(REPO / ".git/index"),
+        "version_sha256": digest(REPO / "app/version.properties"),
+        "source_map_sha256": digest(FREEZE / "full-source-bindings.json"),
+        "source_pins_sha256": digest(FREEZE / "full-source-file-pins.json"),
+        "exact_bytes_sizes_modes_count": len(pins),
+        "catalogue51_sha256": digest(CATALOGUE),
+        "inventory_sha256": digest(INVENTORY),
+    }
+    assert result["source_map_sha256"] == EXPECTED_MAP
+    assert head == "c8ce961b8581fa0aed22d744f6875c18c93e437e"
+    assert result["index_sha256"] == "0040020ee569ea48b70ad98ca5a6a6b5aabf8ebeb9dc8dfd08a15fda295bf1b9"
+    assert result["version_sha256"] == "468a25f1a9d149549ea727e7a69a2a62c1fd656136f158d961e646214c4d6dcd"
+    assert result["catalogue51_sha256"] == "cf6324a787f5cd587a64fb74256585d6e9f5d7b74d7109ad71a1e7945f693950"
+    assert result["inventory_sha256"] == "57dd5ef9357734de8c94a7ac007768175968b7f61dbe94f9599c9283fabc7621"
+    return result
+
+
+before = snapshot()
+old = json.loads(CATALOGUE.read_text())
+inventory = json.loads(INVENTORY.read_text())
+arrays = ET.parse(REPO / "app/src/main/res/values/arrays.xml").getroot()
+array = lambda name: [item.text for item in arrays.find(f"./string-array[@name='{name}']")]
+presets = array("video_lab_preset_values")
+assert len(presets) == 13 and presets[0] == "custom"
+assert array("colorset_entryValues") == ["0", "1", "2"]
+assert array("video_lab_fps_values") == ["24", "30", "50", "60", "90", "120", "240", "500", "custom"]
+assert len(array("video_lab_bitrate_values")) == 12
+assert inventory["actual_hal_route_count"] == 7
+assert [c["camera_id"] for c in inventory["cameras"]] == list(range(7))
+
+source_refs = {
+    "Fn": (JAVA + "ui/camera/CameraQuickSettings.java", "91-278;281-389;392-453"),
+    "Fn_accessibility": (JAVA + "ui/camera/CameraQuickControlsView.java", "60-121"),
+    "mode_ordinals": (JAVA + "api/CameraMode.java", "11-17"),
+    "depth_policy": (JAVA + "api/CameraManager2.java", "67-101;103-150"),
+    "depth_capture_guard": (JAVA + "capture/CaptureController.java", "1954-1989;2300;3926;4501"),
+    "shutter": (JAVA + "ui/camera/CameraUIController.java", "50-83"),
+    "input_branches": (JAVA + "capture/CaptureController.java", "1063-1130"),
+    "fps_and_high_speed": (JAVA + "capture/CaptureController.java", "2789-2836;7627-7665;7923-7961"),
+    "ordinary_bitrate_normalization": (JAVA + "capture/CaptureController.java", "7985-8010"),
+    "forced_eight_k": (JAVA + "processing/encoder/VideoCodecSupport.java", "36-55;78-94"),
+    "Lab": (JAVA + "processing/encoder/VideoLab.java", "27-83;103-114;123-191"),
+    "Lab_UI": (JAVA + "ui/settings/SettingsActivity.java", "534-644"),
+    "arrays": ("app/src/main/res/values/arrays.xml", "3-80;237-253"),
+    "preferences": ("app/src/main/res/xml/preferences.xml", "131-198"),
+}
+source_refs = {
+    name: {"file": path, "lines": lines, "sha256": digest(REPO / path)}
+    for name, (path, lines) in source_refs.items()
+}
+
+routes = []
+target_obligations = []
+for index, camera in enumerate(inventory["cameras"]):
+    descriptors = camera["actual_descriptor_arrays"]
+
+    def tokens(key):
+        entry = descriptors[key]
+        assert entry["status"] == "COMPLETE_ACTUAL_DESCRIPTOR_ARRAY", (index, key)
+        assert len(entry["tokens"]) == entry["declared_count"], (index, key)
+        return entry["tokens"]
+
+    caps = tokens("request.availableCapabilities")
+    depth = "DEPTH_OUTPUT" in caps and "BACKWARD_COMPATIBLE" not in caps
+    assert depth == (index == 6)
+    sizes = camera["advertised_output_sizes_by_format"]
+    fps = list(map(int, tokens("control.aeAvailableTargetFpsRanges")))
+    ranges = [fps[i:i + 2] for i in range(0, len(fps), 2)]
+    high_speed_entry = descriptors["control.availableHighSpeedVideoConfigurations"]
+    if high_speed_entry["status"] == "NOT_ADVERTISED_IN_ACTUAL_DUMP":
+        assert "tokens" not in high_speed_entry
+        high_speed = []
+    else:
+        high_speed = list(map(int, tokens("control.availableHighSpeedVideoConfigurations")))
+    high_speed = [high_speed[i:i + 5] for i in range(0, len(high_speed), 5)]
+    regions = list(map(int, tokens("control.maxRegions")))
+    route = {
+        "hal_id": str(index),
+        "facing": tokens("lens.facing")[0],
+        "classification": "DEPTH_ONLY_NOT_RGB" if depth else "IMAGING_DESCRIPTOR_CANDIDATE",
+        "logical_multi_camera": "LOGICAL_MULTI_CAMERA" in caps,
+        "RAW_capability": "RAW" in caps,
+        "source_depth_policy": "exclude/reject" if depth else "not excluded by depth-only policy",
+        "app_routes": None,
+        "app_route_mapping_status": "NEEDS_POST_QUALIFICATION_APP_UI_INVENTORY",
+        "descriptor_pointer": f"/cameras/{index}",
+        "ordinary_ae_ranges": ranges,
+        "Fn_focus_values_in_descriptor": [v for v in [1, 4, 3] if str(v) in tokens("control.afAvailableModes")],
+        "Fn_AF_area_values_from_regions": ["legacy", "auto"] + (["center"] if regions[2] >= 1 else []) + (["regions"] if regions[2] >= 3 else []),
+        "Fn_metering_values_from_regions": [-1] + ([0, 1, 2] if regions[0] > 0 else []),
+        "default_stream_format_counts": {key: len(value) for key, value in sizes.items()},
+        "RAW_SENSOR_default_sizes": sizes.get("32"),
+        "ordinary_PRIVATE_8K_advertised": [7680, 4320] in sizes.get("34", []),
+        "ordinary_PRIVATE_4K_advertised": [3840, 2160] in sizes.get("34", []),
+        "high_speed_4K120_rows": [r for r in high_speed if r[:2] == [3840, 2160] and r[3] == 120],
+        "high_speed_descriptor_status": high_speed_entry["status"],
+        "all_high_speed_fixed_advertisements": [
+            {"geometry": r[:2], "fps": r[3], "batch_size_max": r[4],
+             "current_resolution_identifier_exists": r[:2] in [[7680, 4320], [3840, 2160], [1920, 1080], [1280, 720]],
+             "current_constrained_high_speed_path_for_this_FPS": False,
+             "actual_runtime": "NOT_RUN"}
+            for r in high_speed if r[2] == r[3]
+        ],
+        "dynamic_range_profiles": "HEADERS_ONLY_IN_THIS_INVENTORY; actual profile values/constraints unknown",
+        "media_recorder_class_min_frame_durations": None,
+        "enabled_reachable_Fn_tuples": None,
+        "started_finalized_decoded_exact_passes": 0,
+    }
+    routes.append(route)
+    for target in ["8K30", "8K50fps", "4K120"]:
+        target_obligations.append({
+            "hal_id": str(index),
+            "target": target,
+            "app_route": None,
+            "disposition": "DEPTH_ONLY_EXCLUDED_NOT_RGB_SUCCESS" if depth else "NOT_RUN",
+            "Fn_descriptor_gate": "NOT_APPLICABLE_DEPTH" if depth else "BLOCKED_8K_SIZE" if target != "4K120" else "BLOCKED_120_OUTSIDE_ORDINARY_AE_RANGES",
+            "external_Lab_probe": "NOT_APPLICABLE_DEPTH" if depth else "NOT_RUN_NOT_A_FN_PASS",
+            "runtime_evidence": [],
+        })
+
+assert sum(r["classification"] != "DEPTH_ONLY_NOT_RGB" for r in routes) == 6
+assert [r["hal_id"] for r in routes if r["facing"] == "FRONT"] == ["1"]
+assert [r["hal_id"] for r in routes if r["high_speed_4K120_rows"]] == ["0", "2", "4"]
+assert not any(r["ordinary_PRIVATE_8K_advertised"] for r in routes)
+for route in routes[:6]:
+    assert len(route["Fn_focus_values_in_descriptor"]) == 3
+    assert len(route["Fn_AF_area_values_from_regions"]) == 3
+    assert route["Fn_metering_values_from_regions"] == [-1, 0, 1, 2]
+    assert len(route["RAW_SENSOR_default_sizes"]) == 1
+    assert all(any(low <= value <= high for low, high in route["ordinary_ae_ranges"]) for value in [24, 30, 50, 60])
+    assert not any(low <= 90 <= high or low <= 120 <= high for low, high in route["ordinary_ae_ranges"])
+
+photo = old["field_catalogues"]["photo_fields"]
+encoded = old["field_catalogues"]["encoded_fields"]
+raw = old["field_catalogues"]["raw_video_fields"]
+fields = lambda names: {name: values["values"] for name, values in names.items() if isinstance(values, dict) and "values" in values}
+photo_values = fields(photo)
+encoded_values = fields(encoded)
+raw_values = fields(raw)
+assert [len(photo_values[k]) for k in ["OUTPUT", "COLOR", "FOCUS", "AF_AREA", "METERING", "BRACKET"]] == [5, 3, 3, 4, 4, 3]
+assert [len(encoded_values[k]) for k in ["RESOLUTION", "OUTPUT", "COLOR", "FOCUS", "AF_AREA", "STABILIZATION", "BITRATE"]] == [4, 2, 4, 3, 4, 2, 6]
+
+ledger = {
+    "schema": "photon.fn.operator-ledger.v2",
+    "scope": "READ_ONLY_PREPARATION; no source/test/build/phone/media/Git mutation",
+    "user_request": "please please test ALL modes too, 8k30 8k50, 4k120 etc etc. All modes all lenses(cameras) etc",
+    "coverage_contract": {
+        "literal_all_valid_Fn_combinations": True,
+        "pairwise_substitution": False,
+        "front_in_scope": True,
+        "supersedes_catalogue51": ["rear-only/front-deferred scope", "48/27217 as current provenance; original remains immutable"],
+        "status": "NOT_EXECUTED; preparation is neither a coverage cap nor an additional 27219 build/runtime gate",
+        "handoff_use": "Sole operator uses AFTER its independently owned runtime qualification.",
+        "no_inferred_success": "Earlier ordinary 27218 captures and host47 are not exhaustive or 27219 hardware passes. This ledger imports no capture PASS.",
+        "future_external_integer_campaign": "Keep complete parser domains represented symbolically. No custom value cap, sampling or pairwise reduction is authorized. Supported/reachable counts remain unknown; practical completion of every admitted external-domain request cannot be claimed from this preparation.",
+    },
+    "bindings": {
+        "catalogue51": bind(CATALOGUE),
+        "frozen1152": bind(FREEZE / "full-source-bindings.json"),
+        "frozen1152_file_pins": bind(FREEZE / "full-source-file-pins.json"),
+        "seven_HAL_descriptors": bind(INVENTORY),
+        "descriptor_limits": "Historical retained 27218 default-stream metadata, not current app exposure, maximum-resolution tables, codec inventory, session acceptance or actual output proof.",
+    },
+    "source_references": source_refs,
+    "routes": routes,
+    "route_instantiation": {
+        "HAL_count": 7,
+        "imaging_HAL_candidates": 6,
+        "rear_imaging_HAL_candidates": 5,
+        "front_imaging_HAL_candidates": 1,
+        "depth_only_HAL_routes": 1,
+        "actual_app_route_count": None,
+        "required_record": ["displayed lens id/label", "requested logical/physical/ISZ id", "opened device id", "physical output routing", "current characteristics id", "actual CaptureResult physical ids if available", "route availability/rejection and reason", "APK/source identity and typed baseline hash"],
+        "rule": "Do not blindly multiply by seven or merge public/logical-physical/ISZ aliases. Map every exposed application route to HAL descriptor(s); retain aliases with separate route/path evidence. Inaccessible routes stay UNAVAILABLE/UNKNOWN, not silently deleted.",
+        "depth_rule": "HAL6 DEPTH_OUTPUT without BACKWARD_COMPATIBLE is excluded/rejected by source. Existing format32/33/34 entries do not turn it into an RGB camera. Confirm classification, never force an RGB capture or count rejection as an RGB PASS.",
+    },
+    "finite_Fn_axes": {
+        "pipeline_ordinals": {p["name"]: p["ordinal"] for p in old["pipelines"]},
+        "fields_per_family": 10,
+        "photo": {
+            "values": photo_values,
+            "resolution": "native plus current StreamConfigurationMap.getOutputSizes(getCaptureFormat()); Unlimited native only",
+            "preview_FPS_values": ["0=Auto", "1=24", "2=30", "3=60"],
+            "output_color_effective_max": 13,
+            "output_color_stored_upper": 15,
+            "RAW_only_color_rule": "All COLOR choices disabled for jpeg2; stored 0/1/2 can survive prior transitions. These are inactive latent aliases, not three rendered RAW looks. Preserve paths/stored values in the ledger; effective grouping is not permission to skip reachable requested tuples.",
+            "max_domain_counts_excluding_pipeline": {"RESOLUTION": None, "OUTPUT": 5, "COLOR": 3, "FPS": 4, "ASPECT": 2, "FOCUS": 3, "AF_AREA": 4, "METERING": 4, "BRACKET": 3},
+        },
+        "encoded_VIDEO": {
+            "values": encoded_values,
+            "normal_FPS_values": ["0=Auto", "1=24", "2=30", "3=60"],
+            "Lab_FPS_values": ["24", "30", "50", "60", "90", "120"],
+            "displayed_disabled_color": ["olog2"],
+            "aspect": {"displayed": ["native", "wide"], "enabled": [], "effective": "wide"},
+            "normal_stratum": "Fn-created SDR8; AVC/HEVC conditional. Ordinary SDR8 and Lab SDR8 are distinct internal states.",
+            "Lab_stratum": "HEVC only; four colors; same six Fn bitrates but separate Lab key.",
+            "forced_8K_alias": "NOT_IN_FN; Settings-only resolution identifier",
+            "normal_bitrate_Mbit_s_requested": [15, 30, 50, 100, 150, 200],
+            "normal_bitrate_actual_recorder_request": "Non-qualification ordinary path first clamps selected target to 30..130 Mbit/s, then ordinarily codec-clamps: 15->30;150/200->130 before codec clamp. Retain all six UI choices and report effective request; do not claim exact 15/150/200 Mbit/s encoder requests. Measured VBR average is a separate quantity.",
+            "Auto_FPS": "Fn descriptor gate maps Auto to30; recorder may use actual autoRange upper bound. Never relabel Auto as observed fixed30.",
+        },
+        "RAWVIDEO": {
+            "values": raw_values,
+            "FPS_values": ["0=Auto", "1=24", "2=30", "3=60"],
+            "aspect_values": ["native", "wide"],
+            "EIS": {"displayed": ["0", "1", "n/a"], "enabled": [], "effective": "n/a"},
+            "focus_key": "photo AF, not VIDEO AF",
+            "fixed_axes": ["COLOR=raw", "BITRATE=raw", "EIS=n/a"],
+        },
+        "UI_inventory_rule": "Each 10-field panel is state-dependent. Enumerate labels/values/enabled/selected/reasons after every real selection/restart/route change. Unknown singleton from safeEntry is an error disposition, not a supported choice.",
+        "pipeline_rule": "Four photo and two video Capture choices select six pipelines once; not another multiplier inside each pipeline.",
+    },
+    "count_ledger": {
+        "count_layers": ["source displayed values", "descriptor candidate bounds", "enabled UI states", "reachable final tuples", "accepted shutter/session starts", "finalized/drained outputs", "fully decoded outputs", "request-matched exact outputs", "algorithm/optical quality independently established"],
+        "source_unfiltered_effective_bounds": {key: old["symbolic_counts"][key] for key in ["definitions", "photo_effective_request_upper", "photo_all_enabled_simplification", "raw_video_unfiltered_upper", "encoded_fn_created_ordinary_upper", "encoded_lab_upper", "encoded_fn_created_combined_upper", "encoded_legacy_external_state_caveat"]},
+        "source_stored_state_caveat": "The original13-effective versus15-stored photo color distinction describes effects, not automatic exclusion of inherited stored aliases. Resolve reachability explicitly and do not claim all tuples from either Cartesian formula.",
+        "historical_descriptor_conditional_bounds_per_imaging_HAL": {
+            "conditions": "Current app exposes a route matching these default descriptors; active RAW_SENSOR capture format; HEIC encoder available; no further codec/duration/dynamic-range/reachability pruning; Lab recordOnlyHDR=false. Not measured supported counts.",
+            "AF_values": 3,
+            "AF_area_values": 3,
+            "AE_metering_values": 4,
+            "photo_preview_FPS_values": 4,
+            "Fn_Lab_FPS_candidates": [24, 30, 50, 60],
+            "encoded_resolution_candidates": ["3840x2160", "1920x1080", "1280x720"],
+            "RAW_SENSOR_resolution_choices_PHOTO_NIGHT_MOTION": 2,
+            "UNLIMITED_resolution_choices": 1,
+            "photo_effective_upper": 13 * 4 * 2 * 3 * 3 * 4 * 3 * (2 + 2 + 2 + 1),
+            "photo_stored_upper_before_graph": 15 * 4 * 2 * 3 * 3 * 4 * 3 * (2 + 2 + 2 + 1),
+            "RAWVIDEO_upper": 2 * 3 * 4 * 2 * 3 * 3,
+            "ordinary_VIDEO_upper": 3 * 2 * 4 * 3 * 3 * 2 * 6,
+            "Fn_Lab_VIDEO_upper": 3 * 4 * 4 * 3 * 3 * 2 * 6,
+            "not_a_global_total": "Do not multiply these by6: actual app route aliases, active capture format and tuple-specific admission/reachability are not inventoried. Non-RAW capture-format sizes and RAW-output enablement change the photo bound.",
+        },
+        "actual_enabled_count": None,
+        "actual_reachable_count": None,
+        "actual_supported_count": None,
+        "exact_capture_pass_count_in_this_assignment": 0,
+        "remaining_unknowns": ["actual post-qualification application/public/physical/ISZ route inventory", "per-route active capture format and Fn resolution/value inventory", "HEIC/AVC/HEVC/Main10 encoder format capabilities", "MediaRecorder-class minimum frame durations", "actual dynamic-range profile values and simultaneous STANDARD constraints", "regular/session/HDR/audio/storage baselines", "enabled-choice reachability graph and inherited latent states", "session/start/finalization/drain/decoder/cadence results", "independent optics/registration/HDR quality"],
+    },
+    "Lab_external_domains": {
+        "not_Fn": True,
+        "requested_integer_FPS": {"min": 1, "max": 1000, "count": 1000},
+        "requested_integer_Mbit_s": {"min": 1, "max": 2147, "count": 2147},
+        "FPS_bitrate_pair_count_parser_only": 1000 * 2147,
+        "resolution_identifiers": array("video_resolution_entryvalues"),
+        "resolution_identifier_count": 5,
+        "distinct_geometries": 4,
+        "HEVC_required": True,
+        "colors": array("video_lab_color_values"),
+        "recordOnlyHDR": {"false": ["sdr8", "sdr10", "hlg10", "hdr10"], "true": ["hlg10", "hdr10"], "valid_color_recordOnly_pairs": 6},
+        "parser_valid_semantic_geometry_FPS_bitrate_color_recordOnly_upper": 4 * 1000 * 2147 * 6,
+        "parser_valid_identifier_FPS_bitrate_color_recordOnly_upper": 5 * 1000 * 2147 * 6,
+        "not_supported_mode_counts": "51,528,000 semantic requests /64,410,000 stored-identifier requests are parser-domain products only, before routes/AF/EIS or runtime checks. Many are not Fn-selectable or accepted. Do not materialize these speculative rows or describe them as supported modes.",
+        "common_FPS_numeric_count": 8,
+        "common_FPS_values": array("video_lab_fps_values"),
+        "common_bitrate_numeric_count": 11,
+        "common_bitrate_values": array("video_lab_bitrate_values"),
+        "preset_count": 12,
+        "preset_values": presets[1:],
+        "custom_sentinel": "Not an additional FPS/bitrate/preset mode; edits the independently stored numeric keys.",
+        "macro_rule": "Presets and common controls alias request tuples; separately verify their application, not multiply them into every request. No50fps preset exists;50fps is a common/Fn-Lab/editable request.",
+        "runtime_prerequisites": ["API29+; actual runtime36 meets API check only", "explicit HEVC and regular session0", "API33+ for HLG/HDR10 camera input", "actual regular hardware HEVC Surface encoder with requested Main/Main10 profile", "source permits descriptor size/rate/bitrate/level overrides but cannot guarantee session/throughput or native precision", "SDR plus recordOnlyHDR=true is invalid"],
+        "legacy_custom_nonLab": "Pre-existing non-Lab HDR/session/custom bitrate baselines remain separate external strata, not automatically Fn-created states.",
+    },
+    "explicit_requested_targets": {
+        "definitions": {
+            "8K30": {"geometry": [7680, 4320], "requested_fps": 30, "paths": ["ordinary HEVC SDR fixed mode2 session0;30..130Mbit/s", "separate Lab30 request"]},
+            "8K50fps": {"geometry": [7680, 4320], "requested_fps": 50, "paths": ["Lab=true;editable/common/Fn-Lab FPS50 subject to actual enabled choices"], "not": "legacy forced8K50M alias"},
+            "4K120": {"geometry": [3840, 2160], "requested_fps": 120, "paths": ["Lab=true;editable/common FPS120;regular session0"], "not": "ordinary60/high-speed120 advertisement automatically becoming a current app120 session"},
+        },
+        "minimum_imaging_route_target_obligations": 18,
+        "depth_classification_obligations": 3,
+        "obligations": target_obligations,
+        "expansion": "These18 request obligations are a lower-bound explicit-target ledger, NOT the exhaustive Fn campaign or replacements for remaining settings/color/codec/EIS/focus/route combinations. Instantiate all actual app aliases and preserve disabled/rejected/untested/fallback cases.",
+        "high_speed_limit": "4K120 high-speed descriptor rows exist on HAL0/2/4 only. Current ordinary high-speed selection explicitly asks60; Lab requests120 verbatim but forces a regular session. Its120 request is a separate experimental path, not sanctioned high-speed120 proof. Other routes lack these retained4K120 rows, not proof of all possible vendor behavior.",
+    },
+    "legacy_forced_8K_distinction": {
+        "stored_resolution": "7680x4320-forced-50",
+        "Fn_presence": False,
+        "Lab_false_exact_request": {"fps": 30, "bitrate_bits_s": 50000000, "codec": "hardware c2.qti.hevc.encoder candidate", "color": "SDR HEVC Main", "session": 0},
+        "meaning_of_50": "50 Mbit/s, NEVER50fps",
+        "Lab_true_branch_precedence": "VideoInput checks lab BEFORE eightK. In Lab the same resolution identifier is only a geometry alias; Lab FPS/bitrate keys determine the request, not the suffix50. Preserve alias provenance.",
+        "coverage": "Retain ordinary/forced/Lab path identities separately when instantiating Settings coverage; an encoder-candidate size override is not camera8K or decoded8K50 success.",
+    },
+    "operator_protocol": {
+        "prerequisites": ["finish independently owned runtime qualification first; no new gate here", "bind accepted installed APK/source/UID/permissions and actual device metadata without assuming build27219 is installed", "save verified typed/absent-key-aware baseline for all affected scopes and app-route inventory", "confirm idle owner with no processing/video/RAW lease/writer and adequate operator-controlled storage/thermal budget", "reserve unique new output destinations and existing local parsers/decoders; no user-media scan or pixels/OCR/audio sent to a model"],
+        "finite_graph": ["Start from an actually reachable idle baseline in each family/route/external stratum.", "Read selected, enabled and disabled choice values after every transition/restart; record actual preference mutations and coupled Lab/codec/FPS/bitrate changes.", "Queue every reachable final tuple, not pairwise samples. Traverse enabled edges only; store paths and rejected/unknown edges. Never force preferences to pretend an unreachable Fn tuple is reachable.", "Keep native/explicit-size aliases, legacy/auto AF-area policies, inactive stored values and entry/exit provenance; group effects only with explicit alias evidence, not by dropping requested cases.", "Execute a normal shutter/start-stop for EVERY valid requested final case; if blocked, retain reason and retry obligation rather than silently reduce denominator."],
+        "external_domains": "Represent full integer domains as ranges with lazy canonical case keys and exact completed/missing sets. Label settings-only probes separately from Fn; record UI validation/descriptor/session rejection at the actual layer. A temporary stop/resource limit is INCOMPLETE, not exhaustive completion or permission to cap values.",
+        "capture_and_retirement": old["shortest_safe_case_protocol"][2:7],
+        "restore": old["shortest_safe_case_protocol"][7:9],
+        "UI_access": {"open": "capture_fn_button", "pipeline_tile": "quick_pipeline_entry", "encoded": "quick_capture_encoded_video", "RAWVIDEO": "quick_capture_raw_video", "other_fields": "Use actual content descriptions/text/value/enabled inventory; no fabricated resource ids. Need portrait and both landscapes/scroll/no-room suppression/back coverage separately."},
+        "separate_external_axes_needing_instantiation": ["portrait and both landscapes; rotation while idle/recording and open order", "manual ISO/shutter/focus including0diopters and AUTO restoration; WB/AE/AWB locks and sensor-specific steps/ranges", "UltraHDR on/off and RAW+rendered interactions; HEIC/gain-map fallbacks", "Lab record-only HDR/session and pre-existing legacy HDR/custom settings", "audio source/channels/bitrate, actual storage/SAF destinations, timer/zoom and per-lens persistence", "Night handheld contributor/warp/rejection/common-crop evidence; Unlimited is unregistered averaging, not Night or astro timelapse"],
+        "no_fake_finite_total": "Some external domains/durations/interaction sequences lack an agreed finite inventory. Leave denominator unknown; do not silently omit them, invent a finite all-functions claim or ask the AFK user in this source-only preparation.",
+    },
+    "case_schema": {
+        "case_id": "SHA256 of canonical JSON: installed APK SHA + source map SHA + app route mapping + family/pipeline + external baseline id + all requested field values, including inactive stored aliases. Never use filename/time alone.",
+        "required": ["case_id", "route and logical/physical/ISZ provenance", "baseline_id and installed_apk/source_map hashes", "requested values and UI transition path", "actual enabled/disabled inventory and reasons", "post-selection effective preferences", "Camera2 requested controls/input format/size/session and accepted results where observable", "requested/effective recorder FPS/bitrate/codec/color/EIS and capture orientation", "start/stop/finalized ownership timestamps and writer/container/audio retirement", "exact output URI set and finalized byte hashes", "actual container/elementary codec/profile/bit-depth/dimensions/crop/orientation/color metadata", "full local decode completion and exact decoded frame count", "PTS/sample interval distribution, track duration, observed cadence and duplicate/drop evidence", "audio channels/rate/duration and mux finalization", "field-by-field requested/effective/actual comparison", "fallback/rejection/error layer and retry status", "baseline restoration delta", "evidence artifact pins"],
+        "status_axes": {
+            "admission": ["NOT_RUN", "INVALID_REQUEST", "DISABLED_BY_DESCRIPTOR", "UNAVAILABLE_APP_ROUTE", "UNREACHABLE_FROM_BASELINE", "BUSY_REJECTED", "START_REJECTED", "STARTED", "UNKNOWN"],
+            "output": ["NOT_CREATED", "OUTPUT_FAILED", "OUTPUT_FALLBACK", "FINALIZED", "FULL_LOCAL_DECODE_PASS", "DECODE_FAILED", "UNKNOWN"],
+            "drain": ["NOT_STARTED", "DRAINING", "RETIRED", "DRAINED", "FAILED", "DRAIN_UNKNOWN"],
+            "claim": ["UNTESTED", "REQUEST_ONLY_PROVED", "NORMALIZED_NOT_EXACT_REQUEST", "FILE_PROVED", "REQUEST_MATCHED_EXACT", "UNPROVABLE_BY_METADATA", "DEPTH_ONLY_EXCLUDED_NOT_RGB_SUCCESS"],
+        },
+        "cadence": "Track requested FPS separately from recorder-configured FPS, nominal metadata FPS and measured decoded PTS cadence. Require sufficient samples, monotonic timestamps/full decode/finalization and predeclared rational-clock tolerance. Do not invent a tolerance, relabel30fps as50/120, or call duplicate/interpolated encoded frames native sensor throughput. Result/source timestamps are needed for acquisition-rate claims.",
+        "bitrate": "Record selected target, normalized effective encoder request and measured packet bitrate. VBR average need not equal target; ordinary source normalization must not masquerade as an exact requested target.",
+        "completion_counters": ["instantiated/enabled/reachable tuples", "unresolved route/tuple count", "distinct started cases", "finalized and retired cases", "decoded cases", "request-matched cases", "rejections/unsupported/invalid/unreachable/fallback/unknown separately"],
+        "campaign_complete": "Only after actual inventories and reachability domains are closed, every valid requested tuple has its bound capture/output proof and all gaps are explicit. Unsupported classification is accounted coverage, not successful media. No denominator may be replaced by a Cartesian upper bound.",
+    },
+    "proof_requirements": {
+        "inherit_byte_pinned_catalogue51_sections": ["file_proof_requirements", "ownership_and_resource_limits"],
+        "preserved_limits": ["metadata/CFG alone proves neither optical focus, EIS, lens identity nor handheld registration quality", "Night label alone is not multiple accepted contributors; bind reference/warp/rejections/common ROI and output crop", "RAW_SENSOR versus RAW10 actual crop/geometry/backend must be distinguished", "JPEG/HEIC UltraHDR gain-map and full local reconstruction decode are separate proof, not filename/10bit tags", "RAW plus rendered requires both outputs; HEIC/JPEG or SDR fallback remains fallback", "RAW RETIRED/container/audio drain cannot be inferred from zero camera clients or queue0", "no O-Log2 implementation, no perfect-sharpness promise, no astro motion/timelapse inference"],
+    },
+}
+
+assert len(ledger["explicit_requested_targets"]["obligations"]) == 21
+assert sum(r["disposition"] == "NOT_RUN" for r in target_obligations) == 18
+assert ledger["count_ledger"]["historical_descriptor_conditional_bounds_per_imaging_HAL"]["photo_effective_upper"] == 78624
+assert ledger["count_ledger"]["historical_descriptor_conditional_bounds_per_imaging_HAL"]["photo_stored_upper_before_graph"] == 90720
+assert ledger["count_ledger"]["historical_descriptor_conditional_bounds_per_imaging_HAL"]["RAWVIDEO_upper"] == 432
+assert ledger["count_ledger"]["historical_descriptor_conditional_bounds_per_imaging_HAL"]["ordinary_VIDEO_upper"] == 2592
+assert ledger["count_ledger"]["historical_descriptor_conditional_bounds_per_imaging_HAL"]["Fn_Lab_VIDEO_upper"] == 5184
+assert ledger["Lab_external_domains"]["parser_valid_semantic_geometry_FPS_bitrate_color_recordOnly_upper"] == 51528000
+assert ledger["Lab_external_domains"]["parser_valid_identifier_FPS_bitrate_color_recordOnly_upper"] == 64410000
+assert len(ledger["Lab_external_domains"]["resolution_identifiers"]) == 5
+assert len(set(ledger["Lab_external_domains"]["preset_values"])) == 12
+OUTPUT.mkdir(exist_ok=True)
+ledger_path = OUTPUT / "ledger.json"
+receipt_path = OUTPUT / "receipt.json"
+assert not ledger_path.exists() and not receipt_path.exists(), "Do not overwrite an existing frozen artifact"
+ledger_path.write_text(json.dumps(ledger, indent=2, ensure_ascii=True) + "\n")
+assert json.loads(ledger_path.read_text()) == ledger
+after = snapshot()
+assert before == after
+receipt = {
+    "schema": "photon.fn.operator-ledger-receipt.v1",
+    "result": "READ_ONLY_PREPARATION_COMPLETE_NO_CAMPAIGN_EXECUTED",
+    "ledger": bind(ledger_path),
+    "generator": bind(Path(__file__)),
+    "before": before,
+    "after": after,
+    "all_1152_bytes_sizes_modes_exact": True,
+    "HEAD_index_version_and_original51_unchanged": True,
+    "actual_descriptor_routes": 7,
+    "imaging_candidates_including_front": 6,
+    "explicit_imaging_targets_not_run": 18,
+    "depth_target_classifications_not_RGB_passes": 3,
+    "actual_supported_Fn_tuple_count": None,
+    "source_tests_build_APK_phone_media_Git_mutation_cleanup": "NONE",
+    "validation": "Private generated JSON round-trip, assertions on source-array/descriptor counts and formulas;1152 frozen file hashes/sizes/modes verified before and after. No production/host tests.",
+}
+receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
+print(json.dumps({"ledger": bind(ledger_path), "receipt": bind(receipt_path)}, indent=2))

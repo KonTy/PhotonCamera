@@ -1,0 +1,13 @@
+--- Source96/exact-selected-lifecycle.py
++++ Source104/lifecycle.py
+@@ -31,8 +31,8 @@
+     def open_exclusive_user_bus(self, budget):
+         require(budget is self.budget, "same original connector budget")
+         budget.seconds()
+-        from raw_bus import RawBus
+-        return RawBus(self.library, self.qualification, budget)
++        from bootstrap_bus import BootstrapBus
++        return BootstrapBus(self.library, self.grant, self.qualification, budget)
+ 
+     def snapshot(self, bus):
+         self.budget.seconds()

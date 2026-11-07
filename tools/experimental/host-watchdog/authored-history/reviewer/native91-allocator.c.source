@@ -1,0 +1,313 @@
+#include "native91-runtime.h"
+#include <stdalign.h>
+#include <stdatomic.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/mman.h>
+
+union N91Header {
+    max_align_t alignment;
+    struct {
+        uint64_t magic;
+        size_t request, span;
+        unsigned domain, live, candidate;
+    } data;
+};
+struct N91Context {
+    unsigned domain;
+    PyMemAllocatorEx previous, installed;
+};
+static struct N91Context contexts[N91_DOMAINS] = {
+    {.domain=N91_RAW}, {.domain=N91_MEM}, {.domain=N91_OBJ}, {.domain=N91_C}
+};
+static unsigned char *startup_pool, *candidate_pool;
+static size_t startup_offsets[1048576], candidate_offsets[32768];
+static size_t startup_used, startup_count, candidate_used, candidate_count;
+static struct N91Snapshot state = {.phase=N91_BOOTSTRAP, .measurements_valid=1};
+static atomic_flag lock = ATOMIC_FLAG_INIT;
+static atomic_int reentrant_failure;
+static _Thread_local unsigned entered;
+static int installed;
+static const uint64_t block_magic = UINT64_C(0x4e3931424c4f434b);
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "emergency refusal must be lock-free");
+_Static_assert(sizeof(union N91Header) % alignof(max_align_t) == 0, "block alignment");
+
+static int enter(void) {
+    /* Reentrant malloc (including signal handlers) cannot wait on itself. */
+    if (entered) {
+        atomic_store_explicit(&reentrant_failure, 1, memory_order_relaxed);
+        errno = ENOMEM;
+        return 0;
+    }
+    entered = 1;
+    while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {}
+    if (atomic_load_explicit(&reentrant_failure, memory_order_relaxed)) {
+        state.fault = N91_STATE_ERROR;
+        state.phase = N91_HELD;
+    }
+    return 1;
+}
+static void leave(void) {
+    atomic_flag_clear_explicit(&lock, memory_order_release);
+    entered = 0;
+}
+static void fault(enum N91Fault value) {
+    if (state.fault == N91_OK) state.fault = value;
+    errno = ENOMEM;
+}
+static int candidate_phase(void) {
+    return state.epoch_started && (state.phase == N91_ACTIVE || state.phase == N91_HELD ||
+        state.phase == N91_FINALIZING);
+}
+static union N91Header *lookup(void *pointer) {
+    uintptr_t p = (uintptr_t)pointer;
+    unsigned char *pool;
+    size_t *offsets, count;
+    if (startup_pool && p >= (uintptr_t)startup_pool && p < (uintptr_t)startup_pool + N91_BASELINE_LIMIT) {
+        pool = startup_pool; offsets = startup_offsets; count = startup_count;
+    } else if (candidate_pool && p >= (uintptr_t)candidate_pool && p < (uintptr_t)candidate_pool + N91_LIMIT) {
+        pool = candidate_pool; offsets = candidate_offsets; count = candidate_count;
+    } else {
+        return NULL;
+    }
+    /* No header read until exact returned-pointer membership is established. */
+    size_t lo = 0, hi = count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        uintptr_t value = (uintptr_t)(pool + offsets[mid] + sizeof(union N91Header));
+        if (value < p) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == count || (uintptr_t)(pool + offsets[lo] + sizeof(union N91Header)) != p)
+        return NULL;
+    union N91Header *header = (union N91Header *)(void *)(pool + offsets[lo]);
+    if (header->data.magic != block_magic || !header->data.live) return NULL;
+    return header;
+}
+static void *allocate_locked(unsigned domain, size_t request, int zero) {
+    const size_t alignment = alignof(max_align_t);
+    size_t body = request ? request : 1;
+    if (body > SIZE_MAX - (alignment - 1)) { fault(N91_OVERFLOW); return NULL; }
+    body = ((body + alignment - 1) / alignment) * alignment;
+    if (body > SIZE_MAX - sizeof(union N91Header)) { fault(N91_OVERFLOW); return NULL; }
+    size_t span = sizeof(union N91Header) + body;
+    if (!startup_pool) {
+        void *mapping = mmap(NULL, N91_BASELINE_LIMIT, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mapping == MAP_FAILED) { fault(N91_CAPACITY); return NULL; }
+        startup_pool = mapping;
+        if ((uintptr_t)startup_pool % alignment) { fault(N91_CAPACITY); return NULL; }
+    }
+    if (!candidate_pool) {
+        void *mapping = mmap(NULL, N91_LIMIT, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mapping == MAP_FAILED) { fault(N91_CAPACITY); return NULL; }
+        candidate_pool = mapping;
+        if ((uintptr_t)candidate_pool % alignment) { fault(N91_CAPACITY); return NULL; }
+    }
+    int candidate = candidate_phase();
+    unsigned char *pool = candidate ? candidate_pool : startup_pool;
+    size_t *used = candidate ? &candidate_used : &startup_used;
+    size_t *count = candidate ? &candidate_count : &startup_count;
+    size_t *offsets = candidate ? candidate_offsets : startup_offsets;
+    size_t capacity = candidate ? N91_LIMIT : N91_BASELINE_LIMIT;
+    size_t slots = candidate ? sizeof(candidate_offsets)/sizeof(candidate_offsets[0]) :
+        sizeof(startup_offsets)/sizeof(startup_offsets[0]);
+    if (state.phase == N91_RETIRED) { fault(N91_STATE_ERROR); return NULL; }
+    if (candidate && span > N91_LIMIT - state.cumulative) { fault(N91_BUDGET); return NULL; }
+    if (span > capacity - *used || *count == slots) { fault(N91_CAPACITY); return NULL; }
+    /* The committed block is this exact header+rounded body, not a malloc request. */
+    union N91Header *header = (union N91Header *)(void *)(pool + *used);
+    offsets[(*count)++] = *used;
+    *used += span;
+    header->data.magic = block_magic;
+    header->data.request = request;
+    header->data.span = span;
+    header->data.domain = domain;
+    header->data.live = 1;
+    header->data.candidate = (unsigned)candidate;
+    if (candidate) {
+        state.cumulative += span;
+        state.live_bytes += span;
+        state.live_blocks++;
+        state.domain_bytes[domain] += span;
+        state.domain_blocks[domain]++;
+    } else {
+        state.startup_bytes += span;
+        state.startup_blocks++;
+    }
+    void *result = (unsigned char *)header + sizeof(union N91Header);
+    if (zero) memset(result, 0, body);
+    return result;
+}
+static int release_locked(unsigned domain, void *pointer) {
+    if (!pointer) return 1;
+    union N91Header *header = lookup(pointer);
+    if (!header) { fault(N91_UNKNOWN_POINTER); return 0; }
+    if (header->data.domain != domain) { fault(N91_DOMAIN_ERROR); return 0; }
+    if (header->data.candidate) {
+        state.live_blocks--;
+        state.live_bytes -= header->data.span;
+    }
+    header->data.live = 0;
+    /* Neither storage nor cumulative credit is recycled during this invocation. */
+    return 1;
+}
+static void *allocate(void *context, size_t request) {
+    struct N91Context *ctx = context;
+    if (!enter()) return NULL;
+    void *result = allocate_locked(ctx->domain, request, 0);
+    leave();
+    return result;
+}
+static void *allocate_zero(void *context, size_t count, size_t width) {
+    struct N91Context *ctx = context;
+    if (!enter()) return NULL;
+    void *result = NULL;
+    if (width && count > SIZE_MAX / width) fault(N91_OVERFLOW);
+    else result = allocate_locked(ctx->domain, count * width, 1);
+    leave();
+    return result;
+}
+static void *resize(void *context, void *pointer, size_t size) {
+    struct N91Context *ctx = context;
+    if (!enter()) return NULL;
+    union N91Header *old = pointer ? lookup(pointer) : NULL;
+    if (pointer && (!old || old->data.domain != ctx->domain)) {
+        fault(old ? N91_DOMAIN_ERROR : N91_UNKNOWN_POINTER);
+        leave();
+        return NULL;
+    }
+    void *result = allocate_locked(ctx->domain, size, 0);
+    if (result && old) {
+        size_t copied = old->data.request < size ? old->data.request : size;
+        memcpy(result, pointer, copied);
+        release_locked(ctx->domain, pointer);
+    }
+    leave();
+    return result;
+}
+static void release(void *context, void *pointer) {
+    struct N91Context *ctx = context;
+    if (!enter()) return;
+    release_locked(ctx->domain, pointer);
+    leave();
+}
+static int old_raw_pointer(void *pointer) {
+    if (!enter()) return 0;
+    union N91Header *old = lookup(pointer);
+    int matched = old && old->data.domain == N91_C && !old->data.candidate;
+    leave();
+    return matched;
+}
+static void raw_release(void *context, void *pointer) {
+    struct N91Context *ctx = context;
+    /* Preinitialization malloc-backed RAW blocks retain their old free domain. */
+    if (pointer && old_raw_pointer(pointer)) ctx->previous.free(ctx->previous.ctx, pointer);
+    else release(context, pointer);
+}
+static void *raw_resize(void *context, void *pointer, size_t size) {
+    struct N91Context *ctx = context;
+    if (pointer && old_raw_pointer(pointer)) {
+        if (!enter()) return NULL;
+        int active = candidate_phase();
+        if (active) fault(N91_FOREIGN_REALLOC);
+        leave();
+        if (active) return NULL;
+        return ctx->previous.realloc(ctx->previous.ctx, pointer, size);
+    }
+    return resize(context, pointer, size);
+}
+
+/* Owned executable interposition, not an installation in a shared interpreter. */
+void *malloc(size_t size) { return allocate(&contexts[N91_C], size); }
+void *calloc(size_t count, size_t width) { return allocate_zero(&contexts[N91_C], count, width); }
+void *realloc(void *pointer, size_t size) { return resize(&contexts[N91_C], pointer, size); }
+void free(void *pointer) { release(&contexts[N91_C], pointer); }
+void *aligned_alloc(size_t alignment, size_t size) {
+    (void)alignment; (void)size;
+    if (enter()) { fault(N91_CAPACITY); leave(); }
+    return NULL;
+}
+int posix_memalign(void **pointer, size_t alignment, size_t size) {
+    (void)pointer; (void)alignment; (void)size;
+    if (enter()) { fault(N91_CAPACITY); leave(); }
+    return ENOMEM;
+}
+
+int n91_install_preinitialized(void) {
+    if (installed || Py_IsInitialized()) return 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        PyMem_GetAllocator((PyMemAllocatorDomain)i, &contexts[i].previous);
+        if (!contexts[i].previous.free || !contexts[i].previous.realloc) return 0;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        PyMemAllocatorEx allocator = {
+            &contexts[i], allocate, allocate_zero,
+            i == N91_RAW ? raw_resize : resize, i == N91_RAW ? raw_release : release
+        };
+        PyMem_SetAllocator((PyMemAllocatorDomain)i, &allocator);
+    }
+    PyMem_SetupDebugHooks();
+    for (unsigned i = 0; i < 3; ++i)
+        PyMem_GetAllocator((PyMemAllocatorDomain)i, &contexts[i].installed);
+    if (!enter()) return 0;
+    installed = 1;
+    state.phase = N91_STARTUP;
+    leave();
+    return 1;
+}
+int n91_hooks_intact(void) {
+    for (unsigned i = 0; i < 3; ++i) {
+        PyMemAllocatorEx current, *wanted = &contexts[i].installed;
+        PyMem_GetAllocator((PyMemAllocatorDomain)i, &current);
+        if (current.ctx != wanted->ctx || current.malloc != wanted->malloc ||
+            current.calloc != wanted->calloc || current.realloc != wanted->realloc ||
+            current.free != wanted->free) {
+            if (enter()) { fault(N91_HOOK_CHANGED); state.phase = N91_HELD; leave(); }
+            return 0;
+        }
+    }
+    return installed;
+}
+int n91_begin(void) {
+    if (!n91_admission_present() || !n91_hooks_intact()) return 0;
+    if (!enter()) return 0;
+    int okay = installed && state.phase == N91_STARTUP && state.fault == N91_OK &&
+        !candidate_used && !candidate_count;
+    if (okay) { state.phase = N91_ACTIVE; state.epoch_started = 1; }
+    else fault(N91_STATE_ERROR);
+    leave();
+    return okay;
+}
+void n91_hold(void) {
+    if (!enter()) return;
+    if (state.phase != N91_RETIRED) state.phase = N91_HELD;
+    leave();
+}
+int n91_begin_finalization(void) {
+    if (!n91_hooks_intact()) return 0;
+    if (!enter()) return 0;
+    int okay = state.phase == N91_ACTIVE && state.fault == N91_OK;
+    if (okay) state.phase = N91_FINALIZING;
+    else state.phase = N91_HELD;
+    leave();
+    return okay;
+}
+int n91_retire_after_finalize(int status) {
+    if (!enter()) return 0;
+    int okay = status == 0 && state.phase == N91_FINALIZING &&
+        state.fault == N91_OK && state.live_blocks == 0 && state.live_bytes == 0;
+    state.phase = okay ? N91_RETIRED : N91_HELD;
+    leave();
+    return okay;
+}
+struct N91Snapshot n91_snapshot(void) {
+    if (!enter()) {
+        struct N91Snapshot unknown = {.phase=N91_HELD, .fault=N91_STATE_ERROR};
+        return unknown;
+    }
+    struct N91Snapshot result = state;
+    leave();
+    return result;
+}

@@ -1,0 +1,228 @@
+import importlib.util
+import datetime
+import json
+import os
+from pathlib import Path
+import stat
+import types
+import unittest
+from unittest import mock
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+adapter = load("adapter06", "camera-native-fixture-qualification-driver-06.py")
+launcher = load("launcher06", "camera-native-fixture-launch-06.py")
+producer = load("producer06", "camera-native-window-grants-06.py")
+
+
+class WindowTests(unittest.TestCase):
+    def test_namespace_rebinding_before_and_after_for_both_actors(self):
+        driver = adapter.load_driver()
+        self.assertEqual(driver.WINDOW.name, "camera-native-window-06")
+        for actor in ("parent", "lead"):
+            for stage in ("before", "after"):
+                with self.subTest(actor=actor, stage=stage):
+                    module = types.SimpleNamespace()
+                    lease = mock.Mock()
+                    grant = driver.WINDOW / "camera-native-platform-fixture-window-grant-04.json"
+                    close = driver.WINDOW / "camera-native-platform-fixture-window-close-04.json"
+
+                    def construct(path, digest):
+                        self.assertEqual(module.BASE, driver.WINDOW)
+                        self.assertEqual(module.CLOSE, close)
+                        self.assertEqual(path, grant)
+                        self.assertEqual(digest, "a" * 64)
+                        return lease
+
+                    def qualify(which, path, digest):
+                        self.assertEqual(which, stage)
+                        output = driver.WINDOW if actor == "parent" else driver.LEAD / "camera-native-window-06"
+                        self.assertEqual(module.BASE, output)
+                        self.assertEqual(module.CLOSE, close)
+                        self.assertIs(module.Lease(path, digest), lease)
+                        with self.assertRaises(RuntimeError):
+                            module.Lease(path, "b" * 64)
+
+                    module.Lease = construct
+                    module.require = launcher.require
+                    module.qualify = qualify
+                    info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.getuid())
+                    with mock.patch.object(driver, "load", return_value=module), mock.patch.object(Path, "lstat", return_value=info):
+                        driver.run(actor, stage, "a" * 64)
+                    lease.step.assert_called_once()
+
+    def exercise(self, remaining=151, closed=False, digest_failure=False, marker_failure=False, close_error=None):
+        grant = {
+            "status": "ONE_EXACT_HOST_FIXTURE_EXECUTION_AUTHORIZED",
+            "argv": launcher.ARGV,
+            "minimum_remaining_seconds_at_launch": 150,
+            "source_sha256": "5f78c43e25fefe20b257a8d139dd8be1e6342f81be74b06f1a987b549e9bcb8e",
+            "unit": "camera-native-platform-preflight-02",
+            "work": str(launcher.LEAD / "camera-native-platform-fixture-work-02"),
+            "read_only_grant_sha256": "a" * 64,
+            "deadline_monotonic": 1000,
+            "parent_before_sha256": "b" * 64,
+            "lead_before_sha256": "c" * 64
+        }
+        window = {"status": "ACTIVE_READ_ONLY", "start_monotonic": 0, "deadline_monotonic": 1000}
+        receipt = {"status": "QUALIFIED_READ_ONLY_BEFORE", "grant_sha256": "a" * 64}
+
+        def read(path, digest=None):
+            if path.name == "camera-native-platform-fixture-execute-grant-06.json":
+                self.assertEqual(digest, "d" * 64)
+                if digest_failure:
+                    raise RuntimeError("HASH")
+                return json.dumps(grant).encode()
+            if path.name == "camera-native-platform-fixture-window-grant-04.json":
+                self.assertEqual(digest, "a" * 64)
+                return json.dumps(window).encode()
+            if path.name == "camera-native-platform-fixture-parent-before-04.json":
+                self.assertEqual(digest, "b" * 64 if path.parent == launcher.BASE else "c" * 64)
+                return json.dumps(receipt).encode()
+            self.assertEqual(path, launcher.LEAD / "camera-native-platform-fixture-04.py")
+            self.assertEqual(digest, grant["source_sha256"])
+            return b"mock source"
+
+        info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=1000)
+        def lstat(path):
+            if path == launcher.BASE:
+                return info
+            if close_error is not None:
+                raise close_error
+            if closed:
+                return info
+            raise FileNotFoundError
+
+        with mock.patch.object(launcher.os, "getuid", return_value=1000), \
+                mock.patch.object(Path, "lstat", autospec=True, side_effect=lstat), \
+                mock.patch.object(launcher, "read", side_effect=read), \
+                mock.patch.object(launcher.time, "monotonic", return_value=1000-remaining), \
+                mock.patch.object(launcher.os, "open", side_effect=FileExistsError if marker_failure else None, return_value=17) as opened, \
+                mock.patch.object(launcher.os, "fdopen", mock.mock_open()), \
+                mock.patch.object(launcher.os, "fsync"), \
+                mock.patch.object(launcher.os, "execv") as executed:
+            failure = closed or digest_failure or remaining < 150 or marker_failure or close_error is not None
+            if failure:
+                with self.assertRaises((RuntimeError, FileExistsError, PermissionError)):
+                    launcher.run("d" * 64)
+                executed.assert_not_called()
+                if not marker_failure:
+                    opened.assert_not_called()
+            else:
+                launcher.run("d" * 64)
+                args = opened.call_args.args
+                self.assertEqual(args[0].name, "camera-native-platform-fixture-invocation-consumed-06.json")
+                self.assertTrue(args[1] & os.O_EXCL)
+                self.assertEqual(args[2], 0o600)
+                executed.assert_called_once_with(launcher.ARGV[0], launcher.ARGV)
+
+    def test_exact_exec_after_exclusive_consumption(self):
+        self.exercise()
+
+    def test_exact150_second_threshold_is_admitted(self):
+        self.exercise(remaining=150)
+
+    def test_below_threshold_refuses_without_consumption(self):
+        self.exercise(remaining=149.999)
+
+    def test_close_refuses_without_reads_or_consumption(self):
+        self.exercise(closed=True)
+
+    def test_execute_grant_digest_failure_refuses(self):
+        self.exercise(digest_failure=True)
+
+    def test_existing_marker_refuses_without_exec(self):
+        self.exercise(marker_failure=True)
+
+    def test_unknown_close_state_refuses_without_consumption(self):
+        self.exercise(close_error=PermissionError("mock close lookup denied"))
+
+    def test_producer_close_lookup_errors_propagate(self):
+        path = producer.BASE / "camera-native-platform-fixture-window-close-04.json"
+        with mock.patch.object(Path, "lstat", side_effect=PermissionError("mock denied")):
+            with self.assertRaises(PermissionError):
+                producer.absent(path)
+        with mock.patch.object(Path, "lstat", side_effect=FileNotFoundError):
+            producer.absent(path)
+
+    def produce(self, stage, age=10, remaining=151, wrong_before=False):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        readiness = {
+            "status": "READY_ONLY_NOT_ACTIVE_NOT_EXECUTION_AUTHORITY",
+            "parent_request_received_utc": (now - datetime.timedelta(seconds=age)).isoformat(),
+            "owners": [{"session": session} for session in (
+                "27980962-5210-468f-af97-d16e38e36863", "ed2092c5-55da-48d0-a7d0-bf9db81ccff7",
+                "2ccf95af-ac47-4ccd-9fbd-1e4ea5763a4c", "8007e092-9d7b-4407-8fe2-66ec94a127de")]
+        }
+        window = {"status": "ACTIVE_READ_ONLY", "descriptor_sha256": producer.DESCRIPTORS,
+                  "start_monotonic": 0, "deadline_monotonic": 1000}
+        receipt = {"status": "QUALIFIED_READ_ONLY_BEFORE",
+                   "grant_sha256": "wrong" if wrong_before else "a" * 64,
+                   "descriptor_sha256": producer.DESCRIPTORS, "qualified_bytes": 224097595}
+
+        def read(path, digest):
+            if "readiness" in path.name:
+                return json.dumps(readiness).encode()
+            if "window-grant" in path.name:
+                self.assertEqual(digest, "a" * 64)
+                return json.dumps(window).encode()
+            self.assertEqual(digest, "b" * 64 if path.parent == producer.BASE else "c" * 64)
+            return json.dumps(receipt).encode()
+
+        info = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=1000)
+        def lstat(path):
+            if path == producer.BASE:
+                return info
+            raise FileNotFoundError
+
+        with mock.patch.object(producer.os, "getuid", return_value=1000), \
+                mock.patch.object(Path, "lstat", autospec=True, side_effect=lstat), \
+                mock.patch.object(producer, "read", side_effect=read), \
+                mock.patch.object(producer.time, "monotonic", return_value=1000-remaining), \
+                mock.patch.object(producer.os, "open", return_value=17) as opened, \
+                mock.patch.object(producer.os, "fdopen", mock.mock_open()) as stream, \
+                mock.patch.object(producer.os, "fsync"), mock.patch("builtins.print"):
+            args = (stage, "a" * 64) if stage == "readonly" else (stage, "a" * 64, "b" * 64, "c" * 64)
+            if age > 300 or remaining < 150 or wrong_before:
+                with self.assertRaises(RuntimeError):
+                    producer.create(*args)
+                opened.assert_not_called()
+            else:
+                producer.create(*args)
+                flags = opened.call_args.args
+                self.assertTrue(flags[1] & os.O_EXCL)
+                self.assertEqual(flags[2], 0o600)
+                result = json.loads(stream().write.call_args.args[0])
+                if stage == "readonly":
+                    self.assertEqual(result["deadline_monotonic"] - result["start_monotonic"], 300)
+                    self.assertFalse(result["execution"])
+                else:
+                    self.assertEqual(result["argv"], launcher.ARGV)
+                    self.assertEqual(result["minimum_remaining_seconds_at_launch"], 150)
+                    self.assertEqual(result["parent_before_sha256"], "b" * 64)
+                    self.assertEqual(result["lead_before_sha256"], "c" * 64)
+
+    def test_readonly_grant_is_exactly300_seconds_and_exclusive(self):
+        self.produce("readonly")
+
+    def test_stale_readiness_does_not_create_grant(self):
+        self.produce("readonly", age=301)
+
+    def test_execute_grant_binds_both_before_digests(self):
+        self.produce("execute")
+
+    def test_execute_grant_refuses_mismatched_before(self):
+        self.produce("execute", wrong_before=True)
+
+    def test_execute_grant_refuses_insufficient_margin(self):
+        self.produce("execute", remaining=149.999)
+
+
+if __name__ == "__main__":
+    unittest.main()

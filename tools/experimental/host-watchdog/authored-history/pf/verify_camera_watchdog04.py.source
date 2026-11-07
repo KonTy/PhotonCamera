@@ -1,0 +1,187 @@
+import resource
+resource.setrlimit(resource.RLIMIT_AS, (536870912, 536870912))
+resource.setrlimit(resource.RLIMIT_FSIZE, (16777216, 16777216))
+import os
+import stat
+import ast
+import json
+import hashlib
+
+F = "__PRIVATE_SESSION_STATE__/251ba4b5-bb5d-48f9-9db9-61acd279dc14/files/"
+H = F + "camera-observer-deadline-watchdog-source04/"
+OLD = F + "camera-observer-deadline-watchdog-source03/"
+OUT = F + "camera-watchdog04-postreadback-proof.json"
+
+
+def read(path, expected=None):
+    assert type(path) is str
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(fd)
+        key = lambda s: [s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                         s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_nlink]
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
+        assert 0 <= before.st_size <= 16777216
+        raw = b""
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            raw += block
+            assert len(raw) <= 16777216
+        assert len(raw) == before.st_size and key(before) == key(os.fstat(fd)) == key(os.lstat(path))
+    finally:
+        os.close(fd)
+    pin = {"path": path, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+           "mode": format(stat.S_IMODE(before.st_mode), "04o"), "stat": key(before)}
+    if expected:
+        for name in ("path", "sha256", "bytes", "mode", "stat"):
+            if name in expected:
+                assert pin[name] == expected[name], (path, name)
+        if "FD9" in expected:
+            row = pin["stat"]
+            assert row[:5] + [row[8], row[5], row[6], row[7]] == expected["FD9"], path
+    return raw, pin
+
+
+def ledger_rows(ledger):
+    result = []
+    for part in ledger["parts"]:
+        raw = read(part["part"]["path"], part["part"])[0]
+        assert len(raw) <= 2097152
+        body = json.loads(raw)
+        assert body["start"] == part["start"] == len(result)
+        assert body["count"] == part["count"] == len(body["rows"])
+        result.extend(body["rows"])
+    assert len(result) == ledger["total"]
+    return result
+
+
+p_raw, p_pin = read(H + "source-preparation04.json", {
+    "sha256": "8f31cc22bd74e3020d2145bb38c8b78dc56b0695cfc95874248b62438f784bdc",
+    "bytes": 5120, "mode": "0400"})
+p = json.loads(p_raw)
+m_raw, m_pin = read(p["manifest"]["path"], p["manifest"])
+m = json.loads(m_raw)
+r_raw, r_pin = read(H + "final-readback04.json", {
+    "sha256": "aab5fe70eca452edbf02574c7e5522e7794cd1d17405717e174738f631f22e66",
+    "bytes": 2155, "mode": "0400"})
+r = json.loads(r_raw)
+assert r["packet"] == p_pin and r["manifest"] == m_pin
+assert p["actual_after"] is None and p["acceptance"] is None and p["Sourcecopy"] == "HELD"
+assert not p["actual_monitor_capture_live_receipt_permission"]
+for pin in m["files"]:
+    read(pin["path"], pin)
+assert len({pin["path"] for pin in m["files"]}) == len(m["files"])
+direct = ledger_rows(m["direct_predecessors"])
+for pin in direct:
+    read(pin["path"], pin)
+counts = {}
+for name, ledger in m["wholebyte_pair_ledgers"].items():
+    pairs = ledger_rows(ledger)
+    counts[name] = len(pairs)
+    for pair in pairs:
+        assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+held = m["held_Sourcecopy"]
+assert read(held["original"]["path"], held["original"])[0] == read(held["archive"]["path"], held["archive"])[0]
+d = json.loads(read(p["scope"]["path"], p["scope"])[0])
+contract = json.loads(read(p["contract"]["path"], p["contract"])[0])
+assert contract["acceptance"] is None and not contract["watchdog_ready_live_receipt_permission"]
+allowed = {
+    "deadline_watchdog.py": {
+        "OwnedDescriptors.__init__", "OwnedDescriptors.policy_valid", "OwnedDescriptors.require_policy",
+        "OwnedDescriptors.require_descriptor", "OwnedDescriptors.acquire", "OwnedDescriptors.close",
+        "OwnedDescriptors.cleanup", "WatchdogSession.abort_owned", "DeadlineMonitor.run"},
+    "linux_watchdog_platform.py": {
+        "LinuxWatchdogPlatform.confirm_native_descriptor_claim", "LinuxWatchdogPlatform.close_owned",
+        "LinuxWatchdogPlatform.retry_timed", "LinuxWatchdogPlatform.spawn", "LinuxWatchdogPlatform.stat",
+        "LinuxWatchdogPlatform.read_proc", "LinuxWatchdogPlatform.open_relative",
+        "LinuxWatchdogPlatform.read_owned", "LinuxWatchdogPlatform.capture_spawned_identity",
+        "LinuxWatchdogPlatform.send_packet", "LinuxWatchdogPlatform.receive_packet_raw",
+        "LinuxWatchdogPlatform.signal_owned_pidfd_only", "LinuxWatchdogPlatform.poll_target_and_root",
+        "LinuxWatchdogPlatform.verify_self_postexec_lifetime"},
+    "watchdog_entry_protocol.py": set(), "watchdog_native.c": set()}
+for pin in p["sources"]:
+    raw = read(pin["path"], pin)[0]
+    name = pin["path"].rsplit("/", 1)[1]
+    delta = next(row for row in d["deltas"] if row["basename"] == name)
+    assert set(row["name"] for row in delta["changed_definitions"]) == allowed[name]
+    old_raw = read(delta["preimage"]["path"], delta["preimage"])[0]
+    if name in ("watchdog_entry_protocol.py", "watchdog_native.c"):
+        assert raw == old_raw and delta["unchanged_wholebyte"]
+    if name.endswith(".py"):
+        tree = ast.parse(raw)
+        assert not any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
+        assert hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest() == delta["ast_sha256"]
+        def inventory(parsed):
+            result = {}
+            for node in parsed.body:
+                if isinstance(node, ast.FunctionDef):
+                    result[node.name] = hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+                elif isinstance(node, ast.ClassDef):
+                    for method in node.body:
+                        if isinstance(method, ast.FunctionDef):
+                            result[node.name + "." + method.name] = hashlib.sha256(
+                                ast.dump(method, include_attributes=False).encode()).hexdigest()
+            return result
+        before, after = inventory(ast.parse(old_raw)), inventory(tree)
+        actual = {key for key in set(before) | set(after) if before.get(key) != after.get(key)}
+        assert actual == allowed[name]
+model = json.loads(read(p["models"]["path"], p["models"])[0])
+assert model["cases"] == model["passed"] == 447 and all(row["pass"] for row in model["results"])
+assert len(model["audit_denials"]) == 3 and all(row["pass"] for row in model["audit_denials"])
+assert model["prior_C124_P202_and_all_other_count_transfer"] == 0
+for pin in model["source_pins"]:
+    read(pin["path"], {"sha256": pin["sha256"], "bytes": pin["bytes"]})
+read(d["fixture"]["path"], d["fixture"])
+failure = json.loads(read(d["model_failure"]["path"], d["model_failure"])[0])
+for pair in failure["pairs"]:
+    raw = read(pair["archive"]["path"], pair["archive"])[0]
+    assert len(raw) == pair["preimage"]["bytes"] and hashlib.sha256(raw).hexdigest() == pair["preimage"]["sha256"]
+preparation = json.loads(read(d["preparation_failure"]["path"], d["preparation_failure"])[0])
+for pair in preparation["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+for pin in preparation["partial_ledger_pins"]:
+    read(pin["path"], pin)
+previous = json.loads(read(preparation["prior_failure"]["path"], preparation["prior_failure"])[0])
+for pair in previous["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+previous = json.loads(read(previous["prior_failures"]["path"], previous["prior_failures"])[0])
+for pair in previous["pairs"]:
+    assert read(pair["original"]["path"], pair["original"])[0] == read(pair["archive"]["path"], pair["archive"])[0]
+for pin in previous["first_failure_archives"] + previous["partial_preimages"]:
+    read(pin["path"], pin)
+old_delta = json.loads(read(OLD + "watchdog-deltas03.json")[0])
+for name in ("genuine_failure", "passed04_content_history"):
+    read(old_delta[name]["path"], old_delta[name])
+assert p["counts"]["direct_pins"] == len(direct) == 9079
+assert p["counts"]["members"] == len(m["files"]) == 1094
+assert counts == p["counts"]["pair_counts"] and r["counts"] == p["counts"]
+os.chmod(__file__, 0o400)
+value = {"state": "SOURCE04_INDEPENDENT_POSTREADBACK_METADATA_SOURCE_ONLY_VERIFIED",
+         "packet": p_pin, "manifest": m_pin, "readback": r_pin, "sources": p["sources"],
+         "verifier": read(__file__)[1], "counts": p["counts"],
+         "source_method_delta_exact": True, "protocol_native_wholebyte_unchanged": True,
+         "all_files_le16MiB_ledgers_le2MiB": True, "models_checked_from_sealed_report": 447,
+         "model_native_platform_execution": False, "own_failures_verified_from_actual_archives": True,
+         "original_before_modes_not_current_acquisition": True,
+         "actual_after": None, "Sourcecopy": "HELD", "acceptance_runtime_permission": False}
+try:
+    os.lstat(F + "cooperative-retirement-discovery-current-11")
+except FileNotFoundError:
+    value["canonical11"] = "ABSENT"
+else:
+    raise AssertionError("CANONICAL11_EXISTS")
+raw = (json.dumps(value, indent=2) + "\n").encode()
+assert len(raw) <= 16777216
+fd = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+try:
+    offset = 0
+    while offset < len(raw):
+        count = os.write(fd, raw[offset:])
+        assert count > 0
+        offset += count
+    os.fsync(fd)
+finally:
+    os.close(fd)
+print(json.dumps(read(OUT)[1]))

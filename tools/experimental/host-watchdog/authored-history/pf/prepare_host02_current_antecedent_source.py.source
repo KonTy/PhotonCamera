@@ -1,0 +1,227 @@
+"""Read private SOURCE/control metadata only; publish no admission or launch authority."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+F = Path(__file__).resolve().parent
+P = F / "cooperative-retirement-producer-control-02"
+H = F / "cooperative-retirement-host-control-02"
+B = F / "cooperative-retirement-bridge-8"
+OUT = F / "host02-current-antecedent-source-preparation.json"
+PINS = {}
+
+
+def identity(item):
+    return (item.st_dev, item.st_ino, item.st_mode, item.st_uid, item.st_gid,
+            item.st_size, item.st_mtime_ns, item.st_ctime_ns, item.st_nlink)
+
+
+def read(path):
+    path = Path(path)
+    assert path.is_relative_to(F) and path.resolve(strict=True) == path
+    before = path.lstat()
+    assert stat.S_ISREG(before.st_mode)
+    raw = path.read_bytes()
+    assert identity(before) == identity(path.lstat()), str(path)
+    PINS[str(path)] = {
+        "path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+        "bytes": len(raw), "mode": f"{before.st_mode & 0o7777:04o}",
+        "stat": [before.st_dev, before.st_ino, before.st_size,
+                 before.st_mtime_ns, before.st_ctime_ns, before.st_nlink],
+    }
+    return raw
+
+
+def value(path):
+    return json.loads(read(path))
+
+
+def verify_manifest(root, name, count):
+    records = value(root / name)["files"]
+    assert len(records) == count
+    for item in records:
+        raw = read(root / item["path"])
+        actual = PINS[str(root / item["path"])]
+        assert hashlib.sha256(raw).hexdigest() == item["sha256"]
+        assert actual["bytes"] == item["bytes"] and actual["mode"] == item["mode"]
+    return count
+
+
+def method(path, name):
+    text = read(path).decode()
+    node = next(node for node in ast.parse(text).body
+                if isinstance(node, ast.FunctionDef) and node.name == name)
+    return {"path": str(path), "lines": [node.lineno, node.end_lineno],
+            "sha256": hashlib.sha256(ast.get_source_segment(text, node).encode()).hexdigest()}
+
+
+counts = {
+    "Host02": verify_manifest(H, "java71-control-manifest.json", 41),
+    "P": verify_manifest(P, "control-manifest.json", 324),
+    "B8": verify_manifest(B, "control-manifest.json", 45),
+}
+assert PINS[str(H / "java71-control-manifest.json")]["sha256"] == \
+    "32a053c53cea1fdfb3aa51f46eac13da067cde8501d31539c01216c22e039028"
+assert hashlib.sha256(read(H / "java71-host-control.json")).hexdigest() == \
+    "f28f2706ced52442d0eedb8a1c63a17e2559e83765611a8aa68a4c41b4b1fafb"
+source = value(P / "source-manifest.json")
+assert read(H / "source-manifest.json") == read(P / "source-manifest.json")
+assert len(source["files"]) == len({item["path"] for item in source["files"]}) == 1227
+build_evidence = []
+for relative in ("app/build.gradle", "build.gradle"):
+    item = next(item for item in source["files"] if item["path"] == relative)
+    raw = read(item["origin"])
+    assert hashlib.sha256(raw).hexdigest() == item["sha256"]
+    lines = raw.decode().splitlines()
+    build_evidence.append({
+        "source_relative": relative, "origin": item["origin"], "sha256": item["sha256"],
+        "declarations": [{"line": number, "text": line.strip()}
+                         for number, line in enumerate(lines, 1)
+                         if any(word in line for word in (
+                             "core-ktx", "compileSdk", "buildToolsVersion", "robolectric",
+                             "testImplementation", "kotlin_version", "com.android.tools.build:gradle"))],
+    })
+assert any("core-ktx:1.18.0" in row["text"]
+           for build in build_evidence for row in build["declarations"])
+producer_plan = value(P / "plan.json")
+host_plan = value(H / "plan.json")
+adoption = value(H / "java71-source-adoption.json")
+offline = value(H / "offline-inputs.json")
+policy = value(P / "producer-policy.json")
+assert len(policy["tasks"]) == 59 and producer_plan["dynamic_closure_complete"] is False
+assert host_plan["expected_tests"] == 71 and host_plan["expected_suites"] == 6
+assert adoption["selected_test_graph_state"] == "UNKNOWN_NOT_ADOPTED"
+assert offline["complete_closure"] is False
+assert any(row["path"] == ":app:packageDebugUnitTestForUnitTest" for row in policy["tasks"])
+host_init = read(H / "host.init.gradle").decode()
+assert "name.startsWith('package')" in host_init
+collector = read(P / "producer.init.gradle").decode()
+assert "PRODUCER_TEST_EXECUTION_FORBIDDEN" in collector
+assert "testDebugUnitTest.realization" in collector
+assert "testDebugUnitTest.${property}" in collector
+methods = {}
+for root, filename, names in (
+        (P, "control.py", ("check", "validate_release", "launch")),
+        (P, "job.py", ("run", "hash_selected_artifacts")),
+        (P, "producer_proof.py", ("validate_production", "retain_failed_collection",
+                                 "hash_producer_evidence")),
+        (H, "control.py", ("check", "validate_release", "launch", "selected_aar_contract")),
+        (H, "job.py", ("run",))):
+    for name in names:
+        methods[f"{root.name}/{filename}:{name}"] = method(root / filename, name)
+
+report = {
+    "state": "SOURCE_ANTECEDENT_CHAIN_IDENTIFIED_NOT_INPUT_OR_GRAPH_ADMISSION",
+    "execution_authority": False, "input_admission_authority": False,
+    "maintained_files_modified": [], "manifest_counts_verified": counts,
+    "current_bindings": {
+        "source1227_sha256": PINS[str(P / "source-manifest.json")]["sha256"],
+        "code_sha256": adoption["code_binding"], "coverage_sha256": adoption["coverage_binding"],
+        "original_java71": "UNRUN", "runtime50": "UNRUN", "owner17": "UNKNOWN_UNSEALED",
+        "default_enabled": False, "min_sdk": 26,
+    },
+    "entrypoints_NOT_EXECUTED": {
+        "producer": ["/usr/bin/python3", "-B", str(P / "control.py"), "produce",
+                     "--release", "<new-parent-producer-release>", "--release-sha256", "<exact-new-pin>"],
+        "host_check": ["/usr/bin/python3", "-B", str(H / "control.py"), "check"],
+        "host_java": ["/usr/bin/python3", "-B", str(H / "control.py"), "java",
+                      "--release", "<separate-new-parent-HOST-release>", "--release-sha256", "<exact-new-pin>"],
+        "producer_gradle_argv": producer_plan["gradle_argv"],
+        "host_gradle_argv": host_plan["gradle_argv"],
+    },
+    "producer_answer": {
+        "can_acquire_without_Test_execution": [
+            "Exact reviewed59 actual Java/Kotlin/intermediate/resource tasks and selected implementations.",
+            "After successful59, realize testDebugUnitTest without executing it; collect classpath/testClassesDirs.",
+            "Independent Java/AP/Kotlin compiler-library bindings, seven external configurations and selected transformed views.",
+            "Original selected external component/artifact occurrences with stable hashes, produced output hashes and classpath provenance.",
+            "Selected1.18 evidence only if actual current dependency resolution returns that coordinate/artifact; declaration is not acceptance.",
+        ],
+        "cannot_supply_complete": [
+            "Current Test execution dependency/action graph: producer graph is59 and contains no Test task.",
+            "Full selected/tool/Test dynamic file-use closure, all plugin/compiler/JDK/SDK/OS/Robolectric inputs.",
+            "Official1.18 POM/module/AAR metadata conformance: legacy1.17 helper is dormant, not called.",
+            "Executed transform action-chain attribution: public selected transformed-view result is not action proof.",
+            "HOST_REPAIR, current boot/resource/capacity preflight, release or Test authority.",
+        ],
+        "failure_rule": "Task realization/collection failure retains independent partial facets/first cause; NEVER credit Test classpath or readiness.",
+        "success_rule": "Even no-unresolved producer-output-bindings + final PRODUCED_BINDINGS_ONLY_NOT_READINESS retain dynamic_closure_complete=false.",
+        "output_names": [
+            "reports/producer-observation.json", "selected-artifact-hashes.json",
+            "producer-output-bindings.json", "final.json",
+            "producer-partial-output-evidence.json", "partial-selected-artifact-hashes.json",
+            "controller-final.json", "supervisor-final.json", "unit-binding.json",
+            "attempt-budget.json", "exact-retirement.json",
+        ],
+    },
+    "exact_chain_and_UNKNOWN_gates": [
+        "Parent separately accepts current-boot HOST_REPAIR and actual available delegated cpuset/resources/one-heavy ownership; SOURCE work does none.",
+        "Parent issues fresh one-use P producer release bound to unchanged current controls/source/plan/profile/cache-copy/implementation/transform/policy pins, explicit intermediate compile/transform/resource authority and Test/discovery/complete-closure=false.",
+        "Run only existing P produce under that separate future authority. No replay of consumed producer02-intermediates-01 or E actual06/gate/shadows.",
+        "Bind genuine return/failure evidence to exact release/token/budget/source1227/fbcc/25b/raw finals and retirement. Partial or missing facets stay UNKNOWN.",
+        "Parent independently validates actual selected1.18 metadata and complete current selected/tool/Test inputs against genuine inputs; no current admitted closure supplied.",
+        "Acquire/review actual current Test graph under a separate explicit decision. Current producer cannot provide it; P discovery_authority=false and no discover CLI route.",
+        "Only after genuine evidence exists may coherent Host input/graph/binding/copy adaptation be approved; boolean/string promotion is not validation.",
+        "Then separately review new Host manifest/plan/input/current-graph bindings and issue fresh HOST_REPAIR/current-boot HOST-only release. Current Host remains HOLD.",
+    ],
+    "host_binding_boundaries": {
+        "input_gate": offline["state"],
+        "complete_closure": False,
+        "graph_gate": adoption["selected_test_graph_state"],
+        "check": "Hash/size/mode verifies offline files only after COMPLETE_PARENT_REVIEWED_INPUT_CLOSURE; next demands PARENT_REVIEWED_CURRENT_TEST_GRAPH. No reader currently consumes producer-output-bindings.",
+        "copy": "Rebuilds from current per-origin source; warm modules/transforms and fixed Robolectric paths only. No producer build/classpath output transplant or destination mapping.",
+        "graph": "host.init records actual graph at Test launch and blanket-refuses package/native paths; it does not match an independently reviewed exact graph.",
+        "concrete_package_conflict": "P59 explicitly allows :app:packageDebugUnitTestForUnitTest unsigned resource archive; existing Host package-prefix guard refuses it if present in actual Test graph. Do not waive or guess graph membership.",
+        "not_an_existing_output_adapter_fix": "No genuine accepted current complete input/Test-graph antecedent supplied. An adapter cannot manufacture absent evidence; acquiring it needs later parent authority. Therefore accepted41 not edited.",
+        "future_bounded_preimage_map_only": [
+            "control.py:check (genuine closure/provenance/exact-graph validation)",
+            "offline-inputs.json (honest genuine admitted files, not observation promotion)",
+            "java71-source-adoption.json and plan.json (current reviewed graph/input bindings)",
+            "host.init.gradle (actual graph comparison; any resource-archive policy exception separately authorized)",
+            "job.py:run (only if genuine path/copy provenance requires adaptation)",
+            "java71-control-manifest.json/current receipt (explicit successor after preservation; historical43db unchanged)",
+        ],
+    },
+    "release_requirements": {
+        "producer_state": "RELEASED_UNIT_INTERMEDIATE_PRODUCERS_ONLY",
+        "host_state": "RELEASED_HOST_ONLY",
+        "repair": "host_repair_acceptance_path+sha256: regular exact pin; HOST_REPAIR_ACCEPTED, parent issuer, independently_verified=true, release-matching boot_id",
+        "producer_pins": ["producer_policy_sha256", "implementation_origins_sha256",
+                          "transform_semantics_sha256", "plan_sha256", "profile_sha256",
+                          "cache_copy_manifest_sha256", "source_manifest_sha256",
+                          "control_manifest_sha256", "parent_policy_sha256"],
+        "host_pins": ["source_manifest_sha256", "control_manifest_sha256 (current32a, never stale4f9ec)",
+                      "parent_policy_sha256; plan/source/adoption/offline are current-manifest-bound"],
+        "both": "Parent issuer; correct mode; same current boot; fresh never-used release_id; original deadline120..1800seconds;4GiB/swap0/CPU0,1/nice19/pids256; native/package/device=false",
+        "retained_runtime_gates_NOT_EXERCISED": "one-heavy/fresh9GiB before each Popen/reserve5GiB/original clock/owned FD/raw bound finals/exact retirement; Gradle1024MiB/Test512MiB/one worker",
+    },
+    "build_declaration_SOURCE_ONLY": build_evidence,
+    "proof_method_ranges_and_hashes": methods,
+    "scope": "No import of maintained modules, controllers/check/admission/test invocation, payload/SDK read, JVM/Gradle, units/grants/clocks/resource polls/device/primary-repo action.",
+    "pins": list(PINS.values()),
+}
+for item in list(PINS.values()):
+    assert hashlib.sha256(read(item["path"])).hexdigest() == item["sha256"]
+    assert PINS[item["path"]] == item
+raw = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode()
+descriptor = os.open(OUT, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+try:
+    with os.fdopen(descriptor, "wb", closefd=False) as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(descriptor)
+    os.fchmod(descriptor, 0o400)
+    os.fsync(descriptor)
+finally:
+    os.close(descriptor)
+directory = os.open(F, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
+assert OUT.read_bytes() == raw and stat.S_IMODE(OUT.lstat().st_mode) == 0o400
+print(json.dumps({"report": str(OUT), "sha256": hashlib.sha256(raw).hexdigest(),
+                  "bytes": len(raw), "mode": "0400", "unchanged_controls": counts}))
