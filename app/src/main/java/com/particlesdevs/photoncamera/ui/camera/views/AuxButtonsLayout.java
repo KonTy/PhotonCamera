@@ -146,7 +146,11 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
     }
 
     private void updateVisibility() {
-        setVisibility(hiddenBySettings || getChildCount() <= 1 ? View.INVISIBLE : View.VISIBLE);
+        boolean onlyCurrentLens = getChildCount() == 1
+                && activeCameraId != null
+                && activeCameraId.equals(auxButtonsMap.get(getChildAt(0).getId()));
+        setVisibility(hiddenBySettings || getChildCount() == 0 || onlyCurrentLens
+                ? View.INVISIBLE : View.VISIBLE);
     }
 
     public void setAuxButtonsHidden(boolean hidden) {

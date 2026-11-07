@@ -267,6 +267,7 @@ public class NightCaptureTest {
     }
 
     @Test public void displayRotationRetainsPendingNightShotAndItsActualMetadataOwner() throws Exception {
+        set(controller, "isCameraResumed", true);
         Activity activity = (Activity) get(controller, "activity");
         WindowManager windows = mock(WindowManager.class);
         Display display = mock(Display.class);

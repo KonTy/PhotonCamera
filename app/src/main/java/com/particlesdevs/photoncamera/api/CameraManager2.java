@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.api;
 
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.os.Build;
 
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.particlesdevs.photoncamera.settings.PreferenceKeys.Key.ALL_CAMERA_IDS_KEY;
 import static com.particlesdevs.photoncamera.settings.PreferenceKeys.Key.ALL_CAMERA_LENS_KEY;
@@ -37,6 +39,8 @@ public final class CameraManager2 {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private final Map<String, CameraLensData> mCameraLensDataMap = new LinkedHashMap<>();
     private final SettingsManager mSettingsManager;
+    private final CameraManager mCameraManager;
+    private final Set<String> mDepthOnlyCameraIDs = ConcurrentHashMap.newKeySet();
     /**
      * This Set stores the set of all valid camera IDs as String,
      * to be saved in SharedPreferences
@@ -56,6 +60,7 @@ public final class CameraManager2 {
      */
     public CameraManager2(CameraManager cameraManager, SettingsManager settingsManager) {
         this.mSettingsManager = settingsManager;
+        this.mCameraManager = cameraManager;
 
         //Spinlock waiting for specific manager
         for(int i =0; i<100; i++){
@@ -67,7 +72,8 @@ public final class CameraManager2 {
         SpecificSetting sp = PhotonCamera.getSpecific().specificSetting;
         String[] ids = sp.cameraIDS;
         Log.d("CameraManager2", "Loaded ids:"+ Arrays.toString(ids));
-            if (!isLoaded()) {
+            boolean saveDiscovery = !isLoaded();
+            if (saveDiscovery) {
                 if(ids == null)
                     scanAllCameras(cameraManager);
                 else {
@@ -84,14 +90,63 @@ public final class CameraManager2 {
                         } catch (Exception ignored) {
                         }
                     }
-                    findLensZoomFactor(mCameraLensDataMap);
                 }
-                //Override ID detection
-                save();
             } else {
-                loadFromSave(cameraManager,ids);
+                saveDiscovery = loadFromSave(cameraManager,ids);
             }
+            excludeDepthOnlyCameras();
+            findLensZoomFactor(mCameraLensDataMap);
+            if (saveDiscovery) save();
             injectIszVirtualLenses();
+    }
+
+    public static boolean isDepthOnly(CameraCharacteristics characteristics) {
+        if (characteristics == null) return false;
+        int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        if (capabilities == null) return false;
+        boolean depth = false;
+        for (int capability : capabilities) {
+            if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) {
+                return false;
+            }
+            if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT) {
+                depth = true;
+            }
+        }
+        return depth;
+    }
+
+    /** Checks both ends of an ordinary logical-physical (including ISZ) route. */
+    public boolean isDepthOnlyCamera(String cameraId) {
+        if (cameraId == null || cameraId.isEmpty()) return false;
+        String[] parts = cameraId.split("-");
+        return isDepthOnlyDevice(parts[0])
+                || (parts.length > 1 && isDepthOnlyDevice(parts[1]));
+    }
+
+    private boolean isDepthOnlyDevice(String cameraId) {
+        if (mDepthOnlyCameraIDs.contains(cameraId)) return true;
+        try {
+            boolean depthOnly = isDepthOnly(mCameraManager.getCameraCharacteristics(cameraId));
+            if (depthOnly) mDepthOnlyCameraIDs.add(cameraId);
+            return depthOnly;
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            Log.w(TAG, "Cannot classify camera " + cameraId + "; depth-only status unknown", e);
+            return false;
+        }
+    }
+
+    private void excludeDepthOnlyCameras() {
+        // Saved discovery data is retained; eligibility is a fresh runtime projection.
+        Set<String> candidates = new LinkedHashSet<>(mAllCameraIDsSet);
+        candidates.addAll(mCameraLensDataMap.keySet());
+        mAllCameraIDsSet = new LinkedHashSet<>(mAllCameraIDsSet);
+        for (String id : candidates) {
+            if (!isDepthOnlyCamera(id)) continue;
+            Log.w(TAG, "Excluding depth-only camera " + id + " from photo/video lenses");
+            mAllCameraIDsSet.remove(id);
+            mCameraLensDataMap.remove(id);
+        }
     }
     private void initExt(CameraManager cameraManager, String[] ids) {
         for (String id : ids) {
@@ -102,7 +157,6 @@ public final class CameraManager2 {
                 CameraLensData cameraLensData = createNewCameraLensData(String.valueOf(num), cameraCharacteristics);
                 mAllCameraIDsSet.add(String.valueOf(num));
                 mCameraLensDataMap.put(String.valueOf(num), cameraLensData);
-                findLensZoomFactor(mCameraLensDataMap);
             } catch (Exception ignored) {
             }
         }
@@ -112,7 +166,7 @@ public final class CameraManager2 {
         return mSettingsManager.isSet(_CAMERAS, ALL_CAMERA_IDS_KEY);
     }
 
-    private void loadFromSave(CameraManager cameraManager,String ids[]){
+    private boolean loadFromSave(CameraManager cameraManager,String ids[]){
         mAllCameraIDsSet = mSettingsManager.getStringSet(_CAMERAS, ALL_CAMERA_IDS_KEY, null);
         //Retrieve the saved Set of CameraLensData JSON strings from SharedPreferences
         mCameraLensDataJSONSet = mSettingsManager.getStringSet(_CAMERAS, ALL_CAMERA_LENS_KEY, null);
@@ -123,8 +177,9 @@ public final class CameraManager2 {
         });
         if(ids != null && mCameraLensDataJSONSet.size() < ids.length){
             initExt(cameraManager,ids);
-            save();
+            return true;
         }
+        return false;
     }
 
     private void scanAllCameras(CameraManager cameraManager) {
@@ -203,7 +258,6 @@ public final class CameraManager2 {
                 }
             }
 
-        findLensZoomFactor(mCameraLensDataMap);
     }
 
     private CameraLensData createNewCameraLensData(String cameraId, CameraCharacteristics characteristics) {
@@ -216,30 +270,79 @@ public final class CameraManager2 {
         return cameraLensData;
     }
 
-    /**
-     * This method finds the optical zoom factor of multiple camera lenses with respect to the Main Camera for each facing(ie. Front and Back)
-     * <p>
-     * Note: Here, it is assumed that the first camera in the list for each facing is the Main Camera for that facing.
-     *
-     * @param mCameraLensData Map of all valid CameraLensData objects
-     */
     private void findLensZoomFactor(Map<String, CameraLensData> mCameraLensData) {
-        CameraLensData mainBack = null;
-        CameraLensData mainFront = null;
-        for (Map.Entry<String, CameraLensData> entry : mCameraLensData.entrySet()) {
-            CameraLensData cameraLensData = entry.getValue();
-            if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_FRONT) {
-                if (mainFront == null) {
-                    mainFront = cameraLensData;
+        for (int facing : new int[]{CameraCharacteristics.LENS_FACING_BACK,
+                CameraCharacteristics.LENS_FACING_FRONT}) {
+            List<CameraLensData> lenses = new ArrayList<>();
+            for (CameraLensData lens : mCameraLensData.values()) {
+                if (lens.getFacing() == facing) {
+                    lenses.add(lens);
                 }
-                cameraLensData.setZoomFactor(cameraLensData.getCamera35mmFocalLength() / mainFront.getCamera35mmFocalLength());
-            } else if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_BACK) {
-                if (mainBack == null) {
-                    mainBack = cameraLensData;
+            }
+            if (lenses.isEmpty()) continue;
+            CameraLensData reference = findLogicalZoomReference(lenses, facing);
+            if (reference == null) {
+                reference = LogicalCameraResolver.findZoomReference(lenses, 0f);
+                Log.w(TAG, "Main lens metadata unavailable for facing " + facing
+                        + "; zoom reference is the widest valid lens");
+            }
+            if (reference == null) {
+                Log.w(TAG, "No valid focal metadata for facing " + facing
+                        + "; retaining cached zoom factors");
+                continue;
+            }
+            Log.d(TAG, "Zoom reference facing=" + facing + " id=" + reference.getCameraId());
+            for (CameraLensData lens : lenses) {
+                float equivalent = lens.getCamera35mmFocalLength();
+                if (!Float.isFinite(equivalent) || equivalent <= 0f) {
+                    Log.w(TAG, "Invalid focal metadata for " + lens.getCameraId()
+                            + "; retaining cached zoom factor");
+                    continue;
                 }
-                cameraLensData.setZoomFactor(cameraLensData.getCamera35mmFocalLength() / mainBack.getCamera35mmFocalLength());
+                lens.setZoomFactor(equivalent / reference.getCamera35mmFocalLength());
             }
         }
+    }
+
+    private CameraLensData findLogicalZoomReference(List<CameraLensData> lenses, int facing) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null;
+        try {
+            String[] ids = mCameraManager.getCameraIdList();
+            if (ids == null) return null;
+            ids = ids.clone();
+            Arrays.sort(ids);
+            for (String id : ids) {
+                try {
+                    CameraCharacteristics logical = mCameraManager.getCameraCharacteristics(id);
+                    if (logical == null || isDepthOnly(logical)
+                            || !Integer.valueOf(facing).equals(logical.get(CameraCharacteristics.LENS_FACING))) {
+                        continue;
+                    }
+                    Set<String> members = logical.getPhysicalCameraIds();
+                    if (members == null || members.isEmpty()) continue;
+                    List<CameraLensData> eligibleMembers = new ArrayList<>();
+                    for (CameraLensData lens : lenses) {
+                        String[] parts = lens.getCameraId().split("-");
+                        String physical = parts.length > 1 ? parts[1] : parts[0];
+                        if (members.contains(physical)) eligibleMembers.add(lens);
+                    }
+                    if (eligibleMembers.isEmpty()) continue;
+                    float[] focals = logical.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    float focal = focals != null && focals.length > 0 ? focals[0] : 0f;
+                    CameraLensData reference = LogicalCameraResolver.findZoomReference(eligibleMembers, focal);
+                    if (reference != null) {
+                        Log.d(TAG, "Logical zoom reference camera=" + id
+                                + " member=" + reference.getCameraId() + " logicalFocal=" + focal);
+                        return reference;
+                    }
+                } catch (CameraAccessException | IllegalArgumentException e) {
+                    Log.w(TAG, "Cannot read logical main lens metadata for " + id, e);
+                }
+            }
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            Log.w(TAG, "Cannot read logical main lens metadata", e);
+        }
+        return null;
     }
 
     private void log(String msg) {

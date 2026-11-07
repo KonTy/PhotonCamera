@@ -24,6 +24,7 @@ public class DefaultSaver extends SaverImplementation {
     final HdrxProcessor hdrxProcessor;
     private CameraMode continuousMode;
     private boolean continuousEnded;
+    String intervalOutputName;
 
     void prepareContinuous(CameraMode mode) {
         if (continuousMode != null) throw new IllegalStateException("Continuous saver already assigned");
@@ -70,8 +71,10 @@ public class DefaultSaver extends SaverImplementation {
             bufferLock = false;
             return;
         }*/
-        Path dngFile = ImagePath.newDNGFilePath();
-        Path imageFile = ImagePath.newImageFilePath();
+        Path dngFile = intervalOutputName == null ? ImagePath.newDNGFilePath()
+                : ImagePath.getImageFilePath(intervalOutputName, "dng");
+        Path imageFile = intervalOutputName == null ? ImagePath.newImageFilePath()
+                : ImagePath.getImageFilePath(intervalOutputName, "");
         //Remove broken images
             /*for(int i =0; i<IMAGE_BUFFER.size();i++){
                 try{

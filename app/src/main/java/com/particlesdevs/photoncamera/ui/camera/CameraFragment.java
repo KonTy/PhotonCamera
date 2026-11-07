@@ -515,6 +515,11 @@ public class CameraFragment extends Fragment {
         this.mCameraUIView.refresh(CaptureController.isProcessing);
     }
 
+    void refreshCaptureSettingsEntries() {
+        settingsBarEntryProvider.refreshEntries(cameraFragmentBinding.settingsBar);
+        cameraFragmentBinding.invalidateAll();
+    }
+
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
@@ -706,7 +711,7 @@ public class CameraFragment extends Fragment {
                     if (syncLensClusterOffset()) {
                         updatePanelBlurSpecs();
                     }
-                    return true;
+                    return !cameraFragmentBinding.textureHolder.syncQuickControlsViewport();
                 }
             };
     /** Scratch/applied spec lists so the renderer only receives real changes. */
@@ -1721,7 +1726,12 @@ public class CameraFragment extends Fragment {
     }
 
     public String cycler(String savedCameraID) {
-        if (Objects.requireNonNull(mCameraLensDataMap.get(savedCameraID)).getFacing() == CameraCharacteristics.LENS_FACING_BACK) {
+        CameraLensData selected = mCameraLensDataMap.get(savedCameraID);
+        if (selected == null) {
+            Log.w(TAG, "Selected camera is absent from the lens roster; flip selects an available lens");
+            return mCameraLensDataMap.containsKey(sActiveBackCamId) ? sActiveBackCamId : sActiveFrontCamId;
+        }
+        if (selected.getFacing() == CameraCharacteristics.LENS_FACING_BACK) {
             sActiveBackCamId = savedCameraID;
             return sActiveFrontCamId;
         } else {
@@ -1939,8 +1949,11 @@ public class CameraFragment extends Fragment {
         @Override
         public void onProcessingStarted(String processName) {
             logD("onProcessingStarted: " + processName + " Processing Started");
-            mCameraUIView.setProcessingProgressBarIndeterminate(true);
-            mCameraUIView.activateShutterButton(true);
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (getView() == null || mCameraUIView == null) return;
+                mCameraUIView.setProcessingProgressBarIndeterminate(true);
+                mCameraUIView.activateShutterButton(true);
+            });
             showNotification(processName);
         }
 
@@ -2027,12 +2040,39 @@ public class CameraFragment extends Fragment {
         }
 
         @Override
+        public void onIntervalCaptureChanged() {
+            if (!com.particlesdevs.photoncamera.control.IntervalCaptureSequence.processBusy())
+                stopNotification();
+            if (activity == null) return;
+            activity.runOnUiThread(() -> {
+                if (getView() == null || mCameraUIView == null || captureController == null) return;
+                com.particlesdevs.photoncamera.control.IntervalCaptureSequence.State state =
+                        captureController.getIntervalCaptureState();
+                mCameraUIView.setShutterRecording(state.active());
+                mCameraUIView.activateShutterButton(!state.pending());
+                mCameraUIView.lockUIForBurst(false);
+                timerFrameCountViewModel.setTimerText(state.active()
+                        ? getString(R.string.interval_capture_progress, state.completed(), state.total())
+                        : state.pending() ? getString(R.string.interval_capture_retiring) : "");
+                View shutter = findViewById(R.id.shutter_button);
+                if (shutter != null) shutter.post(() -> {
+                    if (getView() == null || mCameraUIView == null || captureController == null) return;
+                    shutter.setContentDescription(getString(captureController.isIntervalCaptureActive()
+                            ? R.string.interval_capture_stop : R.string.take_photo_desc));
+                });
+            });
+        }
+
+        @Override
         public void onProcessingFinished(Object obj) {
             logD("onProcessingFinished: " + obj);
-            mCameraUIView.setProcessingProgressBarIndeterminate(false);
-            mCameraUIView.activateShutterButton(true);
-            mCameraUIView.lockUIForBurst(false);
             stopNotification();
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (getView() == null || mCameraUIView == null) return;
+                mCameraUIView.setProcessingProgressBarIndeterminate(false);
+                mCameraUIView.activateShutterButton(true);
+                mCameraUIView.lockUIForBurst(false);
+            });
 
         }
 
@@ -2045,7 +2085,8 @@ public class CameraFragment extends Fragment {
                     logD("ImageSaved: " + savedFilePath);
 //                    showSnackBar("ImageSaved: " + savedFilePath.toString());
                 }
-                cameraFragmentViewModel.updateGalleryThumb(imageUri);
+                if (getView() != null && mCameraUIView != null)
+                    cameraFragmentViewModel.updateGalleryThumb(imageUri);
             } else {
                 logE("ImageSavingError");
                 showSnackBar("ImageSavingError");
@@ -2056,7 +2097,6 @@ public class CameraFragment extends Fragment {
         public void onProcessingError(Object obj) {
             if (obj instanceof String)
                 showToast((String) obj);
-            mCameraUIView.lockUIForBurst(false);
             onProcessingFinished("Processing Finished Unexpectedly!!");
         }
 
@@ -2210,10 +2250,11 @@ public class CameraFragment extends Fragment {
 
         @Override
         public void onCharacteristicsUpdated(CameraCharacteristics characteristics) {
-            if (DiagnosticWriteScope.readOnly() && (getView() == null || captureController == null)) {
+            if (getView() == null || captureController == null || mCameraUIView == null) {
                 Log.w(TAG, "Retiring characteristics UI callback rejected");
                 return;
             }
+            boolean preserveIntervalManual = captureController.consumeIntervalManualRecovery(manualModeConsole, getView());
             // See onCameraRestarted: the overlay survives same-sensor ISZ entry.
             if (!CameraManager2.isIszVirtual(PhotonCamera.getSettings().mCameraID)) {
                 surfaceView.clear();
@@ -2228,7 +2269,7 @@ public class CameraFragment extends Fragment {
                     // the effective zoom so the new lens continues where the user left
                     // off, re-expressing any crop on the new sensor.
                     captureController.clearZoomDrivenLensSwitch();
-                } else {
+                } else if (!preserveIntervalManual) {
                     // A manual lens/camera switch invalidates the existing crop.
                     captureController.resetZoom();
                 }
@@ -2242,7 +2283,7 @@ public class CameraFragment extends Fragment {
             manualModeConsole.setPreserveManualWb(PreferenceKeys.isPreserveManualWbOn());
             try (var trace = captureController.traceStartupInitialManualUi()) {
                 try {
-                    manualModeConsole.init(activity, characteristics);
+                    if (!preserveIntervalManual) manualModeConsole.init(activity, characteristics);
                 } finally {
                     captureController.traceStartupManualUiEnd();
                 }

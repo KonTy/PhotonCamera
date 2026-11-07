@@ -9,7 +9,9 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
 import com.particlesdevs.photoncamera.capture.RawCaptureOwner;
+import com.particlesdevs.photoncamera.control.Gyro;
 import android.media.Image;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureResult;
 
 import org.junit.Test;
@@ -36,6 +38,7 @@ import java.io.IOException;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.AdditionalMatchers.aryEq;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = android.app.Application.class,
@@ -126,6 +129,178 @@ public class RawVideoDrainTest {
         assertNull(ReflectionHelpers.getField(processor, "mcrawEncodeExecutor"));
         AtomicInteger pending = ReflectionHelpers.getField(processor, "pendingWrites");
         assertEquals(0, pending.get());
+    }
+
+    private Gyro gyroSamples(RawVideoProcessor processor, long[] timestamps) {
+        Gyro gyro = mock(Gyro.class);
+        app.when(PhotonCamera::getGyro).thenReturn(gyro);
+        float[] x = new float[timestamps.length];
+        float[] y = new float[timestamps.length];
+        float[] z = new float[timestamps.length];
+        for (int i = 0; i < timestamps.length; i++) {
+            x[i] = i + 1;
+            y[i] = i + 2;
+            z[i] = i + 3;
+        }
+        when(gyro.stopVideoRecordingForContainer())
+                .thenReturn(new Gyro.MediaCinemaRawSamples(timestamps, x, y, z, timestamps.length));
+        ReflectionHelpers.setField(processor, "gyroStarted", true);
+        ReflectionHelpers.setField(processor, "mcrawEncodedFrames", 1L);
+        ReflectionHelpers.setField(processor, "mcrawTimestampSource",
+                CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME);
+        return gyro;
+    }
+
+    @Test public void actualStopWritesBoundedGyroAfterEncodeAndAudioBeforeCloseOnWriterThread() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        Gyro gyro = gyroSamples(processor, new long[]{90, 100, 110, 150, 999});
+        when(gyro.stopVideoRecordingForContainer()).thenReturn(new Gyro.MediaCinemaRawSamples(
+                new long[]{90, 100, 110, 150, 999},
+                new float[]{1, 2, 3, 4, 99}, new float[]{2, 3, 4, 5, 99},
+                new float[]{3, 4, 5, 6, 99}, 4));
+        AtomicReference<Thread> frameThread = new AtomicReference<>();
+        AtomicReference<Thread> gyroThread = new AtomicReference<>();
+        doAnswer(call -> { frameThread.set(Thread.currentThread()); return null; })
+                .when(writer).writeFrame(any(), anyInt(), anyLong(), anyString());
+        ReflectionHelpers.setField(processor, "mcrawEncodedFrames", 0L);
+        AtomicInteger held = ReflectionHelpers.getField(processor, "mcrawHeldImages");
+        held.set(1);
+        ReflectionHelpers.callInstanceMethod(processor, "submitMcrawFrame",
+                ReflectionHelpers.ClassParameter.from(Image.class, image(0)),
+                ReflectionHelpers.ClassParameter.from(int.class, 0));
+        ReflectionHelpers.callInstanceMethod(processor, "enqueueMcrawAudio",
+                ReflectionHelpers.ClassParameter.from(long.class, 110L),
+                ReflectionHelpers.ClassParameter.from(short[].class, new short[]{1, 2}),
+                ReflectionHelpers.ClassParameter.from(int.class, 2));
+        doAnswer(call -> { gyroThread.set(Thread.currentThread()); return null; })
+                .when(writer).writeGyro(any(), any(), any(), any(), anyInt());
+
+        processor.videoEnd();
+
+        verify(gyro).stopVideoRecordingForContainer();
+        InOrder order = inOrder(writer);
+        // Audio can drain just before the frame write; both precede the gyro/footer.
+        order.verify(writer).writeFrame(any(), eq(4), eq(0L), anyString());
+        order.verify(writer).writeGyro(aryEq(new long[]{0, 10, 50}),
+                aryEq(new float[]{2, 3, 4}), aryEq(new float[]{3, 4, 5}),
+                aryEq(new float[]{4, 5, 6}), eq(3));
+        order.verify(writer).close();
+        verify(writer).writeAudio(any(), eq(10L));
+        InOrder audioOrder = inOrder(writer);
+        audioOrder.verify(writer).writeAudio(any(), eq(10L));
+        audioOrder.verify(writer).writeGyro(any(), any(), any(), any(), eq(3));
+        audioOrder.verify(writer).close();
+        assertSame(frameThread.get(), gyroThread.get());
+        assertNotSame(Thread.currentThread(), gyroThread.get());
+        assertNull(ReflectionHelpers.getField(processor, "writeExecutor"));
+        processor.videoEnd();
+        verify(writer, times(1)).writeGyro(any(), any(), any(), any(), anyInt());
+        verify(writer, times(1)).close();
+    }
+
+    @Test public void zeroGyroSamplesDoNotCreateAFakeBlockAndStillClose() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        gyroSamples(processor, new long[0]);
+        processor.videoEnd();
+        verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+        verify(writer).close();
+    }
+
+    @Test public void longUptimeGyroUsesExactSameFirstFrameOriginWithoutMutatingStoppedSamples() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        long origin = 9_000_000_000_000_000L;
+        long[] times = {origin - 1, origin, origin + 123456789};
+        gyroSamples(processor, times);
+        ReflectionHelpers.setField(processor, "mcrawFirstFrameCameraTs", origin);
+        processor.videoEnd();
+        verify(writer).writeGyro(aryEq(new long[]{0, 123456789}),
+                aryEq(new float[]{2, 3}), aryEq(new float[]{3, 4}),
+                aryEq(new float[]{4, 5}), eq(2));
+        assertArrayEquals(new long[]{origin - 1, origin, origin + 123456789}, times);
+        verify(writer).close();
+    }
+
+    @Test public void noRecordedFrameCannotProduceGyroOnlyContainerSuccess() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        gyroSamples(processor, new long[]{100, 110});
+        ReflectionHelpers.setField(processor, "mcrawEncodedFrames", 0L);
+        processor.videoEnd();
+        verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+        verify(writer).close();
+    }
+
+    @Test public void unknownCameraClockCannotBePresentedAsAlignedGyro() throws Exception {
+        for (Integer source : new Integer[]{null, CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN}) {
+            McrawWriter writer = mock(McrawWriter.class);
+            RawVideoProcessor processor = mcraw(writer);
+            gyroSamples(processor, new long[]{100, 110});
+            ReflectionHelpers.setField(processor, "mcrawTimestampSource", source);
+            processor.videoEnd();
+            verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+            verify(writer).close();
+        }
+    }
+
+    @Test public void missingFrameOriginOrOnlyPrerollCannotFabricateGyroTimeline() throws Exception {
+        for (long origin : new long[]{Long.MIN_VALUE, 200}) {
+            McrawWriter writer = mock(McrawWriter.class);
+            RawVideoProcessor processor = mcraw(writer);
+            gyroSamples(processor, new long[]{100, 110});
+            ReflectionHelpers.setField(processor, "mcrawFirstFrameCameraTs", origin);
+            processor.videoEnd();
+            verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+            verify(writer).close();
+        }
+    }
+
+    @Test public void gyroWriteFailureSurfacesAfterClosingAndDrainingOwnedExecutors() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        gyroSamples(processor, new long[]{100, 110});
+        AtomicReference<RuntimeException> failure = new AtomicReference<>();
+        processor.setFailureHandler(failure::set);
+        doThrow(new IOException("fixture gyro disk failure"))
+                .when(writer).writeGyro(any(), any(), any(), any(), anyInt());
+        assertFailedDrain(processor, failure);
+        assertEquals("RAW container gyro write failed", failure.get().getMessage());
+        verify(writer).close();
+    }
+
+    @Test public void malformedGyroSamplesFailExplicitlyAndStillClose() throws Exception {
+        for (long[] times : new long[][]{new long[]{110, 100}, new long[]{100, 100}}) {
+            McrawWriter writer = mock(McrawWriter.class);
+            RawVideoProcessor processor = mcraw(writer);
+            gyroSamples(processor, times);
+            AtomicReference<RuntimeException> failure = new AtomicReference<>();
+            processor.setFailureHandler(failure::set);
+            assertFailedDrain(processor, failure);
+            verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+            verify(writer).close();
+        }
+    }
+
+    @Test public void invalidGyroBoundsAndNonFiniteDataFailWithoutWritingAFakeBlock() throws Exception {
+        Gyro.MediaCinemaRawSamples[] invalid = {
+                new Gyro.MediaCinemaRawSamples(new long[]{100}, new float[1], new float[1], new float[1], 2),
+                new Gyro.MediaCinemaRawSamples(new long[]{100}, null, new float[1], new float[1], 1),
+                new Gyro.MediaCinemaRawSamples(new long[]{100}, new float[]{Float.NaN},
+                        new float[1], new float[1], 1),
+        };
+        for (Gyro.MediaCinemaRawSamples samples : invalid) {
+            McrawWriter writer = mock(McrawWriter.class);
+            RawVideoProcessor processor = mcraw(writer);
+            Gyro gyro = gyroSamples(processor, new long[]{100});
+            when(gyro.stopVideoRecordingForContainer()).thenReturn(samples);
+            AtomicReference<RuntimeException> failure = new AtomicReference<>();
+            processor.setFailureHandler(failure::set);
+            assertFailedDrain(processor, failure);
+            verify(writer, never()).writeGyro(any(), any(), any(), any(), anyInt());
+            verify(writer).close();
+        }
     }
 
     @Test public void actualDngWriterFailureDrainsRemainingAdmittedFramesBeforeFailedRetirement() throws Exception {

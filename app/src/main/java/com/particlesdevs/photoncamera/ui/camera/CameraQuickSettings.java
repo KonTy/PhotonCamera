@@ -37,7 +37,9 @@ final class CameraQuickSettings {
         OUTPUT(R.string.quick_output), COLOR(R.string.quick_color), FPS(R.string.quick_fps),
         ASPECT(R.string.quick_aspect), FOCUS(R.string.quick_focus), AF_AREA(R.string.quick_af_area),
         METERING(R.string.quick_metering), BRACKET(R.string.quick_bracket),
-        STABILIZATION(R.string.quick_stabilization), BITRATE(R.string.quick_bitrate);
+        STABILIZATION(R.string.quick_stabilization), BITRATE(R.string.quick_bitrate),
+        SUBJECT(R.string.quick_subject), RESPONSE(R.string.quick_subject_response),
+        SEQUENCE(R.string.quick_interval_count), INTERVAL(R.string.quick_interval_period);
         final int title;
         Field(int title) { this.title = title; }
     }
@@ -97,6 +99,14 @@ final class CameraQuickSettings {
                 : new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
                 Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET};
         for (Field field : fields) result.add(safeEntry(field));
+        if (mode() == CameraMode.PHOTO || mode() == CameraMode.VIDEO) {
+            result.add(safeEntry(Field.SUBJECT));
+            result.add(safeEntry(Field.RESPONSE));
+        }
+        if (mode() == CameraMode.PHOTO || mode() == CameraMode.NIGHT) {
+            result.add(safeEntry(Field.SEQUENCE));
+            result.add(safeEntry(Field.INTERVAL));
+        }
         return result;
     }
 
@@ -114,6 +124,45 @@ final class CameraQuickSettings {
         List<Choice> choices = new ArrayList<>();
         String value, detail = text(R.string.quick_settings_requested);
         switch (field) {
+            case SEQUENCE:
+                int intervalReason = fragment.captureController == null ? R.string.quick_busy
+                        : fragment.captureController.getIntervalCaptureUnavailableReason();
+                value = Integer.toString(PreferenceKeys.getIntervalCaptureCount());
+                choices.add(choice("1", text(R.string.subject_controls_off)));
+                for (int count : new int[]{2, 10, 30, 60, 120, 300})
+                    choices.add(new Choice(Integer.toString(count),
+                            context.getString(R.string.interval_capture_count, count), intervalReason == 0));
+                detail = text(intervalReason == 0 ? R.string.interval_capture_detail : intervalReason);
+                break;
+            case INTERVAL:
+                int periodReason = fragment.captureController == null ? R.string.quick_busy
+                        : fragment.captureController.getIntervalCaptureUnavailableReason();
+                value = Long.toString(PreferenceKeys.getIntervalCapturePeriodMillis() / 1000);
+                for (int seconds : new int[]{1, 5, 10, 30, 60, 300})
+                    choices.add(new Choice(Integer.toString(seconds),
+                            context.getString(R.string.interval_capture_period, seconds),
+                            periodReason == 0 && PreferenceKeys.getIntervalCaptureCount() > 1));
+                detail = text(periodReason == 0 ? R.string.interval_capture_detail : periodReason);
+                break;
+            case SUBJECT:
+                int reason = fragment.captureController == null ? R.string.quick_busy
+                        : fragment.captureController.getSubjectFocusUnavailableReason();
+                value = PreferenceKeys.isTappedSubjectFocus() ? PreferenceKeys.getSubjectFocusTarget().name() : "OFF";
+                choices.add(choice("OFF", text(R.string.subject_controls_off)));
+                choices.add(new Choice("FACE", text(R.string.subject_controls_face), reason == 0));
+                choices.add(new Choice("EYE", text(R.string.subject_controls_eye), reason == 0));
+                detail = text(reason == 0 ? R.string.subject_controls_tap : reason);
+                break;
+            case RESPONSE:
+                value = PreferenceKeys.getSubjectFocusResponse().name();
+                int responseReason = fragment.captureController == null ? R.string.quick_busy
+                        : fragment.captureController.getSubjectFocusUnavailableReason();
+                boolean responseAvailable = PreferenceKeys.isTappedSubjectFocus() && responseReason == 0;
+                choices.add(new Choice("SLOW", text(R.string.subject_response_slow), responseAvailable));
+                choices.add(new Choice("NORMAL", text(R.string.subject_response_normal), responseAvailable));
+                choices.add(new Choice("FAST", text(R.string.subject_response_fast), responseAvailable));
+                detail = text(responseReason != 0 ? responseReason : R.string.subject_response_detail);
+                break;
             case PIPELINE:
                 CameraMode[] modes = CameraUIViewImpl.videoFamily(mode())
                         ? new CameraMode[]{CameraMode.VIDEO, CameraMode.RAWVIDEO}
@@ -308,6 +357,19 @@ final class CameraQuickSettings {
         if (field == Field.PIPELINE) return owner.selectMoreMode(CameraMode.valueOf(value));
         Map<Key, String> changes = new LinkedHashMap<>();
         switch (field) {
+            case SEQUENCE:
+                changes.put(Key.KEY_INTERVAL_CAPTURE_COUNT, value);
+                break;
+            case INTERVAL:
+                changes.put(Key.KEY_INTERVAL_CAPTURE_PERIOD, value);
+                break;
+            case SUBJECT:
+                changes.put(Key.KEY_TAPPED_SUBJECT_FOCUS, "OFF".equals(value) ? "0" : "1");
+                if (!"OFF".equals(value)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, value);
+                break;
+            case RESPONSE:
+                changes.put(Key.KEY_SUBJECT_FOCUS_RESPONSE, value);
+                break;
             case RESOLUTION:
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_DOWNSCALE_4X
                         : video() ? Key.KEY_VIDEO_RESOLUTION : Key.KEY_PHOTO_RESOLUTION,
@@ -362,7 +424,8 @@ final class CameraQuickSettings {
         edit.apply();
         try {
             PhotonCamera.getSettings().loadCache();
-            if (field == Field.FOCUS || field == Field.AF_AREA) camera.applyFocusConfiguration(field == Field.FOCUS);
+            if (field == Field.SUBJECT || field == Field.RESPONSE) camera.applySubjectFocusConfiguration();
+            else if (field == Field.FOCUS || field == Field.AF_AREA) camera.applyFocusConfiguration(field == Field.FOCUS);
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
             else if (field == Field.STABILIZATION) camera.applyVideoStabilization();
             else if (field == Field.METERING) camera.applyAeMetering();
@@ -372,7 +435,7 @@ final class CameraQuickSettings {
             }
             if (field == Field.BRACKET)
                 com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR = Integer.parseInt(value) > 0;
-            owner.refreshQuickControls();
+            owner.refreshCaptureSettings();
             return true;
         } catch (IllegalArgumentException | IllegalStateException error) {
             SharedPreferences.Editor restore = prefs.edit();
@@ -387,7 +450,7 @@ final class CameraQuickSettings {
             PhotonCamera.getSettings().loadCache();
             Log.e("CameraQuickSettings", "Capture setting application failed", error);
             PhotonCamera.showToast(R.string.quick_apply_failed);
-            owner.refreshQuickControls();
+            owner.refreshCaptureSettings();
             return false;
         }
     }

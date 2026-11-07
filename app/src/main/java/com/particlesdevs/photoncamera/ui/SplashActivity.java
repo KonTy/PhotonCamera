@@ -30,27 +30,33 @@ public class SplashActivity extends AppCompatActivity {
         finish();
     }
 
-    /**
-     * Forwards the launch intent (action, data, extras) so secure-camera actions
-     * such as STILL_IMAGE_CAMERA_SECURE reach CameraActivity instead of being dropped.
-     */
+    public static boolean isPlainLauncherIntent(Intent intent) {
+        return intent != null
+                && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && intent.getData() == null
+                && intent.getType() == null
+                && intent.getClipData() == null
+                && (intent.getExtras() == null || intent.getExtras().isEmpty())
+                && (intent.getFlags() & (Intent.FLAG_ACTIVITY_FORWARD_RESULT
+                | Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK)) == 0;
+    }
+
     private void forwardToCamera(Intent source) {
-        Intent next = new Intent(SplashActivity.this, CameraActivity.class);
-        if (source != null) {
-            if (source.getAction() != null) {
-                next.setAction(source.getAction());
-            }
-            if (source.getData() != null) {
-                next.setData(source.getData());
-            }
-            if (source.getExtras() != null) {
-                next.putExtras(source.getExtras());
-            }
-            next.setFlags(source.getFlags()
-                    & (Intent.FLAG_ACTIVITY_FORWARD_RESULT
-                    | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP
-                    | Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+        Intent next = source == null ? new Intent() : new Intent(source);
+        next.setClass(this, CameraActivity.class);
+        next.setFlags(next.getFlags()
+                & (Intent.FLAG_ACTIVITY_FORWARD_RESULT
+                | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+        if (getCallingActivity() != null) {
+            next.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
+        } else if (isPlainLauncherIntent(source)) {
+            // Reuse the task's camera without clearing Settings/gallery or retiring its writers.
+            next.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         }
         startActivity(next);
     }

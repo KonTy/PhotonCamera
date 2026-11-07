@@ -41,6 +41,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
     private final ManualParamModel manualParamModel = new ManualParamModel();
     private ManualModel<?> mfModel, isoModel, expoTimeModel, evModel, wbModel, selectedModel;
     private ViewObserver viewObserver;
+    private boolean resumed;
     private boolean preserveManualWb = false;
 
     private ManualModeConsoleImpl() {
@@ -93,15 +94,23 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void init(Activity activity, CameraCharacteristics cameraCharacteristics) {
+        if (viewObserver != null) {
+            viewObserver.disableOrientationListener();
+        }
+        removeObservers();
         viewObserver = new ViewObserver(activity);
         addObserver();
         addKnobs(activity, cameraCharacteristics);
         setupOnClickListeners();
         setAutoText();
+        if (resumed) {
+            viewObserver.enableOrientationListener();
+        }
     }
 
     @Override
     public void onResume() {
+        resumed = true;
         if (viewObserver != null) {
             viewObserver.enableOrientationListener();
         }
@@ -110,6 +119,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void onPause() {
+        resumed = false;
         if (viewObserver != null) {
             viewObserver.disableOrientationListener();
         }
@@ -118,7 +128,12 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void onDestroy() {
-        sInstance = null;
+        onPause();
+        removeParamObservers();
+        viewObserver = null;
+        if (sInstance == this) {
+            sInstance = null;
+        }
     }
 
     private void addObserver() {

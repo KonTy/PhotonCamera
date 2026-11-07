@@ -122,6 +122,35 @@
     <string name="compressor">Compressor</string>
     <string name="about">About</string>
     <string name="camera_sounds">Camera Sounds</string>
+    <string name="pref_subject_focus_target_key" translatable="false">pref_subject_focus_target</string>
+    <string name="pref_subject_focus_response_key" translatable="false">pref_subject_focus_response</string>
+    <string name="quick_subject">Subject AF</string>
+    <string name="quick_subject_response">AF response</string>
+    <string name="subject_controls_off">Off</string>
+    <string name="subject_controls_face">Face: tap to select</string>
+    <string name="subject_focus_face_selected">Selected face AF; Face policy</string>
+    <string name="subject_focus_controls_af_required">Select compatible autofocus before subject tracking: AF-C photo or AF-S in Photo, AF-C video in Video. Manual focus remains unchanged.</string>
+    <string name="subject_controls_eye">Eye: tap; face fallback</string>
+    <string name="subject_controls_tap">Tap one visible face to select it. Eye mode uses the nearest reported eye, falling back explicitly to face focus. No automatic selection or reacquisition.</string>
+    <string name="subject_focus_controls_geometry">Tracking requires EIS and OIS off and 1x zoom with qualified crop/mapping. These controls do not change stabilization or zoom.</string>
+    <string name="subject_response_slow">Slow: 400 ms</string>
+    <string name="subject_response_normal">Normal: 200 ms</string>
+    <string name="subject_response_fast">Fast: 100 ms</string>
+    <string name="subject_response_detail">Minimum software AF-region update interval, not lens motor speed or shutter priority. Changing policy clears selection; tap the face again.</string>
+    <string name="pref_interval_capture_count_key" translatable="false">pref_interval_capture_count</string>
+    <string name="pref_interval_capture_period_key" translatable="false">pref_interval_capture_period</string>
+    <string name="quick_interval_count">Sequence</string>
+    <string name="quick_interval_period">Interval</string>
+    <string name="interval_capture_count">%1$d images</string>
+    <string name="interval_capture_period">%1$d s</string>
+    <string name="interval_capture_detail">Foreground still sequence. Start-to-start interval; missed slots are skipped, never overlapped. Shutter starts/stops. No video export or star registration.</string>
+    <string name="interval_capture_unavailable">Requires idle rear RAW Photo/Night, at most 16MP and 32 burst frames, with Quad/Binning and ZSL/dual-session off. Settings are not changed automatically.</string>
+    <string name="interval_capture_busy">Stop the interval sequence and wait for the current image before changing controls.</string>
+    <string name="interval_capture_failed">Interval sequence stopped: capture or requested output did not complete.</string>
+    <string name="interval_capture_input_not_retired">Interval input has not retired. Capture remains unavailable.</string>
+    <string name="interval_capture_stop">Stop interval sequence</string>
+    <string name="interval_capture_progress">%1$d/%2$d images</string>
+    <string name="interval_capture_retiring">Finishing current image</string>
     <string name="take_photo_desc">Take photo</string>
     <string name="record_video_desc">Record video</string>
     <string name="stop_recording_desc">Stop recording</string>
@@ -215,6 +244,7 @@
     <string name="gallery_folders">Gallery Folders</string>
     <string name="options">Options</string>
     <string name="session_on_configure_failed">System session configuration failed try changing preview format</string>
+    <string name="depth_only_camera_unavailable">This camera provides depth only. Choose a Photo/Video lens; saved camera settings are retained.</string>
 
   <!-- Metering mode strings -->
     <string name="ae_metering_off">Auto</string>

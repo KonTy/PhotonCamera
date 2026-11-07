@@ -3,6 +3,7 @@ package com.particlesdevs.photoncamera.capture;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CaptureRequest;
 import android.os.Handler;
@@ -20,6 +21,8 @@ import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.ui.camera.CameraFragment;
+import com.particlesdevs.photoncamera.ui.camera.views.AuxButtonsLayout;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview;
 import com.particlesdevs.photoncamera.util.CameraStartupTiming;
 
@@ -45,6 +48,111 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 public class StartupOpenLifecycleTest {
+    @Test public void staleDepthSelectionColdOpenKeepsLensUiButNeverSetsUpOutputsOrOpensDevice() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            CameraManager2 roster = (CameraManager2) get(controller, "mCameraManager2");
+            when(roster.isDepthOnlyCamera("6")).thenReturn(true);
+            CameraManager cameras = mock(CameraManager.class);
+            set(controller, "mCameraManager", cameras);
+            ParamController params = spy((ParamController) get(controller, "paramController"));
+            set(controller, "paramController", params);
+            set(controller, "isCameraResumed", true);
+            PhotonCamera.getSettings().mCameraID = "6";
+            controller.openCamera(768, 1024);
+            try (MockedStatic<ContextCompat> permission = mockStatic(ContextCompat.class)) {
+                permission.when(() -> ContextCompat.checkSelfPermission(any(), anyString()))
+                        .thenReturn(PackageManager.PERMISSION_GRANTED);
+                queued.get(0).run();
+            }
+            verify(events).onOpenCamera(cameras);
+            verifyNoInteractions(cameras);
+            assertNull(get(controller, "mImageReaderPreview"));
+            assertNull(get(controller, "mImageReaderRaw"));
+            assertFalse(((AtomicBoolean) get(controller, "mCameraOpening")).get());
+            assertFalse(((LensSwitchScheduler) get(controller, "lensSwitchScheduler")).isActive());
+            assertEquals(1, queued.size());
+            assertEquals("6", PhotonCamera.getSettings().mCameraID);
+            verify(params, never()).onCameraChanged();
+            assertEquals(1, ((Semaphore) get(controller, "mCameraOpenCloseLock")).availablePermits());
+            preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+        });
+    }
+
+    @Test public void depthSelectionTextureCallbackCannotInvokeMissingIdSubstitution() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            CameraManager2 roster = (CameraManager2) get(controller, "mCameraManager2");
+            when(roster.isDepthOnlyCamera("6")).thenReturn(true);
+            PhotonCamera.getSettings().mCameraID = "6";
+            controller.mSurfaceTextureListener.onSurfaceTextureAvailable(
+                    mock(android.graphics.SurfaceTexture.class), 768, 1024);
+            verify(events).onOpenCamera(any());
+            assertEquals("6", PhotonCamera.getSettings().mCameraID);
+            assertTrue(queued.isEmpty());
+            preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+        });
+    }
+
+    @Test public void staleQueuedDepthOpenCancelsWithoutPreferenceCommitSetupOrRetry() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            when(((CameraManager2) get(controller, "mCameraManager2")).isDepthOnlyCamera("6"))
+                    .thenReturn(true);
+            CameraManager cameras = mock(CameraManager.class);
+            set(controller, "mCameraManager", cameras);
+            ParamController params = spy((ParamController) get(controller, "paramController"));
+            set(controller, "paramController", params);
+            set(controller, "isCameraResumed", true);
+            ((AtomicBoolean) get(controller, "mCameraOpening")).set(true);
+            LensSwitchScheduler scheduler = (LensSwitchScheduler) get(controller, "lensSwitchScheduler");
+            scheduler.request("6", false);
+            scheduler.beginNext();
+            Method open = CaptureController.class.getDeclaredMethod(
+                    "openCameraDevice", int.class, String.class, boolean.class);
+            open.setAccessible(true);
+            open.invoke(controller, ((AtomicInteger) get(controller, "openToken")).get(), "6", false);
+            assertFalse(((AtomicBoolean) get(controller, "mCameraOpening")).get());
+            assertFalse(scheduler.isActive());
+            assertTrue(queued.isEmpty());
+            verifyNoInteractions(cameras);
+            verify(params, never()).onCameraChanged();
+            preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+        });
+    }
+
+    @Test public void rejectedDepthSelectionStillAllowsNormalEligibleLensSelection() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            when(((CameraManager2) get(controller, "mCameraManager2")).isDepthOnlyCamera("6"))
+                    .thenReturn(true);
+            PhotonCamera.getSettings().selectedMode = CameraMode.PHOTO;
+            PhotonCamera.getSettings().mCameraID = "6";
+            set(controller, "isCameraResumed", true);
+            assertFalse(controller.allowCameraChange("6"));
+            preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+            assertTrue(controller.allowCameraChange("2"));
+            CameraFragment fragment = mock(CameraFragment.class);
+            fragment.captureController = controller;
+            var constructor = Class.forName(
+                    "com.particlesdevs.photoncamera.ui.camera.CameraUIController")
+                    .getDeclaredConstructor(CameraFragment.class);
+            constructor.setAccessible(true);
+            AuxButtonsLayout.AuxButtonListener ui =
+                    (AuxButtonsLayout.AuxButtonListener) constructor.newInstance(fragment);
+            try (MockedStatic<Looper> loopers = mockStatic(Looper.class)) {
+                loopers.when(Looper::getMainLooper).thenReturn(mock(Looper.class));
+                preferences.when(() -> PreferenceKeys.setCameraID("2")).thenAnswer(call -> {
+                    PhotonCamera.getSettings().mCameraID = "2";
+                    return null;
+                });
+                assertTrue(ui.onAuxButtonClicked("2"));
+                preferences.verify(() -> PreferenceKeys.setCameraID("2"));
+            } finally {
+                // Retire the queued, admitted cycle before the fixture drains its main queue.
+                set(controller, "isCameraResumed", false);
+            }
+            assertEquals("2", PhotonCamera.getSettings().mCameraID);
+            assertTrue(((LensSwitchScheduler) get(controller, "lensSwitchScheduler")).isActive());
+        });
+    }
+
     @Test public void restartUnderPreviewMonitorDefersRealTeardownUntilCallbacksCanDrain() throws Exception {
         withController((original, executor, events, queued) -> {
             CaptureController controller = spy(original);
@@ -376,6 +484,17 @@ public class StartupOpenLifecycleTest {
     }
 
     private static void withController(Check check) throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) ->
+                check.run(controller, executor, events, queued));
+    }
+
+    private interface SelectionCheck {
+        void run(CaptureController controller, ExecutorService executor,
+                 CameraEventsListener events, List<Runnable> queued,
+                 MockedStatic<PreferenceKeys> preferences) throws Exception;
+    }
+
+    private static void withSelectionController(SelectionCheck check) throws Exception {
         try (MockedStatic<PhotonCamera> app = mockStatic(PhotonCamera.class);
              MockedStatic<PreferenceKeys> preferences = mockStatic(PreferenceKeys.class);
              MockedConstruction<CameraManager2> managers = mockConstruction(CameraManager2.class,
@@ -396,7 +515,7 @@ public class StartupOpenLifecycleTest {
             }).when(main).post(any(Runnable.class));
             set(controller, "mMainHandler", main);
             try {
-                check.run(controller, executor, events, queued);
+                check.run(controller, executor, events, queued, preferences);
             } finally {
                 for (int i = 0; i < mainTasks.size(); i++) mainTasks.get(i).run();
             }

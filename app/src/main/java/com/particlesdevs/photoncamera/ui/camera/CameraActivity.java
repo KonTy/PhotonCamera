@@ -28,6 +28,7 @@ import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.base.BaseActivity;
+import com.particlesdevs.photoncamera.ui.SplashActivity;
 import com.particlesdevs.photoncamera.settings.MigrationManager;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.anggrayudi.storage.contract.RequestStorageAccessContract;
@@ -197,6 +198,13 @@ public class CameraActivity extends BaseActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (SplashActivity.isPlainLauncherIntent(intent)) {
+            // A launcher resume must not replace an external capture's intent/result owner.
+            if (!secureSession && SecureCameraHelper.isDeviceLocked(this)) {
+                setSecureSession(true);
+            }
+            return;
+        }
         setIntent(intent);
         boolean nowSecure = SecureCameraHelper.isSecureSession(this);
         if (nowSecure != secureSession) {

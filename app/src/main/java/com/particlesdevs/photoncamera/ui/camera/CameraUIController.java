@@ -43,6 +43,13 @@ final class CameraUIController implements CameraUIEventsListener,
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View view) {
+        if (cameraFragment.captureController != null && cameraFragment.captureController.hasIntervalCapture()) {
+            if (view.getId() == R.id.shutter_button
+                    && cameraFragment.captureController.isIntervalCaptureActive()) {
+                cameraFragment.captureController.stopIntervalCapture();
+            } else cameraFragment.showSnackBar(cameraFragment.getString(R.string.interval_capture_busy));
+            return;
+        }
         if (DiagnosticWriteScope.blocksSetup() && view.getId() != R.id.shutter_button) {
             Log.w(TAG, "UNKNOWN: competing diagnostic UI change rejected");
             return;
@@ -202,6 +209,10 @@ final class CameraUIController implements CameraUIEventsListener,
 
     @Override
     public boolean onCameraModeChanged(CameraMode cameraMode) {
+        if (cameraFragment.captureController.hasIntervalCapture()) {
+            cameraFragment.showSnackBar(cameraFragment.getString(R.string.interval_capture_busy));
+            return false;
+        }
         if (cameraFragment.captureController.hasOwnedVideoAttempt()) {
             cameraFragment.captureController.allowCameraChange(PreferenceKeys.getCameraID());
             return false;
@@ -239,6 +250,7 @@ final class CameraUIController implements CameraUIEventsListener,
     @Override
     public void onPause() {
         this.resetTimer();
+        if (cameraFragment.captureController != null) cameraFragment.captureController.stopIntervalCapture();
     }
 
     private void restartCamera() {
@@ -260,6 +272,20 @@ final class CameraUIController implements CameraUIEventsListener,
         this.shutterButton.setHovered(false);
         this.shutterButton.setActivated(false);
         this.shutterButton.setClickable(false);
+        CameraMode mode = PhotonCamera.getSettings().selectedMode;
+        try {
+            if ((mode == CameraMode.PHOTO || mode == CameraMode.NIGHT)
+                    && PreferenceKeys.getIntervalCaptureCount() != 1) {
+                cameraFragment.captureController.startIntervalCapture(PreferenceKeys.getIntervalCaptureCount(),
+                        PreferenceKeys.getIntervalCapturePeriodMillis());
+                return;
+            }
+        } catch (IllegalArgumentException | IllegalStateException | ArithmeticException | ClassCastException error) {
+            Log.e(TAG, "Interval capture could not start", error);
+            cameraFragment.showSnackBar(cameraFragment.getString(R.string.interval_capture_failed));
+            cameraFragment.getCameraUIView().activateShutterButton(true);
+            return;
+        }
         cameraFragment.captureController.takePicture();
     }
 

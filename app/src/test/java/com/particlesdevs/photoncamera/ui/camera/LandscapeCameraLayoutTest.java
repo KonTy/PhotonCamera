@@ -54,6 +54,8 @@ public class LandscapeCameraLayoutTest {
         model.setDummyAspectRatio("3:4");
         binding.setUimodel(model);
         binding.executePendingBindings();
+        binding.settingsBar.animate().cancel();
+        binding.settingsBar.setVisibility(View.INVISIBLE);
     }
 
     @After public void close() {
@@ -74,10 +76,7 @@ public class LandscapeCameraLayoutTest {
     }
 
     private Rect bounds(int id) {
-        View view = binding.getRoot().findViewById(id);
-        Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
-        binding.textureHolder.offsetDescendantRectToMyCoords(view, bounds);
-        return bounds;
+        return localBounds(binding.getRoot().findViewById(id));
     }
 
     @Test public void actualRetainedControlsFitCompactLandscapeAndRestorePortraitWithoutReinflation() {
@@ -134,8 +133,14 @@ public class LandscapeCameraLayoutTest {
     }
 
     private Rect localBounds(View view) {
-        Rect rect = new Rect(0, 0, view.getWidth(), view.getHeight());
-        binding.textureHolder.offsetDescendantRectToMyCoords(view, rect);
+        android.graphics.RectF transformed = new android.graphics.RectF(0, 0, view.getWidth(), view.getHeight());
+        for (View current = view; current != binding.textureHolder; current = (View) current.getParent()) {
+            current.getMatrix().mapRect(transformed);
+            View parent = (View) current.getParent();
+            transformed.offset(current.getLeft() - parent.getScrollX(), current.getTop() - parent.getScrollY());
+        }
+        Rect rect = new Rect();
+        transformed.roundOut(rect);
         return rect;
     }
 
@@ -262,7 +267,7 @@ public class LandscapeCameraLayoutTest {
         }
     }
 
-    @Test public void openFnOwnsOverlappingLensHitTargetAndClosingRestoresChromeLayer() {
+    @Test public void openFnAndLensHaveSeparateActualHitTargetsAndClosingRestoresChromeLayer() {
         // Attach the real controls so View's deferred click queue runs; GL is a separate fixture.
         binding.textureHolder.removeView(binding.texture);
         org.robolectric.android.controller.ActivityController<android.app.Activity> lifecycle =
@@ -281,29 +286,54 @@ public class LandscapeCameraLayoutTest {
             binding.layoutViewfinder.captureQuickControls.setVisibility(View.VISIBLE);
             CameraFragment fragment = new CameraFragment();
             fragment.cameraFragmentBinding = binding;
+            View manualToggle = binding.getRoot().findViewById(R.id.open_close_manual);
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "manualToggle", manualToggle);
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "manualPanelRoot", binding.manualMode);
+            Runnable settleChrome = () -> {
+                settle(640, 360);
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod(fragment, "syncLensClusterOffset");
+                settle(640, 360);
+            };
             CameraUIView ui = mock(CameraUIView.class);
             when(ui.areQuickControlsVisible()).thenReturn(true);
             org.robolectric.util.ReflectionHelpers.setField(fragment, "mCameraUIView", ui);
             fragment.onQuickControlsVisibilityChanged();
-            layout(640, 360);
+            settleChrome.run();
             Rect lens = bounds(R.id.lens_zoom_bar);
             Rect optionRect = localBounds(option);
-            assertTrue(optionRect.contains(lens.centerX(), lens.centerY()));
+            Rect viewport = localBounds((View) binding.layoutViewfinder.captureQuickControls.getParent());
+            Rect arrow = localBounds(manualToggle);
+            assertFalse(Rect.intersects(viewport, lens));
+            assertFalse("production correction must separate manual and lens", Rect.intersects(arrow, lens));
+            assertFalse("Fn must respect the corrected manual target", Rect.intersects(viewport, arrow));
+            assertTrue(viewport.contains(optionRect.centerX(), optionRect.centerY()));
             assertTrue(binding.layoutViewfinder.getRoot().getZ() > binding.lensZoomBar.getZ());
             java.util.List<String> touches = new java.util.ArrayList<>();
             option.setOnTouchListener((v, event) -> { touches.add("option:" + event.getAction()); return false; });
             binding.layoutViewfinder.captureQuickControls.setOnTouchListener(
                     (v, event) -> { touches.add("fn:" + event.getAction()); return false; });
             binding.lensZoomBar.setOnTouchListener((v, event) -> { touches.add("lens:" + event.getAction()); return false; });
+            manualToggle.setOnTouchListener((v, event) -> { touches.add("manual:" + event.getAction()); return false; });
             for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
                 android.view.MotionEvent event = android.view.MotionEvent.obtain(0, 10, action,
-                        lens.centerX(), lens.centerY(), 0);
+                        optionRect.centerX(), optionRect.centerY(), 0);
                 try { assertTrue(binding.getRoot().dispatchTouchEvent(event)); }
                 finally { event.recycle(); }
             }
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200));
             assertEquals("dispatch=" + touches + " option=" + optionRect + " lens=" + lens, 1, choices.get());
             assertEquals(0, lensClicks.get());
+            settleChrome.run();
+            Rect currentLens = bounds(R.id.lens_zoom_bar);
+            Rect currentArrow = localBounds(manualToggle);
+            Rect currentViewport = localBounds((View) binding.layoutViewfinder.captureQuickControls.getParent());
+            assertFalse(Rect.intersects(currentViewport, currentLens));
+            assertFalse("production correction must remain stable", Rect.intersects(currentArrow, currentLens));
+            assertFalse(Rect.intersects(currentViewport, currentArrow));
+            tap(currentLens.centerX(), currentLens.centerY());
+            assertEquals("dispatch=" + touches + " lens=" + currentLens + " manual=" + currentArrow
+                    + " fn=" + currentViewport, 1, lensClicks.get());
+            assertEquals(1, choices.get());
             binding.layoutViewfinder.captureQuickControls.setVisibility(View.GONE);
             when(ui.areQuickControlsVisible()).thenReturn(false);
             fragment.onQuickControlsVisibilityChanged();
@@ -311,5 +341,231 @@ public class LandscapeCameraLayoutTest {
         } finally {
             lifecycle.pause().stop().destroy();
         }
+    }
+
+    private void settle(int width, int height) {
+        for (int pass = 0; pass < 4; pass++) {
+            layout(width, height);
+            binding.textureHolder.syncQuickControlsViewport();
+        }
+    }
+
+    private void tap(float x, float y) {
+        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(0, 10, action, x, y, 0);
+            try { assertTrue(binding.getRoot().dispatchTouchEvent(event)); }
+            finally { event.recycle(); }
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(200));
+    }
+
+    @Test public void fnManualBothOpenOrdersKeepRealSwipeAndOptionsReachableAcrossRotations() {
+        binding.textureHolder.removeView(binding.texture);
+        org.robolectric.android.controller.ActivityController<android.app.Activity> lifecycle =
+                org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        lifecycle.get().setContentView(binding.getRoot());
+        try {
+            com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleImpl console =
+                    (com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleImpl)
+                            com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleImpl.newInstance();
+            console.getManualModeModel().addObserver((observable, value) ->
+                    binding.manualMode.setVisibility(console.isPanelVisible() ? View.VISIBLE : View.GONE));
+            com.particlesdevs.photoncamera.ui.camera.viewmodel.CameraFragmentViewModel vm =
+                    new com.particlesdevs.photoncamera.ui.camera.viewmodel.CameraFragmentViewModel(
+                            RuntimeEnvironment.getApplication());
+            CameraFragment swipeFragment = mock(CameraFragment.class);
+            when(swipeFragment.getContext()).thenReturn(binding.getRoot().getContext());
+            when(swipeFragment.getManualModeConsole()).thenReturn(console);
+            when(swipeFragment.getCameraFragmentViewModel()).thenReturn(vm);
+            when(swipeFragment.getTouchFocus()).thenReturn(mock(com.particlesdevs.photoncamera.control.TouchFocus.class));
+            when(swipeFragment.findViewById(anyInt())).thenAnswer(
+                    call -> binding.getRoot().findViewById(call.getArgument(0)));
+            com.particlesdevs.photoncamera.control.Swipe swipe =
+                    new com.particlesdevs.photoncamera.control.Swipe(swipeFragment);
+            swipe.init();
+            View arrow = binding.getRoot().findViewById(R.id.open_close_manual);
+            CameraFragment geometry = new CameraFragment();
+            geometry.cameraFragmentBinding = binding;
+            org.robolectric.util.ReflectionHelpers.setField(geometry, "manualToggle", arrow);
+            org.robolectric.util.ReflectionHelpers.setField(geometry, "manualPanelRoot", binding.manualMode);
+            CameraUIView ui = mock(CameraUIView.class);
+            when(ui.areQuickControlsVisible()).thenReturn(true);
+            org.robolectric.util.ReflectionHelpers.setField(geometry, "mCameraUIView", ui);
+            CameraQuickControlsView fn = binding.layoutViewfinder.captureQuickControls;
+            android.widget.Button choice = new android.widget.Button(binding.getRoot().getContext());
+            java.util.concurrent.atomic.AtomicInteger choices = new java.util.concurrent.atomic.AtomicInteger();
+            choice.setOnClickListener(v -> choices.incrementAndGet());
+            fn.addView(choice, new android.widget.LinearLayout.LayoutParams(-1, 48));
+            ViewCompat.dispatchApplyWindowInsets(binding.textureHolder, new WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(24, 0, 0, 12))
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 0, 32, 0)).build());
+            for (int rotation : new int[]{0, 1, 3, 0}) {
+                org.robolectric.Shadows.shadowOf(lifecycle.get().getWindowManager().getDefaultDisplay())
+                        .setRotation(rotation);
+                int width = rotation == 0 ? 360 : 800, height = rotation == 0 ? 800 : 480;
+                for (boolean manualFirst : new boolean[]{false, true}) {
+                    fn.setVisibility(View.GONE);
+                    console.setPanelVisibility(false);
+                    vm.setSettingsBarVisible(false);
+                    binding.settingsBar.setVisibility(View.INVISIBLE);
+                    settle(width, height);
+                    if (manualFirst) {
+                        Rect arrowRect = bounds(R.id.open_close_manual);
+                        tap(arrowRect.centerX(), arrowRect.centerY());
+                        assertTrue(console.isPanelVisible());
+                    }
+                    fn.setVisibility(View.VISIBLE);
+                    geometry.onQuickControlsVisibilityChanged();
+                    settle(width, height);
+                    org.robolectric.util.ReflectionHelpers.callInstanceMethod(geometry, "syncManualTogglePosition");
+                    settle(width, height);
+                    if (!manualFirst) {
+                        Rect arrowRect = bounds(R.id.open_close_manual);
+                        assertFalse(Rect.intersects(localBounds((View) fn.getParent()), arrowRect));
+                        tap(arrowRect.centerX(), arrowRect.centerY());
+                        assertTrue("real Swipe must open the manual panel, not an Fn tile", console.isPanelVisible());
+                        org.robolectric.util.ReflectionHelpers.callInstanceMethod(geometry, "syncManualTogglePosition");
+                        settle(width, height);
+                    }
+                    assertEquals(View.VISIBLE, ((View) fn.getParent()).getVisibility());
+                    Rect viewport = localBounds((View) fn.getParent());
+                    assertFalse(Rect.intersects(viewport, bounds(R.id.open_close_manual)));
+                    assertFalse(Rect.intersects(viewport, bounds(R.id.manual_mode)));
+                    assertFalse(Rect.intersects(viewport, bounds(R.id.lens_zoom_bar)));
+                    int before = choices.get();
+                    Rect choiceRect = localBounds(choice);
+                    assertTrue(viewport.contains(choiceRect.centerX(), choiceRect.centerY()));
+                    tap(choiceRect.centerX(), choiceRect.centerY());
+                    assertEquals(before + 1, choices.get());
+                    assertTrue(console.isPanelVisible());
+                }
+            }
+        } finally {
+            lifecycle.pause().stop().destroy();
+        }
+    }
+
+    @Test public void transformedLegacyPanelLeavesScrollableFnBandAndManualTapDoesNotSelectFn() {
+        binding.textureHolder.removeView(binding.texture);
+        org.robolectric.android.controller.ActivityController<android.app.Activity> lifecycle =
+                org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        lifecycle.get().setContentView(binding.getRoot());
+        try {
+            CameraQuickControlsView fn = binding.layoutViewfinder.captureQuickControls;
+            android.widget.Button choice = new android.widget.Button(fn.getContext());
+            java.util.concurrent.atomic.AtomicInteger choices = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger manual = new java.util.concurrent.atomic.AtomicInteger();
+            choice.setOnClickListener(v -> choices.incrementAndGet());
+            binding.getRoot().findViewById(R.id.open_close_manual).setOnClickListener(v -> manual.incrementAndGet());
+            fn.addView(choice, new android.widget.LinearLayout.LayoutParams(-1, 600));
+            fn.setVisibility(View.VISIBLE);
+            CameraFragment fragment = new CameraFragment();
+            fragment.cameraFragmentBinding = binding;
+            CameraUIView ui = mock(CameraUIView.class);
+            when(ui.areQuickControlsVisible()).thenReturn(true);
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "mCameraUIView", ui);
+            fragment.onQuickControlsVisibilityChanged();
+            binding.settingsBar.setVisibility(View.VISIBLE);
+            binding.settingsBar.setScaleX(.9f);
+            binding.settingsBar.setScaleY(.8f);
+            binding.settingsBar.setRotation(5);
+            binding.settingsBar.setTranslationY(-10);
+            settle(360, 800);
+            NestedScrollView scroll = (NestedScrollView) fn.getParent();
+            assertEquals(View.VISIBLE, scroll.getVisibility());
+            assertTrue(fn.getHeight() > scroll.getHeight());
+            Rect viewport = localBounds(scroll);
+            assertFalse(Rect.intersects(viewport, bounds(R.id.open_close_manual)));
+            android.graphics.RectF panel = new android.graphics.RectF(0, 0,
+                    binding.settingsBar.getWidth(), binding.settingsBar.getHeight());
+            binding.settingsBar.getMatrix().mapRect(panel);
+            panel.offset(binding.settingsBar.getLeft(), binding.settingsBar.getTop());
+            Rect viewportInContainer = new Rect(viewport);
+            Rect container = bounds(R.id.camera_container);
+            viewportInContainer.offset(-container.left, -container.top);
+            assertFalse(android.graphics.RectF.intersects(new android.graphics.RectF(viewportInContainer), panel));
+            scroll.scrollTo(0, 1000);
+            assertTrue(scroll.getScrollY() > 0);
+            Rect arrow = bounds(R.id.open_close_manual);
+            tap(arrow.centerX(), arrow.centerY());
+            assertEquals(1, manual.get());
+            assertEquals(0, choices.get());
+        } finally {
+            lifecycle.pause().stop().destroy();
+        }
+    }
+
+    @Test public void noRoomSuppressesFnHitAndAccessibilitySurfaceButBackRetainsOpenPriority() {
+        binding.textureHolder.removeView(binding.texture);
+        org.robolectric.android.controller.ActivityController<android.app.Activity> lifecycle =
+                org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().visible();
+        lifecycle.get().setContentView(binding.getRoot());
+        try {
+            CameraQuickControlsView fn = binding.layoutViewfinder.captureQuickControls;
+            fn.addView(new View(fn.getContext()), new android.widget.LinearLayout.LayoutParams(-1, 600));
+            fn.setVisibility(View.VISIBLE);
+            settle(640, 360);
+            assertTrue(fn.isShown());
+            View frame = binding.getRoot().findViewById(R.id.viewfinder_frame);
+            Rect image = bounds(R.id.viewfinder_frame);
+            Rect container = bounds(R.id.camera_container);
+            binding.settingsBar.setVisibility(View.VISIBLE);
+            binding.settingsBar.setScaleX(1);
+            binding.settingsBar.setScaleY(1);
+            binding.settingsBar.layout(image.left - container.left, image.top - container.top,
+                    image.right - container.left, image.bottom - container.top);
+            new QuickControlsViewport().update(binding.textureHolder);
+            View scroll = (View) fn.getParent();
+            assertEquals(View.INVISIBLE, scroll.getVisibility());
+            assertFalse(fn.isShown());
+            assertFalse(fn.createAccessibilityNodeInfo().isVisibleToUser());
+            CameraFragment fragment = new CameraFragment();
+            fragment.cameraFragmentBinding = binding;
+            CameraUIViewImpl ui = mock(CameraUIViewImpl.class, CALLS_REAL_METHODS);
+            org.robolectric.util.ReflectionHelpers.setField(ui, "cameraFragment", fragment);
+            org.robolectric.util.ReflectionHelpers.setField(ui, "mQuickControls", fn);
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "mCameraUIView", ui);
+            assertTrue(ui.areQuickControlsVisible());
+            Rect frameBefore = bounds(R.id.viewfinder_frame);
+            fragment.onQuickControlsVisibilityChanged();
+            androidx.activity.OnBackPressedCallback back =
+                    org.robolectric.util.ReflectionHelpers.getField(fragment, "cameraBackCallback");
+            assertTrue(back.isEnabled());
+            back.handleOnBackPressed();
+            assertFalse(ui.areQuickControlsVisible());
+            assertEquals(View.GONE, scroll.getVisibility());
+            assertEquals(View.VISIBLE, binding.settingsBar.getVisibility());
+            assertEquals(frameBefore, bounds(R.id.viewfinder_frame));
+            fn.setVisibility(View.VISIBLE);
+            binding.settingsBar.setVisibility(View.INVISIBLE);
+            new QuickControlsViewport().update(binding.textureHolder);
+            settle(640, 360);
+            assertEquals(View.VISIBLE, scroll.getVisibility());
+            assertSame(frame, binding.getRoot().findViewById(R.id.viewfinder_frame));
+            assertTrue(fn.isShown());
+        } finally {
+            lifecycle.pause().stop().destroy();
+        }
+    }
+
+    @Test public void productionPreDrawReboundsTranslatedChromeBeforeAllowingTheFrame() {
+        CameraQuickControlsView fn = binding.layoutViewfinder.captureQuickControls;
+        fn.addView(new View(fn.getContext()), new android.widget.LinearLayout.LayoutParams(-1, 600));
+        fn.setVisibility(View.VISIBLE);
+        settle(360, 800);
+        CameraFragment fragment = new CameraFragment();
+        fragment.cameraFragmentBinding = binding;
+        org.robolectric.util.ReflectionHelpers.setField(fragment, "lensClusterOffset", 0f);
+        android.view.ViewTreeObserver.OnPreDrawListener preDraw =
+                org.robolectric.util.ReflectionHelpers.getField(fragment, "lensOffsetCorrection");
+        View arrow = binding.getRoot().findViewById(R.id.open_close_manual);
+        arrow.setTranslationY(-100);
+        assertFalse("a stale Fn hit surface must not be drawn", preDraw.onPreDraw());
+        settle(360, 800);
+        assertTrue(preDraw.onPreDraw());
+        Rect viewport = localBounds((View) fn.getParent());
+        Rect translatedArrow = bounds(R.id.open_close_manual);
+        assertFalse(Rect.intersects(viewport, translatedArrow));
     }
 }

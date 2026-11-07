@@ -223,7 +223,11 @@ public class PhotonCamera extends Application {
         androidx.fragment.app.FragmentManager.enablePredictiveBack(true);
         sPhotonCamera = this;
         Log.d("PhotonCamera", "Initializing PhotonCamera Modules");
-        initModules();
+        try (CameraBootTiming.Boundary trace =
+                     CameraBootTiming.beginBoundary(CameraBootTiming.APPLICATION_INITIALIZATION)) {
+            initModules();
+            trace.complete();
+        }
         super.onCreate();
         CameraBootTiming.mark(CameraBootTiming.APPLICATION_READY);
     }

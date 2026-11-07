@@ -48,6 +48,10 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_AF_MODE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_AF_MODE.mValue);
         COMMON_KEYS.add(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue);
+        COMMON_KEYS.add(Key.KEY_SUBJECT_FOCUS_TARGET.mValue);
+        COMMON_KEYS.add(Key.KEY_SUBJECT_FOCUS_RESPONSE.mValue);
+        COMMON_KEYS.add(Key.KEY_INTERVAL_CAPTURE_COUNT.mValue);
+        COMMON_KEYS.add(Key.KEY_INTERVAL_CAPTURE_PERIOD.mValue);
         COMMON_KEYS.add(Key.KEY_FOCUS_PEAK.mValue);
         COMMON_KEYS.add(Key.KEY_AE_MODE.mValue);
         COMMON_KEYS.add(Key.CAMERA_MODE.mValue);
@@ -169,7 +173,7 @@ public class PreferenceKeys {
         });
     }
     public static void addIds(String[] ids){
-        if(ids != null) {
+        if(ids != null && ids.length > 0) {
             SettingsManager settingsManager = preferenceKeys.settingsManager;
             Log.d(TAG, "Added IDS:" + Arrays.toString(ids));
             settingsManager.setDefaults(Key.CAMERA_ID, ids[0], ids);
@@ -585,6 +589,30 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_TAPPED_SUBJECT_FOCUS, false);
     }
 
+    public static com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target getSubjectFocusTarget() {
+        return com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target.valueOf(
+                preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_SUBJECT_FOCUS_TARGET, "EYE"));
+    }
+
+    public static com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Response getSubjectFocusResponse() {
+        return com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Response.valueOf(
+                preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_SUBJECT_FOCUS_RESPONSE, "NORMAL"));
+    }
+
+    public static int getIntervalCaptureCount() {
+        int count = Integer.parseInt(preferenceKeys.settingsManager.getString(
+                SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_COUNT, "1"));
+        if (count < 1 || count > 300) throw new IllegalArgumentException("Invalid interval capture count");
+        return count;
+    }
+
+    public static long getIntervalCapturePeriodMillis() {
+        int seconds = Integer.parseInt(preferenceKeys.settingsManager.getString(
+                SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_PERIOD, "30"));
+        if (seconds < 1 || seconds > 300) throw new IllegalArgumentException("Invalid interval capture period");
+        return seconds * 1000L;
+    }
+
     public static int getAeMode() {
         return preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_AE_MODE);
     }
@@ -880,6 +908,10 @@ public class PreferenceKeys {
         KEY_AF_REGION_POLICY(R.string.pref_af_region_policy_key),
         KEY_PHOTO_RESOLUTION(R.string.pref_photo_resolution_key),
         KEY_TAPPED_SUBJECT_FOCUS(R.string.pref_tapped_subject_focus_key),
+        KEY_SUBJECT_FOCUS_TARGET(R.string.pref_subject_focus_target_key),
+        KEY_SUBJECT_FOCUS_RESPONSE(R.string.pref_subject_focus_response_key),
+        KEY_INTERVAL_CAPTURE_COUNT(R.string.pref_interval_capture_count_key),
+        KEY_INTERVAL_CAPTURE_PERIOD(R.string.pref_interval_capture_period_key),
         KEY_AE_MODE(R.string.pref_ae_mode_key),
         KEY_AE_METERING_STD(R.string.pref_ae_metering_std_key),
         KEY_BRACKETING_MODE(R.string.pref_bracketing_key),

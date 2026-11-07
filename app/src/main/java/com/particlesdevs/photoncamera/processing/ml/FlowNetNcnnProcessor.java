@@ -46,7 +46,11 @@ public final class FlowNetNcnnProcessor {
     static {
         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_BEGIN);
-        System.loadLibrary("ncnnMl");
+        try (var trace = com.particlesdevs.photoncamera.util.CameraBootTiming.beginBoundary(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_LOAD)) {
+            System.loadLibrary("ncnnMl");
+            trace.complete();
+        }
         com.particlesdevs.photoncamera.util.CameraBootTiming.mark(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.FLOW_LIBRARY_READY);
     }

@@ -3,7 +3,10 @@ package com.particlesdevs.photoncamera.ui.camera;
 import static androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -30,6 +33,9 @@ public class CameraLayout extends ConstraintLayout {
     private Insets safeInsets = Insets.NONE;
     private int portraitSideItems;
     private Consumer<Boolean> orientationLayoutChanged;
+    private final QuickControlsViewport quickControlsViewport = new QuickControlsViewport();
+    private final Map<View, Integer> intervalAccessibility = new LinkedHashMap<>();
+    private boolean intervalInputLocked, intervalShutterGesture;
 
     public CameraLayout(@NonNull Context context) {
         super(context);
@@ -62,6 +68,64 @@ public class CameraLayout extends ConstraintLayout {
 
     public boolean isLandscapeLayout() {
         return landscapeLayout;
+    }
+
+    boolean syncQuickControlsViewport() {
+        return quickControlsViewport.update(this);
+    }
+
+    void setIntervalCaptureInputLocked(boolean locked) {
+        if (intervalInputLocked == locked) return;
+        cancelIntervalGesture();
+        intervalInputLocked = locked;
+        View shutter = findViewById(R.id.shutter_button);
+        if (locked) {
+            hideIntervalSiblings(this, shutter);
+            if (shutter != null) shutter.requestFocus();
+        } else {
+            for (Map.Entry<View, Integer> entry : intervalAccessibility.entrySet())
+                entry.getKey().setImportantForAccessibility(entry.getValue());
+            intervalAccessibility.clear();
+        }
+    }
+
+    private void hideIntervalSiblings(ViewGroup parent, View shutter) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child == shutter) continue;
+            if (shutter != null && child instanceof ViewGroup
+                    && child.findViewById(R.id.shutter_button) == shutter) {
+                hideIntervalSiblings((ViewGroup) child, shutter);
+            } else {
+                intervalAccessibility.put(child, child.getImportantForAccessibility());
+                child.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+        }
+    }
+
+    private void cancelIntervalGesture() {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try { super.dispatchTouchEvent(cancel); }
+        finally { cancel.recycle(); }
+        intervalShutterGesture = false;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (!intervalInputLocked) return super.dispatchTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            View shutter = findViewById(R.id.shutter_button);
+            Rect bounds = new Rect();
+            intervalShutterGesture = shutter != null && shutter.isEnabled() && shutter.isClickable()
+                    && shutter.getGlobalVisibleRect(bounds)
+                    && bounds.contains((int) event.getRawX(), (int) event.getRawY());
+        }
+        if (!intervalShutterGesture) return true;
+        if (event.getPointerCount() > 1) {
+            cancelIntervalGesture();
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override protected void onFinishInflate() {

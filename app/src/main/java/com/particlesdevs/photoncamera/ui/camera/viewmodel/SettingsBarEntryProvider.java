@@ -20,6 +20,8 @@
 
 package com.particlesdevs.photoncamera.ui.camera.viewmodel;
 
+import android.view.View;
+
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModel;
 
@@ -110,6 +112,19 @@ public class SettingsBarEntryProvider extends ViewModel {
     public void addEntries(SettingsBarLayout settingsBarLayout) {
         settingsBarLayout.removeEntries();
         allEntries.forEach(settingsBarLayout::addEntry);
+    }
+
+    public void refreshEntries(SettingsBarLayout settingsBarLayout) {
+        updateAllEntries();
+        int[] visibility = new int[allEntries.size()];
+        for (int i = 0; i < allEntries.size(); i++) {
+            View row = settingsBarLayout.findViewById(allEntries.get(i).getId());
+            visibility[i] = row == null ? View.VISIBLE : row.getVisibility();
+        }
+        addEntries(settingsBarLayout);
+        for (int i = 0; i < allEntries.size(); i++) {
+            settingsBarLayout.setChildVisibility(allEntries.get(i).getId(), visibility[i]);
+        }
     }
 
     private void createHdrxEntry() {

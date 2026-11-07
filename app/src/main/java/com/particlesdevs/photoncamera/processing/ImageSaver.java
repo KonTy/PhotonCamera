@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 
 import com.particlesdevs.photoncamera.settings.TunableInjector;
 
@@ -50,6 +51,11 @@ public class ImageSaver {
     private boolean nightProcessing;
     private boolean nightFailed;
     private boolean continuousPrepared;
+    private boolean stillAborted, stillProcessing;
+    private String intervalOutputName;
+    private final HashSet<Long> intervalTimestamps = new HashSet<>();
+    private final HashSet<Long> intervalDelivered = new HashSet<>();
+    private final HashMap<Long, Image> intervalImages = new HashMap<>();
     private java.util.function.Consumer<RuntimeException> continuousFailure;
 
     public synchronized void setNightPolicy(NightStackPolicy policy) {
@@ -61,6 +67,69 @@ public class ImageSaver {
 
     public boolean hasPendingNightCapture() {
         return nightPending;
+    }
+
+    public synchronized void prepareIntervalCapture() {
+        if (intervalOutputName != null) throw new IllegalStateException("Interval output already assigned");
+        intervalOutputName = ImagePath.generateNewFileName("IMG") + "_I" + java.util.UUID.randomUUID();
+    }
+
+    public synchronized void intervalCaptureStarted(long timestamp) {
+        if (intervalOutputName == null || stillAborted || stillProcessing || timestamp <= 0
+                || intervalTimestamps.size() >= desiredFrameCount || !intervalTimestamps.add(timestamp))
+            throw new IllegalStateException("Interval RAW timestamp has no pending request owner");
+        Image image = intervalImages.remove(timestamp);
+        if (image != null) deliverIntervalImage(image);
+    }
+
+    private void deliverIntervalImage(Image image) {
+        try {
+            long timestamp = image.getTimestamp();
+            if (!intervalDelivered.add(timestamp))
+                throw new IllegalStateException("Duplicate interval RAW image");
+            selectImplementation(image.getFormat());
+            implementation.nightPolicy = nightPolicy;
+            implementation.frameCount = desiredFrameCount;
+            implementation.newBurst = newBurst;
+            implementation.addImage(image);
+            frameCounter++;
+        } catch (RuntimeException | Error error) {
+            image.close();
+            throw error;
+        }
+    }
+
+    private void initIntervalImage(ImageReader reader) {
+        Image image = reader.acquireNextImage();
+        if (image == null) return;
+        if (stillAborted || stillProcessing) {
+            image.close();
+            return;
+        }
+        long timestamp;
+        try {
+            timestamp = image.getTimestamp();
+            imageFormat = reader.getImageFormat();
+            if (timestamp <= 0 || imageFormat != ImageFormat.RAW_SENSOR
+                    || image.getFormat() != ImageFormat.RAW_SENSOR)
+                throw new IllegalStateException("Interval input is not timestamped RAW_SENSOR");
+            if (!intervalTimestamps.contains(timestamp)) {
+                int limit = Math.max(1, Math.min(32, reader.getMaxImages() - 1));
+                if (intervalImages.containsKey(timestamp) || intervalImages.size() >= limit)
+                    throw new IllegalStateException("Unmatched interval RAW input exceeds its bounded pool");
+                intervalImages.put(timestamp, image);
+                return;
+            }
+        } catch (RuntimeException | Error error) {
+            image.close();
+            throw error;
+        }
+        deliverIntervalImage(image);
+    }
+
+    private void closeIntervalImages() {
+        for (Image image : intervalImages.values()) image.close();
+        intervalImages.clear();
     }
 
     public synchronized void nightCaptureResult(CaptureRequest request, TotalCaptureResult result) {
@@ -85,10 +154,30 @@ public class ImageSaver {
         nightFailed = true;
         nightPending = false;
         nightResults.clear();
+        closeIntervalImages();
+        intervalTimestamps.clear();
+        intervalDelivered.clear();
         for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
             if (frame != null) frame.close();
         }
         SaverImplementation.IMAGE_BUFFER.clear();
+    }
+
+    public synchronized boolean abortPendingStillCapture() {
+        if (stillProcessing) return false;
+        if (stillAborted) return true;
+        stillAborted = true;
+        nightFailed = true;
+        nightPending = false;
+        nightResults.clear();
+        closeIntervalImages();
+        intervalTimestamps.clear();
+        intervalDelivered.clear();
+        for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
+            if (frame != null) frame.close();
+        }
+        SaverImplementation.IMAGE_BUFFER.clear();
+        return true;
     }
 
     public void setFrameCount(int desiredFrameCount){
@@ -116,7 +205,11 @@ public class ImageSaver {
 
     public synchronized void initProcess(ImageReader mReader) {
         Log.v(TAG, "initProcess()");
-        if (nightFailed || nightProcessing) {
+        if (intervalOutputName != null) {
+            initIntervalImage(mReader);
+            return;
+        }
+        if (stillAborted || nightFailed || nightProcessing) {
             Image image = mReader.acquireNextImage();
             if (image != null) image.close();
             return;
@@ -160,9 +253,25 @@ public class ImageSaver {
     }
 
     public void runRaw(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest, ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
-        TunableInjector.inject(SETTINGS);
+        com.particlesdevs.photoncamera.control.IntervalCaptureSequence.beginRawProcessing(intervalOutputName != null);
+        try {
+            runRawOwned(characteristics, captureResult, captureRequest, burstShakiness, cameraRotation, exposures);
+        } finally {
+            com.particlesdevs.photoncamera.control.IntervalCaptureSequence.endRawProcessing();
+        }
+    }
+
+    private void runRawOwned(CameraCharacteristics characteristics, CaptureResult captureResult, CaptureRequest captureRequest,
+                             ArrayList<GyroBurst> burstShakiness, int cameraRotation, HashMap<Long, Double> exposures) {
         boolean night = nightPolicy != null && nightPolicy.enabled();
         synchronized (this) {
+            if (stillAborted) throw new IllegalStateException("Still capture has retired");
+            if (intervalOutputName != null) {
+                closeIntervalImages();
+                if (frameCounter != desiredFrameCount)
+                    throw new IllegalStateException("Interval capture lacks all owned RAW images");
+            }
+            TunableInjector.inject(SETTINGS);
             if (night) {
                 if (!nightPending || nightFailed || nightProcessing || captureRequest.getTag() != nightPolicy) {
                     throw new IllegalStateException("Night processing no longer owns this shot");
@@ -173,18 +282,25 @@ public class ImageSaver {
                 }
             }
             nightResults.clear();
+            stillProcessing = true;
         }
         try {
             implementation.runRaw(imageFormat,characteristics,captureResult, captureRequest,burstShakiness,cameraRotation, exposures);
         } finally {
-            if (night) {
-                synchronized (this) {
+            synchronized (this) {
+                if (night || intervalOutputName != null) {
                     for (ImageFrame frame : SaverImplementation.IMAGE_BUFFER) {
                         if (frame != null) frame.close();
                     }
                     SaverImplementation.IMAGE_BUFFER.clear();
                     nightPending = false;
                 }
+                if (intervalOutputName != null) {
+                    stillAborted = true;
+                    intervalTimestamps.clear();
+                    intervalDelivered.clear();
+                }
+                stillProcessing = false;
             }
         }
     }
@@ -220,6 +336,11 @@ public class ImageSaver {
 
     public synchronized void selectImplementation(int format) {
         implementation = selector.getImageSaver(format, implementation);
+        if (intervalOutputName != null) {
+            if (!(implementation instanceof DefaultSaver))
+                throw new IllegalStateException("Interval RAW saver unavailable");
+            ((DefaultSaver) implementation).intervalOutputName = intervalOutputName;
+        }
     }
 
     /** Feeds per-frame capture results to the RAW video processor (metadata). */

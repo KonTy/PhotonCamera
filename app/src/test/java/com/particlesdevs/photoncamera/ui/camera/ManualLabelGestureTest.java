@@ -163,8 +163,60 @@ public class ManualLabelGestureTest {
         String fragment = new String(java.nio.file.Files.readAllBytes(root.resolve(
                 "com/particlesdevs/photoncamera/ui/camera/CameraFragment.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(fragment.contains("manualModeConsole.init(activity, characteristics);\n"
-                + "            installManualLabelGestures();"));
+        java.util.function.Predicate<String> initializesBeforeInstalling = source -> {
+            String code = source.replaceAll(
+                    "(?s)/\\*.*?\\*/|//[^\\r\\n]*|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'", " ");
+            java.util.regex.Matcher callback = java.util.regex.Pattern.compile(
+                    "\\bpublic\\s+void\\s+onCharacteristicsUpdated\\s*\\(\\s*CameraCharacteristics\\s+"
+                            + "characteristics\\s*\\)\\s*\\{").matcher(code);
+            if (!callback.find()) return false;
+            int bodyStart = callback.end();
+            if (callback.find()) return false;
+            int depth = 1;
+            int bodyEnd = bodyStart;
+            while (bodyEnd < code.length() && depth > 0) {
+                char token = code.charAt(bodyEnd++);
+                if (token == '{') depth++;
+                else if (token == '}') depth--;
+            }
+            if (depth != 0) return false;
+            String body = code.substring(bodyStart, bodyEnd - 1).replaceAll("\\s+", "");
+            String init = "manualModeConsole.init(activity,characteristics);";
+            String install = "installManualLabelGestures();";
+            String flow = "try\\(var\\w+=captureController\\.traceStartupInitialManualUi\\(\\)\\)\\{"
+                    + "try\\{" + java.util.regex.Pattern.quote(init) + "\\}finally\\{"
+                    + "captureController\\.traceStartupManualUiEnd\\(\\);\\}\\}"
+                    + java.util.regex.Pattern.quote(install)
+                    + "captureController\\.setManualModeConsole\\(manualModeConsole\\);"
+                    + "manualModeConsole\\.onResume\\(\\);";
+            return body.indexOf(init) >= 0 && body.indexOf(init) == body.lastIndexOf(init)
+                    && body.indexOf(install) >= 0 && body.indexOf(install) == body.lastIndexOf(install)
+                    && java.util.regex.Pattern.compile(flow).matcher(body).find();
+        };
+        assertTrue(initializesBeforeInstalling.test(fragment));
+        java.util.regex.Matcher callbackHeader = java.util.regex.Pattern.compile(
+                "\\bpublic\\s+void\\s+onCharacteristicsUpdated\\s*\\(\\s*CameraCharacteristics\\s+"
+                        + "characteristics\\s*\\)\\s*\\{").matcher(fragment);
+        assertTrue(callbackHeader.find());
+        int callbackStart = callbackHeader.start();
+        java.util.regex.Matcher nextOverride = java.util.regex.Pattern.compile("@Override\\b").matcher(fragment);
+        assertTrue(nextOverride.find(callbackHeader.end()));
+        int nextCallback = nextOverride.start();
+        String callback = fragment.substring(callbackStart, nextCallback);
+        String init = "manualModeConsole.init(activity, characteristics);";
+        String install = "installManualLabelGestures();";
+        String initPattern = "manualModeConsole\\s*\\.\\s*init\\s*\\(\\s*activity\\s*,\\s*characteristics\\s*\\)\\s*;";
+        String installPattern = "installManualLabelGestures\\s*\\(\\s*\\)\\s*;";
+        assertTrue(java.util.regex.Pattern.compile(initPattern).matcher(callback).find());
+        assertTrue(java.util.regex.Pattern.compile(installPattern).matcher(callback).find());
+        String prefix = fragment.substring(0, callbackStart);
+        String suffix = fragment.substring(nextCallback);
+        assertFalse(initializesBeforeInstalling.test(prefix + callback.replaceAll(initPattern, "") + suffix));
+        assertFalse(initializesBeforeInstalling.test(prefix + callback.replaceAll(installPattern, "") + suffix));
+        assertFalse(initializesBeforeInstalling.test(prefix + callback.replaceAll(initPattern, "__INIT__")
+                .replaceAll(installPattern, init).replace("__INIT__", install) + suffix));
+        assertFalse(initializesBeforeInstalling.test(prefix + "/*" + callback + "*/" + suffix));
+        assertTrue(initializesBeforeInstalling.test(fragment.replace("\n", "\n\t ")));
         int start = fragment.indexOf("private void installManualLabelGestures()");
         int end = fragment.indexOf("\n    public ", start);
         String wiring = fragment.substring(start, end);

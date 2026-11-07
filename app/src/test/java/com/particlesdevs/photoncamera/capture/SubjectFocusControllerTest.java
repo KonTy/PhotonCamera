@@ -216,6 +216,16 @@ public class SubjectFocusControllerTest {
         verify(builder).set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);
     }
 
+    @Test public void subjectControlsRejectUnadmittedAndRecordingOwnersWithoutMutation() throws Exception {
+        assertThrows(IllegalStateException.class,controller::applySubjectFocusConfiguration);
+        verify(focus,never()).setPolicy(any(),any());
+        recording();
+        publish();
+        clearInvocations(builder,focus);
+        assertThrows(IllegalStateException.class,controller::applySubjectFocusConfiguration);
+        verifyNoInteractions(builder,focus);
+    }
+
     @Test public void failedActualSubmissionRetiresAcceptedWitnessBeforeAnyLaterWrite() throws Exception {
         publish();
         assertTrue(admitted());

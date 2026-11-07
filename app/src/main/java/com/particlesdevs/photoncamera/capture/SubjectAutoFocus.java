@@ -10,6 +10,7 @@ import android.hardware.camera2.params.MeteringRectangle;
 import android.os.Build;
 
 import com.particlesdevs.photoncamera.control.SubjectFrameMapping;
+import com.particlesdevs.photoncamera.control.SubjectFocusPolicy;
 import com.particlesdevs.photoncamera.control.TappedSubjectTracker;
 
 import java.util.ArrayDeque;
@@ -18,9 +19,10 @@ import java.util.List;
 
 /** Called only inside the controller's ordinary admission and video-owner lock. */
 final class SubjectAutoFocus {
-    enum Status { OFF, READY, EYE, FACE, LOST, AMBIGUOUS, UNSUPPORTED, MAPPING_UNKNOWN, OWNER_CHANGED, CONTINUOUS_REQUIRED }
+    enum Status { OFF, READY, EYE, FACE, FACE_SELECTED, LOST, AMBIGUOUS, UNSUPPORTED, MAPPING_UNKNOWN, OWNER_CHANGED, CONTINUOUS_REQUIRED }
     private static final long TAP_MAX_AGE_NS = 250_000_000L;
-    private static final long WRITE_INTERVAL_NS = 200_000_000L;
+    private SubjectFocusPolicy.Target targetPolicy = SubjectFocusPolicy.Target.EYE;
+    private SubjectFocusPolicy.Response response = SubjectFocusPolicy.Response.NORMAL;
     private final TappedSubjectTracker tracker = new TappedSubjectTracker();
     private final ArrayDeque<Frame> frames = new ArrayDeque<>();
     private Object session;
@@ -57,6 +59,18 @@ final class SubjectAutoFocus {
     long epoch() { return epoch; }
     long lastReceived() { return lastReceived; }
     int platformApiLevel() { return Build.VERSION.SDK_INT; }
+
+    boolean setPolicy(SubjectFocusPolicy.Target target, SubjectFocusPolicy.Response response) {
+        if (target == null || response == null)
+            throw new IllegalArgumentException("Missing subject focus policy");
+        if (targetPolicy == target && this.response == response) return false;
+        boolean changed = cancel(Status.READY, true);
+        clearHistory();
+        tracker.setTargetPolicy(target);
+        targetPolicy = target;
+        this.response = response;
+        return changed;
+    }
 
     void invalidate() {
         epoch++; tracker.reset(); frames.clear(); session = null; builder = null;
@@ -181,8 +195,8 @@ final class SubjectAutoFocus {
         tracker.update(tracker.generation(), faces, number, timestamp);
         if (!active()) return cancel(tracker.state() == TappedSubjectTracker.State.AMBIGUOUS
                 ? Status.AMBIGUOUS : Status.LOST, true);
-        status = tracker.state() == TappedSubjectTracker.State.EYE ? Status.EYE : Status.FACE;
-        if (received - lastWrite < WRITE_INTERVAL_NS) return false;
+        status = trackingStatus();
+        if (received - lastWrite < response.intervalNs) return false;
         return writeRegion(received);
     }
 
@@ -289,13 +303,18 @@ final class SubjectAutoFocus {
         TappedSubjectTracker.Box box = tracker.region();
         MeteringRectangle next = new MeteringRectangle(box.left, box.top, box.right - box.left,
                 box.bottom - box.top, MeteringRectangle.METERING_WEIGHT_MAX);
-        status = tracker.state() == TappedSubjectTracker.State.EYE ? Status.EYE : Status.FACE;
+        status = trackingStatus();
         lastWrite = now;
         if (writtenRegions != null && writtenRegions[0].equals(next)) return false;
         writtenRegions = new MeteringRectangle[]{next};
         builder.set(CaptureRequest.CONTROL_AF_REGIONS, writtenRegions);
         // Continuous AF remains IDLE; no START/CANCEL and no AE/AWB ownership transfer.
         return true;
+    }
+
+    private Status trackingStatus() {
+        return tracker.state() == TappedSubjectTracker.State.EYE ? Status.EYE
+                : targetPolicy == SubjectFocusPolicy.Target.FACE ? Status.FACE_SELECTED : Status.FACE;
     }
 
     static TappedSubjectTracker.Box qualifiedCrop(CameraCharacteristics c, CaptureRequest request,

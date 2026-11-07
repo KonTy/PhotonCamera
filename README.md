@@ -14,9 +14,9 @@ packages have different app data/UIDs; installing the main package is not an
 in-place update of a test package. Never uninstall, clear data or reset settings
 as a migration shortcut.
 
-## Deployment status: canonical debug 27214
+## Earlier deployment: canonical debug 27214
 
-The canonical debug build 27214 is installed; its installed APK was read back
+The canonical debug build 27214 was installed; its installed APK was read back
 and verified byte-for-byte against the accepted candidate. Permission-blocked
 initialization retained all 105 original typed migrated settings and the separate
 string version value `"4"`. After camera initialization, 103 entries remain
@@ -168,6 +168,104 @@ video remains native 16:9. The compact top header prefixes configuration with
 is not a claim about the final cropped or downscaled output. Focus state and
 aperture, when present, come from preview results.
 
+Fn changes and failed-application rollback refresh the shared FPS badge and
+legacy settings-bar values as well as Fn and its configuration label. Entering
+Lab shows its disabled requested-FPS indicator; returning to ordinary video
+restores the normal FPS icon and settings-bar row. This presentation refresh
+retains mode-specific row visibility and does not reset capture progress,
+unlock controls, change lens/mode, or restart the camera by itself. The targeted
+81-case host suite passed for the combined canonical debug APK 27216, which passed
+independent payload, original-signature, resource, DEX and native/assets
+acceptance and was subsequently installed. Device UI testing on 27216 exposed
+an Fn/manual-toggle hit-target overlap; that remains an actual historical failure,
+not a handset repair pass.
+
+The subsequent source candidate bounds Fn's existing scroll viewport to a free
+band below its header inside the fitted image, clear of the transformed visible
+manual, lens/zoom and legacy settings controls. Overflow remains scrollable.
+When simultaneous panels leave less than a touch-height band, only the Fn
+viewport and its descendant accessibility surface are temporarily hidden;
+its open state and existing Back priority remain, and it returns when room is
+available. Opening a panel does not introduce a new close-other-panel policy.
+The preview bounds, settings and capture owners do not change. The later repair
+and corrected canonical fixture passed all 98 targeted host cases in seven fresh
+JVMs (nine XML reports). Canonical debug APK 27217 (0.97), built from that frozen
+reviewed source, passed independent payload, original-signature, resource,
+manifest, DEX and native/assets acceptance. Its native payload is inherited,
+including both arm64-v8a and armeabi-v7a, the 27213/0.93 native macros and the
+armv7 libarchive 4K PT_LOAD exception; this is not a fresh native build or an
+all-ELF-16K qualification.
+
+At the 27217 acceptance stage, that APK was not deployed and the device still
+had 27216. Handset verification of the overlap repair and capture/output
+qualification remained pending. The 49-group device QA matrix remains incomplete.
+The requested
+all-permutations Fn capture/recording and actual-output/metadata verification
+has only a source-derived catalogue and proof requirements so far: the supported
+combination count is unknown, no Fn campaign pass is established, and pairwise
+coverage has not been approved as a substitute.
+
+Source review after a user-reported launch error identified a separate shared
+manual-console lifecycle leak: repeated characteristics initialization replaced
+an enabled orientation observer without disabling its sensor listener. Current
+evidence from the older test package includes a caught 128-listener-limit error;
+its camera6 stream-configuration failure is separate, with no established
+causal direction. The listener ownership repair retires the previous listener
+before replacement, preserves resumed/paused state, and releases the current
+listener and model observers on destroy even if pause was skipped. All six new
+host regressions passed, measuring listener registrations through more than 128
+transitions. The next 16 related manual-control cases ran with 15 passes and one
+failure: an unchanged source-wiring assertion incorrectly required initialization
+to be immediately adjacent to gesture installation, ignoring the existing
+trace/finally wrapper. That original failure remains preserved. After correcting
+the scoped, ordering-sensitive assertion, all 120 cases passed in a fresh host
+run (13 XML suites, nine execution groups), including the retained 98-case
+matrix that was not run in the stopped attempt. These host results do not prove
+the physical Android 128-listener cap, handset launch or capture behavior. The
+listener repair is not included in accepted APK 27217 or its earlier 98-case pass.
+
+The same one-build APK 27218 passed packaged qualification and independent
+acceptance and was atomically staged without copying or rebuilding. Corrected
+collector gates removed false BuildConfig class-count requirements; the five
+synthetic callback bridge differences that stopped the earlier qualification
+are now accounted for, including their real additional stack frames. This is
+bounded lifecycle/callback and inherited-proof acceptance, not whole-application
+equivalence or phone success.
+
+The user authorized deployment and testing; the first device check stopped
+at ADB unauthorized, before installation, launch, capture or device mutation.
+Authorization could not then be completed while the user was unavailable.
+Subsequently, an in-place install succeeded: canonical 27218 is now verified
+installed with the accepted APK bytes and unchanged UID. All 85 pre-existing
+files across 107 members retained their bytes, types, owners and modes; only
+the external OBB directory timestamp changed during installation.
+
+Ordinary rear-camera operation saved and finalized one camera5 JPEG
+(3072x4096, 6,692,045 bytes) and one 1920x1080 HEVC/AAC video
+(11.029333 seconds container duration, 657 video frames, 67,276,480 bytes).
+Both outputs were independently fully decoded locally. Normal video stop,
+session closure and recorder release were observed, with finite drained-state
+evidence; phone originals remain preserved. These two captures do not establish
+optical quality, HDR behavior or the full matrix. Subsequent same-process stress
+completed 149 reopen cycles with four foreground sensor connections and zero
+in sampled backgrounds. The framework then removed the task for containing too
+many activities or windows; the original failed command's stderr was not retained.
+A source follow-up reuses the camera for a plain launcher resume without clearing
+the task's other screens or replacing an external capture intent. Secure and
+payload-bearing external launches keep their separate routing. This follow-up
+and its focused host regressions are not yet executed or packaged; neither
+native-memory allocation ownership nor a leak-free 160-cycle run is established.
+Remaining UI qualification and literal exhaustive Fn capture/metadata coverage
+remain pending.
+
+The independently accepted current canonical data/settings backup remains a
+finite snapshot, not a restore or reset; no new data archive, reset or uninstall
+was performed for this update. User-directed disposal of
+17 obsolete rebuildable camera APKs completed, removing 1,208,349,189 apparent
+bytes and freeing 1,206,894,592 net bytes. Active APKs 27217/27218 and all user
+data remain preserved; no redundant binary backups were made. Irreplaceable
+data, settings, media, unique source and signing keys remain preserved.
+
 Three keys are new, with read-only absent-value fallbacks and no eager migration:
 `pref_video_af_mode_key` defaults to continuous-video AF (3), matching the former
 VIDEO request; `pref_af_region_policy_key` defaults to the existing policy
@@ -207,11 +305,75 @@ AE precapture fails explicitly when further accepted results exceed its existing
 timeout. This is not an independent no-result watchdog. Metadata already owned
 by queued frames survives until the writer terminates; new callbacks cannot add
 metadata after retirement begins.
+MCRAW finalization retains the stopped gyro buffer and appends it on the existing
+writer queue after frame/audio drain and before the footer. For Camera2
+`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`, sensor-event timestamps share the camera
+clock and use the same first-frame-relative nanosecond origin as RAW/audio.
+Pre-roll gyro samples are excluded. Missing samples, a missing frame origin or
+an unknown/non-realtime camera clock are explicitly reported as gyro unavailable,
+not estimated or fabricated. Invalid samples and gyro write failures surface as
+recording failures while the container is still closed and ownership drained.
+Canonical build 27224 passed a bounded camera2 MCRAW handset check: all 28 RAW
+frames decoded independently, with valid frame/footer and stereo 48 kHz audio
+indices. One gyro block contained 370 finite, nonzero, strictly increasing
+nonnegative samples; its count and first/last relative timestamps matched the
+writer log exactly, with 15 pre-roll samples excluded and timestamp source
+REALTIME. This qualifies the gyro handoff and container integration, not optical
+stabilization, long-recording endurance or whole-camera behavior.
+Separately, 27224 completed 24 bounded ordinary Photo/1080p-video cycles across
+two phases in the same process, including finalized outputs, recorder retirement,
+ultrawide/main swaps and Home release. No fatal crash or ANR was observed.
+The three comparable post-warmup phase-B checkpoints showed no monotonic PSS or
+native-allocation growth. This short campaign is not leak-free, optical-readiness
+or whole-camera proof; measurements are not fitted across the user-interruption
+gap. Original Lab/8K settings were restored before the handset returned to idle.
 The native MCRAW writer duplicates the Java-owned output descriptor. A failed
 initial header write closes that duplicate before propagating the constructor
 failure; the borrowed Java descriptor retains its original ownership.
 
 ## Camera startup
+
+Ordinary lens offerings exclude cameras positively advertising `DEPTH_OUTPUT`
+without `BACKWARD_COMPATIBLE`, even if they list PRIVATE preview sizes. RGB+depth
+and other existing auxiliaries are retained; missing capability metadata is not
+reclassified as depth-only. Fresh discovery and cached rosters receive the same
+runtime check, including logical members and ISZ bases. Saved discovery caches,
+selected IDs and per-lens preferences are not deleted or migrated. An already
+selected depth-only camera is explicitly unavailable before output/open work;
+eligible lens controls remain available for normal user selection, without an
+automatic lens substitution or format fallback. The targeted host suite and
+combined APK acceptance above cover this repair, not handset qualification.
+Advertised sizes alone do not prove HAL stream acceptance.
+
+Ordinary lens zoom labels are recomputed from metadata on cached as well as fresh
+rosters, using the same logical-camera focal match as logical member selection.
+Cached set order and removal of a depth-only auxiliary do not choose the 1x lens.
+If logical main metadata is unavailable, the widest valid lens is the explicitly
+logged reference, not a claim that the hardware main was identified. Invalid
+equivalent-focal metadata is logged and its cached zoom value retained. This
+normalization changes neither camera IDs, selected physical routes nor saved
+per-lens settings.
+
+On Android 11 and later, both the post-processing pipeline and tuning-enabled
+single scripts treat `PhotonCameraTuning.ini` as an optional read-only input in
+canonical builds too. An absent file uses the reported built-in defaults without
+trying to create a public-storage file. Readable custom values are still loaded;
+present but unreadable or malformed inputs are explicitly logged as errors.
+Older Android versions retain their existing tuning-file creation behavior.
+
+Video settings refresh uses the declared text editors for HDR and SDR session
+types, preserving empty/provider-default and explicit integer requests instead
+of attempting to cast those controls to list preferences.
+
+Canonical debug 27223/0.97 was installed in place with verified APK bytes and the
+original signer/UID. Fresh launch and Home/resume showed rear labels
+9.8x / 3x / 1x / 0.6x with unchanged cached lens strings. Main-camera RAW+JPEG and
+ultrawide 15-frame PHOTO captures finalized their DNG/JPEG outputs and passed full
+local decoding. Missing optional tuning reported built-in defaults without the
+previous file-creation EPERM in both `GLBasePipeline` and `GLOneScript` (ESD4D)
+paths. Lab FPS and bitrate edits from 51 to 50 and Main10 SDR to SDR8 persisted
+without the previous settings cast exception in scoped logs. These are bounded
+functional checks, not whole-camera, optical-quality or endurance qualification.
 
 The Settings option **Keep camera app ready (best effort)** defaults OFF. Explicit
 opt-in from visible Settings starts a `specialUse` foreground service with an
@@ -317,6 +479,64 @@ subject processing. No parameter values, scene coordinates, object hashes or
 device/lens identifiers are logged. Identity replacement and source attribution
 do not alone prove semantic redundancy or justify changing AF/reset behavior.
 
+The same default-OFF timing flag adds a finite initialization-boundary trace:
+at most 64 admitted boundaries and 192 extra numeric `PhotonStartup` records per
+process. Events 0/1/2/3 are queued/begun/body returned/exception unwind.
+IDs and parent IDs correlate application work, and `owner` is only the existing
+process-local open generation, never a camera identifier. Records include
+monotonic queue/wall durations, current-thread CPU milliseconds, numeric Java/
+Linux thread IDs, a main-looper flag and the last globally completed boundary,
+phase and thread. Global completion is not causal attribution across threads.
+Fixed `PhotonInit.N` Android trace sections bracket execution, including the
+original session-configuration monitor wait; they add no tracing service or
+collector. Wall time versus CPU time includes scheduling/GC/probe overhead and
+does not independently identify a blocking cause.
+
+Boundary phases 101..112 cover application module initialization, the queued
+open worker, enumeration callback, output setup, queued preview UI transform,
+open callback, configured callback, open API, session-create API, FlowNet library
+load, KernelNet library load and the existing NativeEngine library load.
+No native initialization/policy call is added. Successful body return includes
+handled stale/rejected callbacks: it is not camera readiness or capture success.
+After the finite budget, original work continues without extra boundary records.
+Existing boot/main/view/request milestones retain their independent limits.
+
+Try-with-resources preserves the original Java throwable and cause chain through
+these boundaries; no uncaught handler, replacement exception, upload or crash
+reporting service is installed. A diagnostic close failure is suppressed on the
+original throwable by Java rather than replacing it. Existing catches/recovery,
+UI dispatch, owner guards and camera/native calls retain their behavior.
+An unwind marker is not itself proof of a fatal crash; an unfinished boundary
+is not proof of the failing native instruction. Android's original fatal trace
+and, for native faults, the tombstone/native backtrace are still required.
+The retained 27219 safe projection has split sanitized application/platform
+frames, not the complete original interleaving/message/cause/thread-name record.
+It identifies only that observed warm-reuse `requestLayout` thread violation.
+The UI-thread guard repair and instrumentation compiled in a fresh isolated
+normal Gradle/AGP+CMake build for both original ABIs. Canonical debug APK 27222
+(0.97) has verified packaged timing ON, UI dispatch/owner guards and original-
+throwable propagation, with consistent Java/manifest/native build definitions.
+The same production/test source passed 29 selected JUnit methods with each of
+`cameraStartupTiming=false` and `true` before the version-only 27222 rebuild.
+Both gates reported zero failures/errors/XML skips; two diagnostic-only methods
+return early with timing OFF and one disabled-gate method returns early with
+timing ON. The source default remains OFF; the packaged diagnostic flag is ON.
+Canonical 27222 was subsequently installed in one in-place update with verified
+APK identity and unchanged UID. Before launch, all 85 checked private files
+retained their bytes, types, owners and modes, and two shared outputs were exact.
+The bounded handset smoke passed four plain launches, including three warm
+reuses in the same process and task, with no observed AndroidRuntime fatal,
+readiness/PID failure or release failure. Each Home transition closed all camera
+clients and left zero canonical sensor registrations; foreground had four.
+Resume-to-sharp-draw-submitted was 676.705 ms cold and 449.793..461.773 ms warm;
+resume-to-shutter-prerequisites was 626.014 ms cold and 515.238..616.479 ms warm.
+Activity launch timings were separately 566 ms cold and 54..62 ms warm, not
+additive to those intervals. Sharp draw submission is an application GL event,
+not display scanout, optical sharpness or saved-image quality. These four launches
+establish only bounded preview/warm-reuse acceptance, not leak freedom, endurance,
+capture/recording qualification or absence of native faults. Native failures
+still require their original tombstone/backtrace.
+
 `-PcameraInitialVideoRequestBatch=true` enables an experimental, default-OFF
 initial VIDEO UI transaction. Only an already configured, ordinary current-open
 preview without active focus/recording ownership is eligible. Zoom/WB/3A writes,
@@ -335,12 +555,34 @@ generation. This is a measurement candidate, not an established startup gain.
 The global **Experimental tapped-subject autofocus** managed switch defaults to
 **OFF**. Its new key is `pref_tapped_subject_focus`; following existing settings
 conventions it persists string `"0"` / `"1"`, not a SharedPreferences boolean.
-This is the only new persisted feature setting. No preferences are reset or
+No preferences are reset or
 migrated, and the saved AF preference is never changed for temporary tracking.
 The feature requires Android 12/API31 or newer. Older supported app OS versions
 retain ordinary controls and explicitly report unsupported tracking; the gate
 runs before newer distortion/zoom/rotate-and-crop metadata key accesses.
 App minSdk/targetSdk are unchanged.
+
+The modular Fn overlay also offers **Subject AF** (Off, Face, Eye) and
+**AF response** (Slow 400 ms, Normal 200 ms, Fast 100 ms) in ordinary Photo/Video.
+Version 27225 carries these controls as a candidate; handset qualification is
+still required.
+The existing AF-S/AF-C chooser and manual/infinity controls remain the focus-mode
+owners; there is no second AF stack. Subject buttons enable a policy only:
+explicitly tap one visible face to select it. Eye mode is labelled with its
+face fallback, and runtime status reports Face rather than Eye when landmarks
+are unavailable. No biometric identification or automatic reacquisition occurs.
+Changing target/response policy retires selection and requires another tap.
+
+Response presets change only the minimum software AF-region update interval;
+they do not control lens actuator velocity, alter the 500 ms loss deadline or
+change shutter/release priority. Defaults remain tracking Off, Eye-with-face-
+fallback when enabled, and 200 ms. The two additional global string preferences
+are `pref_subject_focus_target` (`FACE`/`EYE`) and `pref_subject_focus_response`
+(`SLOW`/`NORMAL`/`FAST`); missing keys preserve those defaults without migration.
+Unsupported controls explain their route/capability or geometry restrictions.
+The buttons never disable EIS/OIS or change zoom/crop to manufacture support.
+The existing strict geometry/admission gates still decide whether a tap can
+actually track; enabling a button is not proof of accepted or optically sharp AF.
 
 When opted in on an admitted PHOTO/ordinary VIDEO preview, tap one unambiguous
 visible face. Advertised Camera2 FULL metadata permits a plausible reported eye
@@ -426,7 +668,8 @@ the user to ordinary controls rather than inventing support.
 All detection/selection is transient and local: no image reader or surface,
 model dependency, cloud upload, face/ID logging or identity storage is added.
 There are at most 16 faces and eight cached metadata frames. Selection requires
-render/metadata receipt age at most 250 ms; region writes are limited to 5 Hz.
+render/metadata receipt age at most 250 ms; region writes are limited to the
+selected software cadence (5 Hz by default, at most 10 Hz with Fast).
 A gap above 500 ms loses continuity, with a scoped main-looper watchdog for
 missing callbacks. This is a best-effort deadline, not a realtime guarantee.
 
@@ -480,11 +723,66 @@ not prove framework target validation, a native drain or physical recording.
 These 13 cases plus the added API26 case are 14 new cases, for an expected
 original45/feature25 total of 70; packet03's new JUnit execution remains pending.
 
-Parent owns Android compilation/resource linking, the unchanged original
+The original packet qualification assigned Android compilation/resource linking, the unchanged original
 Inspection19 + Ownership20 + Route6 regression rerun, all 25 feature JUnit cases,
-and explicit real PHOTO/VIDEO, lifecycle, orientation/mirror/crop, moving
-subject/occlusion/multiple-person and AF-convergence acceptance. This source
-candidate is neither built nor installed and authorizes no device action.
+and real PHOTO/VIDEO, lifecycle, orientation/mirror/crop, moving-subject/occlusion/
+multiple-person and AF-convergence acceptance to the parent. The modular controls
+now have 69 focused host cases covering policy, tracker, controller, provenance,
+metadata, UI and retained manual/AF behavior. Those tests are not handset or
+optical acceptance; the remaining device qualification is still parent-owned.
+
+## Foreground interval still sequences (unbuilt source work)
+
+This later source work is separate from accepted 27225; its new controls and
+tests have not been built or qualified. Sequence defaults to Off (one ordinary
+capture), with explicit finite counts of 2/10/30/60/120/300 and nominal intervals
+of 1/5/10/30/60/300 seconds. It admits idle rear RAW PHOTO/NIGHT at ordinary
+resolution (at most 16MP and 32 frames per burst), without Quad/Binning,
+ZSL or a dual session. Unsupported configurations explain their restriction;
+enabling the sequence does not change exposure, focus, stabilization or route.
+
+The existing shutter countdown precedes the sequence. Shutter then stops future
+captures; pause also stops scheduling. An accepted shot retains its owner until
+processing returns and every requested output reports success, not merely the
+earlier UI processing-finished callback. Capture attempts follow a monotonic
+start-to-start slot grid, skip overrun slots and never overlap or catch up in a
+burst. Exact sensor timing is not promised. Interval outputs add a per-shot UUID
+suffix; ordinary still naming is unchanged. Missing/failed output stops the
+sequence explicitly.
+
+The sequence's process lease also blocks a recreated controller from starting
+another capture while the old saver retires. Late processing callbacks leave
+destroyed UI alone without discarding output scanning or save/failure evidence.
+The current controller receives the retirement notification so its controls can
+leave the waiting state.
+Interval RAW delivery is pinned to its shot saver/reader and matched against
+that shot's capture-start timestamps. Out-of-order inputs wait in a bounded pool
+below the reader's image limit; abort closes those held images before releasing
+ownership, and a running saver's reader is closed only after actual return.
+Failed input/output retires the old RAW reader and uses the existing same-route
+preview restart; it does not retry the still or substitute a lens/format.
+Only that recovery, with the same controller/view, route, mode and open/scheduler
+generation, retains the existing manual console rather than reinitializing it.
+Any intervening manual-value/control change, normal restart, lens change or
+lifecycle retirement invalidates that preservation. Current manual settings are
+rebound together before the recovered preview's first repeating request. A RAW
+reader-close failure keeps capture blocked and reports an error instead of
+claiming retirement.
+Public interval admission also waits for any older ordinary RAW saver's actual
+synchronous return and final shared-buffer cleanup, including ordinary Night.
+An early processing-finished notification is not that barrier. Recovery state
+reads, rebinding and retirement are serialized with the controller's existing
+capture lock; observed manual/control changes invalidate preservation.
+
+This reuses ordinary PHOTO/NIGHT processing and its existing manual-focus and
+tripod/handheld eligibility. It does not force handheld Night on a tripod, add
+cross-time star-motion registration, run in the background or encode a timelapse
+video. While owned, the root consumes non-shutter touch gestures and hides
+non-shutter accessibility subtrees without closing or resetting the manual
+panel. The prior accessibility flags are restored on retirement.
+Controller/saver lifecycle races, full UI input locking, real output
+finalization and handset timing/memory/thermal behavior still require focused
+host and device qualification before deployment.
 
 ## Read-only Log descriptor inspection (source candidate)
 

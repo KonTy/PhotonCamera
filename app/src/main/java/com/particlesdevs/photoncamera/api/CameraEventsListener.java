@@ -57,4 +57,6 @@ public abstract class CameraEventsListener implements CaptureEventsListener, Pro
 
     /** Fired when the fps mode was corrected (e.g. unsupported 60fps -> 30). */
     public void onFpsModeCorrected() {}
+
+    public void onIntervalCaptureChanged() {}
 }

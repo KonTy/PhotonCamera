@@ -10,6 +10,34 @@ public class TappedSubjectTrackerTest {
                 id,90,new int[]{x+50,150},null);
     }
 
+    @Test public void facePolicyNeverClaimsEyesAndPolicyChangesRequireANewTap() {
+        TappedSubjectTracker tracker = new TappedSubjectTracker();
+        tracker.setTargetPolicy(SubjectFocusPolicy.Target.FACE);
+        assertTrue(tracker.select(List.of(face(7,100)),150,150,true,1,1_000_000_000L));
+        assertEquals(TappedSubjectTracker.State.FACE,tracker.state());
+        assertEquals(200,tracker.region().right - tracker.region().left);
+        long old = tracker.generation();
+        tracker.setTargetPolicy(SubjectFocusPolicy.Target.EYE);
+        assertFalse(tracker.active());
+        assertFalse(tracker.update(old,List.of(face(7,100)),2,1_033_000_000L));
+        assertTrue(tracker.select(List.of(face(7,100)),150,150,true,2,1_033_000_000L));
+        assertEquals(TappedSubjectTracker.State.EYE,tracker.state());
+    }
+
+    @Test public void eyeOcclusionReportsFaceAndNeverChangesToOtherEye() {
+        TappedSubjectTracker tracker = new TappedSubjectTracker();
+        assertTrue(tracker.select(List.of(face(7,100)),150,150,true,1,1_000_000_000L));
+        TappedSubjectTracker.Face occluded = new TappedSubjectTracker.Face(
+                new TappedSubjectTracker.Box(100,100,300,400),7,90,null,new int[]{250,150});
+        assertTrue(tracker.update(tracker.generation(),List.of(occluded),2,1_033_000_000L));
+        assertEquals(TappedSubjectTracker.State.FACE,tracker.state());
+        assertTrue(tracker.update(tracker.generation(),List.of(face(7,100)),3,1_066_000_000L));
+        assertEquals(TappedSubjectTracker.State.EYE,tracker.state());
+        assertFalse(tracker.update(tracker.generation(),List.of(face(7,100)),3,1_099_000_000L));
+        assertTrue(tracker.expire(1_566_000_001L));
+        assertFalse(tracker.active());
+    }
+
     @Test public void explicitSelectionAndLossNeverReacquireAnotherId() {
         TappedSubjectTracker tracker = new TappedSubjectTracker();
         assertFalse(tracker.update(tracker.generation(),List.of(face(7,100)),1,1_000_000_000L));

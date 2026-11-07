@@ -38,7 +38,7 @@ public class VideoLabSettingsUiTest {
     private final Map<String, Preference> fields = new HashMap<>();
     private final AtomicReference<String> fps = new AtomicReference<>("30");
     private final AtomicReference<String> bitrate = new AtomicReference<>("50");
-    private EditTextPreference fpsEdit, bitrateEdit;
+    private EditTextPreference fpsEdit, bitrateEdit, hdrSession, sdrSession;
     private ListPreference fpsCommon, bitrateCommon, presets;
     private Preference normalBitrate;
 
@@ -75,6 +75,10 @@ public class VideoLabSettingsUiTest {
         bitrateEdit = mock(EditTextPreference.class);
         fields.put(key(R.string.pref_video_lab_fps_key), fpsEdit);
         fields.put(key(R.string.pref_video_lab_bitrate_key), bitrateEdit);
+        hdrSession = mock(EditTextPreference.class);
+        sdrSession = mock(EditTextPreference.class);
+        fields.put(key(R.string.pref_video_hdr_session_type_key), hdrSession);
+        fields.put(key(R.string.pref_video_sdr_session_type_key), sdrSession);
         fields.put(key(R.string.pref_video_lab_key), mock(SwitchPreferenceCompat.class));
         fields.put(key(R.string.pref_video_hevc_key), mock(SwitchPreferenceCompat.class));
         fields.put(key(R.string.pref_video_lab_record_only_hdr_key), mock(SwitchPreferenceCompat.class));
@@ -171,5 +175,30 @@ public class VideoLabSettingsUiTest {
         verify(normalBitrate).setVisible(true);
         prefs.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
         prefs.verify(() -> PreferenceKeys.applyVideoLabPreset(anyString()), never());
+    }
+
+    @Test public void sessionEditorsRefreshActualEditTextFieldsWithoutChangingSavedRequests() throws Exception {
+        prefs.when(PreferenceKeys::getVideoHdrSessionType).thenReturn("-1");
+        prefs.when(PreferenceKeys::getVideoSdrSessionType).thenReturn("");
+        refresh();
+        verify(hdrSession).setText("-1");
+        verify(sdrSession).setText("");
+        verify(hdrSession).setVisible(false);
+        verifyNoInteractions(manager);
+    }
+
+    @Test public void hdrSessionEditorVisibilityTracksLabAndOrdinaryHdrWithoutCastFailure() throws Exception {
+        prefs.when(PreferenceKeys::getVideoLabColor).thenReturn("hlg10");
+        refresh();
+        verify(hdrSession).setVisible(true);
+        verify(sdrSession).setText("0");
+        clearInvocations(hdrSession, sdrSession);
+        prefs.when(PreferenceKeys::isVideoLab).thenReturn(false);
+        prefs.when(PreferenceKeys::isVideoHdr).thenReturn(true);
+        refresh();
+        verify(hdrSession).setVisible(true);
+        verify(hdrSession).setText("0");
+        verify(sdrSession).setText("0");
+        verifyNoInteractions(manager);
     }
 }

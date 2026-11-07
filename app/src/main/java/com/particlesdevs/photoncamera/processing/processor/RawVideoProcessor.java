@@ -32,6 +32,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -139,6 +140,7 @@ public class RawVideoProcessor extends ProcessorBase {
     // First admitted frame timestamp; audio captured before it has no
     // matching video and is dropped so both timelines start together.
     private volatile long mcrawFirstFrameCameraTs = Long.MIN_VALUE;
+    private Integer mcrawTimestampSource;
     private volatile boolean mcrawAudioActive = false;
     private final AtomicInteger mcrawAudioEnqueued = new AtomicInteger();
     private final AtomicInteger mcrawAudioWritten = new AtomicInteger();
@@ -219,6 +221,7 @@ public class RawVideoProcessor extends ProcessorBase {
             mcrawAudioDropped.set(0);
             mcrawCameraTimeOffsetNs = Long.MIN_VALUE;
             mcrawFirstFrameCameraTs = Long.MIN_VALUE;
+            mcrawTimestampSource = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
             mcrawAudioActive = rawAudioRecorder.start(this::enqueueMcrawAudio);
             if (!mcrawAudioActive) {
                 Log.w(TAG, "mcraw: microphone unavailable, recording without embedded audio");
@@ -546,7 +549,7 @@ public class RawVideoProcessor extends ProcessorBase {
                     // frame: long-uptime devices produce sensor timestamps
                     // whose millisecond value overflows 32-bit math in some
                     // readers, breaking audio sync entirely.
-                    long ts = frameTs - mcrawFirstFrameCameraTs;
+                    long ts = relativeMcrawTimestamp(frameTs);
                     if (ts < 0) ts = 0;
                     if (ts <= mcrawLastTimestamp) {
                         ts = mcrawLastTimestamp + 1; // container requires strictly increasing
@@ -716,7 +719,7 @@ public class RawVideoProcessor extends ProcessorBase {
             meta.put("screenOrientation", cameraRotation);
             Long metadataTimestamp = result == null ? null : result.get(CaptureResult.SENSOR_TIMESTAMP);
             long metadataTsRebased = metadataTimestamp == null ? Long.MIN_VALUE
-                    : metadataTimestamp - mcrawFirstFrameCameraTs;
+                    : relativeMcrawTimestamp(metadataTimestamp);
             meta.put("metadataTimestamp", metadataTimestamp == null ? ""
                     : Long.toString(metadataTsRebased));
             meta.put("metadataMatched", metadataTimestamp != null && metadataTsRebased == timestampNs);
@@ -774,7 +777,7 @@ public class RawVideoProcessor extends ProcessorBase {
         McrawAudioChunk chunk;
         while (mcrawWriter != null && (chunk = mcrawAudioChunks.poll()) != null) {
             mcrawAudioBacklog.decrementAndGet();
-            long cameraTs = toMcrawCameraTime(chunk.timestampNs) - mcrawFirstFrameCameraTs;
+            long cameraTs = relativeMcrawTimestamp(toMcrawCameraTime(chunk.timestampNs));
             if (cameraTs < 0) {
                 mcrawAudioDropped.incrementAndGet(); // pre-roll without video
                 continue;
@@ -791,6 +794,71 @@ public class RawVideoProcessor extends ProcessorBase {
     private long toMcrawCameraTime(long monotonicTimestampNs) {
         long offset = mcrawCameraTimeOffsetNs;
         return offset == Long.MIN_VALUE ? monotonicTimestampNs : monotonicTimestampNs + offset;
+    }
+
+    private long relativeMcrawTimestamp(long cameraTimestampNs) {
+        return cameraTimestampNs - mcrawFirstFrameCameraTs;
+    }
+
+    /** Writer thread only, after admitted frames and audio, before the footer. */
+    private void writeMcrawGyro(Gyro.MediaCinemaRawSamples samples) {
+        if (samples == null || samples.count == 0) {
+            Log.w(TAG, "mcraw gyro unavailable: no recorded samples");
+            return;
+        }
+        if (!Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+                .equals(mcrawTimestampSource)) {
+            Log.w(TAG, "mcraw gyro unavailable: camera timestamp source=" + mcrawTimestampSource
+                    + " does not establish a shared realtime sensor clock");
+            return;
+        }
+        if (mcrawFirstFrameCameraTs == Long.MIN_VALUE || mcrawEncodedFrames == 0) {
+            Log.w(TAG, "mcraw gyro unavailable: no recorded frame timestamp");
+            return;
+        }
+        try {
+            if (samples.count < 0 || samples.timestampsNs == null || samples.x == null
+                    || samples.y == null || samples.z == null
+                    || samples.count > samples.timestampsNs.length
+                    || samples.count > samples.x.length || samples.count > samples.y.length
+                    || samples.count > samples.z.length) {
+                throw new IllegalArgumentException("Invalid recorded gyro sample bounds");
+            }
+            int first = 0;
+            for (int i = 0; i < samples.count; i++) {
+                if (i > 0 && samples.timestampsNs[i] <= samples.timestampsNs[i - 1]) {
+                    throw new IllegalArgumentException("Recorded gyro timestamps are not increasing");
+                }
+                if (!Float.isFinite(samples.x[i]) || !Float.isFinite(samples.y[i])
+                        || !Float.isFinite(samples.z[i])) {
+                    throw new IllegalArgumentException("Non-finite recorded gyro sample");
+                }
+                if (samples.timestampsNs[i] < mcrawFirstFrameCameraTs) first = i + 1;
+            }
+            int count = samples.count - first;
+            if (count == 0) {
+                Log.w(TAG, "mcraw gyro unavailable: all " + samples.count
+                        + " recorded samples precede the first admitted frame");
+                return;
+            }
+            if (mcrawWriter == null) {
+                throw new IllegalStateException("RAW container closed before gyro drain");
+            }
+            long[] timestamps = Arrays.copyOfRange(samples.timestampsNs, first, samples.count);
+            for (int i = 0; i < count; i++) {
+                timestamps[i] = relativeMcrawTimestamp(timestamps[i]);
+            }
+            mcrawWriter.writeGyro(timestamps,
+                    Arrays.copyOfRange(samples.x, first, samples.count),
+                    Arrays.copyOfRange(samples.y, first, samples.count),
+                    Arrays.copyOfRange(samples.z, first, samples.count), count);
+            Log.d(TAG, "mcraw gyro written: samples=" + count + " prerollDropped=" + first
+                    + " firstNs=" + timestamps[0] + " lastNs=" + timestamps[count - 1]
+                    + " timestampSource=" + mcrawTimestampSource
+                    + " originNs=" + mcrawFirstFrameCameraTs);
+        } catch (IOException | RuntimeException | LinkageError error) {
+            recordingFailed("RAW container gyro write failed", error);
+        }
     }
 
     private void closeMcrawWriter() {
@@ -830,9 +898,10 @@ public class RawVideoProcessor extends ProcessorBase {
         synchronized (mcrawResults) {
             mcrawAcceptingResults = false;
         }
+        Gyro.MediaCinemaRawSamples gyroSamples = null;
         if (gyroStarted) {
             try {
-                if (isMcrawMode()) PhotonCamera.getGyro().stopVideoRecordingForContainer();
+                if (isMcrawMode()) gyroSamples = PhotonCamera.getGyro().stopVideoRecordingForContainer();
                 else PhotonCamera.getGyro().stopVideoRecording();
                 gyroStarted = false;
             } catch (RuntimeException | LinkageError error) {
@@ -853,9 +922,11 @@ public class RawVideoProcessor extends ProcessorBase {
         ExecutorService executor = writeExecutor;
         if (executor != null) {
             if (isMcrawMode()) {
+                final Gyro.MediaCinemaRawSamples samplesToWrite = gyroSamples;
                 executor.execute(() -> {
                     try {
                         drainMcrawAudio();
+                        writeMcrawGyro(samplesToWrite);
                     } finally {
                         closeMcrawWriter();
                     }

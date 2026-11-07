@@ -2,6 +2,7 @@ package com.particlesdevs.photoncamera.ui.camera;
 
 import android.view.View;
 import com.particlesdevs.photoncamera.api.LogicalCameraResolver;
+import com.particlesdevs.photoncamera.ui.camera.data.CameraLensData;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -91,6 +92,43 @@ public class AuxButtonsSelectionGuardTest {
         preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
         verify(capture, never()).restartCamera();
         verify(capture, never()).zoomToLogicalMember(anyString());
+    }
+
+    @Test public void singleEligibleLensIsVisibleWhenSavedDepthSelectionIsAbsent() throws Exception {
+        doReturn(1).when(layout).getChildCount();
+        Field active = AuxButtonsLayout.class.getDeclaredField("activeCameraId");
+        active.setAccessible(true);
+        active.set(layout, "6");
+        Method visibility = AuxButtonsLayout.class.getDeclaredMethod("updateVisibility");
+        visibility.setAccessible(true);
+        visibility.invoke(layout);
+        verify(layout).setVisibility(View.VISIBLE);
+        assertMainRetained();
+    }
+
+    @Test public void singleCurrentLensRetainsExistingHiddenBehavior() throws Exception {
+        doReturn(1).when(layout).getChildCount();
+        Field active = AuxButtonsLayout.class.getDeclaredField("activeCameraId");
+        active.setAccessible(true);
+        active.set(layout, "2");
+        Method visibility = AuxButtonsLayout.class.getDeclaredMethod("updateVisibility");
+        visibility.setAccessible(true);
+        visibility.invoke(layout);
+        verify(layout).setVisibility(View.INVISIBLE);
+    }
+
+    @Test public void explicitFlipCanLeaveAnExcludedSelectionWithoutDereferencingMissingLens() {
+        CameraFragment fragment = mock(CameraFragment.class, CALLS_REAL_METHODS);
+        fragment.mCameraLensDataMap = new HashMap<>();
+        fragment.mCameraLensDataMap.put("2", new CameraLensData("2"));
+        String oldBack = CameraFragment.sActiveBackCamId;
+        try {
+            CameraFragment.sActiveBackCamId = "2";
+            assertEquals("2", fragment.cycler("6"));
+            preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+        } finally {
+            CameraFragment.sActiveBackCamId = oldBack;
+        }
     }
 
     @Test public void rejectedPhysicalClickPreservesWidgetSelectionAndSavedRoute() throws Exception {

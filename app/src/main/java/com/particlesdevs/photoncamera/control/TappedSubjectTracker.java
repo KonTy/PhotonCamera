@@ -47,6 +47,15 @@ public final class TappedSubjectTracker {
     private boolean full;
     private int eyeSide;
     private Box region;
+    private SubjectFocusPolicy.Target targetPolicy = SubjectFocusPolicy.Target.EYE;
+
+    public void setTargetPolicy(SubjectFocusPolicy.Target policy) {
+        if (policy == null) throw new IllegalArgumentException("Missing subject target policy");
+        if (targetPolicy != policy) {
+            reset();
+            targetPolicy = policy;
+        }
+    }
 
     public State state() { return state; }
     public boolean active() { return state == State.FACE || state == State.EYE; }
@@ -142,7 +151,7 @@ public final class TappedSubjectTracker {
     private void chooseRegion() {
         int[] eye = eyeSide == 0 ? target.leftEye : target.rightEye;
         // Do not switch to the other eye automatically when the chosen eye is occluded.
-        if (full && eyeValid(eye)) {
+        if (targetPolicy == SubjectFocusPolicy.Target.EYE && full && eyeValid(eye)) {
             int half = Math.max(2, Math.min(target.bounds.right - target.bounds.left,
                     target.bounds.bottom - target.bounds.top) / 10);
             region = new Box(Math.max(target.bounds.left, eye[0] - half),

@@ -5,7 +5,6 @@ import android.graphics.Point;
 import android.os.Build;
 import com.particlesdevs.photoncamera.util.Log;
 
-import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
@@ -53,7 +52,7 @@ public class GLBasePipeline implements AutoCloseable {
         Properties properties = new Properties();
         try {
             File init = new File(sPHOTON_TUNING_DIR, "PhotonCameraTuning.ini");
-            if (usesOptionalTuningFile(BuildConfig.BUILD_TYPE, Build.VERSION.SDK_INT)) {
+            if (usesOptionalTuningFile(Build.VERSION.SDK_INT)) {
                 loadOptionalTuning(init, properties, message -> Log.i("PostPipeline", message));
                 mProp = properties;
                 return;
@@ -67,16 +66,17 @@ public class GLBasePipeline implements AutoCloseable {
                 outputStream.write(buffer);
                 outputStream.close();*/
             }
-            properties.load(new FileInputStream(init));
-        } catch (Exception e) {
-            Log.e("PostPipeline","Error at loading properties");
-            e.printStackTrace();
+            try (InputStream input = new FileInputStream(init)) {
+                properties.load(input);
+            }
+        } catch (IOException | IllegalArgumentException | SecurityException e) {
+            Log.e("PostPipeline", "Error at loading properties: " + Log.getStackTraceString(e));
         }
         mProp = properties;
     }
 
-    static boolean usesOptionalTuningFile(String buildType, int sdkInt) {
-        return sdkInt >= Build.VERSION_CODES.R && "manualPhoto".equals(buildType);
+    static boolean usesOptionalTuningFile(int sdkInt) {
+        return sdkInt >= Build.VERSION_CODES.R;
     }
 
     static void loadOptionalTuning(File file, Properties properties, Consumer<String> report)

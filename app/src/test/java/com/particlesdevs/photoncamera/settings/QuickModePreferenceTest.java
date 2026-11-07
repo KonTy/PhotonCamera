@@ -53,6 +53,12 @@ public class QuickModePreferenceTest {
                 eq(PreferenceKeys.Key.CAMERA_MODE), anyInt());
     }
 
+    @Test public void emptyImagingRosterDoesNotReplaceDefaultsOrSeedPerLensPreferences() {
+        clearInvocations(manager);
+        PreferenceKeys.addIds(new String[0]);
+        verifyNoInteractions(manager);
+    }
+
     @Test public void quickLayoutIsExcludedFromPerLensCopies() throws Exception {
         Field common = PreferenceKeys.class.getDeclaredField("COMMON_KEYS");
         common.setAccessible(true);

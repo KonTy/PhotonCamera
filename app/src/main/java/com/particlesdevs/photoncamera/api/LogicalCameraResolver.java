@@ -49,7 +49,7 @@ public final class LogicalCameraResolver {
         public final float focalLength;
         public final float aperture;
         public final float focal35mm;
-        /** Zoom factor relative to the widest member (wide == 1.0). */
+        /** Zoom factor relative to the logical main member, or widest valid fallback. */
         public final float zoomFactor;
         public final float maxDigitalZoom;
         public final int facing;
@@ -102,7 +102,8 @@ public final class LogicalCameraResolver {
                     (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
             if (manager == null) return false;
             CameraCharacteristics chars = manager.getCameraCharacteristics(id.trim());
-            return chars != null && !chars.getPhysicalCameraIds().isEmpty();
+            return chars != null && !CameraManager2.isDepthOnly(chars)
+                    && !chars.getPhysicalCameraIds().isEmpty();
         } catch (Exception e) {
             return false;
         }
@@ -221,6 +222,10 @@ public final class LogicalCameraResolver {
                 if (manager != null) {
                     CameraCharacteristics chars = manager.getCameraCharacteristics(id);
                     if (chars != null) {
+                        if (CameraManager2.isDepthOnly(chars)) {
+                            Log.w(TAG, "Depth-only camera " + id + " cannot supply video lenses");
+                            return Collections.emptyList();
+                        }
                         Integer f = chars.get(CameraCharacteristics.LENS_FACING);
                         if (f != null) facing = f;
                     }
@@ -293,6 +298,31 @@ public final class LogicalCameraResolver {
         return out;
     }
 
+    @Nullable
+    static CameraLensData findZoomReference(List<CameraLensData> lenses, float logicalFocal) {
+        Comparator<CameraLensData> stableOrder = Comparator
+                .comparingDouble(CameraLensData::getCamera35mmFocalLength)
+                .thenComparing(CameraLensData::getCameraId);
+        CameraLensData widest = null;
+        CameraLensData matched = null;
+        float best = Float.POSITIVE_INFINITY;
+        for (CameraLensData lens : lenses) {
+            float equivalent = lens.getCamera35mmFocalLength();
+            if (!Float.isFinite(equivalent) || equivalent <= 0f) continue;
+            if (widest == null || stableOrder.compare(lens, widest) < 0) widest = lens;
+            float focal = lens.getCameraFocalLength();
+            if (!Float.isFinite(logicalFocal) || logicalFocal <= 0f
+                    || !Float.isFinite(focal) || focal <= 0f) continue;
+            float difference = Math.abs(focal - logicalFocal) / Math.max(focal, logicalFocal);
+            if (difference <= 0.05f && (difference < best
+                    || (difference == best && stableOrder.compare(lens, matched) < 0))) {
+                matched = lens;
+                best = difference;
+            }
+        }
+        return matched != null ? matched : widest;
+    }
+
     @NonNull
     private static List<Member> queryMembers(@NonNull Context context, @NonNull String logicalId) {
         List<Member> out = new ArrayList<>();
@@ -309,6 +339,10 @@ public final class LogicalCameraResolver {
                 return out;
             }
             if (logicalChars == null) return out;
+            if (CameraManager2.isDepthOnly(logicalChars)) {
+                Log.w(TAG, "Depth-only camera " + logicalId + " cannot supply video lenses");
+                return out;
+            }
             Set<String> physicalIds = logicalChars.getPhysicalCameraIds();
             if (physicalIds == null || physicalIds.isEmpty()) {
                 Log.w(TAG, "camera " + logicalId + " has no physical members");
@@ -321,6 +355,10 @@ public final class LogicalCameraResolver {
                 try {
                     CameraCharacteristics chars = manager.getCameraCharacteristics(pid);
                     if (chars == null) continue;
+                    if (CameraManager2.isDepthOnly(chars)) {
+                        Log.w(TAG, "Excluding depth-only physical member " + pid);
+                        continue;
+                    }
                     Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
                     if (logicalFacing != null && facing != null && !logicalFacing.equals(facing)) {
                         continue;
@@ -347,10 +385,6 @@ public final class LogicalCameraResolver {
                 }
             }
             if (found.isEmpty()) return out;
-            // Zoom reference is the 1x member (like the normal lens scan
-            // references its 1x main lens): the member whose focal matches
-            // the logical camera's own focal length. Falls back to the
-            // widest member when the logical focal is unknown.
             float logicalFocal = 0f;
             try {
                 float[] logicalFocals =
@@ -360,24 +394,13 @@ public final class LogicalCameraResolver {
                 }
             } catch (Exception ignored) {
             }
-            Member reference = null;
-            if (logicalFocal > 0f) {
-                float best = Float.MAX_VALUE;
-                for (Member m : found) {
-                    float diff = Math.abs(m.focalLength - logicalFocal)
-                            / Math.max(m.focalLength, logicalFocal);
-                    if (diff < best) {
-                        best = diff;
-                        reference = m;
-                    }
-                }
-                if (best > 0.05f) reference = null;
-            }
+            CameraLensData reference = findZoomReference(toCameraLensData(found), logicalFocal);
             if (reference == null) {
-                reference = Collections.min(found, Comparator.comparingDouble(m -> m.focal35mm));
+                Log.w(TAG, "logical " + logicalId + " has no valid zoom reference");
+                return out;
             }
-            final float referenceFocal35 = reference.focal35mm;
-            Log.d(TAG, "logical " + logicalId + " zoom reference=" + reference.physicalId);
+            final float referenceFocal35 = reference.getCamera35mmFocalLength();
+            Log.d(TAG, "logical " + logicalId + " zoom reference=" + reference.getCameraId());
             for (Member m : found) {
                 out.add(new Member(logicalId, m.physicalId, m.focalLength, m.aperture,
                         m.focal35mm, m.focal35mm / referenceFocal35,

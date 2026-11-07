@@ -25,14 +25,18 @@ public class ImagePath {
     }
 
     public static Path getNewImageFilePath(String extension) {
+        return getImageFilePath(generateNewFileName("IMG"), extension);
+    }
+
+    static Path getImageFilePath(String name, String extension) {
         File dir = FileManager.sDCIM_CAMERA;
         if (extension.equalsIgnoreCase("dng")) {
             dir = FileManager.sPHOTON_RAW_DIR;
         }
         if(!extension.isEmpty()) {
-            return Paths.get(dir.getAbsolutePath(), generateNewFileName("IMG") + '.' + extension);
+            return Paths.get(dir.getAbsolutePath(), name + '.' + extension);
         } else {
-            return Paths.get(dir.getAbsolutePath(), generateNewFileName("IMG"));
+            return Paths.get(dir.getAbsolutePath(), name);
         }
     }
 

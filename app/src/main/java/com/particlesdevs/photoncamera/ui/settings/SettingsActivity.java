@@ -722,18 +722,18 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                                     && !"sdr10".equals(PreferenceKeys.getVideoLabColor())
                             : hdrOn);
                 }
-                androidx.preference.ListPreference hdrSessionPref =
+                androidx.preference.EditTextPreference hdrSessionPref =
                         findPreference(mContext.getString(R.string.pref_video_hdr_session_type_key));
                 if (hdrSessionPref != null) {
-                    hdrSessionPref.setValue(PreferenceKeys.getVideoHdrSessionType());
+                    hdrSessionPref.setText(PreferenceKeys.getVideoHdrSessionType());
                     hdrSessionPref.setVisible(lab
                             ? "hlg10".equals(PreferenceKeys.getVideoLabColor())
                                     || "hdr10".equals(PreferenceKeys.getVideoLabColor())
                             : hdrOn);
                 }
-                androidx.preference.ListPreference sdrSessionPref =
+                androidx.preference.EditTextPreference sdrSessionPref =
                         findPreference(mContext.getString(R.string.pref_video_sdr_session_type_key));
-                if (sdrSessionPref != null) sdrSessionPref.setValue(PreferenceKeys.getVideoSdrSessionType());
+                if (sdrSessionPref != null) sdrSessionPref.setText(PreferenceKeys.getVideoSdrSessionType());
                 boolean useLogicalOn = PreferenceKeys.isVideoUseLogicalId();
                 if (!eightK && useLogicalOn
                         && !isLogicalCameraId(mContext, PreferenceKeys.getVideoLogicalId())) {

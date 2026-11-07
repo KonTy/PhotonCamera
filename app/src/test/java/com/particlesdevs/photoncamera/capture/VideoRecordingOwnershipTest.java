@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraDevice;
 import android.media.MediaRecorder;
+import android.os.Handler;
 
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
@@ -24,6 +25,8 @@ import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -82,6 +85,7 @@ public class VideoRecordingOwnershipTest {
     }
 
     @Test public void displayRotationKeepsOwnedEncodedAttemptAndDoesNotRewriteRecorderOrientation() throws Exception {
+        set(controller, "isCameraResumed", true);
         Activity activity = (Activity) get(controller, "activity");
         android.view.WindowManager windows = mock(android.view.WindowManager.class);
         android.view.Display display = mock(android.view.Display.class);
@@ -93,6 +97,7 @@ public class VideoRecordingOwnershipTest {
         for (int rotation : new int[]{1, 3, 0}) {
             when(display.getRotation()).thenReturn(rotation);
             controller.onDisplayRotationChanged();
+            verify(preview).setDisplayOrientation((Integer) get(controller, "mSensorOrientation"), rotation);
             assertSame(attempt, get(controller, "mVideoAttempt"));
             assertTrue(controller.mIsRecordingVideo);
             assertEquals(90, controller.cameraRotation);
@@ -114,9 +119,21 @@ public class VideoRecordingOwnershipTest {
     @Test public void missingPreviewSurfaceRejectsRecordingAndUnwindsUi() throws Exception {
         GLPreview preview = mock(GLPreview.class);
         set(controller, "mTextureView", preview);
+        List<Runnable> mainTasks = new ArrayList<>();
+        Handler main = mock(Handler.class);
+        doAnswer(call -> {
+            assertTrue(Thread.holdsLock(controller.getPreviewRequestLock()));
+            mainTasks.add(call.getArgument(0));
+            return true;
+        }).when(main).post(any(Runnable.class));
+        set(controller, "mMainHandler", main);
         try (MockedStatic<SensorConfigInjector> injector = mockStatic(SensorConfigInjector.class)) {
             controller.createCameraPreviewSession(false);
         }
+        assertEquals(1, mainTasks.size());
+        assertFalse(Thread.holdsLock(controller.getPreviewRequestLock()));
+        mainTasks.get(0).run();
+        verify(preview).getActiveSurfaceTexture();
         verify(preview).getSurfaceTexture();
         verify(recorder).release();
         verify(recorder, never()).start();

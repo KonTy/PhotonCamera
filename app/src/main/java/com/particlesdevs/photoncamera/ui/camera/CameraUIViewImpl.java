@@ -261,8 +261,11 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void activateShutterButton(boolean status) {
         this.mShutterButton.post(() -> {
-            this.mShutterButton.setActivated(status);
-            this.mShutterButton.setClickable(status);
+            CaptureController camera = cameraFragment.captureController;
+            boolean active = camera != null && camera.isIntervalCaptureActive();
+            boolean retiring = camera != null && camera.hasIntervalCapture() && !active;
+            this.mShutterButton.setActivated(active || (status && !retiring));
+            this.mShutterButton.setClickable(active || (status && !retiring));
         });
     }
 
@@ -470,6 +473,10 @@ public class CameraUIViewImpl implements CameraUIView {
             this.activateShutterButton(true);
             this.setProcessingProgressBarIndeterminate(false);
             this.lockUIForBurst(false);
+        } else if (cameraFragment.captureController != null
+                && cameraFragment.captureController.hasIntervalCapture()) {
+            this.activateShutterButton(false);
+            this.lockUIForBurst(false);
         }
     }
 
@@ -506,8 +513,15 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     @Override
-    public void lockUIForBurst(boolean locked) {
+    public void lockUIForBurst(boolean requested) {
+        final boolean locked = requested || (cameraFragment.captureController != null
+                && cameraFragment.captureController.hasIntervalCapture());
         mBurstLocked = locked;
+        if (cameraFragment.cameraFragmentBinding != null) {
+            CameraLayout layout = cameraFragment.cameraFragmentBinding.textureHolder;
+            layout.post(() -> layout.setIntervalCaptureInputLocked(cameraFragment.captureController != null
+                    && cameraFragment.captureController.hasIntervalCapture()));
+        }
         if (locked && mMoreModes != null) mMoreModes.close();
         if (locked) closeQuickControls();
 
@@ -593,6 +607,13 @@ public class CameraUIViewImpl implements CameraUIView {
         bottombuttons = null;
     }
 
+    void refreshCaptureSettings() {
+        if (mDestroyed) return;
+        cameraFragment.refreshCaptureSettingsEntries();
+        syncFpsButton(CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()));
+        refreshQuickControls();
+    }
+
     void refreshQuickControls() {
         if (mDestroyed || mQuickSettings == null) return;
         mQuickControls.refresh();
@@ -626,6 +647,10 @@ public class CameraUIViewImpl implements CameraUIView {
             } else {
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
                         .setFpsModeState(PreferenceKeys.getFpsMode());
+                if (mode == CameraMode.VIDEO) {
+                    cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                            R.id.fps_entry_layout, View.VISIBLE);
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "syncFpsButton failed", e);

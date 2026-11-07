@@ -4,10 +4,13 @@ import static com.particlesdevs.photoncamera.util.FileManager.sPHOTON_TUNING_DIR
 
 import android.graphics.Bitmap;
 import android.graphics.Point;
+import android.os.Build;
 import com.particlesdevs.photoncamera.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Properties;
@@ -56,11 +59,16 @@ public class GLOneScript implements AutoCloseable {
             Properties properties = new Properties();
             try {
                 File init = new File(sPHOTON_TUNING_DIR, "PhotonCameraTuning.ini");
-                if(!init.exists()) {
-                    init.createNewFile();
+                if (GLBasePipeline.usesOptionalTuningFile(Build.VERSION.SDK_INT)) {
+                    GLBasePipeline.loadOptionalTuning(init, properties,
+                            message -> Log.i("GLOneScript", message));
+                } else {
+                    if (!init.exists()) init.createNewFile();
+                    try (InputStream input = new FileInputStream(init)) {
+                        properties.load(input);
+                    }
                 }
-                properties.load(new FileInputStream(init));
-            } catch (Exception e) {
+            } catch (IOException | IllegalArgumentException | SecurityException e) {
                 Log.e("GLOneScript","Error at loading properties:" + Log.getStackTraceString(e));
             }
             mProp = properties;

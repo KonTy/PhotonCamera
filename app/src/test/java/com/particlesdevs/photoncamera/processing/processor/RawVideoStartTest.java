@@ -103,6 +103,8 @@ public class RawVideoStartTest {
         writer = mock(McrawWriter.class);
         characteristics = mock(CameraCharacteristics.class);
         when(characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)).thenReturn(new Size(4, 4));
+        when(characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE))
+                .thenReturn(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME);
     }
 
     @After public void restoreApplication() {
@@ -160,6 +162,8 @@ public class RawVideoStartTest {
             assertEquals(PreferenceKeys.CONTAINER_MCRAW.equals(format) ? 0 : 1, boundary.fileStarts);
             if (PreferenceKeys.CONTAINER_MCRAW.equals(format)) {
                 assertEquals(1, opened.get());
+                assertEquals(Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME),
+                        ReflectionHelpers.getField(processor, "mcrawTimestampSource"));
                 verify(writer).close();
                 verify(gyro).stopVideoRecordingForContainer();
             } else {

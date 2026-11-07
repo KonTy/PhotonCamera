@@ -13,7 +13,11 @@ public class NativeEngine {
     private static boolean initialized = false;
     
     static {
-        System.loadLibrary("camera2native");
+        try (var trace = com.particlesdevs.photoncamera.util.CameraBootTiming.beginBoundary(
+                com.particlesdevs.photoncamera.util.CameraBootTiming.NATIVE_ENGINE_LIBRARY_LOAD)) {
+            System.loadLibrary("camera2native");
+            trace.complete();
+        }
     }
     
     /**
