@@ -49,7 +49,9 @@ public class DngCreator {
     private native void setIso(long nativePtr, short iso);
     private native void setExposureTime(long nativePtr, double exposureTime);
     private native void setCFAPattern(long nativePtr, int pattern);
-    private native void setGainMap(long nativePtr, float[] gainMap, int xmin, int ymin, int xmax, int ymax, int width, int height);
+    private native void setGainMap(long nativePtr, float[] gainMap, int xmin, int ymin, int xmax, int ymax,
+                                   int width, int height, float originX, float originY,
+                                   float scaleX, float scaleY, boolean cropped);
     private native void setAperture(long nativePtr, double aperture);
     private native void setFocalLength(long nativePtr, double focalLength);
     private native void setMake(long nativePtr, String make);
@@ -410,7 +412,7 @@ public class DngCreator {
         if (gainMap.length < 4) {
             throw new IllegalArgumentException("Gain map must have 4 elements");
         }
-        setGainMap(nativePtr, gainMap, xmin, ymin, xmax, ymax, width, height);
+        setGainMap(nativePtr, gainMap, xmin, ymin, xmax, ymax, width, height, 0, 0, 1, 1, false);
     }
 
     public void writeImage(OutputStream outputStream, Image image) {
@@ -510,7 +512,12 @@ public class DngCreator {
         setCFAPattern(parameters.cfaPattern);
         setOrientation(parameters.cameraRotation/90);
         // Native signature is (xmin, ymin, xmax, ymax): left, top, right, bottom.
-        setGainMap(parameters.gainMap,
+        if (parameters.registrationCrop != null) {
+            float[] region = parameters.registrationCrop.gainRegion();
+            setGainMap(nativePtr, parameters.gainMap, 0, 0, parameters.rawSize.x, parameters.rawSize.y,
+                    parameters.mapSize.x, parameters.mapSize.y,
+                    region[0], region[1], region[2], region[3], true);
+        } else setGainMap(parameters.gainMap,
                    parameters.sensorPix.left,
                    parameters.sensorPix.top,
                    parameters.sensorPix.right,

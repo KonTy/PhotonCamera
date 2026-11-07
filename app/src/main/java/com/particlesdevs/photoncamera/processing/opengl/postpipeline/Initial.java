@@ -231,6 +231,7 @@ import static com.particlesdevs.photoncamera.util.Math2.mix;
         glProg.setVar("u_fullSize", (float) fullSize.x, (float) fullSize.y);
         glProg.setTexture("IntenseCurve",interpolatedCurve);
         glProg.setTexture("GainMap", ((PostPipeline)basePipeline).GainMap);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         glProg.setVar("toneMapCoeffs", -2.f+2.f*toneMix, 3.f-3.f*toneMix, toneMix, 0.f);
         Log.d(Name,"sensorToIntermediate: "+ Arrays.toString(basePipeline.mParameters.sensorToProPhoto));
         glProg.setVar("sensorToIntermediate",basePipeline.mParameters.sensorToProPhoto);

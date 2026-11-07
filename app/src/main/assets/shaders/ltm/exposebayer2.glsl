@@ -32,6 +32,7 @@ out vec4 result;
 #define LAPMIN 0.01
 #define PI (3.1415926535)
 #import interpolation
+#import sensor_gain
 
 float gammaEncode(float x) {
     return sqrt(x);
@@ -109,7 +110,7 @@ void main() {
     ivec2 xyCenter = ivec2(gl_FragCoord.xy);
     xyCenter*=2;
     ivec2 inSize = textureSize(InputBuffer, 0);
-    vec4 gains = textureBicubicHardware(GainMap, vec2(xyCenter)/vec2(inSize));
+    vec4 gains = textureBicubicHardware(GainMap, sensorGainCoords(vec2(xyCenter)/vec2(inSize)));
     float gain = (gains.r + gains.g + gains.b + gains.a) / 4.0;
     // Gaussian smoothing of the INPUT (3x3, [1 2 1] outer product / 16),
     // applied per subpixel phase over neighboring quads: sampling the packed

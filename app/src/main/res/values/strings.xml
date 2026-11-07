@@ -1,4 +1,6 @@
 <resources>
+    <string name="night_retained_area">Night minimum retained area (%)</string>
+    <string name="night_retained_area_summary">Handheld Night only. Reject frames if the common crop retains less than this percentage of the original selected-aspect image area. This is not alignment confidence.</string>
     <string name="version_summary" translatable="false">v%1$s\n%2$s</string>
     <string name="iso" translatable="false">"ISO "</string>
     <string name="icon_string" translatable="false">Icon</string>

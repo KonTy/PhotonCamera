@@ -1,5 +1,96 @@
 # Alignment offline benchmark (moderngl)
 
+## Handheld Night implementation checks (procedural inputs only)
+
+From the repository root, using the existing Python environment:
+
+```sh
+python3 tools/alignment-bench/handheld_night_test.py
+python3 tools/alignment-bench/native_night_test.py
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ANDROID_HOME=/home/blin/Android/Sdk \
+  ./gradlew --offline --no-daemon --console=plain --max-workers=2 \
+  -Dorg.gradle.jvmargs=-Xmx1536m :app:testManualPhotoUnitTest \
+  --tests '*CommonRawCropTest' --tests '*RawStackGeometryTest' \
+  --tests '*NightReferenceTest' --tests '*FlowNetAlignmentTest' \
+  --tests '*GLBufferBindingTest' --tests '*NightCaptureTest' \
+  --tests '*NightMetadataTest'
+```
+
+The shader checks need `numpy`/`moderngl` and EGL/OpenGL 4.3. The native check
+needs Clang, JDK JNI headers/server JVM, system libarchive headers and the
+project's existing native writer dependencies. It compiles the **production**
+allocator, fp16 RAW conversion and DNG writer with address/undefined-behavior
+sanitizers. Generated fixtures/executable are temporary. JVM process-lifetime
+leak detection is disabled; the crop allocation counter must return to baseline.
+These are not device, codec or scene-quality qualifications.
+
+The shader suite executes production pack/warp/unpack, residual-deghost,
+rotation, scene-luma and lens-shading shaders. Injected signed/fractional,
+spatially varying and invalid fields prove sampling/support geometry, not
+registration quality. A single-level GL matcher estimates known nonwrapping
+shifts; this is not evidence for the default ARM Halide matcher or handset speed.
+The native suite parses actual DNG samples, dimensions, CFA/ActiveArea and
+gain-map opcodes. An independent interpolation oracle compares original
+opcodes with identity, full-width and offset/scaled crops at normalized probes
+and matching RAW pixel centers on every CFA channel. Its 108 generated DNGs
+include nonuniform 2x2/5x4 grids and singleton axes. DNG nodes retain the original
+endpoint convention, including positive singleton spacing; only origin/spacing
+receive the affine crop transform. DefaultCropOrigin/DefaultCropSize remain
+absent, defaulting to zero and the complete buffer-local ActiveArea.
+
+The request-tagged path is limited to eligible rear handheld Night:
+multiframe ordinary RAW_SENSOR, QuadBayer/binning off, auto ISO/shutter and no
+tripod. It rejects over 32 frames before submission and over 16MP at processing.
+Manual focus includes infinity. PHOTO, single-frame, Unlimited and tripod keep
+their old geometry. Existing Halide + Weight1 remain the default; no new
+matcher/model, polynomial/RANSAC path or Weight2 is enabled.
+
+**Night minimum retained area (%)** persists in General settings, defaults to
+75 and accepts 1..100. It is an image-area budget, not confidence or sharpness.
+Invalid stored values reject the shot without resetting settings. Admission
+uses the original CFA-safe selected-aspect reference ROI as its denominator.
+Each candidate intersects admitted support, fits 4:3/16:9 and snaps inward to
+four RAW sites. Budget/residual failure does not commit crop, accumulator or
+counts. Exactly-75% arithmetic and below/above cases, reachable geometry
+boundaries and CFA/aspect snapping are covered separately.
+
+Residual evidence is counted only in the prepared ROI's actually sampled packed
+centers, including CFA phase. A per-center bit mask retains evidence for each
+admitted alter. A later crop is rejected transactionally if it would discard
+all consistent centers of any admitted alter; partial-motion/reference-pixel
+behavior is unchanged. Rejected proposals reuse and replace their tentative bit.
+Discarded-only 16:9 bars, later evidence loss, CFA bounds and all 31 alter bits
+are covered by the production-shader and crop-accounting regressions.
+
+One native merged-RAW crop precedes the DNG/render split. Registration geometry
+stays separate from digital-zoom upscale intent, composes source offsets and
+preserves original gain-map/kernel domains. Acquisition removes row padding and
+defers the old early 16:9 crop. If every alter rejects, the explicitly labeled
+single-frame result uses the original eligible selected-aspect reference ROI.
+Digital zoom scales uniformly and snaps inward without changing selected aspect.
+Support accounts for actually sampled CFA quads, nonzero neighboring windows
+and the unwarped mixing footprint before clamping. Residual confidence is
+separate: rejected moving content retains reference pixels without geometric
+holes. The gated warp also fixes the reversed legacy `smoothstep` arguments.
+
+`NightStack` logs/EXIF identify geometric-stack versus single-frame, deterministic
+reference and timestamp-matched actual ISO/exposure, threshold, original/final
+ROI, contributors, admitted timestamps and rejection reasons. Rejected frames
+do not inflate noise counts. Unusable metadata, geometry/readback, unavailable
+inference or failed requested output are errors, not successful stacks. A failed
+gated HDR gain-map pass does not silently become SDR; existing codec capability
+fallbacks remain. Shot association rejects stale callback/device/session/request
+results independently of the manual PHOTO logger.
+
+**Physical limits:** exercise the default Halide/full Android GL pipeline,
+focus including infinity, finalized DNG/JPEG and cropped HEIC/UHDR geometry,
+detail/ghosting/retained crop and latency/memory/thermal behavior on a phone.
+Geometric support cannot recover defocus or within-exposure blur. ESD4D waits
+for kernel inference termination; synchronous GPU/native work is not cancellable.
+16MP/32 frames do not establish a 60-second runtime/retirement bound.
+A naturally eligible stationary stack with at least two admitted contributors
+proves stationary mechanics, not moving-handheld compensation or optical quality.
+
 Two benchmarks live here:
 
 - `align_bench.py` — original synthetic-scene benchmark (integer shifts,

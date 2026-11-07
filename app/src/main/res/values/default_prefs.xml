@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
            tools:ignore="MissingTranslation">
+    <string name="pref_night_retained_area_default" translatable="false">75</string>
+    <string name="pref_night_retained_area_key" translatable="false">pref_night_retained_area</string>
     <bool name="pref_enhanced_processing_default">false</bool>
     <bool name="pref_camera_sounds_default">true</bool>
     <bool name="pref_energy_safe_default">false</bool>

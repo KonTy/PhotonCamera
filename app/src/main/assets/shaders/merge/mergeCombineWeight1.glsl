@@ -8,6 +8,19 @@ uniform highp sampler2D kernelsMap;
 layout(rgba16f, binding = 0) uniform highp readonly image2D inTexture;
 layout(rgba16f, binding = 1) uniform highp readonly image2D diffTexture;
 layout(rgba16f, binding = 2) uniform highp writeonly image2D outTexture;
+#define STRICT_SUPPORT 0
+#if STRICT_SUPPORT == 1
+layout(rgba8, binding = 3) uniform highp readonly image2D supportTexture;
+layout(std430, binding = 0) buffer admissionStats {
+    uint supportedCenters;
+    uint consistentCenters;
+    uint nonfiniteCenters;
+    uint contributorEvidence[];
+};
+uniform ivec4 admissionRoi;
+uniform uint committedContributors;
+uniform uint candidateContributor;
+#endif
 #define TILE 2
 #define CONCAT 1
 uniform float weight;
@@ -53,6 +66,20 @@ vec4 robustWeight(vec4 w){
 #define GATE_SENSITIVITY 2.5 // reject at this many statistic-sigmas (higher = merge more)
 void main() {
     ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outTexture);
+    if (any(greaterThanEqual(xy, size))) return;
+#if STRICT_SUPPORT == 1
+    int evidenceIndex = xy.y * size.x + xy.x;
+    uint previousContributors = contributorEvidence[evidenceIndex] & committedContributors;
+    // Replace a rejected candidate's reusable bit, including unsupported centers.
+    contributorEvidence[evidenceIndex] = previousContributors;
+    bool retainedCenter = all(greaterThanEqual(xy, admissionRoi.xy))
+            && all(lessThan(xy, admissionRoi.zw));
+    if (imageLoad(supportTexture, xy).r < 0.5) {
+        imageStore(outTexture, xy, imageLoad(inTexture, xy));
+        return;
+    }
+#endif
     vec4 kernelParams = texture(kernelsMap, vec2(xy) / vec2(2.0 * vec2(textureSize(kernelsMap, 0)))).rgba;
     float s1 = max(kernelParams.x, EPS);
     float s2 = max(kernelParams.y, EPS);
@@ -74,24 +101,36 @@ void main() {
     vec4 localDiff2 = vec4(0.001 * diff);
     //vec4 exposure1 = vec4(0.0);
     vec4 exposure2 = vec4(0.0);
+    float exposureTaps = 0.0;
     for(int i = -5; i <= 5; i++) {
         for(int j = -5; j <= 5; j++) {
             ivec2 offset = ivec2(i, j);
+            ivec2 tap = xy + offset;
+            if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, size))) continue;
+#if STRICT_SUPPORT == 1
+            if (imageLoad(supportTexture, tap).r < 0.5) continue;
+#endif
             ///vec4 neighborDiff = imageLoad(diffTexture, xy + offset);
             //vec4 neighborBayer = getBayerVec((xy + offset) * 2, inTex);
             vec4 neighborBayer = imageLoad(inTexture, xy + offset);
             //exposure1 += neighborDiff;
             exposure2 += neighborBayer;
+            exposureTaps += 1.0;
         }
     }
     //exposure1 /= 121.0;
-    exposure2 /= 121.0;
+    exposure2 /= max(exposureTaps, 1.0);
     vec4 meanMain = exposure2;
 
     for(float i = -5.0; i <= 5.0; i+=1.0) {
         float qi = c * i * i;
         for(float j = -5.0; j <= 5.0; j+=1.0) {
             ivec2 offset = ivec2(i, j);
+            ivec2 tap = xy + offset;
+            if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, size))) continue;
+#if STRICT_SUPPORT == 1
+            if (imageLoad(supportTexture, tap).r < 0.5) continue;
+#endif
             // Local-translation assumption: the block selected at the center
             // applies to the whole combine window.
             vec4 neighborDiff = imageLoad(diffTexture, xy + offset + flow);
@@ -163,6 +202,18 @@ void main() {
     if(any(greaterThan(diff, vec4(exposure*0.80))) && exposure < 0.95) {
         comb = vec4(0.0); // skip overexposed pixels
     }
+#if STRICT_SUPPORT == 1
+    if (retainedCenter) atomicAdd(supportedCenters, 1u);
+    if (any(isnan(comb)) || any(isinf(comb)) || any(isnan(diff)) || any(isinf(diff))) {
+        atomicAdd(nonfiniteCenters, 1u);
+        imageStore(outTexture, xy, base);
+        return;
+    }
+    if (all(lessThanEqual(t, vec4(GATE_SENSITIVITY))) && comb.r > 0.0) {
+        contributorEvidence[evidenceIndex] = previousContributors | candidateContributor;
+        if (retainedCenter) atomicAdd(consistentCenters, 1u);
+    }
+#endif
     // Kernels gate the merge statistics ONLY - the output must point-sample
     // diff at the center tap. Convolving the output with the kernel
     // (localDiff2/Z) low-passes texture in direct proportion to the kernel

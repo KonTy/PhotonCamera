@@ -70,6 +70,7 @@ vec4 noise4(ivec2 p) {
 
 void main() {
     ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(xy, imageSize(outTexture)))) return;
     //vec4 bayer = getTestBayerVec(xy*TILE, inTexture)/analogBalance;
     vec4 bayer = getBayerVec(xy*TILE, inTexture);
     float br = dot(bayer, vec4(0.25));

@@ -415,6 +415,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * still image is ready to be saved.
      */
     public ImageSaver mImageSaver;
+    private volatile ImageSaver activeNightSaver;
     public HashMap<Long, Double> mExposures = new HashMap<>();
 
     private final ArrayDeque<Image> mZslRingBuffer = new ArrayDeque<>();
@@ -493,7 +494,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 //AsyncTask.execute(() -> mImageSaver.initProcess(reader));
             }
             else {
-                mBackgroundHandler.post(() -> mImageSaver.initProcess(reader));
+                final ImageSaver saver = mImageSaver;
+                mBackgroundHandler.post(() -> saver.initProcess(reader));
                 //mImageSaver.initProcess(reader);
                 //processExecutor.execute(() -> mImageSaver.initProcess(reader));
             }
@@ -776,6 +778,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mCameraOpenCloseLock.release();
         cameraDevice.close();
         if (token != openToken.get()) return;
+        abortPendingNightCapture("Night camera disconnected");
         mCameraOpening.set(false);
         if (mCameraDevice == cameraDevice) mCameraDevice = null;
         if (!isCameraResumed) return;
@@ -795,6 +798,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mCameraOpenCloseLock.release();
         cameraDevice.close();
         if (token != openToken.get()) return;
+        abortPendingNightCapture("Night camera error: " + error);
         mCameraOpening.set(false);
         if (mCameraDevice == cameraDevice) mCameraDevice = null;
         Log.e(TAG, "onError(): cameraDevice = [" + cameraDevice + "], error = [" + error + "]");
@@ -1164,6 +1168,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Closes the current {@link CameraDevice}.
      */
     public void closeCamera() {
+        abortPendingNightCapture("Night camera closed");
         mCameraOpening.set(false);
         isCameraResumed = false;
         cancelLogicalZoom();
@@ -1970,6 +1975,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Closes the session, device, readers and surfaces. Caller holds the lock. */
     private void closeCameraResourcesLocked() {
+        abortPendingNightCapture("Night camera resources replaced");
         if (mIsRecordingVideo) {
             this.VideoEnd();
         }
@@ -2841,6 +2847,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final StillCaptureCallback burstCallback = isBurstSession && isDualSession
                 && CaptureCallback instanceof StillCaptureCallback
                 ? (StillCaptureCallback) CaptureCallback : null;
+        final ImageSaver burstSaver = activeNightSaver;
+        final boolean nightBurst = burstCallback != null && burstSaver != null
+                && burstSaver.hasPendingNightCapture();
+        final List<CaptureRequest> burstRequests = nightBurst ? new ArrayList<>(captures) : null;
+        final CameraDevice burstDevice = mCameraDevice;
         if (mCameraDevice == null) {
             // The device is gone (error or disconnect). Recovery reopens it and
             // rebuilds the session; continuing here would only NPE.
@@ -2957,6 +2968,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession cameraCaptureSession) {
                     Log.d(TAG, "CameraCaptureSession onConfigured():" + cameraCaptureSession);
+                    if (nightBurst && (CaptureCallback != burstCallback || activeNightSaver != burstSaver
+                            || !burstSaver.hasPendingNightCapture() || mCameraDevice != burstDevice
+                            || openToken.get() != sessionToken || cameraCaptureSession.getDevice() != burstDevice)) {
+                        cameraCaptureSession.close();
+                        return;
+                    }
                     // The camera is already closed
                     if (null == mCameraDevice) {
                         return;
@@ -3011,7 +3028,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
                         mPreviewInputRequest = mPreviewRequestBuilder.build();
                         if (isBurstSession && isDualSession) {
-                            switch (CameraFragment.mSelectedMode) {
+                            if (nightBurst) {
+                                mCaptureSession.captureBurst(burstRequests, burstCallback, mBackgroundHandler);
+                            } else switch (CameraFragment.mSelectedMode) {
                                 case NIGHT:
                                 case PHOTO:
                                 case MOTION:
@@ -3660,6 +3679,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * Initiate a still image capture.
      */
     public void takePicture() {
+        if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
+            Log.w(TAG, "Night burst is still capturing/processing; shutter ignored");
+            return;
+        }
         if (mPreviewRequestBuilder == null || mCaptureSession == null) {
             Log.w(TAG, "takePicture(): camera not ready, ignoring shutter press");
             return;
@@ -4015,7 +4038,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void captureStillPicture() {
+        if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
+            Log.w(TAG, "Night burst is still capturing/processing; duplicate still request ignored");
+            return;
+        }
         ManualPhotoCaptureLog submissionLog = null;
+        ImageSaver nightSubmissionSaver = null;
         try {
             if (null == mCameraDevice) {
                 return;
@@ -4165,14 +4193,36 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             rebuildPreviewBuilder();*/
 
             IsoExpoSelector.useTripod = PhotonCamera.getGyro().getTripod();
-            if (PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO) {
+            final boolean handheldNight = handheldNightEligible(
+                    PhotonCamera.getSettings().selectedMode, frameCount, IsoExpoSelector.useTripod,
+                    mImageReaderRaw.getImageFormat(), PhotonCamera.getSettings().QuadBayer,
+                    PhotonCamera.getSettings().binning, paramController.SHUTTER, paramController.ISO,
+                    mCameraCharacteristics.get(CameraCharacteristics.LENS_FACING));
+            final com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
+            try {
+                if (handheldNight && frameCount > 32) {
+                    throw new IllegalArgumentException("Handheld Night supports at most 32 frames");
+                }
+                nightPolicy = com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy.snapshot(
+                        handheldNight, PhotonCamera.getSettings().aspect169,
+                        handheldNight ? PreferenceKeys.getPref(PreferenceKeys.Key.KEY_NIGHT_RETAINED_AREA) : null);
+                if (handheldNight) captureBuilder.setTag(nightPolicy);
+            } catch (IllegalArgumentException | ClassCastException e) {
+                Log.e(TAG, "Night capture settings rejected", e);
+                burst = false;
+                cameraEventsListener.onProcessingError(e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                return;
+            }
+            if (PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
+                    || PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
                 try {
                     com.particlesdevs.photoncamera.manual.FocusDistance.applyToStill(captureBuilder,
                             paramController.FOCUS, mCameraCharacteristics.get(
                                     CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),
                             Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_OFF).equals(mode));
                 } catch (IllegalArgumentException e) {
-                    Log.e(TAG, "Manual PHOTO focus rejected", e);
+                    Log.e(TAG, "Still focus rejected", e);
                     burst = false;
                     cameraEventsListener.onProcessingError(e.getMessage());
                     cameraEventsListener.onCaptureSequenceCompleted(null);
@@ -4203,7 +4253,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             //img
             Log.d(TAG, "FrameCount:" + frameCount);
             mImageSaver = new ImageSaver(cameraEventsListener);
+            mImageSaver.setNightPolicy(nightPolicy);
             mImageSaver.setFrameCount(frameCount);
+            if (handheldNight) {
+                activeNightSaver = mImageSaver;
+                nightSubmissionSaver = mImageSaver;
+            }
 //            final int[] burstcount = {0, 0, frameCount};
             /*if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 mImageReaderRaw.discardFreeBuffers();
@@ -4219,12 +4274,43 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             final CameraDevice shotDevice = mCameraDevice;
             final int shotOpenToken = openToken.get();
             final List<CaptureRequest> shotRequests = new ArrayList<>(captures);
+            final ImageSaver shotSaver = mImageSaver;
+            final CameraCharacteristics shotCharacteristics = mCameraCharacteristics;
+            final CaptureRequest shotRequest = shotRequests.get(0);
+            final ArrayList<GyroBurst> shotShakiness = BurstShakiness;
+            final HashMap<Long, Double> shotExposures = mExposures;
+            final int shotRotation = cameraRotation;
 
             cameraEventsListener.onCaptureStillPictureStarted("CaptureStarted!");
             mMeasuredFrameCnt = 0;
 
             cameraEventsListener.onBurstPrepared(null);
             this.CaptureCallback = new StillCaptureCallback() {
+                private TotalCaptureResult lastNightResult;
+                private volatile boolean nightFailed;
+
+                private boolean ownsNightCapture() {
+                    return handheldNight && !nightFailed && CaptureCallback == this
+                            && mImageSaver == shotSaver && activeNightSaver == shotSaver
+                            && mCameraDevice == shotDevice && openToken.get() == shotOpenToken;
+                }
+
+                private boolean ownsNightCapture(CameraCaptureSession session) {
+                    return ownsNightCapture() && session == mCaptureSession
+                            && session.getDevice() == shotDevice;
+                }
+
+                private void failNightCapture(String reason) {
+                    if (!ownsNightCapture()) return;
+                    nightFailed = true;
+                    shotSaver.abortNightCapture();
+                    burst = false;
+                    Log.e(TAG, reason);
+                    cameraEventsListener.onProcessingError(reason);
+                    cameraEventsListener.onCaptureSequenceCompleted(null);
+                    unlockFocus();
+                }
+
                 private boolean ownsManualCapture() {
                     return manualLog != null && CaptureCallback == this
                             && mCameraDevice == shotDevice && openToken.get() == shotOpenToken;
@@ -4237,6 +4323,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
                 @Override
                 void submissionFailed(Exception failure, boolean configuration) {
+                    if (handheldNight) {
+                        failNightCapture("Night " + (configuration ? "configuration" : "submission")
+                                + " failed: " + (failure == null ? "UNKNOWN" : failure.getMessage()));
+                    }
                     if (!ownsManualCapture()) return;
                     manualLog.submissionFailed(failure instanceof CameraAccessException
                             ? ((CameraAccessException) failure).getReason() : null, configuration);
@@ -4248,6 +4338,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                              long timestamp,
                                              long frameNumber) {
 
+                    if (handheldNight && (!ownsNightCapture(session) || !shotRequests.contains(request))) return;
                     if (baseFrameNumber[0] == 0) {
                         baseFrameNumber[0] = frameNumber;
                         if (maxFrameCount[0] != -1) PhotonCamera.getGyro().CaptureGyroBurst();
@@ -4262,6 +4353,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 @Override
                 public void onCaptureProgressed(@NonNull CameraCaptureSession session, @NonNull CaptureRequest request,
                                                 @NonNull CaptureResult partialResult) {
+                    if (handheldNight && (!ownsNightCapture(session) || !shotRequests.contains(request))) return;
                     int frameCount = (int) (partialResult.getFrameNumber() - baseFrameNumber[0]);
                     Log.v("BurstCounter", "CaptureProgressed! FrameCount:" + frameCount);
                     if (mCaptureResult == null) {
@@ -4274,6 +4366,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                @NonNull CaptureRequest request,
                                                @NonNull TotalCaptureResult result) {
 
+                    if (handheldNight) {
+                        if (!ownsNightCapture(session) || !shotRequests.contains(request)) return;
+                        try {
+                            shotSaver.nightCaptureResult(request, result);
+                            lastNightResult = result;
+                        } catch (IllegalArgumentException | IllegalStateException e) {
+                            failNightCapture("Night metadata rejected: " + e.getMessage());
+                            return;
+                        }
+                    }
                     if (ownsManualCapture(session) && shotRequests.contains(request)) {
                         manualLog.completed(request, result);
                     }
@@ -4301,7 +4403,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         }
                         Object timeKey = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                         double exposureTime = ExposureIndex.time2sec((long) timeKey);
-                        mExposures.put((long) time, exposureTime * iso);
+                        shotExposures.put((long) time, exposureTime * iso);
                     }
                     cameraEventsListener.onFrameCaptureCompleted(
                             new TimerFrameCountViewModel.FrameCntTime(frameCount, maxFrameCount[0], frametime));
@@ -4322,6 +4424,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                        int sequenceId,
                                                        long lastFrameNumber) {
 
+                    if (handheldNight && !ownsNightCapture(session)) return;
                     if (ownsManualCapture(session)) {
                         manualLog.sequenceCompleted(sequenceId, lastFrameNumber);
                     }
@@ -4336,7 +4439,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     //unlockFocus();
                     //Surface texture related
                     //activity.runOnUiThread(() -> UpdateCameraCharacteristics(PhotonCamera.getSettings().mCameraID));
-                    if (PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
+                    if (handheldNight || (PhotonCamera.getSettings().selectedMode != CameraMode.UNLIMITED && PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO)) {
                         //processExecutor.submit(() -> mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, new ArrayList<>(BurstShakiness), cameraRotation));
                         /*taskResults.removeIf(Future::isDone); //remove already completed results
                         Future<?> result =processExecutor.submit(() -> {
@@ -4354,7 +4457,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         processExecutor.execute(() -> {
                             int cnt = 0;
                             //int captureNumber = PhotonCamera.getGyro().capturingNumber;
-                            while (PhotonCamera.getGyro().capturingNumber < finalFrameCount || mImageSaver.bufferSize() < finalFrameCount){
+                            while (PhotonCamera.getGyro().capturingNumber < finalFrameCount || shotSaver.bufferSize() < finalFrameCount){
+                                if (handheldNight && !shotSaver.hasPendingNightCapture()) return;
                                 if(cnt > 1000) {
                                     Log.d(TAG, "GyroBurstTimeout");
                                     break;
@@ -4370,19 +4474,32 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             }
                             PhotonCamera.getGyro().CompleteSequence();
                             mBackgroundHandler.post(() -> {
+                                if (handheldNight && !ownsNightCapture(session)) return;
                                 if (!isDualSession)
                                     unlockFocus();
                                 else
                                     createCameraPreviewSession(false);
                             });
                             try{
-                            if(mImageSaver.bufferSize() == 0){
+                            if(shotSaver.bufferSize() == 0){
+                                if (handheldNight) {
+                                    shotSaver.abortNightCapture();
+                                    cameraEventsListener.onProcessingError("Night capture completed without RAW images");
+                                }
                                 return;
                             }
-                            mImageSaver.updateFrameCount(mImageSaver.bufferSize());
-                            if (mImageSaver.bufferSize() != 0)
-                                mImageSaver.runRaw(mCameraCharacteristics, mCaptureResult, mCaptureRequest, new ArrayList<>(BurstShakiness), cameraRotation, mExposures);
+                            if (handheldNight && !ownsNightCapture()) {
+                                shotSaver.abortNightCapture();
+                                return;
+                            }
+                            shotSaver.updateFrameCount(shotSaver.bufferSize());
+                            if (shotSaver.bufferSize() != 0)
+                                shotSaver.runRaw(shotCharacteristics,
+                                        handheldNight ? lastNightResult : mCaptureResult,
+                                        handheldNight ? shotRequest : mCaptureRequest,
+                                        new ArrayList<>(shotShakiness), shotRotation, shotExposures);
                             } catch (Exception e){
+                                if (handheldNight) shotSaver.abortNightCapture();
                                 Log.e(TAG, "runRaw:"+Log.getStackTraceString(e));
                                 cameraEventsListener.onProcessingError(e.getLocalizedMessage());
                             }
@@ -4405,6 +4522,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 public void onCaptureFailed(@NonNull CameraCaptureSession session,
                                             @NonNull CaptureRequest request,
                                             @NonNull CaptureFailure failure) {
+                    if (handheldNight && ownsNightCapture(session) && shotRequests.contains(request)) {
+                        failNightCapture("Night frame failed: " + failure.getReason());
+                    }
                     if (ownsManualCapture(session) && shotRequests.contains(request)) {
                         manualLog.failed(failure.getReason());
                     }
@@ -4412,6 +4532,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
                 @Override
                 public void onCaptureSequenceAborted(@NonNull CameraCaptureSession session, int sequenceId) {
+                    if (handheldNight && ownsNightCapture(session)) {
+                        failNightCapture("Night sequence aborted: " + sequenceId);
+                    }
                     if (ownsManualCapture(session)) {
                         manualLog.aborted(sequenceId);
                     }
@@ -4440,14 +4563,48 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             }
         } catch (CameraAccessException e) {
+            if (nightSubmissionSaver != null) {
+                nightSubmissionSaver.abortNightCapture();
+                burst = false;
+                cameraEventsListener.onProcessingError("Night submission failed: " + e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+            }
             if (submissionLog != null) submissionLog.failed(e.getReason());
             Log.e(TAG, Log.getStackTraceString(e));
         } catch (IllegalArgumentException | IllegalStateException e) {
+            if (nightSubmissionSaver != null) {
+                nightSubmissionSaver.abortNightCapture();
+                burst = false;
+                Log.e(TAG, "Night submission failed", e);
+                cameraEventsListener.onProcessingError(e.getMessage());
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                return;
+            }
             if (submissionLog == null) throw e;
             submissionLog.submissionFailed(null, false);
             Log.e(TAG, "Manual PHOTO submission failed", e);
             burst = false;
             cameraEventsListener.onProcessingError(e.getMessage());
+            cameraEventsListener.onCaptureSequenceCompleted(null);
+        }
+    }
+
+    static boolean handheldNightEligible(CameraMode mode, int frames, boolean tripod, int format,
+                                         boolean quad, boolean binning, long shutter, int iso,
+                                         Integer facing) {
+        return mode == CameraMode.NIGHT && frames > 1 && !tripod && format == ImageFormat.RAW_SENSOR
+                && !quad && !binning && shutter == -1 && iso == -1
+                && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(facing);
+    }
+
+    private void abortPendingNightCapture(String reason) {
+        ImageSaver saver = activeNightSaver;
+        if (saver == null || !saver.hasPendingNightCapture()) return;
+        saver.abortNightCapture();
+        if (!saver.hasPendingNightCapture()) {
+            burst = false;
+            Log.e(TAG, reason);
+            cameraEventsListener.onProcessingError(reason);
             cameraEventsListener.onCaptureSequenceCompleted(null);
         }
     }

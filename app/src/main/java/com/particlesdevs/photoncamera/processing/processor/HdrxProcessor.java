@@ -26,6 +26,8 @@ import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.ultrahdr.GainMapComputer;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
+import com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop;
+import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
 import com.particlesdevs.photoncamera.util.Allocator;
 
@@ -52,6 +54,14 @@ public class HdrxProcessor extends ProcessorBase {
         super(processingEventsListener);
     }
 
+    static Comparator<ImageFrame> nightReferenceOrder() {
+        return Comparator.comparingDouble((ImageFrame frame) -> frame.nightExposureProduct)
+                .thenComparingDouble(frame -> Float.isFinite(frame.frameGyro.shakiness)
+                        ? frame.frameGyro.shakiness : Double.POSITIVE_INFINITY)
+                .thenComparingLong(ImageFrame::getTimestamp)
+                .thenComparingInt(frame -> frame.number);
+    }
+
     public void configure(int alignAlgorithm, int saveRAW, CameraMode cameraMode) {
         this.alignAlgorithm = alignAlgorithm;
         this.saveRAW = saveRAW;
@@ -76,7 +86,7 @@ public class HdrxProcessor extends ProcessorBase {
         this.imageFormat = imageFormat;
         this.cameraRotation = cameraRotation;
         this.mImageFramesToProcess = imageBuffer;
-        this.exposures = exposures;
+        this.exposures = new HashMap<>(exposures);
         this.callback = callback;
         this.characteristics = characteristics;
         this.captureResult = captureResult;
@@ -103,6 +113,13 @@ public class HdrxProcessor extends ProcessorBase {
             Log.e(TAG, "Error in HdrX Processing:"+Log.getStackTraceString(e));
             callback.onFailed();
             processingEventsListener.onProcessingError("HdrX Processing Failed");
+        } finally {
+            if (mImageFramesToProcess != null) {
+                for (ImageFrame frame : mImageFramesToProcess) {
+                    if (frame != null) frame.close();
+                }
+            }
+            ImageFrame.releaseUploadStaging();
         }
     }
 
@@ -129,6 +146,39 @@ public class HdrxProcessor extends ProcessorBase {
         processingParameters.setCropDetails(first.cropOriginX, first.cropOriginY);
         if (first.fullWidth > 0 && first.fullHeight > 0) {
             processingParameters.setFullRawSize(first.fullWidth, first.fullHeight);
+        }
+        NightStackPolicy nightPolicy = captureRequest.getTag() instanceof NightStackPolicy policy
+                && policy.enabled() ? policy : null;
+        if (nightPolicy != null && ((long) width * height > 16_000_000L
+                || mImageFramesToProcess.size() > 32)) {
+            throw new IllegalArgumentException("Handheld Night resource budget: at most 16MP and 32 frames");
+        }
+        if (nightPolicy != null) {
+            if (BurstShakiness.size() != mImageFramesToProcess.size()) {
+                throw new IllegalArgumentException("Incomplete Night gyro metadata");
+            }
+            for (int index = 0; index < mImageFramesToProcess.size(); index++) {
+                ImageFrame frame = mImageFramesToProcess.get(index);
+                CaptureResult result = frame.nightCaptureResult;
+                Long timestamp = result == null ? null : result.get(CaptureResult.SENSOR_TIMESTAMP);
+                Long time = result == null ? null : result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                Integer iso = result == null ? null : result.get(CaptureResult.SENSOR_SENSITIVITY);
+                if (timestamp == null || timestamp != frame.timestamp || time == null || time <= 0
+                        || iso == null || iso <= 0 || result.getRequest() == null
+                        || result.getRequest().getTag() != nightPolicy || BurstShakiness.get(index) == null) {
+                    throw new IllegalArgumentException("Missing timestamp-matched Night exposure metadata");
+                }
+                frame.number = index;
+                frame.nightExposureProduct = time * 1e-9 * iso;
+                exposures.put(frame.timestamp, frame.nightExposureProduct);
+                Double measured = exposures.get(frame.timestamp);
+                if (frame.width != width || frame.height != height || frame.buffer == null
+                        || measured == null || !Double.isFinite(measured) || measured <= 0
+                        || frame.cropOriginX != first.cropOriginX || frame.cropOriginY != first.cropOriginY
+                        || frame.fullWidth != first.fullWidth || frame.fullHeight != first.fullHeight) {
+                    throw new IllegalArgumentException("Unusable Night reference/input metadata");
+                }
+            }
         }
         // Packed burst staging: sensor samples never exceed whiteLevel, so
         // each burst frame is repacked at ceil(log2(whiteLevel+1)) bits
@@ -180,8 +230,15 @@ public class HdrxProcessor extends ProcessorBase {
             //frame.image = mImageFramesToProcess.get(i);
             //Log.d(TAG,"Timestamp:"+frame.image.getTimestamp());
             //frame.pair = IsoExpoSelector.pairs.get(i % IsoExpoSelector.patternSize);
-            frame.pair = IsoExpoSelector.fullpairs.get(i);
-            frame.number = i;
+            if (nightPolicy != null) {
+                long actualTime = frame.nightCaptureResult.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                int actualIso = frame.nightCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY);
+                frame.pair = new IsoExpoSelector.ExpoPair(actualTime, actualTime, actualTime,
+                        actualIso, actualIso, actualIso, actualIso);
+            } else {
+                frame.pair = IsoExpoSelector.fullpairs.get(i);
+                frame.number = i;
+            }
             frame.pair.layerMpy = (float) (exposures.get(mImageFramesToProcess.get(i).getTimestamp()) / minExpo);
             if (frame.pair.layerMpy > 1.0) {
                 frame.pair.curlayer = IsoExpoSelector.ExpoPair.exposureLayer.High;
@@ -209,6 +266,15 @@ public class HdrxProcessor extends ProcessorBase {
                 + " actual=" + (inputBytes / 1048576) + "MB");
         Allocator.logProc(TAG, "burst-start");
 
+        Comparator<ImageFrame> referenceOrder = nightReferenceOrder();
+        if (nightPolicy != null) {
+            ImageFrame reference = images.stream().min(referenceOrder).orElseThrow();
+            captureResult = reference.nightCaptureResult;
+            captureRequest = captureResult.getRequest();
+            Camera2ApiAutoFix.ApplyRes(captureResult);
+            ISO = captureResult.get(CaptureResult.SENSOR_SENSITIVITY);
+            exifData = ParseExif.parse(captureResult, captureRequest);
+        }
         processingParameters.FillDynamicParameters(captureResult, captureRequest,ISO);
         processingParameters.cameraRotation = cameraRotation;
 
@@ -245,7 +311,7 @@ public class HdrxProcessor extends ProcessorBase {
             images.set(highind, frame);
         }
 
-        if (images.size() > 10) {
+        if (nightPolicy == null && images.size() > 10) {
             int size = (int) (images.size() - FrameNumberSelector.throwCount);
             Log.d(TAG, "Throw Count:" + size);
             Log.d(TAG, "Image Count:" + images.size());
@@ -294,6 +360,11 @@ public class HdrxProcessor extends ProcessorBase {
                 break;
             }
         }
+        if (nightPolicy != null) {
+            for (int i = 1; i < images.size(); i++) {
+                if (referenceOrder.compare(images.get(i), images.get(selected)) < 0) selected = i;
+            }
+        }
 
         // move selected image to 0 index
         if(selected != 0){
@@ -319,16 +390,31 @@ public class HdrxProcessor extends ProcessorBase {
         Log.d(TAG, "Packed");
         Log.d(TAG, "Stage[frame-select] elapsed:" + (System.currentTimeMillis() - frameSelectT) + " ms");
         ESD4D esd4d = null;
+        PostPipeline pipeline = null;
+        Bitmap rendered = null;
+        PostPipeline.GainMapRaw gm = null;
+        CommonRawCrop commonCrop = null;
+        if (nightPolicy != null) {
+            int ax = nightPolicy.wide() ? 16 : 4;
+            int ay = nightPolicy.wide() ? 9 : 3;
+            commonCrop = new CommonRawCrop(width, height, processingParameters.cfaPattern,
+                    width >= height ? ax : ay, width >= height ? ay : ax, nightPolicy.minimumPercent());
+        }
+        try {
         if(images.size() > 1) {
             long esdT = System.currentTimeMillis();
             esd4d = new ESD4D(new Point(width, height), images);
             Log.d(TAG, "Stage[esd4d-init] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             esdT = System.currentTimeMillis();
             esd4d.parameters = processingParameters;
-            esd4d.Run();
+            esd4d.commonCrop = commonCrop;
+            try {
+                esd4d.Run();
+            } finally {
+                esd4d.close();
+            }
             Log.d(TAG, "Stage[esd4d.Run] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             esdT = System.currentTimeMillis();
-            esd4d.close();
             Log.d(TAG, "Stage[esd4d.close] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             output = esd4d.Output;
             long postMergeT = System.currentTimeMillis();
@@ -361,6 +447,42 @@ public class HdrxProcessor extends ProcessorBase {
             output = images.get(0).buffer;
             images.get(0).buffer = null;
         }
+        processingParameters.noiseModeler.computeStackingNoiseModel(esd4d == null ? 1 : esd4d.admittedFrames);
+        if (commonCrop != null) {
+            CommonRawCrop.Roi roi = commonCrop.retained();
+            if (output == null || output.capacity() != Math.multiplyExact(Math.multiplyExact(width, height), 2)) {
+                throw new IllegalStateException("Merged Night RAW capacity mismatch");
+            }
+            if (roi.left() != 0 || roi.top() != 0 || roi.width() != width || roi.height() != height) {
+                ByteBuffer cropped = Allocator.allocateAndCopyCrop(roi.width() * 2, roi.height(), output,
+                        width * 2, (roi.top() * width + roi.left()) * 2);
+                if (cropped == null || cropped.capacity() != roi.area() * 2) {
+                    if (cropped != null) Allocator.free(cropped);
+                    throw new IllegalStateException("Native Night RAW crop failed");
+                }
+                Allocator.free(output);
+                output = cropped;
+            }
+            processingParameters.applyRegistrationCrop(roi);
+            width = roi.width();
+            height = roi.height();
+            int contributors = esd4d == null ? 1 : esd4d.admittedFrames;
+            ImageFrame reference = images.get(0);
+            processingParameters.nightStackReport = (contributors > 1 ? "geometric-stack" : "single-frame")
+                    + " referenceTimestamp=" + reference.timestamp + " referenceIndex=" + reference.number
+                    + " measuredExposureProduct=" + exposures.get(reference.timestamp)
+                    + " actualISO=" + reference.nightCaptureResult.get(CaptureResult.SENSOR_SENSITIVITY)
+                    + " actualExposureNs=" + reference.nightCaptureResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                    + " requestedExposureNs=" + reference.nightCaptureResult.getRequest().get(CaptureRequest.SENSOR_EXPOSURE_TIME)
+                    + " minimumAreaPercent=" + nightPolicy.minimumPercent()
+                    + " retainedAreaPercent=" + (100.0 * roi.area() / commonCrop.original.area())
+                    + " contributors=" + contributors
+                    + " timestamps=" + (esd4d == null ? "[" + reference.timestamp + "]" : esd4d.admittedTimestamps)
+                    + " rejected=" + (esd4d == null ? "[]" : esd4d.rejectedFrames)
+                    + " original=" + commonCrop.original + " retained=" + roi
+                    + " geometry=" + processingParameters.registrationCrop;
+            Log.i("NightStack", processingParameters.nightStackReport);
+        }
         Log.d(TAG, "HDRX Alignment elapsed:" + (System.currentTimeMillis() - startTime) + " ms");
         int saveMode = ImageFormatConfig.resolve(saveRAW, PhotonCamera.getSettings().isHeicSave());
         boolean useHeic = ImageFormatConfig.usesHeic(saveMode);
@@ -368,7 +490,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.e(TAG, "HEIC save mode on unsupported device; JPEG fallback");
             useHeic = false;
         }
-        if (ImageFormatConfig.savesRaw(saveMode) && alignAlgorithm != 2) {
+        if (ImageFormatConfig.savesRaw(saveMode) && (nightPolicy != null || alignAlgorithm != 2)) {
             // DNG carries uint16 raw counts: re-encode the fp16 merge back to
             // the IncreasedWL scale (FAKE_WL, black 0) just for the save.
             ByteBuffer dngOut = output;
@@ -376,14 +498,24 @@ public class HdrxProcessor extends ProcessorBase {
                 dngOut = Allocator.createU16FromF16(output, width, height,
                         processingParameters.whiteLevel, processingParameters.blackLevel);
             }
-            boolean imageSaved = ImageSaver.Util.saveStackedRaw(dngFile, dngOut,
-                    processingParameters);
-            if (dngOut != output) Allocator.free(dngOut);
+            boolean imageSaved;
+            try {
+                if (dngOut == null) throw new IllegalStateException("Night DNG conversion failed");
+                imageSaved = ImageSaver.Util.saveStackedRaw(dngFile, dngOut, processingParameters);
+            } finally {
+                if (dngOut != output && dngOut != null) Allocator.free(dngOut);
+            }
             processingEventsListener.notifyImageSavedStatus(imageSaved, dngFile);
+            if (nightPolicy != null && !imageSaved) throw new IllegalStateException("Night DNG save failed");
             if (ImageFormatConfig.isRawOnly(saveMode)) {
                 processingEventsListener.onProcessingFinished("HdrX RAW Processing Finished");
                 callback.onFinished();
                 Allocator.free(output);
+                output = null;
+                if (esd4d != null && esd4d.kernelsMapBase != null) {
+                    Allocator.free(esd4d.kernelsMapBase);
+                    esd4d.kernelsMapBase = null;
+                }
                 Allocator.logStage(TAG, "raw-only-exit");
                 return;
             }
@@ -399,9 +531,8 @@ public class HdrxProcessor extends ProcessorBase {
             output = f16;
         }
 
-        processingParameters.noiseModeler.computeStackingNoiseModel(images.size());
 
-        PostPipeline pipeline = new PostPipeline();
+        pipeline = new PostPipeline();
         pipeline.kernelParams = esd4d != null ? esd4d.kernelsMapCPU : null;
         pipeline.kernelParamsSize = esd4d != null ? esd4d.kernelsMapCPUSize : null;
         pipeline.kernelParamsBase = esd4d != null ? esd4d.kernelsMapBase : null;
@@ -414,6 +545,7 @@ public class HdrxProcessor extends ProcessorBase {
         }
 
         Bitmap img = pipeline.Run(output, processingParameters);
+        rendered = img;
         Allocator.logStage(TAG, "post-render");
         Allocator.logProc(TAG, "post-render");
         // The merged RAW frame is dead once it has been rendered - free it
@@ -432,17 +564,24 @@ public class HdrxProcessor extends ProcessorBase {
         // ART still decides, but it removes the flakiness in practice.
         System.gc();
 
-        PostPipeline.GainMapRaw gm = null;
         if (PhotonCamera.getSettings().ultraHdr) {
             try {
                 gm = pipeline.RunHDRGainMap(processingParameters, img, GainMapComputer.SCALE);
+                if (nightPolicy != null && gm == null) {
+                    throw new IllegalStateException("Night Ultra HDR pass returned no gain map");
+                }
             } catch (Exception e) {
+                if (nightPolicy != null) throw new IllegalStateException("Night Ultra HDR gain-map pass failed", e);
                 Log.e(TAG, "Ultra HDR gain-map pass failed, falling back to SDR JPEG", e);
             }
         }
         Allocator.logStage(TAG, "post-gainmap");
 
         img = overlay(img, pipeline.debugData.toArray(new Bitmap[0]));
+        if (nightPolicy != null && rendered != img && rendered != null && !rendered.isRecycled()) {
+            rendered.recycle();
+        }
+        rendered = img;
         // Total processing time: onProcessing start -> onProcessing finished,
         // stopping before encode so the values can go into this shot's EXIF.
         processingParameters.totalProcessingTimeMs = System.currentTimeMillis() - startTime;
@@ -456,11 +595,12 @@ public class HdrxProcessor extends ProcessorBase {
                     + "ms PeakVram=" + processingParameters.peakVramMB
                     + "MB PeakMemory=" + processingParameters.peakMemoryMB + "MB");
         }
-        try {
-            processingEventsListener.onProcessingFinished("HdrX JPG Processing Finished");
-        }
-        catch (Exception e){
-            Log.d(TAG,"Error in processingEventsListener.onProcessingFinished:"+Log.getStackTraceString(e));
+        if (nightPolicy == null) {
+            try {
+                processingEventsListener.onProcessingFinished("HdrX JPG Processing Finished");
+            } catch (Exception e) {
+                Log.d(TAG,"Error in processingEventsListener.onProcessingFinished:"+Log.getStackTraceString(e));
+            }
         }
         imageFile = Paths.get(imageFile.toAbsolutePath()
                 + (useHeic ? ".heic" : ".jpg"));
@@ -475,15 +615,30 @@ public class HdrxProcessor extends ProcessorBase {
         catch (Exception e){
             Log.d(TAG,"Error in processingEventsListener.notifyImageSavedStatus:"+Log.getStackTraceString(e));
         }
-
-        try {
-            pipeline.close();
-        } catch (Exception e) {
-            Log.e(TAG, "PostPipeline close failed (non-fatal): " + Log.getStackTraceString(e));
+        if (nightPolicy != null && !imageSaved) throw new IllegalStateException("Night still encode/save failed");
+        if (nightPolicy != null) {
+            processingEventsListener.onProcessingFinished("HdrX JPG Processing Finished");
         }
 
-
         Allocator.logStage(TAG, "hdrx-end");
+        } finally {
+            if (nightPolicy != null) {
+                if (rendered != null && !rendered.isRecycled()) rendered.recycle();
+                if (gm != null && gm.bitmap != null && !gm.bitmap.isRecycled()) gm.bitmap.recycle();
+            }
+            if (output != null && (pipeline == null || !pipeline.isStackFrameReleased())) Allocator.free(output);
+            if (esd4d != null && esd4d.kernelsMapBase != null) {
+                Allocator.free(esd4d.kernelsMapBase);
+                esd4d.kernelsMapBase = null;
+            }
+            if (pipeline != null) {
+                try {
+                    pipeline.close();
+                } catch (Exception e) {
+                    Log.e(TAG, "PostPipeline close failed (non-fatal): " + Log.getStackTraceString(e));
+                }
+            }
+        }
         callback.onFinished();
     }
 

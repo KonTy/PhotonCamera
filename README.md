@@ -8,7 +8,7 @@ Manual PHOTO keeps the existing exposure/ISO request generation and applies an
 explicit, sensor-range-validated focus distance to still requests when preview AF
 is off, including infinity (0 diopters). Auto/tap focus is not overridden.
 `./gradlew :app:assembleManualPhoto` builds an in-place test candidate with package
-`com.particlesdevs.photoncamera.videotest`, versionCode at least 27179, and the
+`com.particlesdevs.photoncamera.videotest`, versionCode at least 27181, and the
 existing debug signer. It does not import the separate Night/video qualification
 or manual-panel UI changes.
 
@@ -47,6 +47,25 @@ These are Camera2 behavior modes, not a phase-detection/contrast-detection switc
 The device HAL chooses the underlying algorithm; breathing does not identify it.
 This correction does not establish optical sharpness, speed, or hunt-free focus;
 those require device testing. See the [Android 3A modes reference](https://source.android.com/docs/core/camera/camera3_3Amodes).
+
+## Night registration candidate
+
+Eligible rear handheld Night bursts (ordinary RAW_SENSOR, multiple frames,
+automatic ISO/shutter, QuadBayer/binning off, no tripod) snapshot one retained-area
+budget and associate actual exposure metadata with that shot's RAW timestamps.
+Manual focus includes infinity; PHOTO and AF behavior remain unchanged.
+Geometric support and residual admission commit together, followed by one
+CFA-safe selected-aspect RAW crop shared by DNG and rendered outputs. Rejected
+frames do not inflate contributor/noise counts. If all alters reject, the result
+is explicitly single-frame with the selected-aspect reference crop.
+
+The persisted **Night minimum retained area (%)** defaults to 75 (domain 1..100);
+it is an image-area budget, not confidence or sharpness. The 16MP/32-frame bounds
+are not runtime deadlines. Production-shader/native procedural checks and
+limitations are documented in [the alignment checks](tools/alignment-bench/README.md).
+Handheld detail, motion/ghosting, within-exposure blur, cropped HEIC/UHDR,
+latency/memory/thermal behavior and finalized on-device DNG/JPEG require physical
+acceptance. This candidate is not yet device-qualified.
 
 [![GPLv3 license](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 ## Links

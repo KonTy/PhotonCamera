@@ -309,6 +309,40 @@ public class ESD4D extends GLOneScript {
     GLTexture alignmentTex;
     /** Dense optical-flow alignment (FlowNet); non-null when useNcnnFlow ran. */
     FlowNetAlignment flowNetAlignment;
+    public com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop commonCrop;
+    public int admittedFrames = 1;
+    public final ArrayList<Long> admittedTimestamps = new ArrayList<>();
+    public final ArrayList<String> rejectedFrames = new ArrayList<>();
+    private GLTexture supportTexture;
+    private GLBuffer admissionStats;
+    private ByteBuffer supportReadback;
+    private Thread kernelNetThread;
+    private boolean cleaned;
+    private final AtomicReference<KernelNetResult> kernelNetResult = new AtomicReference<>();
+
+    private void rejectFrame(int index, String reason) {
+        String rejection = images.get(index).timestamp + ":" + reason;
+        rejectedFrames.add(rejection);
+        Log.w("NightStack", "rejected " + rejection);
+        images.get(index).close();
+    }
+
+    private void joinKernelWorker() {
+        if (kernelNetThread == null) return;
+        boolean interrupted = false;
+        while (kernelNetThread.isAlive()) {
+            try {
+                kernelNetThread.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        kernelNetThread = null;
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting for Night kernel inference");
+        }
+    }
     @Tunable(title = "HotPixels detect threshold", category = "Merge", description = "Higher multiplier detects less hotpixels", min = 0.5f, max = 5.0f, step = 0.1f, defaultValue = 1.5f)
     double detectThr;
 
@@ -503,6 +537,33 @@ public class ESD4D extends GLOneScript {
 
     @Override
     public void Run() {
+        boolean completed = false;
+        try {
+            runMerge();
+            completed = true;
+        } finally {
+            try {
+                joinKernelWorker();
+            } finally {
+                try {
+                    AfterRun();
+                } finally {
+                    if (!completed) {
+                        if (glOne.glProcessing.mOutBuffer != null) {
+                            Allocator.free(glOne.glProcessing.mOutBuffer);
+                            glOne.glProcessing.mOutBuffer = null;
+                        }
+                        if (kernelsMapBase != null) {
+                            Allocator.free(kernelsMapBase);
+                            kernelsMapBase = null;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void runMerge() {
         com.particlesdevs.photoncamera.settings.TunableInjector.inject(this);
         if (profileGpuSync)
             Log.d("ESD4D", "GPU sync profiling ON: Stage[merge:*] times now include GPU execution");
@@ -559,6 +620,10 @@ public class ESD4D extends GLOneScript {
                 minExp = exposure;
             }
         }
+        if (commonCrop != null) {
+            minExpIdx = 0;
+            admittedTimestamps.add(images.get(0).timestamp);
+        }
 
         if (parameters.tile != 16) {
             // Custom tile sizes (set upstream) keep their own alignmentSize.
@@ -582,6 +647,22 @@ public class ESD4D extends GLOneScript {
         if (cfa < 0 || cfa > 3) cfa = 0; // quad/monochrome modes: no normalization
         cfaShift = (cfa == 1 || cfa == 2) ? new Point(cfa % 2, cfa / 2) : new Point(0, 0);
         packedSize = new Point(rawHalf.x + cfaShift.x, rawHalf.y + cfaShift.y);
+        if (commonCrop != null) {
+            supportTexture = new GLTexture(packedSize, new GLFormat(GLFormat.DataType.SIMPLE_8, 4),
+                    null, GL_NEAREST, GL_CLAMP_TO_EDGE);
+            supportReadback = Allocator.allocate(Math.multiplyExact(packedSize.x * packedSize.y, 4));
+            if (supportReadback == null) throw new IllegalStateException("Night support allocation failed");
+            admissionStats = new GLBuffer(Math.addExact(3, Math.multiplyExact(packedSize.x, packedSize.y)),
+                    new GLFormat(GLFormat.DataType.UNSIGNED_32),
+                    android.opengl.GLES31.GL_DYNAMIC_DRAW, 0);
+            int[] allocated = new int[1];
+            android.opengl.GLES31.glGetBufferParameteriv(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
+                    android.opengl.GLES31.GL_BUFFER_SIZE, allocated, 0);
+            if (allocated[0] != admissionStats.byteSize
+                    || android.opengl.GLES31.glGetError() != android.opengl.GLES31.GL_NO_ERROR) {
+                throw new IllegalStateException("Night contributor evidence allocation failed");
+            }
+        }
         result = new GLTexture(raw,new GLFormat(GLFormat.DataType.FLOAT_16,1), null, GL_NEAREST, GL_CLAMP_TO_EDGE);
         inputBase = new GLTexture(parameters.rawSize, new GLFormat(GLFormat.DataType.FLOAT_16,1), null, GL_NEAREST, GL_CLAMP_TO_EDGE);
         inputBase.loadRawHalf(images.get(0).buffer);
@@ -903,8 +984,7 @@ public class ESD4D extends GLOneScript {
         // kernelsMap. The inference (and the model load inside it) touches no
         // GL state; the kernelsMap build/upload must rejoin the GL thread.
         final float kernelSigmaArg = kernelSigma * noiseMpy;
-        final AtomicReference<KernelNetResult> kernelNetResult = new AtomicReference<>();
-        Thread kernelNetThread = new Thread(() -> {
+        kernelNetThread = new Thread(() -> {
             try {
                 kernelNetResult.set(runKernelNetInference(kernelSigmaArg));
             } catch (Throwable t) {
@@ -947,8 +1027,8 @@ public class ESD4D extends GLOneScript {
                 alignmentTex = flowNetAlignment.flowTex;
             } else {
                 flowNetAlignmentTmp.close();
-                alignerSelect = "off";
-                Log.d("ESD4D", "FlowNet alignment disabled, using identity alignment");
+                alignerSelect = commonCrop != null ? "gl" : "off";
+                Log.w("ESD4D", "FlowNet unavailable; using " + alignerSelect);
             }
         }
         if (Objects.equals(alignerSelect, "halide")) {
@@ -981,13 +1061,16 @@ public class ESD4D extends GLOneScript {
             halideAlignment.parameters = parameters;
             halideAlignment.refineFlow = halideRefine;
             long startTime = System.currentTimeMillis();
-            halideAlignment.Run();
+            try {
+                halideAlignment.Run();
+            } finally {
+                halideAlignment.close();
+            }
             Log.d("ESD4D", "Halide alignment time: " + (System.currentTimeMillis() - startTime) + "ms");
             alignmentTex = halideAlignment.Result;
             if (alignDebugCompare == 1) {
                 logAlignerCompare(alignmentOutputSize, images);
             }
-            halideAlignment.close();
         } else if (Objects.equals(alignerSelect, "gl")) {
             PyramidAlignment pyramidAlignment = new PyramidAlignment(alignmentOutputSize, images, glProg, glUtils, this);
             pyramidAlignment.parameters = parameters;
@@ -1045,6 +1128,10 @@ public class ESD4D extends GLOneScript {
                 ind = minExpIdx;
             }
             ImageFrame frame = images.get(ind);
+            if (commonCrop != null && Objects.equals(alignerSelect, "off")) {
+                rejectFrame(ind, "alignment-disabled");
+                continue;
+            }
             float exposure = 1.f/frame.pair.layerMpy;
             Point shift = PyramidAlignment.alignmentShift(parameters, ind);
             //int f = 1;
@@ -1058,6 +1145,10 @@ public class ESD4D extends GLOneScript {
                 // in time (one pair at a time, no stored flow fields). Must run
                 // before the mergeAlign program is bound below.
                 flowTex = flowNetAlignment.computeFlow(ind);
+                if (commonCrop != null && !flowNetAlignment.succeededFor(ind)) {
+                    rejectFrame(ind, "flow-inference-failed");
+                    continue;
+                }
             }
 
             // Convert inputAlter to alter (vec4 format)
@@ -1074,6 +1165,7 @@ public class ESD4D extends GLOneScript {
             correctHotPixelsInAlter(hotPixelBuffer, hotPixelCount);
             //alignmentTex.loadData(alignment.position((ind-1)*(aSize.x*aSize.y*4*2)));
             glProg.setDefine("TILE_AL", mergeTile);
+            glProg.setDefine("STRICT_SUPPORT", commonCrop != null ? 1 : 0);
             stageT = System.currentTimeMillis();
             glProg.setLayout(tile, tile, 1);
             glProg.useAssetProgram(Objects.equals(alignerSelect, "flownet") ? "merge/mergeAlignFlow" : "merge/mergeAlign", true);
@@ -1109,7 +1201,26 @@ public class ESD4D extends GLOneScript {
             glProg.setTextureCompute("baseTexture",mergeAcc, false);
             glProg.setTextureCompute("alterTexture", alter, false);
             glProg.setTextureCompute("outTexture", baseDiff, true);
+            if (commonCrop != null) glProg.setTextureCompute("supportTexture", supportTexture, true);
             glProg.computeAuto(baseDiff.mSize, 1);
+            if (commonCrop != null) {
+                android.opengl.GLES31.glMemoryBarrier(android.opengl.GLES31.GL_ALL_BARRIER_BITS);
+                supportTexture.BufferLoad();
+                if (android.opengl.GLES30.glCheckFramebufferStatus(android.opengl.GLES30.GL_FRAMEBUFFER)
+                        != android.opengl.GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                    throw new IllegalStateException("Night support framebuffer incomplete");
+                }
+                supportReadback.clear();
+                supportTexture.textureBuffer(new GLFormat(GLFormat.DataType.SIMPLE_8, 4), supportReadback);
+                int error = android.opengl.GLES30.glGetError();
+                if (error != android.opengl.GLES30.GL_NO_ERROR) {
+                    throw new IllegalStateException("Night support readback failed: " + error);
+                }
+                if (!commonCrop.prepare(supportReadback)) {
+                    rejectFrame(ind, commonCrop.rejection);
+                    continue;
+                }
+            }
             gpuSyncProfile();
             Log.d("ESD4D", "Stage[merge:mergeAlign] elapsed:" + (System.currentTimeMillis() - stageT) + " ms f=" + f);
 
@@ -1122,13 +1233,11 @@ public class ESD4D extends GLOneScript {
             // texture build below needs the GL thread anyway.
             stageT = System.currentTimeMillis();
             if (kernelNetThread != null) {
-                try {
-                    kernelNetThread.join();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                joinKernelWorker();
+                kernelsMap = createKernelsMap(kernelNetResult.getAndSet(null));
+                if (commonCrop != null && kernelsMap == null) {
+                    throw new IllegalStateException("Night residual kernel inference unavailable");
                 }
-                kernelNetThread = null;
-                kernelsMap = createKernelsMap(kernelNetResult.get());
                 // Inference joined and params uploaded: both CPU copies are
                 // dead past this point (GPU textures carry on).
                 brightMapCPU = null;
@@ -1139,7 +1248,23 @@ public class ESD4D extends GLOneScript {
 
             glProg.setLayout(tile, tile, 1);
             stageT = System.currentTimeMillis();
+            glProg.setDefine("STRICT_SUPPORT", commonCrop != null ? 1 : 0);
             glProg.useAssetProgram("merge/mergeCombineWeight1", true);
+            if (commonCrop != null) {
+                var roi = commonCrop.preparedPacked();
+                glProg.setVar("admissionRoi", roi.left(), roi.top(),
+                        roi.left() + roi.width(), roi.top() + roi.height());
+                glProg.setVarU("committedContributors", (1 << (admittedFrames - 1)) - 1);
+                glProg.setVarU("candidateContributor", 1 << (admittedFrames - 1));
+                glProg.setTextureCompute("supportTexture", supportTexture, false);
+                android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, admissionStats.mBufferID);
+                android.opengl.GLES31.glBufferSubData(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
+                        0, 3 * Integer.BYTES, admissionStats.byteBuffer);
+                if (android.opengl.GLES31.glGetError() != android.opengl.GLES31.GL_NO_ERROR) {
+                    throw new IllegalStateException("Night admission statistics reset failed");
+                }
+                glProg.setBufferCompute("admissionStats", admissionStats);
+            }
             glProg.setVar("cfaPattern", parameters.cfaPattern);
             glProg.setTexture("inTex", inputBase);
             glProg.setTexture("kernelsMap", kernelsMap);
@@ -1150,8 +1275,8 @@ public class ESD4D extends GLOneScript {
             glProg.setVar("flowNoiseO", rawNoiseO);
             glProg.setTextureCompute("inTexture", mergeAcc, false);
             glProg.setTextureCompute("diffTexture", baseDiff, false);
-            mergeAcc = getBase();
-            glProg.setTextureCompute("outTexture", mergeAcc, true);
+            GLTexture candidateAcc = getBase();
+            glProg.setTextureCompute("outTexture", candidateAcc, true);
             glProg.setVar("noiseS", noiseS);
             glProg.setVar("noiseO", noiseO);
             glProg.setVar("analogBalance", analogBalance);
@@ -1159,15 +1284,30 @@ public class ESD4D extends GLOneScript {
             if(exposure >= 0.95f){
                 glProg.setVar("weight", 1.0f/cnt1);
                 //glProg.setVar("exposure", minExp);
-                cnt1+=1.0f;
             } else {
                 glProg.setVar("weight", 1.0f/cnt2);
                 //glProg.setVar("exposure", 1.0f);
-                cnt2+=1.0f;
             }
             //glProg.setVar("exposure", exposure);
             //glProg.setVar("weight",  1.0f);
-            glProg.computeAuto(mergeAcc.mSize, 1);
+            glProg.computeAuto(candidateAcc.mSize, 1);
+            if (commonCrop != null) {
+                android.opengl.GLES31.glMemoryBarrier(android.opengl.GLES31.GL_ALL_BARRIER_BITS);
+                int[] stats = readAdmissionStats();
+                if (stats[0] == 0 || stats[1] == 0 || stats[2] != 0 || stats[3] == 0) {
+                    getBase();
+                    rejectFrame(ind, stats[2] != 0 ? "nonfinite-residual"
+                            : stats[1] == 0 ? "no-retained-noise-consistent-support" : commonCrop.rejection);
+                    continue;
+                }
+
+                commonCrop.commit();
+                admittedFrames++;
+                admittedTimestamps.add(frame.timestamp);
+            }
+            mergeAcc = candidateAcc;
+            if (exposure >= 0.95f) cnt1 += 1.0f;
+            else cnt2 += 1.0f;
             gpuSyncProfile();
             Log.d("ESD4D", "Stage[merge:combine] elapsed:" + (System.currentTimeMillis() - stageT) + " ms f=" + f);
             // This frame's pixels are on the GPU now: inputAlter.loadData()
@@ -1179,6 +1319,8 @@ public class ESD4D extends GLOneScript {
             images.get(ind).close();
             endT();
         }
+        joinKernelWorker();
+        if (commonCrop == null) admittedFrames = images.size();
         Log.d("ESD4D", "Stage[merge-loop] elapsed:" + (System.currentTimeMillis() - mergeLoopT) + " ms");
 
         // The merge result stays normalized fp16 end-to-end: merge2o unpacks
@@ -1212,6 +1354,30 @@ public class ESD4D extends GLOneScript {
         AfterRun();
         Log.d("ESD4D", "Stage[afterrun] elapsed:" + (System.currentTimeMillis() - teardownT) + " ms");
         com.particlesdevs.photoncamera.util.Allocator.logStage("ESD4D", "post-merge");
+    }
+
+    private int[] readAdmissionStats() {
+        android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, admissionStats.mBufferID);
+        ByteBuffer mapped = (ByteBuffer) android.opengl.GLES31.glMapBufferRange(
+                android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0, admissionStats.byteSize,
+                android.opengl.GLES31.GL_MAP_READ_BIT);
+        if (mapped == null) throw new IllegalStateException("Night admission statistics mapping failed");
+        int[] values = new int[4];
+        boolean valid;
+        try {
+            var integers = mapped.order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
+            integers.get(values, 0, 3);
+            int candidateBit = 1 << (admittedFrames - 1);
+            values[3] = commonCrop.preservesContributors(integers.slice(),
+                    candidateBit | (candidateBit - 1)) ? 1 : 0;
+        } finally {
+            valid = android.opengl.GLES31.glUnmapBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER);
+            android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0);
+        }
+        if (!valid || android.opengl.GLES31.glGetError() != android.opengl.GLES31.GL_NO_ERROR) {
+            throw new IllegalStateException("Night admission statistics readback failed");
+        }
+        return values;
     }
 
     /**
@@ -1263,7 +1429,6 @@ public class ESD4D extends GLOneScript {
         if (result == null) return null;
         int w = result.width();
         int h = result.height();
-        GLTexture map = new GLTexture(new Point(w, h), new GLFormat(GLFormat.DataType.FLOAT_16, 4), null);
         // The inference result already comes back RGBA-interleaved fp16 (see
         // {@link KernelNetNcnnProcessor}), so the buffer is uploaded as-is.
         // Also publishes the same interleaved buffer as {@link #kernelsMapCPU}
@@ -1272,12 +1437,15 @@ public class ESD4D extends GLOneScript {
         // once uploaded (views don't free). The texture is left open for
         // downstream use; caller owns it.
         ByteBuffer halves = result.params();
-        halves.position(0);
+        GLTexture map = null;
         try {
+            halves.position(0);
+            map = new GLTexture(new Point(w, h), new GLFormat(GLFormat.DataType.FLOAT_16, 4), null);
             map.loadRawHalf(halves);
         } catch (Throwable t) {
             // Upload failed: the malloc'd result has no other owner yet.
-            com.particlesdevs.photoncamera.util.Allocator.free(result.params());
+            if (map != null) map.close();
+            if (halves != null) Allocator.free(halves);
             throw t;
         }
         kernelsMapCPU = halves.asShortBuffer();
@@ -1288,6 +1456,8 @@ public class ESD4D extends GLOneScript {
 
     @Override
     public void AfterRun() {
+        if (cleaned) return;
+        cleaned = true;
         // The unpack staging cache is only needed while frames are uploaded
         // (this phase). Release it here so post-merge MemStage baselines are
         // unchanged vs per-upload malloc/free.
@@ -1300,8 +1470,8 @@ public class ESD4D extends GLOneScript {
         if (alter != null) alter.close();
         if (inputBase != null) inputBase.close();
         if (baseDiff != null) baseDiff.close();
-        base.close();
-        baseAlter.close();
+        if (base != null) base.close();
+        if (baseAlter != null) baseAlter.close();
         if (brightMap != null) brightMap.close();
         // The kernel-params texture is only read by the merge passes above;
         // downstream uses the fp32 CPU view. Free the GPU copy with the rest
@@ -1310,7 +1480,15 @@ public class ESD4D extends GLOneScript {
             kernelsMap.close();
             kernelsMap = null;
         }
-        result.close();
+        if (result != null) result.close();
+        if (supportTexture != null) supportTexture.close();
+        if (admissionStats != null) admissionStats.close();
+        KernelNetResult unusedKernel = kernelNetResult.getAndSet(null);
+        if (unusedKernel != null) Allocator.free(unusedKernel.params());
+        if (supportReadback != null) {
+            Allocator.free(supportReadback);
+            supportReadback = null;
+        }
         if(Objects.equals(alignerSelect, "flownet") && flowNetAlignment != null) {
             // Closes flowTex (== alignmentTex), so drop the reference to avoid
             // a double close below.
@@ -1318,7 +1496,7 @@ public class ESD4D extends GLOneScript {
             flowNetAlignment = null;
             alignmentTex = null;
         } else {
-            alignmentTex.close();
+            if (alignmentTex != null) alignmentTex.close();
         }
         if(kernelsMap != null) kernelsMap.close();
         GLTexture.notClosed();

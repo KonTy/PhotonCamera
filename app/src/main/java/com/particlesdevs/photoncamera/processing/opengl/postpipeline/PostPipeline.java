@@ -338,7 +338,7 @@ public class PostPipeline extends GLBasePipeline {
         cropSize = new Point(parameters.rawSize);
         boolean zoomed = PhotonCamera.getCaptureController() != null
                 && PhotonCamera.getCaptureController().zoomController.isZoomed();
-        if (PhotonCamera.getSettings().aspect169 && !zoomed) {
+        if (PhotonCamera.getSettings().aspect169 && !zoomed && parameters.registrationCrop == null) {
             if (rawSliced.x > rawSliced.y) {
                 rawSliced = new Point(rawSliced.x & ~3, (rawSliced.x * 9 / 16) & ~3);
             } else {
@@ -358,8 +358,8 @@ public class PostPipeline extends GLBasePipeline {
         rawClipLevel = 1.0f;
         exposureCurve = null;
         Point targetSliced = new Point(rawSliced.x, rawSliced.y);
-        if (parameters.fullRawSize != null && parameters.isCropped) {
-            targetSliced = new Point(parameters.fullRawSize.x & ~3, parameters.fullRawSize.y & ~3);
+        if (parameters.registrationCrop != null || (parameters.fullRawSize != null && parameters.isCropped)) {
+            targetSliced = parameters.renderSize();
         }
         Point rotatedSize = getRotatedCoords(targetSliced);
         captureOutputSize = new Point(rotatedSize);
@@ -506,10 +506,8 @@ public class PostPipeline extends GLBasePipeline {
                         BufferUtils.getFrom(new float[]{1f, 1f, 1f, 1f}), GL_LINEAR, GL_CLAMP_TO_EDGE);
             }
             GLTexture input = tex;
-            if (mParameters.fullRawSize != null && mParameters.isCropped) {
-                Point linTarget = new Point(
-                        mParameters.fullRawSize.x & ~3,
-                        mParameters.fullRawSize.y & ~3);
+            if (mParameters.registrationCrop != null || (mParameters.fullRawSize != null && mParameters.isCropped)) {
+                Point linTarget = mParameters.renderSize();
                 if (!linTarget.equals(tex.mSize)) {
                     linFull = glint.glUtils.interpolate(tex, linTarget);
                     input = linFull;
@@ -676,7 +674,7 @@ public class PostPipeline extends GLBasePipeline {
         cropSize = new Point(parameters.rawSize);
         boolean zoomed = PhotonCamera.getCaptureController() != null
                 && PhotonCamera.getCaptureController().zoomController.isZoomed();
-        if (PhotonCamera.getSettings().aspect169 && !zoomed) {
+        if (PhotonCamera.getSettings().aspect169 && !zoomed && parameters.registrationCrop == null) {
             if (rawSliced.x > rawSliced.y) {
                 rawSliced = new Point(rawSliced.x & ~3, (rawSliced.x * 9 / 16) & ~3);
             } else {
@@ -690,8 +688,8 @@ public class PostPipeline extends GLBasePipeline {
         computeNoise(parameters);
         captureDemosaic = false;
         Point targetSliced = new Point(rawSliced.x, rawSliced.y);
-        if (parameters.fullRawSize != null && parameters.isCropped) {
-            targetSliced = new Point(parameters.fullRawSize.x & ~3, parameters.fullRawSize.y & ~3);
+        if (parameters.registrationCrop != null || (parameters.fullRawSize != null && parameters.isCropped)) {
+            targetSliced = parameters.renderSize();
         }
         Point rotatedSize = getRotatedCoords(targetSliced);
         // The gain map must be pixel-aligned with the stored SDR base; any
@@ -742,7 +740,7 @@ public class PostPipeline extends GLBasePipeline {
             // rare float32 snapshot keep the legacy full path. The snapshot
             // is freed after the sceneluma section in both paths.
             boolean needFullLin = linearSize != null
-                    && ((parameters.fullRawSize != null && parameters.isCropped)
+                    && (parameters.registrationCrop != null || (parameters.fullRawSize != null && parameters.isCropped)
                     || !demosaicLinearHalfFloat);
 
             // sdrTex upload moved below the sceneluma section (P3-C: peaks
@@ -1229,6 +1227,8 @@ public class PostPipeline extends GLBasePipeline {
             int gw, int gh, Point inFull) {
         prog.useAssetProgram("ultrahdr/sceneluma");
         prog.setTexture("GainMap", gainTex);
+        prog.setSensorGainMap(mParameters);
+        prog.setVar("nativeCrop", mParameters.registrationCrop != null ? 1 : 0);
         prog.setVar("rotate", rotationIndex());
         prog.setVar("mirror", mParameters.mirror ? 1 : 0);
         prog.setVar("cropSize", cropSize);
@@ -1261,10 +1261,8 @@ public class PostPipeline extends GLBasePipeline {
                     demosaicLinear);
         }
         try {
-            if (mParameters.fullRawSize != null && mParameters.isCropped) {
-                Point linTarget = new Point(
-                        mParameters.fullRawSize.x & ~3,
-                        mParameters.fullRawSize.y & ~3);
+            if (mParameters.registrationCrop != null || (mParameters.fullRawSize != null && mParameters.isCropped)) {
+                Point linTarget = mParameters.renderSize();
                 if (!linTarget.equals(linearSize)) {
                     GLTexture linFull = glint.glUtils.interpolate(linTex, linTarget);
                     linTex.close();

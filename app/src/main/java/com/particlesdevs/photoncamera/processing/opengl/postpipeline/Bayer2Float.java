@@ -149,7 +149,7 @@ public class Bayer2Float extends Node {
         // 16:9 offset should be applied (the crop region is already final).
         boolean zoomed = PhotonCamera.getCaptureController() != null
                 && PhotonCamera.getCaptureController().zoomController.isZoomed();
-        if (PhotonCamera.getSettings().aspect169 && !zoomed) {
+        if (PhotonCamera.getSettings().aspect169 && !zoomed && basePipeline.mParameters.registrationCrop == null) {
             if (rawSize.x > rawSize.y) {
                 glProg.setDefine("OFFSET", 0, 2 * (((rawSize.y - rawSize.x * 9 / 16) / 2) / 2));
             } else {
@@ -167,7 +167,7 @@ public class Bayer2Float extends Node {
         glProg.setDefine("TP", testPatternIndex);
         glProg.setDefine("HLRECON", hlChromaResult != null);
         if (hlChromaResult != null) glProg.setDefine("HLCLIP", OpposedGL.CLIP_MAGIC * hlClip);
-        if (basePipeline.mParameters.isCropped
+        if (basePipeline.mParameters.registrationCrop == null && basePipeline.mParameters.isCropped
                 && basePipeline.mParameters.cropOrigin != null
                 && basePipeline.mParameters.fullRawSize != null) {
             glProg.setDefine("HAS_GAIN_OFFSET", 1);
@@ -180,10 +180,11 @@ public class Bayer2Float extends Node {
         glProg.setVar("RawSize", basePipeline.mParameters.rawSize);
         glProg.setVar("RawInvSize", 1.0f / basePipeline.mParameters.rawSize.x, 1.0f / basePipeline.mParameters.rawSize.y);
         glProg.setTexture("GainMap", gainMapTex);
+        glProg.setSensorGainMap(basePipeline.mParameters);
         // The lens-shading map covers the full frame; when the buffer is cropped,
         // sample the gain map at (cropOrigin + xy) / fullSize instead of over the
         // whole map, so vignette correction stays aligned to the crop region.
-        if (basePipeline.mParameters.isCropped
+        if (basePipeline.mParameters.registrationCrop == null && basePipeline.mParameters.isCropped
                 && basePipeline.mParameters.cropOrigin != null
                 && basePipeline.mParameters.fullRawSize != null) {
             glProg.setVar("GainOffset",

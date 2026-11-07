@@ -21,6 +21,9 @@ public class GLBuffer implements AutoCloseable {
         this(size,mFormat,GL_STATIC_DRAW);
     }
     public GLBuffer(int size,GLFormat mFormat,int mode){
+        this(size, mFormat, mode, -1);
+    }
+    public GLBuffer(int size,GLFormat mFormat,int mode,int bindingIndex){
         this.mFormat = new GLFormat(mFormat);
         this.size = size;
         this.byteSize = size*mFormat.mFormat.mSize;
@@ -32,7 +35,7 @@ public class GLBuffer implements AutoCloseable {
         mBufferID = IDPointer[0];
         Bind();
         Buffering();
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, mBufferID, mBufferID);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, bindingIndex < 0 ? mBufferID : bindingIndex, mBufferID);
         //UnBind();
         //BindBase();
     }
