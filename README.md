@@ -804,6 +804,14 @@ Controller/saver lifecycle races, full UI input locking, real output
 finalization and handset timing/memory/thermal behavior still require focused
 host and device qualification before deployment.
 
+Source inspection found that rejected manual still focus could leave an accepted
+interval ticket and its process lease pending before burst submission. The
+rejection now retires that unsent shot through the existing failure path, without
+changing the saved focus or closing a reader owned by processing. A regression
+in `IntervalCaptureCallbackTest` covers PHOTO/NIGHT rejection and a subsequent
+sequence through the real controller entry point. This fix and regression are
+unbuilt/unexecuted while the disk-cleanup build/test gate remains closed.
+
 ## Read-only Log descriptor inspection (source candidate)
 
 The existing framework Activity dump selector accepts one additional explicit

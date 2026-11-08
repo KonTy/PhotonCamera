@@ -7100,6 +7100,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     burst = false;
                     cameraEventsListener.onProcessingError(e.getMessage());
                     cameraEventsListener.onCaptureSequenceCompleted(null);
+                    if (intervalTicket != 0) finishIntervalShot(intervalTicket, false);
                     return;
                 }
             }

@@ -95,6 +95,19 @@ subject controls are a separate source/candidate milestone. The actual current
 installed build, writer activity, permissions and phone state were not freshly
 inspected during consolidation and remain unknown.
 
+The coordinator's `/mnt/code/copilot-preserved/OPPO/HANDOFF.md` records a later
+installed canonical 27225 with bounded rear-camera QA. Treat 27224 as the older
+README observation, not the latest known installation. Neither historical
+record establishes current phone state or qualifies the later interval source.
+
+Continuation source inspection at `c261cb93` found an interval ownership leak
+when manual still focus is rejected before submission. The canonical controller
+now finishes that unsent interval ticket as failed; the real-controller
+regression in `IntervalCaptureCallbackTest` covers PHOTO/NIGHT and subsequent
+sequence admission. These source changes are committed locally, not a build/test
+or handset pass. The unchanged-app-byte statement above describes consolidation,
+before this follow-up. Build/test and device authorization gates remain in force.
+
 No build, test, install, device operation, push, reset, git-clean, worktree
 removal or session deletion was performed by this consolidation session. Build outputs
 are disposable; media, settings, signing keys, data backups and unique source

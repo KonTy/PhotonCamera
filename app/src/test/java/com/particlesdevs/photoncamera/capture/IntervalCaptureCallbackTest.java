@@ -214,6 +214,44 @@ public class IntervalCaptureCallbackTest {
         assertNotNull(callback);
     }
 
+    @Test public void invalidManualFocusRetiresTheIntervalBeforeSubmissionAndAllowsANewSequence()
+            throws Exception {
+        ParamController parameters = (ParamController) get(controller, "paramController");
+        parameters.FOCUS = Float.NaN;
+        for (CameraMode mode : new CameraMode[]{CameraMode.PHOTO, CameraMode.NIGHT}) {
+            PhotonCamera.getSettings().selectedMode = mode;
+            sequence.start(2, 1000, clock.get());
+            assertTrue(sequence.acquireProcess());
+            set("intervalShot", sequence.begin(clock.get()));
+            CaptureController.burst = true;
+
+            invoke(controller, "captureStillPicture");
+
+            assertFalse(controller.hasIntervalCapture());
+            assertFalse(IntervalCaptureSequence.processBusy());
+            assertFalse(sequence.pending());
+            assertEquals(0, sequence.state().completed());
+            assertEquals(0L, get(controller, "intervalShot"));
+            assertFalse(CaptureController.burst);
+            assertTrue(Float.isNaN(parameters.FOCUS));
+            assertNull(callback);
+            assertTrue(workers.isEmpty());
+            assertTrue(backends.constructed().isEmpty());
+            verify(events).onProcessingError("Invalid manual still focus distance");
+            verify(events).onCaptureSequenceCompleted(null);
+            clearInvocations(events);
+        }
+        verify(session, never()).captureBurst(anyList(), any(), any());
+        verify(handler, never()).postDelayed(any(Runnable.class), anyLong());
+        verify(reader, never()).close();
+
+        parameters.FOCUS = -1;
+        capture();
+        assertTrue(sequence.pending());
+        assertTrue(IntervalCaptureSequence.processBusy());
+        verify(session).captureBurst(anyList(), any(), any());
+    }
+
     private void frame(long timestamp) {
         CaptureRequest request = requests.get(0);
         callback.onCaptureStarted(session, request, timestamp, 10);
