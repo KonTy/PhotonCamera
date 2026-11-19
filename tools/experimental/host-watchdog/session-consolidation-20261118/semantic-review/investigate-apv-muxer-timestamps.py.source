@@ -1,0 +1,101 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from fractions import Fraction
+
+
+out = Path(__file__).parent
+parser = argparse.ArgumentParser()
+parser.add_argument("--include-sustained", action="store_true")
+parser.add_argument("--output", type=Path, required=True)
+args = parser.parse_args()
+results = []
+controls = [
+    ("camera-basics-27266-apv-rgb10-control152",
+     "camera-basics-27266-apv-rgb10-audit157"),
+    ("camera-basics-27266-apv-p210-control153",
+     "camera-basics-27266-apv-p210-audit158"),
+]
+if args.include_sustained:
+    controls.append(("camera-basics-27266-apv-p210-telemetry185",
+                     "camera-basics-27266-apv-p210-telemetry-audit187"))
+for control, audit in controls:
+    capture = out / control
+    clock = json.loads((capture / "RAW_AV_SYNC.json").read_text())
+    logs = (capture / "logcat.txt").read_text()
+    receipt = json.loads((capture / "capture.json").read_text())
+    if "rawProgressLog" in receipt:
+        progress = (capture / "progress-logcat.txt").read_bytes()
+        assert hashlib.sha256(progress).hexdigest() == receipt["rawProgressLog"]["sha256"]
+        logs += "\n" + progress.decode()
+    by_frame = {}
+    for timestamp, index in re.findall(
+            r"RAW APV frame: sourceTimestamp=(\d+) frames=(\d+)", logs):
+        index, timestamp = int(index), int(timestamp)
+        assert index not in by_frame or by_frame[index] == timestamp
+        by_frame[index] = timestamp
+    source = sorted(by_frame.items())
+    decoded = json.loads((out / audit / "video/video-frames.json").read_text())["frames"]
+    assert [index for index, _ in source] == list(range(1, len(decoded) + 1))
+    origin = clock["firstEncodedCameraTimestampNs"]
+    source_us = [(timestamp - origin) // 1000 for _, timestamp in source]
+    assert source_us[0] == 0
+    observed = [int(frame["pts"]) for frame in decoded]
+    predicted = []
+    pure_rounding = []
+    previous_us = 0
+    previous_duration = 0
+    total_ticks = 0
+    coalesced = 0
+    for timestamp_us in source_us:
+        ticks = (timestamp_us * 90000 + 500000) // 1000000
+        pure_rounding.append(ticks)
+        duration = ticks - (previous_us * 90000 + 500000) // 1000000
+        if previous_duration and duration != previous_duration:
+            # C++ signed integer division truncates toward zero.
+            delta_us = int(Fraction(
+                (previous_duration - duration) * 1000000 + 45000, 90000))
+            if -100 < delta_us < 100:
+                duration = previous_duration
+                timestamp_us += delta_us
+                coalesced += 1
+        total_ticks += duration
+        predicted.append(total_ticks)
+        previous_us = timestamp_us
+        previous_duration = duration
+    results.append({
+        "capture": control,
+        "frames": len(observed),
+        "referenceModel": (
+            "LineageOS android_frameworks_av lineage-23.0 "
+            "MPEG4Writer.cpp:4150-4207"),
+        "referenceUrl": (
+            "https://github.com/LineageOS/android_frameworks_av/blob/"
+            "lineage-23.0/media/libstagefright/MPEG4Writer.cpp#L4150-L4207"),
+        "predictedCoalescedFrames": coalesced,
+        "referenceModelMatchesEveryContainerPts": predicted == observed,
+        "referenceModelMismatchedFrames": sum(
+            actual != expected for actual, expected in zip(observed, predicted)),
+        "plainQuantizationMatchesEveryContainerPts": pure_rounding == observed,
+        "maximumSourceErrorSeconds": float(max(
+            abs(Fraction(pts, 90000) - Fraction(timestamp, 1000000))
+            for pts, timestamp in zip(observed, source_us))),
+        "maximumReferenceModelErrorTicks": max(
+            abs(actual - expected) for actual, expected in zip(observed, predicted)),
+        "installedOemMuxerSourceAuthenticated": False,
+        "precisionGateRequalified": False,
+    })
+report = {
+    "result": "REFERENCE_TIMESTAMP_COALESCING_MODEL_COMPARED_WITH_ACTUAL_FILES",
+    "controls": results,
+    "limitation": (
+        "Reference behavior is not authenticated source for the installed OEM writer; "
+        "neither source precision nor physical synchronization is requalified."),
+}
+target = args.output
+assert target.is_relative_to(out)
+assert not target.exists()
+target.write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2))

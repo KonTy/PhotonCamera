@@ -1,0 +1,438 @@
+import argparse
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import subprocess
+import sys
+import time
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path("@PHOTON_CAMERA_ROOT@")
+
+
+def sha(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def local(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_.-]+", name) or name in (".", ".."):
+        raise ValueError("Invalid local census evidence name")
+    return OUT / name
+
+
+def load_pinned(name, digest):
+    path = local(name)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Frozen census input must be a regular local file: " + name)
+    encoded = path.read_bytes()
+    if (len(encoded) > 8 * 1024**2 or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or hashlib.sha256(encoded).hexdigest() != digest):
+        raise ValueError("Frozen census input hash mismatch: " + name)
+    value = json.loads(encoded)
+    if not isinstance(value, dict):
+        raise ValueError("Frozen census input is not an object: " + name)
+    return value
+
+
+def persist(name, value):
+    encoded = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    persist_bytes(name, encoded)
+
+
+def persist_bytes(name, encoded):
+    path = local(name)
+    if not isinstance(encoded, bytes):
+        raise TypeError("Census evidence must be bytes")
+    if len(encoded) > 8 * 1024**2:
+        raise ValueError("Complete census handback exceeds its text ceiling")
+    with path.open("xb") as stream:
+        if stream.write(encoded) != len(encoded):
+            raise OSError("Incomplete complete-census report write")
+        stream.flush()
+        os.fsync(stream.fileno())
+    if path.read_bytes() != encoded:
+        raise OSError("Complete census handback readback mismatch")
+    directory = os.open(OUT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def build_capped_reader(source):
+    tree = ast.parse(source)
+    reader, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+    reader.args.args.append(ast.arg(arg="retained_streams"))
+    reader.args.defaults.append(ast.Constant(None))
+    replacements = {"returns": 0, "captures": 0}
+
+    class RetainStreams(ast.NodeTransformer):
+        def visit_Return(self, node):
+            if ast.dump(node.value) == ast.dump(ast.parse('bytes(captured["stdout"])', mode="eval").body):
+                replacements["returns"] += 1
+                node.value = ast.parse('(bytes(captured["stdout"]), bytes(captured["stderr"]))',
+                                       mode="eval").body
+            return node
+
+    tree = ast.fix_missing_locations(RetainStreams().visit(ast.Module(body=[reader], type_ignores=[])))
+    body, = [node for node in reader.body if isinstance(node, ast.Try) and node.finalbody]
+    body.finalbody[:0] = ast.parse(
+        'if retained_streams is not None:\n'
+        '    retained_streams.update(stdout=bytes(captured["stdout"]), '
+        'stderr=bytes(captured["stderr"]))\n').body
+    replacements["captures"] += 1
+    ast.fix_missing_locations(tree)
+    if replacements != {"returns": 1, "captures": 1}:
+        raise ValueError("Maintained reader no longer has the exact reviewed return/finally capture points")
+    namespace = dict(math=math, os=os, selectors=selectors, subprocess=subprocess, time=time)
+    exec(compile(tree, "<maintained-census-both-stream-reader-with-failure-byte-retention>", "exec"), namespace)
+    return namespace["capped_output"]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for role in ("proposal", "owner-proof"):
+        parser.add_argument("--" + role, required=True)
+        parser.add_argument("--" + role + "-sha256", required=True)
+    parser.add_argument("--actual-caller-exit", type=int)
+    parser.add_argument("--post-owner-exit", type=int)
+    parser.add_argument("--owner-handback-sha256")
+    args = parser.parse_args()
+    proposal = load_pinned(args.proposal, args.proposal_sha256)
+    owner_proof = load_pinned(args.owner_proof, args.owner_proof_sha256)
+    if owner_proof["proposalSha256"] != args.proposal_sha256:
+        raise ValueError("Complete owner proof binds a different proposal")
+    proof_path = pathlib.Path(proposal["proofPath"])
+    if proof_path.parent.resolve() != OUT:
+        raise ValueError("Caller proof must be a local frozen census input")
+    proof = load_pinned(proof_path.name, proposal["proofSha256"])
+    if owner_proof["callerProofSha256"] != proposal["proofSha256"]:
+        raise ValueError("Complete owner proof binds a different caller proof")
+    program = pathlib.Path(__file__).resolve()
+    if sha(program) != owner_proof["sourceBindings"][str(program)]:
+        raise ValueError("Complete census owner program hash mismatch")
+    helper_path = OUT / "camera-census-handback-checks.py"
+    if sha(helper_path) != owner_proof["sourceBindings"][str(helper_path)]:
+        raise ValueError("Complete census handback helper hash mismatch")
+    helper = {}
+    exec(compile(ast.parse(helper_path.read_bytes()), "<pinned-pure-census-handback-functions>", "exec"),
+         helper)
+    observer_path = OUT / "exercise-camera-apv.py"
+    if sha(observer_path) != "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d":
+        raise ValueError("Maintained capped-reader source changed")
+    capped_reader = build_capped_reader(observer_path.read_bytes())
+    caller_path = OUT / "run-camera-phone-census-current.py"
+    if sha(caller_path) != owner_proof["sourceBindings"][str(caller_path)]:
+        raise ValueError("Current census caller source mismatch")
+    caller_tree = ast.parse(caller_path.read_bytes())
+    if not isinstance(caller_tree.body[-1], ast.If):
+        raise ValueError("Current census caller main guard changed")
+    caller = {"__file__": str(caller_path), "__name__": "__census_caller_definitions_no_main__"}
+    exec(compile(ast.Module(body=caller_tree.body[:-1], type_ignores=[]),
+                 "<pinned-current-census-caller-builder-only>", "exec"), caller)
+    foreign_node, = [item for item in caller["build_caller_tree"]().body
+                    if isinstance(item, ast.FunctionDef) and item.name == "server_identity"]
+    sdk = proof["rawForeignServerBeforeAnySdkRequired"]["exe"]
+    foreign = dict(pathlib=pathlib, os=os, re=re, sha=sha, SDK=sdk,
+                   SERVER_PID=proof["rawForeignServerBeforeAnySdkRequired"]["pid"],
+                   EXPECTED_SDK_SHA256=proof["sourceBindings"][sdk])
+    exec(compile(ast.Module(body=[foreign_node], type_ignores=[]),
+                 "<pinned-proc-only-foreign-server-identity-no-protocol>", "exec"), foreign)
+    label, stem, unit = owner_proof["label"], owner_proof["callerStem"], proof["unit"]
+    local(label)
+    local(stem)
+    original_owner_name = label + "-owner-handback.json"
+    post = args.post_owner_exit is not None
+    if post != (args.owner_handback_sha256 is not None):
+        raise ValueError("Post-owner mode requires exactly one external original-owner SHA")
+    if post != (args.actual_caller_exit is not None):
+        raise ValueError("Only post-owner mode accepts the externally observed original caller exit")
+    expected_argv = [
+        "/usr/bin/python3", "-I", "-B", str(caller_path),
+        "--proof", str(proof_path), "--proof-sha256", proposal["proofSha256"],
+        "--caller-sha256", sha(caller_path),
+    ]
+    if (proposal["completeOuterCallerArgv"] != expected_argv
+            or proposal["callerSha256"] != sha(caller_path)):
+        raise ValueError("Complete census caller differs from its frozen exact argv")
+    constants = {target.id: node.value.value for node in caller["build_caller_tree"]().body
+                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                 for target in node.targets if isinstance(target, ast.Name)}
+    if constants["UNIT"] != unit or constants["STEM"] != stem:
+        raise ValueError("Actual expanded census caller unit/stem differs from the owner proof")
+    observed_name = owner_proof["observerFile"]
+    stdout_name, stderr_name = owner_proof["callerStdoutFile"], owner_proof["callerStderrFile"]
+    anchor_name = stem + "-original-anchor.json"
+    raw_name, completion_name, census_name = stem + "-full-handback.json", stem + "-completion.json", stem + ".json"
+    expected_names = {
+        args.proposal, args.owner_proof, proof_path.name, program.name, helper_path.name,
+        caller_path.name, observed_name, stdout_name, stderr_name,
+        anchor_name, raw_name, completion_name, census_name,
+    }
+    for name in expected_names:
+        local(name)
+    launch_observation = None
+    actual_caller_exit = args.actual_caller_exit
+    receipt_names = (anchor_name, raw_name, completion_name, census_name, observed_name, stdout_name)
+    if post:
+        receipt_names += (original_owner_name,)
+    acquired = {}
+
+    def read_receipt(name):
+        if name not in acquired:
+            try:
+                acquired[name] = local(name).read_bytes()
+            except OSError as error:
+                acquired[name] = error
+        value = acquired[name]
+        if isinstance(value, OSError):
+            raise value
+        return value
+
+    initial_values, anchor_value = {}, None
+    client_observations = []
+
+    def remaining(limit=5):
+        if not helper["number"](anchor_value) or anchor_value <= 0:
+            raise ValueError("Original census anchor unavailable; no replacement clock is permitted")
+        left = anchor_value + 300 - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Original census audit/persistence deadline expired")
+        return min(limit, left)
+
+    def command(argv):
+        stdout, stderr = capped_reader(argv, remaining(), 1024**2, client_observations)
+        if stderr:
+            raise ValueError("Read-only census audit command emitted stderr")
+        return stdout.decode("utf-8", "strict")
+
+    def state():
+        value = command(["/usr/bin/systemctl", "--user", "show", unit, "-p", "LoadState",
+                         "-p", "ActiveState", "-p", "MainPID", "-p", "ControlGroup"])
+        pairs = [line.split("=", 1) for line in value.splitlines()]
+        if len(pairs) != 4 or len({key for key, _ in pairs}) != 4:
+            raise ValueError("Malformed exact-unit state")
+        actual = dict(pairs)
+        if actual != {"LoadState": "not-found", "ActiveState": "inactive", "MainPID": "0", "ControlGroup": ""}:
+            raise ValueError("Census unit has not retired")
+        return actual
+
+    def inputs():
+        remaining()
+        bindings = dict(proof["sourceBindings"])
+        for name, digest in owner_proof["sourceBindings"].items():
+            if name in bindings and bindings[name] != digest:
+                raise ValueError("Conflicting complete-owner/caller source bindings")
+            bindings[name] = digest
+        for name, digest in bindings.items():
+            remaining()
+            if sha(name) != digest:
+                raise ValueError("Census source/tool changed: " + name)
+        for name, expected in proof["classOutputs"].items():
+            remaining()
+            path = pathlib.Path(name)
+            if (not path.is_file() or path.is_symlink()
+                    or {"bytes": path.stat().st_size, "sha256": sha(path)} != expected):
+                raise ValueError("Census compiled class changed: " + name)
+        if len(proof["classOutputs"]) != 36:
+            raise ValueError("Canonical36-class closure missing")
+        git = ["/usr/bin/git", "--no-optional-locks", "-C", str(ROOT)]
+        if command(git + ["rev-parse", "HEAD"]).strip() != proof["head"]:
+            raise ValueError("Canonical HEAD changed")
+        if command(git + ["diff", "--cached", "--raw", "-z"]) != owner_proof["stagedRaw"]:
+            raise ValueError("Canonical staged index changed")
+        if sha(ROOT / ".git/index") != owner_proof["indexSha256"]:
+            raise ValueError("Canonical index bytes changed")
+        dirty = {name for name in command(git + ["ls-files", "-m", "-o", "--exclude-standard", "-z"]).split("\0")
+                 if name}
+        if dirty != set(proof["dirtyGitClosure"]):
+            raise ValueError("Canonical dirty source closure changed")
+        for name, digest in proof["dirtyGitClosure"].items():
+            remaining()
+            if sha(ROOT / name) != digest:
+                raise ValueError("Canonical dirty source bytes changed")
+        return {"sourceClassesHeadIndexAndAllDirtyBindingsMatch": True}
+
+    def native():
+        remaining()
+        current = {}
+        for directory in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+            for path in directory.rglob("*"):
+                if path.is_file():
+                    remaining()
+                    current[str(path.relative_to(ROOT))] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        if (len(current) != 150 or current != proof["nativeBaseline"]
+                or current != owner_proof["nativeBaseline"]
+                or sum(item["bytes"] for item in current.values()) != proof["nativeBaselineBytes"]):
+            raise ValueError("Full accepted native census baseline changed")
+        return current
+
+    def classpath():
+        remaining()
+        for name, expected in owner_proof["classpathDirectories"].items():
+            remaining()
+            if sorted(str(path) for path in pathlib.Path(name).rglob("*") if path.is_file()) != expected:
+                raise ValueError("Qualified classpath directory changed")
+        if any(pathlib.Path(name).exists() for name in owner_proof["absentClasspath"]):
+            raise ValueError("Previously absent classpath input appeared")
+        return {"directoryInventoriesAndAbsencesMatch": True}
+
+    def owned_reader():
+        record = initial_values[observed_name][1]
+        if (type(record.get("observedReaderCount")) is not int or record["observedReaderCount"] != 1
+                or type(record.get("pid")) is not int or record["pid"] <= 0
+                or record.get("readerFailure") is not None or record.get("streamPersistenceFailures")
+                or "observationPersistenceFailure" in record
+                or record["reaped"] is not True or record["pipesClosed"] is not True
+                or pathlib.Path("/proc", str(record["pid"])).exists()
+                or record["retainedBytes"] != len(read_receipt(stdout_name)) + len(read_receipt(stderr_name))
+                or not 0 <= record["retainedBytes"] <= record["acquiredBytes"] <= 4 * 1024**2):
+            raise ValueError("Actual outer caller reader has not retired or streams differ")
+        return record
+
+    def processes():
+        remaining()
+        raw = initial_values[raw_name][1]
+        pids = raw["observedUnitPids"]
+        if not isinstance(pids, dict) or not pids:
+            raise ValueError("Observed census unit PID evidence missing")
+        for pid, original in pids.items():
+            if not isinstance(pid, str) or not re.fullmatch(r"[1-9][0-9]*", pid):
+                raise ValueError("Invalid observed census unit PID")
+            path = pathlib.Path("/proc", pid, "stat")
+            if path.exists() and path.read_text().rsplit(")", 1)[1].split()[19] == original["starttime"]:
+                raise ValueError("Observed census unit process remains active")
+        for record in client_observations:
+            if not record["reaped"] or not record["pipesClosed"] or pathlib.Path("/proc", str(record["pid"])).exists():
+                raise ValueError("Read-only audit client reader remains active")
+        excluded = {os.getpid(), proof["rawForeignServerBeforeAnySdkRequired"]["pid"]}
+        parent = os.getppid()
+        while parent > 0 and parent not in excluded:
+            excluded.add(parent)
+            try:
+                parent = int(pathlib.Path("/proc", str(parent), "stat").read_text().rsplit(")", 1)[1].split()[1])
+            except (FileNotFoundError, ProcessLookupError):
+                break
+
+        def process_record(pid):
+            remaining()
+            path = pathlib.Path("/proc", pid)
+            record = {"pid": int(pid), "uid": None, "exe": None, "argv": None, "errors": []}
+            for role, read in (
+                ("uid", lambda: int(re.search(r"^Uid:\s+(\d+)", (path / "status").read_text(), re.M)[1])),
+                ("exe", lambda: os.readlink(path / "exe")),
+                ("argv", lambda: [part.decode("utf-8", "replace")
+                                  for part in (path / "cmdline").read_bytes().split(b"\0") if part]),
+            ):
+                try:
+                    record[role] = read()
+                except (FileNotFoundError, ProcessLookupError):
+                    record["raced"] = True
+                    return record
+                except PermissionError as error:
+                    record["errors"].append({"role": role, "type": type(error).__name__, "message": str(error)})
+            return record
+
+        snapshot = helper["audit_scoped_commands"](
+            sorted((path.name for path in pathlib.Path("/proc").iterdir() if path.name.isdigit()), key=int),
+            process_record, excluded, os.getuid(),
+            (str(program), str(caller_path), proof["calleeArgv"][3], unit, stem, label))
+        return {"allRecordedUnitInstancesAndCompletedAuditReadersRetired": True,
+                "scopedReadableCommandSnapshot": snapshot, "notGlobalProcessClearance": True}
+
+    def cgroup():
+        remaining()
+        group = initial_values[raw_name][1]["unitControlGroup"]
+        if (not isinstance(group, str) or not group.startswith("/")
+                or ".." in group.split("/") or not group.endswith("/" + unit)):
+            raise ValueError("Exact census cgroup evidence missing or malformed")
+        path = pathlib.Path("/sys/fs/cgroup") / group.lstrip("/")
+        if path.exists():
+            raise ValueError("Exact census cgroup remains present")
+        return {"path": str(path), "absent": True}
+
+    def foreign_proc():
+        remaining()
+        actual = foreign["server_identity"]()
+        expected = {key: value for key, value in proof["rawForeignServerBeforeAnySdkRequired"].items()
+                    if key not in ("protocol", "originalProtocolDeadlineSeconds")}
+        if actual != expected:
+            raise ValueError("Foreign server proc/socket/executable identity changed")
+        return actual
+
+    audits = [
+        ("unitBefore", state), ("currentInputs", inputs), ("native", native),
+        ("classpath", classpath), ("ownedReader", owned_reader), ("processes", processes),
+        ("exactCgroup", cgroup), ("foreignProcOnly", foreign_proc), ("unitAfter", state),
+        ("processesAfterFinalUnit", processes),
+    ]
+    if post:
+        def original_owner():
+            path = local(original_owner_name)
+            if sha(path) != args.owner_handback_sha256:
+                raise ValueError("Externally observed original-owner handback hash mismatch")
+            value = json.loads(read_receipt(original_owner_name))
+            if (value["ownerProgramSha256"] != sha(program)
+                    or pathlib.Path("/proc", str(value["ownerPid"])).exists()):
+                raise ValueError("Original census owner program changed or PID remains active")
+            return {"originalOwnerPidAbsent": value["ownerPid"]}
+        audits.append(("originalOwnerProgramAndExitBookend", original_owner))
+
+    def metadata(name):
+        remaining()
+        path = local(name)
+        actual = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        captured = acquired.get(name)
+        if isinstance(captured, bytes) and actual != {
+                "bytes": len(captured), "sha256": hashlib.sha256(captured).hexdigest()}:
+            raise ValueError("Census evidence changed after its original acquisition: " + name)
+        return actual
+
+    def qualify(values):
+        return helper["verify_saved_census"](
+            proof, proposal["completeOuterCallerArgv"], values[anchor_name][1],
+            values[raw_name][0], values[completion_name][0], values[census_name][0],
+            values[stdout_name][0], read_receipt(stderr_name), values[observed_name][1],
+            actual_caller_exit, time.monotonic())
+
+    def save(result):
+        result.update(ownerProgramSha256=sha(program), ownerPid=os.getpid(),
+                      ownerProofSha256=args.owner_proof_sha256, proposalSha256=args.proposal_sha256,
+                      readOnlyAuditClientObservations=client_observations,
+                      actualOwnedCallerLaunch=launch_observation)
+        persist(label + ("-post-return.json" if post else "-owner-handback.json"), result)
+
+    if not post:
+        fresh = (
+            observed_name, stdout_name, stderr_name, anchor_name, raw_name, completion_name, census_name,
+            original_owner_name, label + "-post-return.json",
+        )
+        if len(set(fresh)) != len(fresh) or any(os.path.lexists(local(name)) for name in fresh):
+            raise ValueError("Census normal owner output names overlap or already exist")
+        actual_caller_exit, launch_observation = helper["run_owned_census"](
+            expected_argv, capped_reader,
+            lambda name, data: persist_bytes(stdout_name if name == "stdout" else stderr_name, data),
+            lambda value: persist(observed_name, value), time.monotonic,
+            owner_proof["maximumCallerSeconds"])
+    initial_values, _ = helper["read_receipts"](receipt_names, read_receipt)
+    anchor_value = initial_values.get(anchor_name, (None, {}))[1].get("originalMonotonic")
+    report, actual_exit = helper["complete_preservation_audit"](
+        receipt_names, read_receipt, audits, expected_names,
+        metadata, save, qualify, actual_caller_exit, anchor_value, time.monotonic,
+        post_owner_exit=args.post_owner_exit, original_owner_name=original_owner_name if post else None)
+    print(json.dumps({"candidateCompleteReadOnlyCensusQualified": report["candidateCompleteReadOnlyCensusQualified"],
+                      "preservationAuditQualified": report["preservationAuditQualified"],
+                      "pendingActualOwnerOrAuditExitAndIndependentDisposition": True,
+                      "phoneMutationCaptureOrHlgAcceptance": False}))
+    return actual_exit
+
+
+if __name__ == "__main__":
+    sys.exit(main())

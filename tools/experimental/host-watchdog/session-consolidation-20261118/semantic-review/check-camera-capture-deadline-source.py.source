@@ -1,0 +1,152 @@
+import ast
+import hashlib
+import json
+import math
+import pathlib
+import re
+import shlex
+import subprocess
+import types
+
+
+OUT = pathlib.Path(__file__).parent
+observer = OUT / "exercise-camera-apv.py"
+raw = observer.read_bytes()
+tree = ast.parse(raw)
+definitions = [
+    node for node in ast.walk(tree)
+    if isinstance(node, ast.FunctionDef) and node.name in {"remaining", "logs"}
+]
+assert len(definitions) == 2
+loops = [
+    node for node in ast.walk(tree)
+    if isinstance(node, ast.While) and ast.unparse(node.test) == "time.monotonic() < capture_end"
+]
+assert len(loops) == 1
+loop = loops[0]
+frame_log = (
+    "RAW APV frame: sourceTimestamp=1 frames=1 bytes=8\n"
+    "RAW APV frame: sourceTimestamp=60000000001 frames=2 bytes=16\n"
+    "RAW APV frame: sourceTimestamp=60000000002 frames=3 bytes=24\n"
+)
+checks = []
+cases = (
+    ("near-capture-success", 74.9, 75., 0., .01, 0., False, True, None, False),
+    ("original-stalled-reader-counterexample-rejected", 74.9, 75., 0., 30., 0., False, True, TimeoutError, False),
+    ("exact-capture-deadline-rejected", 74.9, 75., 0., .1, 0., False, True, TimeoutError, False),
+    ("earlier-observer-deadline-rejected", 179.9, 195., 0., .11, 0., False, True, TimeoutError, False),
+    ("capture-already-exhausted", 75., 75., 0., 0., 0., False, True, TimeoutError, False),
+    ("observer-already-exhausted", 180., 195., 0., 0., 0., False, True, TimeoutError, False),
+    ("nested-reader-honors-clamped-timeout", 74.9, 75., 0., 0., 0., False, True, subprocess.TimeoutExpired, True),
+    ("parse-crosses-capture-deadline", 74.9, 75., 0., .01, 0., True, True, TimeoutError, False),
+    ("sleep-clamped-to-capture-deadline", 74.9, 75., 0., .01, 0., False, False, TimeoutError, False),
+    ("sleep-clamped-to-observer-deadline", 179.9, 195., 0., .01, 0., False, False, TimeoutError, False),
+    ("decode-crosses-capture-deadline", 74.9, 75., 0., .01, .1, False, True, TimeoutError, False),
+    ("observer-budget-not-reset-by-reader", 170., 195., 0., 11., 0., False, True, TimeoutError, False),
+)
+for label, initial, capture_end, start, read_delay, decode_delay, late_parse, ready, error, honor in cases:
+    clock = [initial]
+    reads = []
+    sleeps = []
+
+    def sleep(delay):
+        sleeps.append(delay)
+        clock[0] += delay
+
+    class TimedBytes(bytes):
+        def decode(self, *args):
+            clock[0] += decode_delay
+            return super().decode(*args)
+
+    def capped(argv, timeout, maximum, observations):
+        assert maximum == 8 * 1024**2
+        expected = min(30., 180. - (clock[0] - start), capture_end - clock[0])
+        assert math.isclose(timeout, expected, abs_tol=1e-10), (label, timeout, expected)
+        assert timeout > 0
+        reads.append({"timeout": timeout, "originalClock": clock[0]})
+        if honor:
+            clock[0] += timeout
+            raise subprocess.TimeoutExpired(argv, timeout)
+        clock[0] += read_delay
+        return TimedBytes((frame_log if ready else "").encode())
+
+    def findall(pattern, value):
+        result = re.findall(pattern, value)
+        if late_parse:
+            clock[0] = capture_end
+        return result
+
+    namespace = {
+        "time": types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep),
+        "START": start, "SUSTAINED": True, "MODE": "sustained", "capture_end": capture_end,
+        "capped_output": capped, "ADB": ["source-fixture-only-not-an-sdk-command"],
+        "record": {}, "began": "fixture", "pid": "123", "shlex": shlex,
+        "re": types.SimpleNamespace(findall=findall), "frame_rows": [], "log": "",
+    }
+    exec(compile(ast.Module(body=definitions, type_ignores=[]), str(observer), "exec"), namespace)
+    caught = None
+    try:
+        exec(compile(ast.Module(body=[loop], type_ignores=[]), str(observer), "exec"), namespace)
+    except (TimeoutError, subprocess.TimeoutExpired) as failure:
+        caught = failure
+    assert (caught is None) is (error is None), (label, caught)
+    if error is not None:
+        assert isinstance(caught, error), (label, caught)
+    else:
+        assert namespace["span_ready"] and clock[0] < min(capture_end, start + 180)
+    assert len(reads) <= 1
+    if "already-exhausted" in label:
+        assert not reads
+    if label.startswith("sleep-clamped"):
+        assert len(sleeps) == 1 and sleeps[0] < .11
+    checks.append({
+        "name": label, "passed": True, "captureEnd": capture_end,
+        "originalObserverStart": start, "initialClock": initial, "finalClock": clock[0],
+        "reads": reads, "sleeps": sleeps,
+        "returnedWithoutException": caught is None,
+        "failureType": type(caught).__name__ if caught else None,
+    })
+
+cleanup_calls = []
+namespace.update(
+    time=types.SimpleNamespace(monotonic=lambda: 76.), START=0.,
+    remaining=lambda limit: min(limit, 104.),
+    capped_output=lambda argv, timeout, maximum, observations: (
+        cleanup_calls.append(timeout) or b"retirement-only"),
+)
+assert namespace["logs"]() == "retirement-only" and cleanup_calls == [30]
+checks.append({"name": "post-capture-retirement-read-keeps-original-observer-budget", "passed": True})
+
+previous_fixture = OUT / "check-camera-sustained-source.py"
+fixture_tree = ast.parse(previous_fixture.read_bytes())
+body = []
+for node in fixture_tree.body:
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id == "target" for target in node.targets):
+        break
+    body.append(node)
+regression_namespace = {"__file__": str(previous_fixture)}
+exec(compile(ast.Module(body=body, type_ignores=[]), str(previous_fixture), "exec"), regression_namespace)
+regressions = regression_namespace["result"]
+assert len(regressions["checks"]) == 22
+assert regressions["allOwnedFixtureClientsReapedAndPipesClosed"]
+result = {
+    "sourceOnly": True, "observerSha256": hashlib.sha256(raw).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "actualMaintainedWhileAndNestedLogsAndRemainingAst": True,
+    "deadlineBoundaryChecks": checks,
+    "existing22BoundedAcquisitionParserAndLegacyRegressions": regressions,
+    "allOwnedBoundedFixtureClients": regression_namespace["clients"],
+    "executedOldFixtureFrozenReportWritingTail": False,
+    "observerMainSdkPhoneHostAdmissionUnitBuildDecoderInvocations": 0,
+    "notA75SecondRecordingDurationStorageCapOrDeviceQualification": True,
+}
+target = OUT / "camera-sustained-capture-deadline-fixtures02.json"
+with target.open("x") as handle:
+    json.dump(result, handle, indent=2)
+    handle.write("\n")
+print(json.dumps({
+    "deadlineBoundaryChecksPassed": len(checks), "boundedRegressionChecksPassed": 22,
+    "observerSha256": result["observerSha256"], "report": str(target),
+    "reportSha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+}))

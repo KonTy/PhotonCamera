@@ -1,0 +1,157 @@
+import ast
+import copy
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+BASE_SHA = "7a824ad78d8325ddfa29ce5d82cc06495b8bd2816ab26aed6de9bf1f5ba206a6"
+FIELD_NAMES = {
+    "canonicalBoundaryTests": "canonicalApkInspection",
+    "completeBoundaryTests": "completeInspection",
+    "candidateBoundaryTestsQualified": "candidateCompleteInspectionQualified",
+    "originalOwnerBoundaryTestsQualified": "originalOwnerCompleteInspectionQualified",
+    "successfulBoundaryEvidence": "successfulInspectionEvidence",
+    "complete_boundary_tests": "complete_apk_inspection",
+    "camera-boundary": "camera-inspector",
+    "noGradleCompilationPackageSDKPhoneDecoderOrCleanup":
+        "noJUnitGradleCompilationPackagingSDKADBPhoneDecoderOrCleanup",
+}
+FUNCTION_NAMES = {
+    "verify_boundary": "verify_inspection",
+    "check_boundary_inputs": "check_inspection_inputs",
+    "check_native": "check_inspection_native",
+}
+
+
+def verify_inspection(raw_bytes, completion_bytes, driver, stdout):
+    strict = json.loads((OUT / (stem + "-handback.json")).read_bytes())
+    summary = json.loads(stdout)
+    completion = json.loads(completion_bytes)
+    lines = [line for line in (OUT / (stem + ".actual.stdout")).read_text().splitlines()
+             if line.startswith("PHOTON_CONFIGURE_FINALIZATION=")]
+    assert len(lines) == 1 and json.loads(lines[0].split("=", 1)[1]) == completion
+    assert completion["receiptSha256"] == hashlib.sha256(raw_bytes).hexdigest()
+    assert completion["controllerSha256"] == artifact["entrypointSha256"] and completion["unit"] == unit
+    assert completion["actualCallerExitRequired"] == 0
+    assert lines == driver["actualOriginalFinalizationLines"] == strict["actualEmittedFinalizationLines"]
+    assert driver["actualCallerExitCode"] == strict["actualCallerExitCode"] == 0
+    assert driver["ordinaryVerifierExit"] == summary["strictVerifierExit"] == 0
+    assert driver["ordinaryVerifierQualifiedBoolean"] is summary["strictQualifiedBoolean"] is True
+    assert strict["qualified"] is True and driver["completeInspectionQualified"] is True
+    assert finalizer["verify_finalized_window"](
+        raw_bytes, completion_bytes, lines, 0, unit, artifact["entrypointSha256"])
+    raw = json.loads(raw_bytes)
+    assert raw["qualified"] is False and raw["status"] == "PENDING_FINALIZATION"
+    assert raw["finalRetiredOutputBaseline"] == strict["finalGeneratedBaseline"] == checks["native"]
+    assert checks["native"] == artifact["partialBaseline"]
+    assert driver["originalWindowStartMonotonic"] == anchor and summary["fullElapsedSeconds"] < 240
+    assert set(driver["evidenceSha256"]) == driver_evidence_names()
+    for name, digest in driver["evidenceSha256"].items():
+        assert sha(OUT / name) == digest
+    assert sha(OUT / (label + "-independent-handback.json")) == summary["independentHandbackSha256"]
+    output_path = OUT / spec["output"]
+    assert sha(output_path) == driver["actualInspectionSha256"]
+    inspection = json.loads(output_path.read_bytes())
+    assert inspection == driver["actualInspection"] == summary["actualInspection"]
+    assert inspection == boundary_checker["complete_apk_inspection"]()
+    assert inspection["sha256"] == spec["apkSha256"] and inspection["bytes"] == spec["apkBytes"]
+    assert inspection["signer"] == [spec["signerSha256"]]
+    assert inspection["nativeSourceMergedStrippedProofs"] == len(spec["nativeSources"]) == 15
+    assert inspection["actualNativeAbis"] == ["arm64-v8a", "armeabi-v7a"]
+    assert inspection["zipCRC"] is True and inspection["candidateOnly"] is True
+    assert inspection["functionalAcceptanceQualified"] is False
+    assert inspection["qualifiedPackage"] == spec["acceptedPackageStem"]
+    assert inspection["acceptedCompileInput"] == spec["acceptedCompileStem"]
+    assert inspection["qualifiedBoundaryTests"] == spec["acceptedBoundaryStem"]
+    return {"actualCallerExit": 0, "actualStrictCLIExit": 0, "strictTRUE": True,
+            "actualOriginalTuple": lines, "actualInspectionSha256": sha(output_path),
+            "actualApkSha256": spec["apkSha256"], "actualApkBytes": spec["apkBytes"],
+            "compiledClasses": len(spec["qualifiedCompileOutputs"]),
+            "signerManifestZipCRCNativeInspectionOnly": True,
+            "functionalOrDeviceAcceptance": False}
+
+
+def check_inspection_inputs():
+    for directory, expected in plan["qualifiedClasspathDirectories"].items():
+        remaining()
+        assert sorted(str(child) for child in pathlib.Path(directory).rglob("*") if child.is_file()) == expected
+    assert not any(pathlib.Path(name).exists() for name in plan["qualifiedAbsentClasspath"])
+    current = {}
+    for name, expected in spec["qualifiedCompileOutputs"].items():
+        remaining()
+        path = pathlib.Path(name)
+        assert path.is_file() and not path.is_symlink()
+        current[name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        assert current[name] == expected, name
+    assert len(current) == 36
+    assert {name: record["sha256"] for name, record in current.items()} == spec["compiledClasses"]
+    apk = pathlib.Path(spec["apk"])
+    assert apk.is_file() and not apk.is_symlink()
+    assert apk.stat().st_size == spec["apkBytes"] and sha(apk) == spec["apkSha256"]
+    return {"currentQualifiedCompileOutputs": current,
+            "currentApk": {"path": str(apk), "bytes": apk.stat().st_size, "sha256": sha(apk)},
+            "exactClasspathDirectoryInventoriesAndAbsentInputsMatch": True}
+
+
+def check_inspection_native():
+    current = {}
+    for directory in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+        for path in directory.rglob("*"):
+            if path.is_file():
+                remaining()
+                current[str(path.relative_to(ROOT))] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+    assert current == artifact["partialBaseline"] == artifact["frozenInputs"]["native"][
+        "partialBaselineRechecked"] == proof["nativeBaseline"]
+    assert len(current) == artifact["partialBaselineCount"] == 150
+    assert sum(row["bytes"] for row in current.values()) == artifact["partialBaselineBytes"] == proof["nativeBaselineBytes"]
+    return current
+
+
+def build_owner_tree():
+    source = (OUT / "run-camera-boundary-complete.py").read_bytes()
+    assert hashlib.sha256(source).hexdigest() == BASE_SHA
+    original = ast.parse(source)
+    local = ast.parse(pathlib.Path(__file__).read_bytes())
+    replacements = {node.name: node for node in local.body if isinstance(node, ast.FunctionDef)
+                    and node.name in set(FUNCTION_NAMES.values())}
+    assert len(replacements) == 3
+
+    class Adapt(ast.NodeTransformer):
+        def visit_Constant(self, node):
+            if isinstance(node.value, str):
+                node.value = FIELD_NAMES.get(node.value, node.value)
+            return node
+
+        def visit_Name(self, node):
+            node.id = FUNCTION_NAMES.get(node.id, node.id)
+            return node
+
+        def visit_keyword(self, node):
+            node.arg = FIELD_NAMES.get(node.arg, node.arg)
+            return self.generic_visit(node)
+
+        def visit_FunctionDef(self, node):
+            if node.name in {"verify_boundary", "check_boundary_inputs"}:
+                return copy.deepcopy(replacements[FUNCTION_NAMES[node.name]])
+            return self.generic_visit(node)
+
+    result = Adapt().visit(original)
+    first_parser, = [index for index, node in enumerate(result.body) if isinstance(node, ast.Assign)
+                     and any(isinstance(target, ast.Name) and target.id == "parser" for target in node.targets)]
+    result.body.insert(first_parser, copy.deepcopy(replacements["check_inspection_native"]))
+    result.body.insert(0, ast.Import(names=[ast.alias(name="zipfile")]))
+    assignment, = [node for node in result.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "boundary_checker" for target in node.targets)]
+    assert isinstance(assignment.value, ast.Dict)
+    assert [ast.literal_eval(key) for key in assignment.value.keys] == [
+        "artifact", "spec", "sha", "live", "pathlib", "re", "hashlib"]
+    for key, name in (("json", "json"), ("zipfile", "zipfile"), ("root", "ROOT"), ("stem", "stem")):
+        assignment.value.keys.append(ast.Constant(key))
+        assignment.value.values.append(ast.Name(id=name, ctx=ast.Load()))
+    return ast.fix_missing_locations(result)
+
+
+if __name__ == "__main__":
+    exec(compile(build_owner_tree(), "<maintained255-owner-with-exact-apk-inspection-adaptation>",
+                 "exec"), globals())

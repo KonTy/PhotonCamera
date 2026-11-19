@@ -1,0 +1,47 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+
+
+def build_inspection_core(source):
+    assert hashlib.sha256(source.encode()).hexdigest() == "fe4147624dc4eb7bf9575b2ab1190fe18cf4e4b97a5dc18522eac4c75224ac12"
+    previous_bytes = (OUT / "apv-helper-controller-244.json").read_bytes()
+    assert hashlib.sha256(previous_bytes).hexdigest() == "426cfe1f1d1cc0a136394007eec4d30cb9292427abf5ac194c04e595f2e3fd9a"
+    previous = ast.parse(json.loads(previous_bytes)["entrypointSource"])
+    tree = ast.parse(source)
+    old_functions = {node.name: node for node in ast.walk(previous) if isinstance(node, ast.FunctionDef)}
+    functions = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    old_dispatch = old_functions["dispatch_owned_process"]
+    helper, = [node for node in old_dispatch.body if isinstance(node, ast.If)
+               and isinstance(node.test, ast.Compare)
+               and isinstance(node.test.left, ast.Constant) and node.test.left.value == "helperStage"]
+    ambiguous, = [node for node in old_dispatch.body if isinstance(node, ast.If)
+                  and isinstance(node.test, ast.Call) and isinstance(node.test.func, ast.Attribute)
+                  and node.test.func.attr == "startswith"]
+    helper = copy.deepcopy(helper)
+    helper.body.insert(0, copy.deepcopy(ambiguous))
+    dispatch = functions["dispatch_owned_process"]
+    assert isinstance(dispatch.body[0], ast.Expr)
+    assert isinstance(dispatch.body[1], ast.Assign)
+    assert isinstance(dispatch.body[2], ast.If)
+    dispatch.body.insert(2, helper)
+    outputs = functions["project_elf_outputs"]
+    outputs.body.insert(0, ast.If(
+        test=ast.Compare(left=ast.Constant("helperStage"), ops=[ast.In()],
+                         comparators=[ast.Name(id="config", ctx=ast.Load())]),
+        body=copy.deepcopy(old_functions["project_elf_outputs"].body), orelse=[]))
+    functions["nonprobe_outputs"].body.insert(0, ast.parse(
+        'if "helperStage" in config:\n'
+        '    baseline = frozen["native"]["partialBaselineRechecked"]\n'
+        '    return sorted(name for name in set(baseline) | set(r["generatedFiles"])\n'
+        '                  if baseline.get(name) != r["generatedFiles"].get(name))\n'
+    ).body[0])
+    ast.fix_missing_locations(tree)
+    result = ast.unparse(tree) + "\n"
+    compile(result, "<current-core-with-reviewed-inspection-helper-dispatch-and-outputs>", "exec")
+    return result

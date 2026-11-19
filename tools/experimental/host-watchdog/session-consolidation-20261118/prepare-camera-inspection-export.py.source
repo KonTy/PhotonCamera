@@ -1,0 +1,100 @@
+import ast
+import copy
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+BASE = OUT / "prepare-camera-inspection-inventory.py"
+PRESERVED = {
+    "prepare-camera-inspection-inventory.py": "a11b9530b70f3a2335032d09b6ef46be19dc31b70a67c4465ce463162f2a9cfb",
+    "apv-helper-controller-261.json": "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8",
+    "camera-inspector261-source-proof.json": "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c",
+    "test-camera-inspection-inventory-source.py": "eb34ad40e2775940249528f172bd7e39b0c4f597f542b17ca7aed758cffdaff9",
+    "test-camera-inspection-positive-inventory-source.py": "67a1eb8a6cb80fc52008c417471cce313ec9268521964ccd614fff4e22be33f5",
+    "run-camera-inspector261-terminal-operator.py": "ebfd11092d0840c4e8af704cccdc2179a1ccbba628394c6845eea25a3369608b",
+    "camera-inspector261-terminal-operator-source-handback.json": "97729bf846281b37c3583574e25a9748d95db676c1371267d54373c51d73a209",
+    "camera-inspector261-original-anchor.json": "11215b99c2911b71057a30db447e8fef5d613f09cd8457962527afd1ff587dd7",
+    "apv-helper-compile-81.json": "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19",
+    "apv-helper-compile-81.completion.json": "b7776d9bc800b63bf0d6483f91599ee186b327c78964aa00938b11a3ece5638c",
+    "camera-inspector261-owner-handback.json": "b83f3213ed61a7543f82808500af5963f11707f5045217dfa9829a569b710d4d",
+    "camera-inspector261-post-return.json": "30985823582febebb952a0e47205620e77690bb3b75075d0aa09f708655ee9e9",
+    "camera-inspector261-independent-handback.json": "45312f2887c802dbd8311ad44eb763fdd987927c1e21994515373ac48f674f81",
+    "camera-inspector261-operator-candidate.json": "06edd0bb7acff8501b31c46b99e5b3744c53545281f18a2847c46aca6c3ce59d",
+    "camera-inspector261-actual-failure-handback.json": "265b49157b91e4a8775257122631e4c3d1eb872fab1cd2ea9153192414b4d4b4",
+    "camera-inspector261-helper-stage-failure-evidence.json": "62103a7714c9965e52ad3e46d7e99fab4b0194bd9fd6d9c8b8d9d19617ebd002",
+    "camera-inspector261-confirmed-export-environment-failure.json": "f1fb73b23dd90f1e9123ba2e66728e637208b07401f39f7a7c4c551db5677cac",
+    "test-camera-inspector261-export-environment-source.py": "e5b6ec1beae5ed50e83298129d303a99ab9ea3a43357fed8663fd79c10c39e4f",
+    "camera-inspector261-export-environment-source-cases.json": "721fddc6bf10084ba9f18361979833ab71c77022e1e387779d32433c5c0a0eef",
+}
+for name, expected in PRESERVED.items():
+    if hashlib.sha256((OUT / name).read_bytes()).hexdigest() != expected:
+        raise ValueError("Historical261 input changed: " + name)
+baseline = {"__file__": str(BASE), "__name__": "__inspection261_author_definitions_only__"}
+module = ast.parse(BASE.read_bytes())
+assert isinstance(module.body[-1], ast.If)
+exec(compile(ast.Module(body=module.body[:-1], type_ignores=[]),
+             "<accepted261-author-definitions-only>", "exec"), baseline)
+resolved = copy.deepcopy(baseline["namespace"]["tree"])
+
+
+class ExportAuthor(ast.NodeTransformer):
+    def __init__(self):
+        self.additions = 0
+
+    def visit_Constant(self, node):
+        names = {
+            "apv-helper-controller-261.json": "apv-helper-controller-262.json",
+            "camera-inspector261-source-proof.json": "camera-inspector262-source-proof.json",
+            "camera-inspector261": "camera-inspector262",
+            "photon-apv-compile-ca36eff3-81.service": "photon-apv-compile-ca36eff3-82.service",
+            "apv-helper-compile-81": "apv-helper-compile-82",
+            "prepare-camera-inspection-inventory.py": "prepare-camera-inspection-export.py",
+            "test-camera-inspection-inventory-source.py": "test-camera-inspection-export-source.py",
+            "test-camera-inspection-positive-inventory-source.py": "test-camera-inspection-positive-export-source.py",
+            "Exact stage81 signer.txt/badging.txt and declared inspector261/unit81 host evidence only.":
+                "Exact stage82 signer.txt/badging.txt and declared inspector262/unit82 host evidence only.",
+            "<inspection261-full-driver-source-only>": "<inspection262-full-driver-source-only>",
+            "<source-only-inspection261-preparation>": "<source-only-inspection262-preparation>",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if any(isinstance(target, ast.Name) and target.id == "pins" for target in node.targets):
+            for index, key in enumerate(node.value.keys):
+                if isinstance(key, ast.Constant) and key.value in {
+                    "test-camera-inspection-export-source.py", "test-camera-inspection-positive-export-source.py",
+                }:
+                    node.value.values[index] = ast.parse("sha(OUT / " + repr(key.value) + ")", mode="eval").body
+            for name, digest in PRESERVED.items():
+                node.value.keys.append(ast.Constant(name))
+                node.value.values.append(ast.Constant(digest))
+        if (any(isinstance(target, ast.Name) and target.id == "config" for target in node.targets)
+                and ast.dump(node.value) == ast.dump(ast.parse("replace_paths(config)", mode="eval").body)):
+            self.additions += 1
+            return [node, *ast.parse(
+                'assert config["helperStage"]["forms"][2]["exe"] == '
+                '"@HOME@/Android/Sdk/build-tools/36.0.0/aapt2"\n'
+                'assert "@HOME@/Android/Sdk/build-tools/36.0.0/aapt2" not in config["underscore_values"]\n'
+                'config["underscore_values"].append("@HOME@/Android/Sdk/build-tools/36.0.0/aapt2")'
+            ).body]
+        return node
+
+
+transform = ExportAuthor()
+tree = ast.fix_missing_locations(transform.visit(resolved))
+assert transform.additions == 1
+program = {
+    "__file__": str(pathlib.Path(__file__)), "__name__": "__inspection262_source_definitions_only__",
+    "build_inspection_core": baseline["main"].__globals__["build_inspection_core"],
+}
+exec(compile(tree, "<accepted261-author-with-only262-owned-provenance-and-exact-aapt2-export>", "exec"), program)
+build_driver_source = program["build_driver_source"]
+main = program["main"]
+
+
+if __name__ == "__main__":
+    main()

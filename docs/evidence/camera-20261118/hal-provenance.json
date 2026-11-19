@@ -1,0 +1,75 @@
+{
+  "scope": "EXISTING_HAL_DIAGNOSTICS_AND_SAVED_CONCLUSION_COVERAGE",
+  "files": [
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-hal-config-readonly-01.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-hal-config-readonly-01.txt",
+      "bytes": 416617,
+      "sha256": "6f0e0c8c7e3b9a5e4134b8c7b49f61bf494c93552615e4786a061a7a031bdffc"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27252-hfr4k-live-01.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-27252-hfr4k-live-01.log",
+      "bytes": 210225,
+      "sha256": "f53651ca2aee1209af0685d5372294855df9ab66e239e0d9fb5997f23eb968e0"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27244-front-system.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-27244-front-system.log",
+      "bytes": 2113805,
+      "sha256": "0c107d6d2548855404c54b68b142ba3546f29252705164670304bb0252817ec9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27245-front-startup.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-27245-front-startup.log",
+      "bytes": 26995,
+      "sha256": "2d5cb965b2330b3290aae9d8d3d874c17a933a513b3814873ae6b3cbfafab6cb"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-current-camera-descriptors.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-current-camera-descriptors.txt",
+      "bytes": 7643131,
+      "sha256": "c89571dc0fa65359c2c999c117f4381d6907f16b4400b4507cf9637289dfd9a9"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-kernel-provenance-readonly-01.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-kernel-provenance-readonly-01.txt",
+      "bytes": 3132,
+      "sha256": "bccadcd083a525f977e11554205fbe721ff7caaaa9438d51a51bf33af37072a4"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-kernel-provenance-readonly-02.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-kernel-provenance-readonly-02.txt",
+      "bytes": 1169,
+      "sha256": "00c2a46b9f3aea20401fe30940cd14712622d8b70f611805936d0761b56754d2"
+    },
+    {
+      "original": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-kernel-provenance-readonly-03.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/hal/camera-basics-kernel-provenance-readonly-03.txt",
+      "bytes": 32620,
+      "sha256": "ca77639e566b010416bb8144d03e78105342aad2f75820396d14304bbc374d58"
+    }
+  ],
+  "savedCheckpointSha256": "e9311cd150fba8f36a982d41b0fe74455b5bb8b6f07b10e5a835156e87a72148",
+  "canonicalConclusions": "docs/CAMERA_HANDOFF.md: Camera kernel/HAL diagnosis and provenance sections",
+  "preservedFindings": [
+    "Public HFR configure reaches CamX0x1 but selects16320x12256/10fps and fails IFE acquisition.",
+    "Historical front DRV initialization failure is an observed precursor, not proven blackout cause.",
+    "Canonical handoff's later working rear27254 matched control also has the same CSID2 guard; the guard alone is not a front-specific diagnosis. Its additional raw inputs now survive at paths mapped by semantic-review-provenance.json.",
+    "TagMonitor/watch observes REQUEST/RESULT, not configure-streams session-parameter payload.",
+    "Local camera config matches retained actual config; performance table is not sensor-mode dispatch.",
+    "Known local module hashes/build IDs/vermagic do not authenticate loaded modules or matching OEM source.",
+    "GKI/module vermagic and raw-vendor incremental differences prohibit source equivalence inference."
+  ],
+  "remainingProductGates": [
+    "Loaded camera module hash/build ID or authenticated installed partition match.",
+    "Corresponding source/config/toolchain/build provenance and causal INIT/DRV trace.",
+    "No speculative source fix, module replacement, watch command or device access authorized."
+  ],
+  "limits": [
+    "No checkpoint/transcript/session database dump copied.",
+    "files/ and research/ of the inspected HAL session were empty.",
+    "Historical saved conclusions already exist in canonical camera handoff; unfinished provenance remains unfinished.",
+    "Live owner/lock/recency checks and explicit user deletion approval remain with master."
+  ]
+}

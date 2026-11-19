@@ -1,0 +1,73 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+
+
+def build_caller_tree():
+    source = (OUT / "run-camera-phone-census.py").read_bytes()
+    assert hashlib.sha256(source).hexdigest() == "31b8b3f909144d670ed48ac25b8bebf6509a2891236cd603f1be14122dc266d2"
+    tree = ast.parse(source)
+    identities_to_replace = {
+        "UNIT": ("photon-camera-hlg-census01.service", "photon-camera-hlg-census05.service"),
+        "STEM": ("camera-hlg-census01", "camera-hlg-census05"),
+    }
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in identities_to_replace:
+                    old, new = identities_to_replace[target.id]
+                    assert isinstance(node.value, ast.Constant) and node.value.value == old
+                    node.value.value = new
+    identities = [node for node in tree.body
+                  if isinstance(node, ast.FunctionDef) and node.name == "server_identity"]
+    checks = [node for node in tree.body
+              if isinstance(node, ast.FunctionDef) and node.name == "verify_inputs"]
+    mains = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"]
+    assert len(identities) == len(checks) == len(mains) == 1
+    identity, check, main = identities[0], checks[0], mains[0]
+    guard, = [index for index, node in enumerate(identity.body)
+              if isinstance(node, ast.Assert) and isinstance(node.test, ast.BoolOp)]
+    identity.body[guard + 1:guard + 1] = ast.parse(
+        'assert isinstance(EXPECTED_SDK_SHA256, str) and re.fullmatch(r"[a-f0-9]{64}", EXPECTED_SDK_SHA256)\n'
+        'actual_sdk_sha256 = sha(process / "exe")\n'
+        'assert actual_sdk_sha256 == EXPECTED_SDK_SHA256 == sha(SDK), "Running server, frozen SDK and current client binaries differ"\n'
+    ).body
+    terminal, = [node for node in identity.body if isinstance(node, ast.Return)]
+    assert isinstance(terminal.value, ast.Dict)
+    terminal.value.keys.append(ast.Constant("executableSha256"))
+    terminal.value.values.append(ast.Name(id="actual_sdk_sha256", ctx=ast.Load()))
+    native_total, = [node for node in ast.walk(check)
+                    if isinstance(node, ast.Constant) and node.value == 119843798]
+
+    class NativeTotal(ast.NodeTransformer):
+        def visit_Constant(self, node):
+            if node is native_total:
+                return ast.Subscript(value=ast.Name(id="proof", ctx=ast.Load()),
+                                     slice=ast.Constant("nativeBaselineBytes"), ctx=ast.Load())
+            return node
+
+    NativeTotal().visit(check)
+    proof_assignment, = [
+        node for node in ast.walk(main) if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "proof" for target in node.targets)
+    ]
+    block, = [node for node in ast.walk(main) if isinstance(node, ast.Try)
+              and proof_assignment in node.body]
+    index = block.body.index(proof_assignment)
+    block.body[index + 1:index + 1] = ast.parse(
+        'EXPECTED_SDK_SHA256 = proof["sourceBindings"][SDK]\n'
+        'assert type(proof["nativeBaselineBytes"]) is int and proof["nativeBaselineBytes"] > 0\n'
+        'assert sum(record["bytes"] for record in proof["nativeBaseline"].values()) == proof["nativeBaselineBytes"]\n'
+    ).body
+    main.body.insert(0, ast.Global(names=["EXPECTED_SDK_SHA256"]))
+    tree.body.insert(0, ast.Assign(targets=[ast.Name(id="EXPECTED_SDK_SHA256", ctx=ast.Store())],
+                                   value=ast.Constant(None)))
+    return ast.fix_missing_locations(tree)
+
+
+if __name__ == "__main__":
+    exec(compile(build_caller_tree(), "<maintained-readonly-census-with-frozen-sdk-server-binary-binding>",
+                 "exec"), globals())

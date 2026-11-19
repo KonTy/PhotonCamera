@@ -1,0 +1,140 @@
+import ast
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+
+out = pathlib.Path(__file__).parent
+
+
+def retained_observed_cgroup(receipt, actual_exit):
+    if "verifiedStoppedIdentity" in receipt:
+        rows = receipt["verifiedStoppedIdentity"]["cgroup"].splitlines()
+        paths = [line[3:] for line in rows if line.startswith("0::")]
+        assert len(paths) == 1
+        return paths[0]
+    assert actual_exit == 1 and receipt["status"] == "FAILED"
+    assert receipt["released"] is False and receipt["pidfdSignalCount"] == 0
+    paths = set()
+    for row in receipt["observations"]:
+        unit, snapshot, process = row["unit"], row["snapshot"], row["process"]
+        assert snapshot["cgroup_owned"] is True and snapshot["unit_owned"] is True
+        assert snapshot["same_uid"] is True and snapshot["main_pid_starttime_match"] is True
+        assert str(unit["MainPID"]) == str(process["pid"])
+        assert process["uid"] == [1000, 1000, 1000, 1000]
+        path = unit["ControlGroup"]
+        assert path == "/user.slice/user-1000.slice/user@1000.service/app.slice/" + receipt["unit"]
+        assert "0::" + path in process["cgroup"].splitlines()
+        paths.add(path)
+    assert len(paths) == 1, "No unique positively observed owned pre-gate cgroup"
+    return paths.pop()
+
+
+number, artifact_name, expected_hash, actual_exit = sys.argv[1:5]
+emitted_lines = sys.argv[5:]
+actual_exit = int(actual_exit)
+stem = "native-configure-only-" + number if number.isdigit() else number
+assert re.fullmatch(r"(?:native-configure-only|native-build|apv-helper-compile)-[0-9]{2}", stem)
+raw = (out / artifact_name).read_bytes()
+assert hashlib.sha256(raw).hexdigest() == expected_hash
+artifact = json.loads(raw)
+source = artifact["entrypointSource"]
+assert hashlib.sha256(source.encode()).hexdigest() == artifact["entrypointSha256"]
+receipt_path = out / (stem + ".json")
+completion_path = out / (stem + ".completion.json")
+receipt = json.loads(receipt_path.read_bytes())
+completion = json.loads(completion_path.read_bytes())
+deadline = receipt["admission"]["windowStartMonotonic"] + 240
+
+
+def remaining():
+    value = deadline - time.monotonic()
+    if value <= 0:
+        raise TimeoutError("original admission expired; do not persist a late handback")
+    return min(5, value)
+
+
+remaining()
+state = subprocess.check_output(
+    ["systemctl", "--user", "show", receipt["unit"], "-p", "LoadState",
+     "-p", "ActiveState", "-p", "MainPID", "-p", "ControlGroup"],
+    text=True, timeout=remaining())
+pairs = [line.split("=", 1) for line in state.splitlines()]
+assert len(pairs) == 4 and len({k for k, v in pairs}) == 4
+state = dict(pairs)
+cg = pathlib.Path("/sys/fs/cgroup") / retained_observed_cgroup(receipt, actual_exit).lstrip("/")
+present = []
+for pid in receipt["observedPids"]:
+    try:
+        pathlib.Path("/proc", pid).stat()
+    except FileNotFoundError:
+        continue
+    present.append(pid)
+try:
+    cg.stat()
+except FileNotFoundError:
+    cg_absent = True
+else:
+    cg_absent = False
+retired = state == dict(LoadState="not-found", ActiveState="inactive", MainPID="0", ControlGroup="") and cg_absent and not present
+root = pathlib.Path(artifact["frozenInputs"]["configuration"]["root"])
+generated = {}
+for folder in [root / "app/.cxx", root / "app/build/intermediates/cxx"]:
+    for path in folder.rglob("*"):
+        if path.is_file():
+            remaining()
+            generated[str(path.relative_to(root))] = {
+                "bytes": path.stat().st_size,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+assert generated == receipt["finalRetiredOutputBaseline"]
+namespace = {}
+tree = ast.parse(source)
+assert len(tree.body) == 3 and all(isinstance(n, ast.FunctionDef) for n in tree.body)
+exec(compile(tree, "<frozen-complete-controller-verifier>", "exec"), namespace)
+verified = namespace["verify_finalized_window"](
+    receipt_path.read_bytes(), completion_path.read_bytes(), emitted_lines, actual_exit,
+    receipt["unit"], artifact["entrypointSha256"])
+plan = artifact["frozenInputs"]["plan"]
+inputs = {**plan["dirtySourceBookends"], **plan["sourceFreeze"], **plan["archiveSha256Bookends"],
+          plan["declaredAar"]["path"]: plan["declaredAar"]["sha256"]}
+matches = {}
+for name, digest in inputs.items():
+    remaining()
+    matches[name] = hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
+record = dict(
+    actualCallerExitCode=actual_exit, qualified=verified,
+    actualEmittedFinalizationLines=emitted_lines,
+    rawCommandSuccess=receipt["rawCommandSuccess"], rawClientExit=receipt["exitCode"],
+    abortReason=receipt["abortReason"], unit=receipt["unit"],
+    finalUnit=state, knownCgroup=str(cg), knownCgroupAbsent=cg_absent,
+    ownedPidsPresent=present, fullOwnedRetirementConfirmed=retired,
+    inputSourceHashMatches=matches, finalGeneratedBaseline=generated,
+    finalGeneratedCount=len(generated), finalGeneratedBytes=sum(v["bytes"] for v in generated.values()),
+    noManualCleanupOrRestore=True,
+    controllerArtifactSha256=expected_hash,
+    evidenceSha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in [receipt_path, completion_path,
+                              out / (stem + ".log"),
+                              out / (stem + ".pending.json")]},
+    recordedFinalGuardPasses=receipt["finalGuardPasses"],
+    elapsedBeforeHandbackPersistence=time.monotonic() - receipt["admission"]["windowStartMonotonic"])
+encoded = (json.dumps(record, indent=2) + "\n").encode()
+remaining()
+path = out / (stem + "-handback.json")
+with path.open("xb", buffering=0) as file:
+    assert file.write(encoded) == len(encoded)
+    remaining()
+    os.fsync(file.fileno())
+remaining()
+assert path.read_bytes() == encoded
+remaining()
+print(json.dumps(dict(
+    path=str(path), sha256=hashlib.sha256(encoded).hexdigest(),
+    retired=retired, sourceInputsMatch=all(matches.values()), qualified=verified,
+    generatedCount=len(generated), generatedBytes=record["finalGeneratedBytes"],
+    elapsed=time.monotonic() - receipt["admission"]["windowStartMonotonic"]), indent=2))

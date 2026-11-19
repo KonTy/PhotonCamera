@@ -1,0 +1,204 @@
+import argparse
+import collections
+import hashlib
+import json
+import pathlib
+import xml.etree.ElementTree as ET
+
+OUT = pathlib.Path(__file__).parent
+ROOT = pathlib.Path("@PRESERVED_ROOT@/PhotonCamera")
+OBJECT_ROOTS = (
+    ROOT,
+    pathlib.Path("@PRESERVED_ROOT@/OPPO/user-data-20261107/objects"),
+)
+PACKAGE = "com.particlesdevs.photoncamera"
+SNAPSHOTS = {
+    PACKAGE + ".eightkconfig": "device-data-20261109-legacy-eightkconfig",
+    PACKAGE + ".nighttest": "device-data-20261109-legacy-nighttest",
+    PACKAGE + ".nighttest.test": "device-data-20261109-legacy-nighttest-instrumentation",
+    PACKAGE + ".videotest": "device-data-videotest-prehide-27233",
+    PACKAGE + ".videotest.test": "device-data-20261109-legacy-videotest-instrumentation",
+    PACKAGE: "device-data-27235-postpreview05",
+}
+parser = argparse.ArgumentParser()
+parser.add_argument("--fresh-preservation", type=pathlib.Path)
+parser.add_argument("--output", type=pathlib.Path,
+                    default=OUT / "camera-test-app-retirement-data-audit.json")
+args = parser.parse_args()
+expected_manifest_hashes = {}
+if args.fresh_preservation:
+    preserved = json.loads(args.fresh_preservation.read_bytes())
+    rows = preserved["snapshots"]
+    assert len(rows) == len(SNAPSHOTS)
+    assert {row["package"] for row in rows} == set(SNAPSHOTS)
+    snapshots = {}
+    for row in rows:
+        assert row["deviceAndHostReadbackVerified"] is True
+        path = pathlib.Path(row["manifest"])
+        assert not path.is_symlink() and path.name == "manifest.json"
+        relative = path.resolve(strict=True).relative_to(ROOT.resolve(strict=True))
+        assert len(relative.parts) == 2
+        snapshots[row["package"]] = relative.parts[0]
+        expected_manifest_hashes[path] = row["sha256"]
+    SNAPSHOTS = snapshots
+OUTPUT = args.output
+assert not OUTPUT.exists()
+manifests = {}
+manifest_hashes = {}
+object_hashes = {}
+object_stats = {}
+
+
+def identity(stat):
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def verified_object(row):
+    path = pathlib.Path(row["preserved_object"])
+    assert not path.is_symlink() and path.name == row["sha256"]
+    assert any(path.resolve(strict=True).is_relative_to(root.resolve(strict=True))
+               for root in OBJECT_ROOTS)
+    before = path.stat()
+    assert before.st_size == row["bytes"]
+    if path not in object_hashes:
+        with path.open("rb") as stream:
+            object_hashes[path] = hashlib.file_digest(stream, "sha256").hexdigest()
+        assert identity(path.stat()) == identity(before)
+        object_stats[path] = before
+    assert identity(object_stats[path]) == identity(before) and object_hashes[path] == row["sha256"]
+    return path
+
+
+def preference_entries(row):
+    path = verified_object(row)
+    assert row["bytes"] <= 4 * 1024 * 1024
+    root = ET.fromstring(path.read_bytes())
+    assert root.tag == "map"
+    result = {}
+    for node in root:
+        key = node.attrib["name"]
+        assert key not in result
+        if node.tag == "set":
+            assert all(child.tag == "string" for child in node)
+            value = tuple(sorted(child.text or "" for child in node))
+            assert len(value) == len(set(value))
+        elif node.tag == "string":
+            assert not list(node)
+            value = node.text or ""
+        else:
+            assert node.tag in {"boolean", "int", "long", "float"} and not list(node)
+            value = node.attrib["value"]
+        result[key] = (node.tag, value)
+    return result
+
+
+for package, directory in SNAPSHOTS.items():
+    path = ROOT / directory / "manifest.json"
+    data = path.read_bytes()
+    manifest_hashes[path] = hashlib.sha256(data).hexdigest()
+    if expected_manifest_hashes:
+        assert manifest_hashes[path] == expected_manifest_hashes[path]
+    manifest = json.loads(data)
+    assert manifest["package"] == package
+    assert manifest["readback_and_device_bookends_verified"] is True
+    keys = [(row["scope"], row["path"]) for row in manifest["records"]]
+    assert len(keys) == len(set(keys))
+    for row in manifest["records"]:
+        relative = pathlib.PurePosixPath(row["path"])
+        assert relative.parts and not relative.is_absolute() and ".." not in relative.parts
+    manifests[package] = manifest
+
+canonical = manifests[PACKAGE]
+private = [row for row in canonical["records"] if row["scope"] == "private"]
+by_hash = collections.defaultdict(list)
+for row in private:
+    by_hash[row["sha256"]].append(row)
+canonical_prefs = {
+    row["path"]: row for row in private if row["path"].startswith("shared_prefs/")
+}
+packages = []
+for package in SNAPSHOTS:
+    if package == PACKAGE:
+        continue
+    manifest = manifests[package]
+    assert manifest["private_only"] is True
+    file_results = []
+    preference_results = []
+    for row in manifest["records"]:
+        assert row["scope"] == "private"
+        verified_object(row)
+        if not row["path"].startswith("shared_prefs/"):
+            matches = by_hash[row["sha256"]]
+            for match in matches:
+                assert match["bytes"] == row["bytes"]
+                verified_object(match)
+            file_results.append({
+                "sourcePath": row["path"], "bytes": row["bytes"], "sha256": row["sha256"],
+                "canonicalSnapshotPaths": [match["path"] for match in matches],
+                "contentPresentInCanonicalSnapshot": bool(matches),
+            })
+            continue
+        destination = row["path"].replace(package + "_", PACKAGE + "_", 1)
+        source_entries = preference_entries(row)
+        target = canonical_prefs.get(destination)
+        target_entries = preference_entries(target) if target is not None else {}
+        equal = sorted(key for key, value in source_entries.items()
+                       if key in target_entries and value == target_entries[key])
+        conflicts = sorted(key for key, value in source_entries.items()
+                           if key in target_entries and value != target_entries[key])
+        missing = sorted(key for key in source_entries if key not in target_entries)
+        preference_results.append({
+            "sourcePath": row["path"], "sourceSha256": row["sha256"],
+            "canonicalPreferencePath": destination, "canonicalFilePresent": target is not None,
+            "sourceEntryCount": len(source_entries), "sameTypedEntryKeys": equal,
+            "conflictingEntryKeys": conflicts, "sourceOnlyEntryKeys": missing,
+            "legacyXmlContentAlsoPresentInCanonicalSnapshot": bool(by_hash[row["sha256"]]),
+            "automaticPreferenceOverwriteAuthorized": False,
+        })
+    packages.append({
+        "package": package, "snapshot": SNAPSHOTS[package],
+        "preservedPrivateRecords": len(manifest["records"]),
+        "preservedPrivateBytes": sum(row["bytes"] for row in manifest["records"]),
+        "nonPreferenceFiles": file_results, "preferences": preference_results,
+        "nonPreferenceContentMissingFromCanonicalSnapshot": sum(
+            not row["contentPresentInCanonicalSnapshot"] for row in file_results),
+        "preferenceEntryConflicts": sum(len(row["conflictingEntryKeys"]) for row in preference_results),
+        "sourceOnlyPreferenceEntries": sum(len(row["sourceOnlyEntryKeys"]) for row in preference_results),
+        "removalAuthorized": False, "freshDeviceVerificationRequired": True,
+    })
+
+for path, digest in manifest_hashes.items():
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+for path, stat in object_stats.items():
+    assert not path.is_symlink() and identity(path.stat()) == identity(stat)
+report = {
+    "scope": "Offline preserved-snapshot comparison, not a fresh phone census, migration or package-removal authorization",
+    "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "canonicalSnapshot": SNAPSHOTS[PACKAGE],
+    "manifestSha256": {str(path): digest for path, digest in manifest_hashes.items()},
+    "verifiedDistinctPreservedObjects": len(object_hashes),
+    "verifiedDistinctPreservedBytes": sum(stat.st_size for stat in object_stats.values()),
+    "packages": packages, "noUserDataModified": True, "noPhoneContact": True,
+    "remaining": [
+        "Fresh package-specific removal consent is required",
+        "Fresh no-writer/device/data bookends are required before any removal",
+        "Preserve legacy XML without blindly activating obsolete camera IDs or overwriting canonical settings",
+        "Snapshot content presence is not current on-device migration or acceptance",
+    ],
+}
+with OUTPUT.open("x") as stream:
+    json.dump(report, stream, indent=2)
+print(json.dumps({
+    "report": str(OUTPUT),
+    "reportSha256": hashlib.sha256(OUTPUT.read_bytes()).hexdigest(),
+    "verifiedDistinctPreservedObjects": len(object_hashes),
+    "verifiedDistinctPreservedBytes": report["verifiedDistinctPreservedBytes"],
+    "packages": [{
+        key: row[key] for key in (
+            "package", "preservedPrivateRecords",
+            "nonPreferenceContentMissingFromCanonicalSnapshot",
+            "preferenceEntryConflicts", "sourceOnlyPreferenceEntries",
+        )
+    } for row in packages],
+    "noUserDataModified": True, "noPhoneContact": True,
+}, indent=2))

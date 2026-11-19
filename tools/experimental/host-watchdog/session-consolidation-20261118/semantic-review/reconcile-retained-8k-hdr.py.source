@@ -1,0 +1,73 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tools/video-lab"))
+from report_io import write_json
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--batch", type=Path, required=True)
+parser.add_argument("--output", type=Path, required=True)
+args = parser.parse_args()
+batch = json.loads(args.batch.read_text())
+assert batch["version"] == 27278
+assert batch["normalSettingsRestored"] and batch["homeCameraAudioIdle"]
+assert len(batch["cases"]) == 8
+assert {(c["lens"], c["color"]) for c in batch["cases"]} == {
+    (lens, color) for lens in ("1x", "0.6x", "3x", "9.8x")
+    for color in ("hlg10", "hdr10")}
+args.output.mkdir(exist_ok=False)
+report = {"batch": str(args.batch), "sourceReceiptsUnmodified": True,
+          "scope": "LOCAL_REDECODE_ONLY_NO_DEVICE_OR_UI_PROMOTION", "cases": [],
+          "result": "INCOMPLETE"}
+for index, original in enumerate(batch["cases"], 1):
+    matrix = json.loads(Path(original["matrix"]).read_text())
+    assert len(matrix["cases"]) == 1
+    case = matrix["cases"][0]
+    capture = case["capture"]
+    assert capture["audioReleased"] and not capture["retirementRequiresFurtherVerification"]
+    assert len(capture["newOutputs"]) == 1
+    media = capture["newOutputs"][0]
+    assert media["transferred"]
+    source = Path(media["localPath"])
+    with source.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == media["sha256"]
+    output = args.output / ("%02d-%s-%s" % (index, original["lens"], original["color"]))
+    with (args.output / (output.name + ".log")).open("xb") as log:
+        decoded = subprocess.run([
+            "python3", "-B", "tools/video-lab/analyze.py", str(source),
+            "--output", str(output), "--target-fps", "60",
+            "--expect-width", "7680", "--expect-height", "4320",
+            "--expect-bit-depth", "10", "--expect-chroma", "4:2:0",
+            "--expect-transfer", "hlg" if original["color"] == "hlg10" else "pq",
+            "--require-audio", "--expect-audio-channels", "2",
+            "--expect-audio-sample-rate", "48000", "--requested-bitrate-mbps", "50",
+            "--timeout", "2400",
+        ], stdout=log, stderr=subprocess.STDOUT, timeout=5400)
+    measured = json.loads((output / "report.json").read_text())
+    fields = dict(re.findall(r"\b(\w+)=([^\s]+)", capture["cadence"][0]))
+    row = {k: original[k] for k in ("lens", "color", "requestedFps", "requestedBitrateMbps")}
+    row.update(decodeExit=decoded.returncode, analysis=str(output / "report.json"),
+               captureSha256=media["sha256"], ownedBufferLosses=int(fields["active_buffer_losses"]),
+               ownedSensorSpanNs=int(fields["sensor_span_ns"]),
+               reliableOwnedBufferLossFrames=int(fields["unreliable_buffer_loss_frames"]) == 0,
+               recorderOnlyConfigurationProof="UNAVAILABLE_STARTUP_LOG_EVICTED",
+               normalUiQualified=False)
+    if decoded.returncode in (0, 2):
+        assert measured["capture_sha256"] == media["sha256"]
+        row.update(decodedFrames=measured["decoded_timing"]["decoded_frames"],
+                   observedFps=measured["decoded_timing"]["observed_fps_first_to_last"],
+                   estimatedMissingIntervals=measured["decoded_timing"]["estimated_missing_frame_intervals"],
+                   timingBudget=measured["decoded_timing"]["encoded_delivery_budget"],
+                   requestMismatches=measured["request_mismatches"])
+    else:
+        row["decodeFailure"] = measured
+    report["cases"].append(row)
+    write_json(args.output / "reconciliation.json", report)
+    print(json.dumps(row), flush=True)
+report["result"] = "ALL_RETAINED_MEDIA_ANALYZED_WITH_ORIGINAL_HOST_FAILURES_UNCHANGED"
+write_json(args.output / "reconciliation.json", report)

@@ -1,0 +1,20 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "test-camera-inspection-positive-source.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5"
+
+
+class HelperFixture(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and node.value == "prepare-camera-inspection.py":
+            node.value = "prepare-camera-inspection-helper.py"
+        return node
+
+
+tree = ast.fix_missing_locations(HelperFixture().visit(ast.parse(source)))
+exec(compile(tree, "<actual-inspection-verifier-namespace-and-helper-full-driver-synthetic-only>", "exec"),
+     {"__file__": str(pathlib.Path(__file__)), "__name__": "__inspection260_positive_source_fixtures__"})

@@ -1,0 +1,374 @@
+import hashlib
+import json
+import math
+import re
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def number(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def run_common_audits(audits):
+    checks, failures = {}, []
+    for name, run in audits:
+        try:
+            require(name not in checks, "Duplicate common audit name")
+            checks[name] = run()
+        except Exception as error:
+            failures.append({"check": name, "type": type(error).__name__, "message": str(error)})
+    return checks, failures
+
+
+def read_receipts(names, reader):
+    values, failures = {}, []
+    for name in names:
+        try:
+            encoded = reader(name)
+            value = json.loads(encoded)
+            require(isinstance(value, dict), "Receipt must be a JSON object")
+            values[name] = (encoded, value)
+        except (OSError, ValueError, TypeError) as error:
+            failures.append({"path": name, "type": type(error).__name__, "message": str(error)})
+    return values, failures
+
+
+def evidence_record(value):
+    require(isinstance(value, dict) and set(value) == {"bytes", "sha256"},
+            "Evidence record must contain exactly bytes and sha256")
+    require(type(value["bytes"]) is int and value["bytes"] >= 0
+            and isinstance(value["sha256"], str)
+            and re.fullmatch(r"[a-f0-9]{64}", value["sha256"]),
+            "Malformed evidence byte count or digest")
+    return value
+
+
+def run_owned_census(argv, reader, save_stream, save_observation, now, timeout):
+    require(isinstance(argv, list) and argv and all(isinstance(arg, str) and arg for arg in argv),
+            "Invalid frozen census caller argv")
+    require(number(timeout) and 0 < timeout <= 240, "Invalid census caller timeout")
+    streams = {"stdout": b"", "stderr": b""}
+    observations, persistence_failures = [], []
+    launched = now()
+    reader_failure = None
+    try:
+        stdout, stderr = reader(argv, timeout, 4 * 1024**2, observations, streams)
+        require(stdout == streams["stdout"] and stderr == streams["stderr"],
+                "Reader return bytes differ from retained streams")
+    except Exception as error:
+        reader_failure = {"type": type(error).__name__, "message": str(error)}
+    returned = now()
+    observed = (dict(observations[0]) if len(observations) == 1 and isinstance(observations[0], dict)
+                else {"unexpectedReaderObservations": observations})
+    observed.update(launchedMonotonic=launched, returnedMonotonic=returned,
+                    readerFailure=reader_failure, observedReaderCount=len(observations))
+    for name in ("stdout", "stderr"):
+        try:
+            require(isinstance(streams[name], bytes), "Retained stream is not bytes")
+            save_stream(name, streams[name])
+        except Exception as error:
+            persistence_failures.append({"stream": name, "type": type(error).__name__, "message": str(error)})
+    observed["streamPersistenceFailures"] = persistence_failures
+    try:
+        save_observation(observed)
+    except Exception as error:
+        observed["observationPersistenceFailure"] = {"type": type(error).__name__, "message": str(error)}
+    actual_exit = observed.get("returncode")
+    if type(actual_exit) is not int:
+        actual_exit = None
+    return actual_exit, observed
+
+
+def audit_scoped_commands(pid_names, reader, excluded, expected_uid, tokens):
+    require(type(expected_uid) is int and expected_uid >= 0
+            and tokens and all(isinstance(token, str) and token for token in tokens),
+            "Invalid owned-command observation scope")
+    matches, unreadable_exe, unreadable_cmdline, visibility, raced = [], [], [], [], []
+    checked = 0
+    for pid in pid_names:
+        require(isinstance(pid, str) and re.fullmatch(r"[1-9][0-9]*", pid),
+                "Invalid process snapshot PID")
+        if int(pid) in excluded:
+            continue
+        record = reader(pid)
+        require(isinstance(record, dict) and record["pid"] == int(pid), "Process reader PID mismatch")
+        checked += 1
+        if record.get("raced") is True:
+            raced.append(record["pid"])
+            continue
+        if record.get("exe") is None:
+            unreadable_exe.append(record["pid"])
+        argv = record.get("argv")
+        if argv is None:
+            visibility.append(record)
+            if record.get("uid") == expected_uid:
+                unreadable_cmdline.append(record)
+            continue
+        require(isinstance(argv, list) and all(isinstance(arg, str) for arg in argv),
+                "Malformed readable process argv")
+        if any(token in arg for token in tokens for arg in argv):
+            matches.append(record)
+    result = {
+        "readableMatchingOwnedCommands": matches,
+        "sameUidUnreadableCmdline": unreadable_cmdline,
+        "unreadableExecutablePidsLimitation": unreadable_exe,
+        "unreadableCmdlineVisibilityLimitations": visibility, "racedProcessReads": raced,
+        "processRecordsChecked": checked, "notGlobalProcessClearance": True,
+    }
+    require(not matches and not unreadable_cmdline,
+            "Owned-command retirement/visibility failed: " + json.dumps(result))
+    return result
+
+
+def complete_preservation_audit(receipt_names, reader, audits, expected_names, evidence_reader,
+                                persist, qualify, actual_caller_exit, original_monotonic, now,
+                                post_owner_exit=None, original_owner_name=None):
+    post = post_owner_exit is not None
+    expected = frozenset(expected_names)
+    require(expected and all(isinstance(name, str) and re.fullmatch(r"[a-z0-9_.-]+", name)
+                             and name not in (".", "..") for name in expected),
+            "Invalid canonical evidence-name closure")
+    if post:
+        require(isinstance(original_owner_name, str) and original_owner_name not in expected
+                and re.fullmatch(r"[a-z0-9_.-]+", original_owner_name)
+                and original_owner_name not in (".", ".."), "Invalid original owner evidence name")
+    values, input_failures = read_receipts(receipt_names, reader)
+    if type(actual_caller_exit) is not int:
+        input_failures.append({"path": "actualCallerExit", "type": "ValueError",
+                               "message": "Actual caller exit must be an integer"})
+    if post and type(post_owner_exit) is not int:
+        input_failures.append({"path": "postOwnerExit", "type": "ValueError",
+                               "message": "Actual owner exit must be an integer"})
+    owner = values.get(original_owner_name, (None, None))[1] if post else None
+    runs = list(audits)
+
+    def original_evidence():
+        require(isinstance(owner, dict), "Original owner receipt unavailable")
+        require(type(owner["candidateCompleteReadOnlyCensusQualified"]) is bool,
+                "Original owner qualification is not boolean")
+        require(type(owner["actualCallerExit"]) is int
+                and owner["actualCallerExit"] == actual_caller_exit,
+                "Original and current saved caller exits differ")
+        require(number(owner["originalMonotonic"])
+                and owner["originalMonotonic"] == original_monotonic,
+                "Original and current owner anchors differ")
+        records = owner["evidence"]
+        require(isinstance(records, dict) and set(records) == expected,
+                "Original owner evidence-name closure mismatch")
+        checked, errors = {}, []
+        for name in sorted(expected):
+            try:
+                previous = evidence_record(records[name])
+                current = evidence_record(evidence_reader(name))
+                require(previous == current, "Original evidence bytes/hash changed")
+                checked[name] = current
+            except Exception as error:
+                errors.append({"path": name, "type": type(error).__name__, "message": str(error)})
+        require(not errors, "Original owner evidence failures: " + json.dumps(errors))
+        return checked
+
+    if post:
+        runs.append(("originalOwnerEvidence", original_evidence))
+    checks, common_failures = run_common_audits(runs)
+    result = {
+        "actualCallerExit": actual_caller_exit, "postOwnerExit": post_owner_exit,
+        "originalMonotonic": original_monotonic, "inputFailures": input_failures,
+        "commonChecks": checks, "commonFailures": common_failures,
+        "candidateCompleteReadOnlyCensusQualified": False, "preservationAuditQualified": False,
+        "pendingActualOwnerOrAuditExitAndIndependentDisposition": True,
+        "phoneMutationCaptureOrHlgAcceptance": False,
+    }
+    qualification_failures = []
+    try:
+        require(not input_failures and not common_failures, "Required receipt/common audit failed")
+        require(type(actual_caller_exit) is int and actual_caller_exit == 0,
+                "Actual original caller exit is not zero")
+        if post:
+            require(type(post_owner_exit) is int and post_owner_exit == 0,
+                    "Actual original owner exit is not zero")
+            require(owner["candidateCompleteReadOnlyCensusQualified"] is True,
+                    "Failed original owner must not be promoted")
+        verified = qualify(values)
+        require(isinstance(verified, dict)
+                and verified["savedOriginalCallerCensusEvidenceQualified"] is True
+                and verified["actualCompleteReadOnlyCensusQualified"] is False
+                and verified["freshIndependentPreservationAndRetirementAuditsStillRequired"] is True
+                and verified["phoneMutationCaptureOrHlgAcceptance"] is False,
+                "Saved-census verifier did not return its exact positive component gates")
+        result["savedCensusVerification"] = verified
+        result["candidateCompleteReadOnlyCensusQualified"] = True
+    except Exception as error:
+        qualification_failures.append({"type": type(error).__name__, "message": str(error)})
+    result["qualificationFailures"] = qualification_failures
+    records, evidence_failures = {}, []
+    current_expected = expected | {original_owner_name} if post else expected
+    for name in sorted(current_expected):
+        try:
+            records[name] = evidence_record(evidence_reader(name))
+        except Exception as error:
+            evidence_failures.append({"path": name, "type": type(error).__name__, "message": str(error)})
+    observed_now = now()
+    within_original = (number(original_monotonic) and original_monotonic > 0 and number(observed_now)
+                       and original_monotonic <= observed_now < original_monotonic + 300)
+    result.update(evidence=records, evidenceFailures=evidence_failures,
+                  beforePersistMonotonic=observed_now, withinOriginalDeadline=within_original)
+    result["preservationAuditQualified"] = (
+        not input_failures and not common_failures and not evidence_failures and within_original)
+    if not result["preservationAuditQualified"]:
+        result["candidateCompleteReadOnlyCensusQualified"] = False
+    persist(result)
+    after_persist = now()
+    durable_in_original = (number(original_monotonic) and number(after_persist)
+                           and original_monotonic <= after_persist < original_monotonic + 300)
+    exit_qualified = (result["preservationAuditQualified"] if post
+                      else result["candidateCompleteReadOnlyCensusQualified"])
+    return result, 0 if exit_qualified and durable_in_original else 1
+
+
+def verify_saved_census(proof, expected_caller_argv, anchor, raw_bytes, completion_bytes,
+                        census_bytes, stdout, stderr, observed, actual_caller_exit, now):
+    raw, completion, census, summary = (
+        json.loads(value) for value in (raw_bytes, completion_bytes, census_bytes, stdout))
+    require(all(isinstance(value, dict) for value in (anchor, raw, completion, census, summary, observed)),
+            "Required census/observer receipt is not an object")
+    require(type(actual_caller_exit) is int and actual_caller_exit == 0,
+            "Actual census caller did not exit zero")
+    require(observed["returncode"] == actual_caller_exit and type(observed["returncode"]) is int,
+            "Owned observer and actual caller exit differ")
+    require(observed["argv"] == expected_caller_argv, "Actual caller argv differs from frozen command")
+    require(observed["reaped"] is True and observed["pipesClosed"] is True,
+            "Owned caller reader has not retired")
+    require(type(observed["pid"]) is int and observed["pid"] > 0
+            and type(observed["observedReaderCount"]) is int and observed["observedReaderCount"] == 1,
+            "Owned caller PID or sole-reader observation count is invalid")
+    require(observed.get("readerFailure") is None
+            and not observed.get("streamPersistenceFailures")
+            and "observationPersistenceFailure" not in observed,
+            "Owned caller reader or stream persistence failed")
+    require(observed["terminateSent"] is False and observed["killSent"] is False,
+            "Caller required termination")
+    retained = len(stdout) + len(stderr)
+    require(type(observed["retainedBytes"]) is int and type(observed["acquiredBytes"]) is int
+            and retained == observed["retainedBytes"] <= observed["acquiredBytes"] <= 4 * 1024**2,
+            "Owned caller stream accounting/cap mismatch")
+    require(stderr == b"", "Successful census caller stderr is not empty")
+    original = anchor["originalMonotonic"]
+    require(all(number(value) for value in
+                (original, now, observed["launchedMonotonic"], observed["returnedMonotonic"])),
+            "Original/observed monotonic times must be finite numbers")
+    require(0 < observed["launchedMonotonic"] <= original <= observed["returnedMonotonic"] <= now
+            and now < original + 300, "Actual caller/owner exceeded the original census window")
+    require(anchor["totalOriginalBoundSeconds"] == raw["totalOriginalBoundSeconds"] == 300
+            and raw["originalMonotonic"] == completion["originalMonotonic"] == original,
+            "Census receipts disagree with the original anchor")
+    elapsed = (raw["fullElapsedSeconds"], completion["actualFullHandbackSeconds"],
+               summary["actualFullHandbackSeconds"], summary["actualCompletionPersistedSeconds"])
+    require(all(number(value) and 0 <= value < 300 for value in elapsed),
+            "Invalid reported census elapsed duration")
+    require(elapsed[0] <= elapsed[1] == elapsed[2] <= elapsed[3]
+            <= observed["returnedMonotonic"] - original, "Census persistence/return ordering mismatch")
+    require(hashlib.sha256(raw_bytes).hexdigest() == completion["fullHandbackSha256"],
+            "Original full-handback hash mismatch")
+    require(hashlib.sha256(census_bytes).hexdigest() == raw["actualCensusSha256"],
+            "Actual callee census hash mismatch")
+    require(raw["candidateReadOnlyCensusQualified"] is completion["candidateReadOnlyCensusQualified"]
+            is summary["candidateReadOnlyCensusQualified"] is True, "Original census is not qualified")
+    for value in (completion, summary):
+        require(value["actualCompleteReadOnlyCensusQualified"] is False
+                and value["pendingActualCallerExitAndIndependentWithinOriginalDeadlineCheck"] is True,
+                "Original pending census receipt was promoted or rewritten")
+    require(completion["phoneMutationCaptureOrHlgAcceptance"] is False,
+            "Census completion claims capture/mutation acceptance")
+    require("failure" not in raw and "retirementFailure" not in raw, "Original census contains a failure")
+    require(raw["ownedUnitGroupPidsMonitorAndReadersRetired"] is True,
+            "Original census lacks complete retirement evidence")
+    require(raw["actualUnitArgv"] == proof["completeUnitArgv"], "Unit argv differs from frozen command")
+    require(isinstance(raw["unitInvocationId"], str) and raw["unitInvocationId"],
+            "Actual unit invocation ID missing")
+    group = raw["unitControlGroup"]
+    require(isinstance(group, str) and group.startswith("/") and ".." not in group.split("/")
+            and group.endswith("/" + proof["unit"]), "Exact observed cgroup missing or malformed")
+    pids = raw["observedUnitPids"]
+    require(isinstance(pids, dict) and pids, "Actual unit PID evidence missing")
+    for pid, record in pids.items():
+        require(isinstance(pid, str) and re.fullmatch(r"[1-9][0-9]*", pid)
+                and isinstance(record, dict) and isinstance(record["starttime"], str)
+                and record["starttime"].isdigit() and isinstance(record["exe"], str)
+                and record["exe"].startswith("/") and isinstance(record["argv"], list),
+                "Malformed actual unit PID record")
+    units = raw["unitObservations"]
+    require(isinstance(units, list) and len(units) >= 2, "Unit bookends missing")
+    for item in (units[0], units[-1]):
+        require(item["MainPID"] == "0" and item["ActiveState"] == "inactive"
+                and item["ControlGroup"] == "", "Original unit bookend was not retired")
+    require(units[0]["LoadState"] == "not-found"
+            and units[-1]["LoadState"] in ("not-found", "loaded"), "Unit load-state bookends differ")
+    resources = raw["unitResourceObservations"]
+    require(isinstance(resources, list) and resources, "Observed cgroup resource limits missing")
+    for item in resources:
+        quota, period = item["cpu.max"].split()
+        require(item["memory.max"] == "536870912" and item["memory.swap.max"] == "0"
+                and item["cpuset.cpus.effective"] == "0-1"
+                and quota.isdigit() and period.isdigit() and 0 < int(quota) <= int(period)
+                and 0 <= int(item["memory.current"]) <= 536870912
+                and 0 <= int(item["memory.peak"]) <= 536870912, "Observed cgroup limits mismatch")
+    clients = raw["ownedClientObservations"]
+    require(isinstance(clients, list) and clients, "Owned client reader evidence missing")
+    require(all(item["reaped"] is True and item["pipesClosed"] is True for item in clients),
+            "A caller-owned client reader is not retired")
+    require(raw["inputAdmission"]["sourceClassesNativeHeadDirtyIndexMatch"] is True
+            and raw["inputFinal"]["sourceClassesNativeHeadDirtyIndexMatch"] is True,
+            "Original source/class/native/Git preservation failed")
+    host_records = [(raw["hostAdmission"], 24), (raw["hostFinal"], 6)]
+    require(isinstance(raw["liveHostObservations"], list) and raw["liveHostObservations"],
+            "Live host resource observations missing")
+    host_records.extend((item, 6) for item in raw["liveHostObservations"])
+    for item, floor in host_records:
+        require(type(item["memAvailableBytes"]) is int and item["memAvailableBytes"] >= floor * 1024**3,
+                "Host memory floor failed")
+        disks = item["diskFreeBytes"]
+        require(isinstance(disks, dict) and set(disks) == {"/", "@PHOTON_CAMERA_ROOT@"}
+                and all(type(value) is int and value >= 25 * 1024**3 for value in disks.values()),
+                "Both host filesystem floors were not demonstrated")
+    for item in (raw["hostAdmission"], raw["hostFinal"]):
+        require(item["readableMatchingConflicts"] == []
+                and isinstance(item["unreadableExecutablePidsLimitation"], list),
+                "Host conflict/visibility evidence missing")
+    foreign = proof["rawForeignServerBeforeAnySdkRequired"]
+    before = {key: foreign[key] for key in
+              ("pid", "exe", "starttime", "listenerInode", "protocol", "executableSha256")}
+    require(isinstance(before["executableSha256"], str)
+            and re.fullmatch(r"[a-f0-9]{64}", before["executableSha256"])
+            and before["executableSha256"] == proof["sourceBindings"][before["exe"]],
+            "Foreign-server executable does not match the frozen SDK client")
+    require(raw["foreignServerBeforeAnySdk"] == before, "Pre-SDK foreign-server attestation differs")
+    require(raw["foreignServerFinal"] == {key: value for key, value in before.items() if key != "protocol"},
+            "Foreign-server final identity differs")
+    require(census["passed"] is True and census["revision"] == "p21003"
+            and census["boundSdkServer"] is True and census["phoneDataModified"] is False,
+            "Callee census failed or used an unbound/mutating route")
+    require(census["actualSdkPrefix"] == proof["sdkTransport"]["exactSdkPrefix"],
+            "Actual SDK prefix differs from frozen numeric route")
+    package = census["packages"]["com.particlesdevs.photoncamera"]
+    require(package["uid"] == 10194 and package["versionCode"] == 27235
+            and package["installedApkSha256"] == proof["installedApkSha256"], "Installed identity differs")
+    signer = census["canonicalSigner"]
+    require(signer["installed_apk_sha256"] == proof["installedApkSha256"]
+            and signer["installed_signer_sha256"] == [proof["installedSignerSha256"]],
+            "Installed signer evidence differs")
+    grants = sorted(re.findall(
+        r"^\s+(android\.permission\.[\w.]+): granted=(true|false), flags=\[([^\]]*)\]",
+        package["packageDump"], re.M))
+    require(json.loads(json.dumps(grants)) == proof["expectedRuntimePermissions"],
+            "Installed runtime permissions differ")
+    require(census["sourceSha256"] == proof["sourceBindings"][proof["calleeArgv"][3]],
+            "Actual callee source differs")
+    return {"actualCallerExit": 0, "originalMonotonic": original, "verifiedAtMonotonic": now,
+            "savedOriginalCallerCensusEvidenceQualified": True,
+            "actualCompleteReadOnlyCensusQualified": False,
+            "freshIndependentPreservationAndRetirementAuditsStillRequired": True,
+            "phoneMutationCaptureOrHlgAcceptance": False}

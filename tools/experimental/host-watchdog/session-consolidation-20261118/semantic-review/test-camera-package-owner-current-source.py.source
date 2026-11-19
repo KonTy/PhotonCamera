@@ -1,0 +1,24 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "test-camera-package-owner-source.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b"
+
+
+class CurrentSource(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "run-camera-package-complete.py": "run-camera-package-complete-current.py",
+            "camera-package-owner-source-fixtures01.json": "camera-package-owner-source-fixtures02.json",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+
+tree = ast.fix_missing_locations(CurrentSource().visit(ast.parse(source)))
+exec(compile(tree, "<maintained108-package-tail-and8-native-source-cases-current-owner>", "exec"),
+     {"__file__": str(pathlib.Path(__file__)), "__name__": "__current_package_owner_source_fixture__"})

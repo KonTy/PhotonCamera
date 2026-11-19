@@ -1,0 +1,15 @@
+import pathlib,hashlib,json,ast,sys
+if len(sys.argv)!=3:
+    raise SystemExit("expected externally reviewed artifact SHA256 and original admission monotonic anchor")
+expected_sha=sys.argv[1]
+original_window_start=float(sys.argv[2])
+path=pathlib.Path("@CAMERA_EVIDENCE_ROOT@/native-configure-observer-16.json")
+raw=path.read_bytes()
+if hashlib.sha256(raw).hexdigest()!=expected_sha:
+    raise SystemExit("complete review artifact hash mismatch; no launch")
+artifact=json.loads(raw)
+loader_namespace={"hashlib":hashlib,"json":json,"ast":ast}
+exec(compile(artifact["entrypointLoaderSource"],"<pinned-complete-artifact-loader>","exec"),loader_namespace)
+loaded=loader_namespace["load_frozen_entrypoint"](raw,expected_sha)
+admission={"admitted":True,"unit":"photon-configure-only-ca36eff3-10.service","windowStartMonotonic":original_window_start,"controllerSha256":artifact["entrypointSha256"]}
+loaded["configure_caller"](admission)

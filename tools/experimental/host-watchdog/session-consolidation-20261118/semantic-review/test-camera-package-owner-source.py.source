@@ -1,0 +1,121 @@
+import ast
+import copy
+import hashlib
+import pathlib
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+adapter_path = OUT / "run-camera-package-complete.py"
+adapter_source = adapter_path.read_bytes()
+adapter_tree = ast.parse(adapter_source)
+definitions = [node for node in adapter_tree.body if not isinstance(node, ast.If)]
+namespace = {"__file__": str(adapter_path), "__name__": "__package_owner_source_fixture__"}
+exec(compile(ast.Module(body=definitions, type_ignores=[]), "<package-owner-definitions-no-main>", "exec"),
+     namespace)
+resolved = namespace["build_owner_tree"]()
+compile(resolved, "<resolved-package-owner-not-executed>", "exec")
+native_node, = [node for node in resolved.body if isinstance(node, ast.FunctionDef)
+               and node.name == "check_package_native"]
+native_cases = []
+for case in ("unchanged", "allowed-four-changes", "stable-change", "missing", "extra",
+             "wrong-consumed-map", "wrong-allowed-set", "wrong-initial-total"):
+    initial = {"app/.cxx/f" + str(index): {"bytes": 1, "sha256": "1" * 64}
+               for index in range(150)}
+    initial["app/.cxx/f149"]["bytes"] = 119843649
+    current = copy.deepcopy(initial)
+    consumed = copy.deepcopy(initial)
+    allowed = list(initial)[:4]
+    if case == "allowed-four-changes":
+        for name in allowed:
+            current[name] = {"bytes": 2, "sha256": "2" * 64}
+    elif case == "stable-change":
+        current["app/.cxx/f100"]["sha256"] = "2" * 64
+    elif case == "missing":
+        del current["app/.cxx/f100"]
+    elif case == "extra":
+        current["app/.cxx/extra"] = {"bytes": 1, "sha256": "1" * 64}
+    elif case == "wrong-consumed-map":
+        consumed["app/.cxx/f0"]["sha256"] = "2" * 64
+    elif case == "wrong-allowed-set":
+        allowed = []
+    elif case == "wrong-initial-total":
+        initial["app/.cxx/f149"]["bytes"] -= 1
+        consumed = copy.deepcopy(initial)
+
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __truediv__(self, value):
+            return FakePath(self.value + "/" + value)
+
+        def rglob(self, unused):
+            assert unused == "*"
+            prefix = self.value.removeprefix("/synthetic/") + "/"
+            return [FakePath("/synthetic/" + name) for name in current if name.startswith(prefix)]
+
+        def is_file(self):
+            return True
+
+        def relative_to(self, root):
+            assert root.value == "/synthetic"
+            return self.value.removeprefix("/synthetic/")
+
+        def stat(self):
+            return types.SimpleNamespace(st_size=current[self.relative_to(FakePath("/synthetic"))]["bytes"])
+
+    native_namespace = {
+        "ROOT": FakePath("/synthetic"), "remaining": lambda: 5,
+        "sha": lambda path: current[path.relative_to(FakePath("/synthetic"))]["sha256"],
+        "artifact": {"partialBaseline": initial,
+                     "frozenInputs": {"native": {"partialBaselineRechecked": consumed}}},
+        "proof": {"nativeBaseline": copy.deepcopy(initial)},
+        "spec": {"allowedFinalNativeMetadataPaths": allowed},
+    }
+    exec(compile(ast.Module(body=[native_node], type_ignores=[]),
+                 "<actual-package-native-check-with-synthetic-files-only>", "exec"), native_namespace)
+    denied = False
+    try:
+        answer = native_namespace["check_package_native"]()
+        assert answer == current
+    except AssertionError:
+        denied = True
+    assert denied == (case not in ("unchanged", "allowed-four-changes")), case
+    native_cases.append({"case": case, "passed": True, "denied": denied, "syntheticFilesOnly": True})
+
+template = (OUT / "test-camera-boundary-owner-source.py").read_bytes()
+assert hashlib.sha256(template).hexdigest() == "b023509f5907fbd9de1ad5f904e7d68cdfd58f3f0e0722602cc1868c6fa6a549"
+fixture = ast.parse(template)
+string_names = {**namespace["FIELD_NAMES"], **namespace["FUNCTION_NAMES"],
+                "camera-boundary-owner-source-fixtures05.json": "camera-package-owner-source-fixtures01.json"}
+
+
+class FixtureAdapter(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and node.value in string_names:
+            node.value = string_names[node.value]
+        return node
+
+    def visit_Assign(self, node):
+        if any(isinstance(target, ast.Name) and target.id == "source" for target in node.targets):
+            node.value = ast.Name(id="_resolved_owner_source", ctx=ast.Load())
+        node = self.generic_visit(node)
+        if isinstance(node.value, ast.Dict) and any(
+                isinstance(target, ast.Name) and target.id == "report" for target in node.targets):
+            node.value.keys.extend(ast.Constant(key) for key in
+                                   ("adapterSha256", "maintained108CaseTemplateSha256", "packageNativeChecks"))
+            node.value.values.extend((
+                ast.Constant(hashlib.sha256(adapter_source).hexdigest()),
+                ast.Constant(hashlib.sha256(template).hexdigest()),
+                ast.Name(id="_package_native_cases", ctx=ast.Load()),
+            ))
+        return node
+
+
+fixture = ast.fix_missing_locations(FixtureAdapter().visit(fixture))
+fixture_namespace = {
+    "__file__": str(pathlib.Path(__file__)), "__name__": "__actual_package_tail_source_fixtures__",
+    "_resolved_owner_source": ast.unparse(resolved).encode(), "_package_native_cases": native_cases,
+}
+exec(compile(fixture, "<maintained108-actual-package-tail-source-cases-only>", "exec"), fixture_namespace)

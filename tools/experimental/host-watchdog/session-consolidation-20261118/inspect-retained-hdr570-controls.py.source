@@ -1,0 +1,119 @@
+from fractions import Fraction
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+out = Path(__file__).parent
+cleanup = json.loads((out / "camera-endurance569-post-cleanup-preservation.json").read_text())
+assert cleanup["expectedRemovalsOnly"] and cleanup["removedFiles"] == 1
+assert cleanup["unprovenVideosUntouched"] == 132 and cleanup["dataRecords"] == 482
+destination = out / "camera-bitrate570-retained-hdr-controls"
+assert not destination.exists()
+destination.mkdir()
+sources = [
+    ("camera-basics-27283-hdr-8k30-fn-sustained433",
+     "camera-hdr435-fn-sustained-reconciliation.json"),
+    ("camera-basics-27288-hlg10-8k30-200M-main-fn-sustained509",
+     "camera-hdr511-sustained-reconciliation.json"),
+    ("camera-basics-27288-hdr-8k30-200M-remaining-fn-sustained512",
+     "camera-hdr514-sustained-reconciliation.json"),
+]
+cases = []
+for batch_name, previous_name in sources:
+    batch = json.loads((out / batch_name / "batch.json").read_text())
+    previous_path = out / previous_name
+    previous_raw = previous_path.read_bytes()
+    previous = json.loads(previous_raw)
+    for parent in batch["cases"]:
+        assert min(shutil.disk_usage("/").free, shutil.disk_usage("@CODE_ROOT@").free) >= 25 * 1024**3
+        assert parent["status"] == "CAPTURE_DECODE_REQUEST_PASS"
+        assert parent["requestedFps"] == 30 and parent["requestedBitrateMbps"] in (50, 200)
+        expected = [c for c in previous["cases"]
+                    if (c["lens"], c["color"]) == (parent["lens"], parent["color"])]
+        assert len(expected) == 1
+        expected = expected[0]
+        matrix = json.loads(Path(parent["matrix"]).read_text())
+        assert len(matrix["cases"]) == 1
+        cell = matrix["cases"][0]
+        analysis_path = Path(cell["analysisReport"])
+        analysis = json.loads(analysis_path.read_text())
+        capture = cell["capture"]
+        media = capture["newOutputs"][0]
+        startup = Path(media["localPath"]).parent / capture["startupCaptureLog"]["file"]
+        startup_raw = startup.read_bytes()
+        assert hashlib.sha256(startup_raw).hexdigest() == capture["startupCaptureLog"]["sha256"]
+        assert (f"fps=30;playback_fps=30;silent=false;"
+                f"bitrate={parent['requestedBitrateMbps'] * 1000000};"
+                f"color={parent['color']};") in startup_raw.decode()
+        target = destination / (
+            f"{len(cases) + 1:02d}-{parent['lens']}-{parent['color']}-"
+            f"{parent['requestedBitrateMbps']}M")
+        command = [
+            sys.executable, "-B", str(Path.cwd() / "tools/video-lab/bitrate.py"),
+            "--analysis", str(analysis_path), "--output", str(target),
+        ]
+        with (destination / f"{len(cases) + 1:02d}-cli.log").open("x") as log:
+            subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
+                           check=True, timeout=90)
+        raw = (target / "report.json").read_bytes()
+        report = json.loads(raw)
+        assert report["capture_sha256"] == media["sha256"]
+        assert report["requested_bitrate_mbps"] == parent["requestedBitrateMbps"]
+        streams = json.loads((analysis_path.parent / "streams.json").read_text())
+        stream = next(s for s in streams["streams"] if s["codec_type"] == "video")
+        tick = Fraction(stream["time_base"])
+        container_span = stream["duration_ts"] * tick
+        container_bps = Fraction(report["video_payload_bytes"] * 8, 1) / container_span
+        assert int(container_bps) == int(stream["bit_rate"])
+        assert expected["actualVideoMbps"] == int(stream["bit_rate"]) / 1_000_000
+        if "independentPacketVideoMbps" in expected:
+            assert report["video_payload_mbps"] == expected["independentPacketVideoMbps"]
+        frame_data = json.loads((analysis_path.parent / "video-frames.json").read_text())["frames"]
+        span = (frame_data[-1]["pts"] - frame_data[0]["pts"]) * tick
+        cadence = dict(re.findall(r"(\w+)=(\S+)", capture["cadence"][0]))
+        owned_losses = int(cadence["active_buffer_losses"])
+        missing = analysis["decoded_timing"]["estimated_missing_frame_intervals"]
+        timing_pass = (missing * 60 <= 2 * span
+                       and owned_losses * 60 * 10**9 <= 2 * int(cadence["sensor_span_ns"]))
+        assert timing_pass == expected["sustainedDeliveryScreenPass"]
+        full = [w["video_payload_mbps"] for w in report["windows"][1:]
+                if w["full_five_seconds"]]
+        result = {
+            "lens": parent["lens"], "color": parent["color"],
+            "requestedMbps": parent["requestedBitrateMbps"],
+            "packetPayloadMbps": report["video_payload_mbps"],
+            "historicalContainerVideoMbps": expected["actualVideoMbps"],
+            "packetVsContainerDurationTicks": str(
+                (Fraction(report["packet_span_exact_seconds"]) - container_span) / tick),
+            "firstFiveSecondMbps": report["windows"][0]["video_payload_mbps"],
+            "interiorFullWindowMinimumMbps": min(full),
+            "interiorFullWindowMaximumMbps": max(full),
+            "freshMediaAndEveryFramePacketPtsVerified": True,
+            "startupRequestHashVerified": True, "priorTimingScreenPass": timing_pass,
+            "priorEstimatedMissingIntervals": missing, "priorOwnedLosses": owned_losses,
+            "priorReconciliationSha256": hashlib.sha256(previous_raw).hexdigest(),
+            "packetReport": str(target / "report.json"),
+            "packetReportSha256": hashlib.sha256(raw).hexdigest(),
+        }
+        cases.append(result)
+        print(json.dumps(result), flush=True)
+assert len(cases) == 15
+assert {(c["lens"], c["color"]) for c in cases if not c["priorTimingScreenPass"]} == {
+    ("3x", "hlg10"), ("0.6x", "hdr10"), ("3x", "hdr10"),
+}
+summary = {
+    "scope": "RETAINED_HDR_CONTROLS_NOT_NEW_CAPTURE_OR_RATE_CONTROL_CAUSE",
+    "cases": cases, "freshMediaHashAndPacketChecks": len(cases),
+    "originalTimingFailuresUnchanged": 3,
+    "missingControlNotInvented": "Main HLG50M is not in the selected retained batches.",
+    "limitation": "Different captures/scenes/app versions. No encoder-policy cause, "
+                  "new handset qualification, image precision or optical acceptance.",
+}
+with (destination / "summary.json").open("x") as stream:
+    json.dump(summary, stream, indent=2)
+    stream.write("\n")
+print("Fifteen retained HDR controls completed; all prior timing outcomes unchanged.", flush=True)

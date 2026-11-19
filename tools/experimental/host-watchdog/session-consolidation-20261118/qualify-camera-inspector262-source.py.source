@@ -1,0 +1,299 @@
+import ast
+import copy
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import subprocess
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path("@CODE_ROOT@/sources/PhotonCamera")
+AAPT2 = "@HOME@/Android/Sdk/build-tools/36.0.0/aapt2"
+
+
+def digest(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def load(name):
+    return json.loads((OUT / name).read_bytes())
+
+
+def definitions(name):
+    path = OUT / name
+    tree = ast.parse(path.read_bytes())
+    assert isinstance(tree.body[-1], ast.If)
+    namespace = {"__file__": str(path), "__name__": "__source_definitions_only_no_main__"}
+    exec(compile(ast.Module(body=tree.body[:-1], type_ignores=[]),
+                 "<pinned-source-definitions-only-no-runtime>", "exec"), namespace)
+    return namespace
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", "--no-pager", *args], cwd=ROOT, timeout=10,
+        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0")).decode("utf-8", "strict")
+
+
+def bookends():
+    return {
+        "head": git("rev-parse", "HEAD").strip(), "indexSha256": digest(ROOT / ".git/index"),
+        "stagedRaw": git("diff", "--cached", "--raw", "-z"),
+        "dirtySourceBookends": {
+            name: digest(ROOT / name)
+            for name in git("ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0") if name
+        },
+    }
+
+
+def owned(value):
+    if isinstance(value, dict):
+        return {owned(key): owned(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [owned(item) for item in value]
+    if isinstance(value, str):
+        for old, new in (
+            ("apv-helper-controller-261.json", "apv-helper-controller-262.json"),
+            ("camera-inspector261", "camera-inspector262"),
+            ("photon-apv-compile-ca36eff3-81.service", "photon-apv-compile-ca36eff3-82.service"),
+            ("apv-helper-compile-81", "apv-helper-compile-82"),
+            ("stage81", "stage82"), ("inspector261/unit81", "inspector262/unit82"),
+            ("actualCompleteInspection261OperatorResult", "actualCompleteInspection262OperatorResult"),
+            ("__inspection261", "__inspection262"),
+        ):
+            value = value.replace(old, new)
+    return value
+
+
+def entry_tree(artifact):
+    tree = ast.parse(artifact["entrypointSource"])
+    binding, = [node for node in tree.body[0].body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "frozen" for target in node.targets)]
+    assert json.loads(ast.literal_eval(binding.value.args[0])) == artifact["frozenInputs"]
+    binding.value = ast.Constant("REVIEWED_FROZEN_CONFIGURATION")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant):
+            node.value = owned(node.value)
+    return tree
+
+
+def main():
+    original = load("apv-helper-controller-261.json")
+    artifact = load("apv-helper-controller-262.json")
+    proof = load("camera-inspector262-source-proof.json")
+    assert digest(OUT / "apv-helper-controller-261.json") == (
+        "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8")
+    assert digest(OUT / "apv-helper-controller-262.json") == (
+        "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c")
+    assert digest(OUT / "camera-inspector262-source-proof.json") == (
+        "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46")
+    before = bookends()
+    assert all(before[key] == proof[key] for key in before)
+    current, old = artifact["frozenInputs"], original["frozenInputs"]
+    plan, config = current["plan"], current["configuration"]
+    assert plan["expectedTaskWhitelist"] == [] and config["nativeVersionBuild"] == 27235
+    assert not set(config) & {"androidPackage", "androidCompile", "project"}
+    assert config["helperStage"]["forms"][2]["exe"] == AAPT2
+    assert config["underscore_values"] == [*old["configuration"]["underscore_values"], AAPT2]
+    assert all(plan["sourceFreeze"][name] == value for name, value in old["plan"]["sourceFreeze"].items())
+    expected, actual = owned(copy.deepcopy(old)), copy.deepcopy(current)
+    expected["configuration"]["underscore_values"].append(AAPT2)
+    for model in (expected, actual):
+        del model["plan"]["sourceFreeze"]
+        del model["plan"]["sourceBookendCount"]
+    assert expected == actual
+    assert ast.dump(entry_tree(original)) == ast.dump(entry_tree(artifact))
+    assert owned(original["completeOuterDriverSource"]) == artifact["completeOuterDriverSource"]
+    assert owned(original["exactInvocationSource"]) == artifact["exactInvocationSource"]
+    assert original["entrypointLoaderSource"] == artifact["entrypointLoaderSource"]
+    for field in ("entrypoint", "completeOuterDriver"):
+        assert artifact[field + "Sha256"] == hashlib.sha256(artifact[field + "Source"].encode()).hexdigest()
+    assert artifact["completeOuterDriverArgv"] == [
+        "/usr/bin/python3", "-B", "-c", artifact["completeOuterDriverSource"],
+        str(OUT / "apv-helper-controller-262.json"), "EXTERNALLY_REVIEWED_ARTIFACT_SHA256",
+        artifact["completeOuterDriverSha256"],
+    ]
+    assert all(artifact[key] is False for key in (
+        "runtimeRelease", "inspectionQualified", "functionalAcceptanceQualified"))
+    assert artifact["runtimeResults"] is None and proof["runtimeAllocation"] is None
+
+    observations, absolute, resolved = [], {}, {}
+    for role in ("sourceFreeze", "dirtySourceBookends", "archiveSha256Bookends"):
+        for name, expected_hash in plan[role].items():
+            path = ROOT / name
+            start = path.stat()
+            assert digest(path) == expected_hash, (role, name)
+            end = path.stat()
+            assert (start.st_dev, start.st_ino, start.st_size, start.st_mtime_ns) == (
+                end.st_dev, end.st_ino, end.st_size, end.st_mtime_ns)
+            key, real = str(path.absolute()), str(path.resolve(strict=True))
+            assert key not in absolute or absolute[key] == expected_hash
+            assert real not in resolved or resolved[real] == expected_hash
+            absolute[key] = resolved[real] = expected_hash
+            observations.append((role, name, expected_hash))
+    aar = plan["declaredAar"]
+    assert pathlib.Path(aar["path"]).stat().st_size == aar["bytes"]
+    assert digest(aar["path"]) == aar["sha256"]
+    observations.append(("declaredAar", aar["path"], aar["sha256"]))
+    native = load("native-build-77.json")["finalRetiredOutputBaseline"]
+    assert native == artifact["partialBaseline"] == current["native"]["partialBaselineRechecked"]
+    assert native == proof["nativeBaseline"] and len(native) == 150
+    assert sum(row["bytes"] for row in native.values()) == artifact["partialBaselineBytes"] == (
+        proof["nativeBaselineBytes"]) == 119844012
+    for name, row in native.items():
+        path = ROOT / name
+        assert not path.is_symlink() and path.is_file()
+        assert {"bytes": path.stat().st_size, "sha256": digest(path)} == row
+    classes = plan["completeInspection"]["qualifiedCompileOutputs"]
+    assert classes == proof["classOutputs"] and len(classes) == 36
+    for name, row in classes.items():
+        path = pathlib.Path(name)
+        assert not path.is_symlink() and path.is_file()
+        with path.open("rb") as stream:
+            assert stream.read(4) == b"\xca\xfe\xba\xbe"
+        assert {"bytes": path.stat().st_size, "sha256": digest(path)} == row
+    apk = proof["admittedAcceptedApk"]
+    assert apk["bytes"] == pathlib.Path(apk["path"]).stat().st_size == 71395393
+    assert apk["sha256"] == digest(apk["path"]) == (
+        "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654")
+    inventories = {}
+    for name, expected_files in plan["qualifiedClasspathDirectories"].items():
+        path = pathlib.Path(name)
+        assert path.is_dir() and not path.is_symlink()
+        actual_files = sorted(str(item) for item in path.rglob("*") if item.is_file())
+        assert actual_files == expected_files
+        inventories[name] = len(actual_files)
+    assert all(not os.path.lexists(name) for name in plan["qualifiedAbsentClasspath"])
+    classpaths = set()
+
+    def collect_classpaths(value):
+        if isinstance(value, list):
+            for index, item in enumerate(value[:-1]):
+                if item in ("-cp", "-classpath") and isinstance(value[index + 1], str):
+                    classpaths.add(value[index + 1])
+            for item in value:
+                collect_classpaths(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect_classpaths(item)
+
+    accepted255 = load("apv-helper-controller-255.json")["frozenInputs"]
+    assert accepted255["configuration"]["helperStage"]["classpathDirectories"] == (
+        plan["qualifiedClasspathDirectories"])
+    collect_classpaths(accepted255)
+    full_classpath, = [value for value in classpaths if len(value.split(":")) == 228]
+    classpath_entries = full_classpath.split(":")
+    file_entries = 0
+    for name in classpath_entries:
+        path = pathlib.Path(name)
+        if name in inventories:
+            assert path.is_dir()
+        elif name in plan["qualifiedAbsentClasspath"]:
+            assert not os.path.lexists(path)
+        else:
+            assert path.is_file() and digest(path) == absolute[str(path.absolute())]
+            file_entries += 1
+    assert set(plan["qualifiedAbsentClasspath"]) <= set(classpath_entries)
+    for name, record in current["aliasproof"].items():
+        path = pathlib.Path(name)
+        value = path.stat()
+        assert record == {
+            "dev": value.st_dev, "ino": value.st_ino, "mtime_ns": value.st_mtime_ns,
+            "realpath": str(path.resolve(strict=True)), "size": value.st_size,
+            "symlink": os.readlink(path) if path.is_symlink() else None,
+        }, name
+
+    operator = definitions("run-camera-inspector262-terminal-operator.py")
+    accepted = definitions("run-camera-inspector261-terminal-operator.py")
+    tree, _ = operator["build_terminal_operator_tree"]()
+    prior, _ = accepted["build_terminal_operator_tree"]()
+    replacements = {
+        "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8":
+            digest(OUT / "apv-helper-controller-262.json"),
+        "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c":
+            digest(OUT / "camera-inspector262-source-proof.json"),
+    }
+    for node in ast.walk(prior):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            node.value = owned(replacements.get(node.value, node.value))
+    assert ast.dump(prior) == ast.dump(tree)
+    assert bookends() == before
+    stage = OUT / "apv-helper-compile-82"
+    assert stage.is_dir() and not stage.is_symlink() and list(stage.iterdir()) == []
+    outputs = [OUT / ("apv-helper-compile-82" + suffix) for suffix in (
+        ".json", ".pending.json", ".completion.json", ".log", "-handback.json",
+        ".actual.stdout", ".actual.stderr", ".strict-verifier.stdout", ".strict-verifier.stderr")]
+    outputs += [OUT / ("camera-inspector262" + suffix) for suffix in (
+        "-original-anchor.json", "-independent-handback.json", "-inspection.json", "-owner-handback.json",
+        "-post-return.json", "-full-driver.stdout", "-full-driver.stderr", "-operator-normal.stdout",
+        "-operator-normal.stderr", "-operator-post.stdout", "-operator-post.stderr", "-operator-candidate.json")]
+    outputs += [stage / name for name in ("signer.txt", "badging.txt")]
+    assert len(outputs) == 23 and all(not os.path.lexists(name) for name in outputs)
+    report = {
+        "sourceOnly": True, "candidateSourceAccepted": False, "runtimeAllocation": None,
+        "compatibilityAdmissionOwnerCallerDriverStrictSdkDeviceMainInvocations": 0,
+        "soleFunctionalModelChange": {"underscore_valuesAddExactly": AAPT2},
+        "wholeModelParityOutsideOnlyOwnedPathsSourceFreezeCountAndExactExport": True,
+        "all1125Original261SourceFreezeBindingsRetainedUnchanged": len(old["plan"]["sourceFreeze"]),
+        "addedSourceFreezeBindings": {
+            name: value for name, value in plan["sourceFreeze"].items()
+            if name not in old["plan"]["sourceFreeze"]
+        },
+        "wholeEntryAstParityOutsideEntireFrozenAndOwnedUnitStem": True,
+        "wholeDriverAndInvocationParityOutsideOwnedPathsLoaderIdentical": True,
+        "wholeResolvedTerminalOperatorParityOutsideExactCandidatePinsAndOwnedPaths": True,
+        "observationsFreshlyStreamedWithoutCache": len(observations),
+        "normalizedAbsoluteLexicalBindings": len(absolute), "resolvedBindings": len(resolved),
+        "allDuplicateBindingsAgree": True, "nativeFiles": 150, "nativeBytes": 119844012, "classes": 36,
+        "sourceGitBookendsUnchanged": before, "nativeAndApkInputEvidenceNotInspection": apk,
+        "classpathInventories": inventories, "absentClasspath": plan["qualifiedAbsentClasspath"],
+        "actual255FullClasspathEntries": len(classpath_entries), "classpathFileEntriesRehashed": file_entries,
+        "actual255ClasspathSha256": hashlib.sha256(full_classpath.encode()).hexdigest(),
+        "allFourActual255ClasspathAndResourceInventoriesRetained": True,
+        "resourceInventoriesOutsideClasspath": sorted(set(inventories) - set(classpath_entries)),
+        "exactAliasStatSymlinkRealpathBindings": len(current["aliasproof"]),
+        "all23RuntimeOutputsAbsentStage82Empty": True,
+        "withdrawnBeforeReviewUnallocatedUnexecutedNotSpent": {
+            "firstDraftArtifactSha256": "521a345fa7a29ea11fd9250ca1e9d983c1dcab53163348334dfb8f3d0ae263d6",
+            "firstDraftProofSha256": "a87789aa5b624c34ada43e5583de03ac6b575a3dea0b8f74386479f8ffc4d12f",
+            "exactTwoGeneratedOutputsAndEmptyStageRefreshSeparatelyAuthorized": True,
+            "fixtureCorrection": "Negative cases replace the old explicitly positive freezer stub with ACTUAL262 "
+                                 "valid_freezer_evidence over saved failed81 records; actual dispatch denials/"
+                                 "empty seen/full final FALSE. Positive process/resource/finalizer gates synthetic.",
+        },
+        "pins": {name: {"bytes": (OUT / name).stat().st_size, "sha256": digest(OUT / name)} for name in (
+            "apv-helper-controller-262.json", "camera-inspector262-source-proof.json",
+            "prepare-camera-inspection-export.py", "camera-inspection-core-inventory.py",
+            "run-camera-inspection-complete.py", "run-camera-inspector262-terminal-operator.py",
+            "test-camera-inspection-export-source.py", "test-camera-inspection-positive-export-source.py",
+            "test-camera-inspector262-terminal-operator-source.py", "camera-inspector262-complete-source-cases.json",
+            "qualify-camera-inspector262-source.py",
+        )},
+        "entrypointSha256": artifact["entrypointSha256"],
+        "fullDriverSha256": artifact["completeOuterDriverSha256"],
+        "invocationSha256": hashlib.sha256(artifact["exactInvocationSource"].encode()).hexdigest(),
+        "loaderSha256": hashlib.sha256(artifact["entrypointLoaderSource"].encode()).hexdigest(),
+        "no261OriginalSourceRuntimeOperatorEvidenceFlagRewritten": True,
+        "noAutomaticFollowonCompatibilityOrRuntimeAuthority": True,
+    }
+    data = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode()
+    path = OUT / "camera-inspector262-complete-source-handback.json"
+    with path.open("xb") as stream:
+        assert stream.write(data) == len(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    assert path.read_bytes() == data
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    print(json.dumps({"handback": path.name, "sha256": digest(path), "bytes": len(data),
+                      "observations": len(observations), "pins": report["pins"]}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

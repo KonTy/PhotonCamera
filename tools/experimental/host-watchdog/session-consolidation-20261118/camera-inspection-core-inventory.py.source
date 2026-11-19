@@ -1,0 +1,48 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+
+
+def build_inspection_core(source):
+    previous_path = OUT / "camera-inspection-core.py"
+    previous = previous_path.read_bytes()
+    assert hashlib.sha256(previous).hexdigest() == "dd631c4af5f909e693b2d1a32f4f1402b395f560ef9a23e96ef3432680b99fc3"
+    namespace = {"__file__": str(previous_path), "__name__": "__preserved260_source_definitions_only__"}
+    exec(compile(previous, "<preserved260-source-builder-only>", "exec"), namespace)
+    tree = ast.parse(namespace["build_inspection_core"](source))
+    function, = [node for node in ast.walk(tree)
+                 if isinstance(node, ast.FunctionDef) and node.name == "nonprobe_outputs"]
+    previous_branch = function.body[0]
+    assert isinstance(previous_branch, ast.If)
+    assert ast.unparse(previous_branch.test) == "'helperStage' in config"
+    replacement = ast.parse(
+        'if "helperStage" in config:\n'
+        '    baseline = frozen["native"]["partialBaselineRechecked"]\n'
+        '    if generated() != r["generatedFiles"]:\n'
+        '        raise ValueError("inspection-native-inventory-changed-before-hash")\n'
+        '    actual = {}\n'
+        '    for name, inventory_record in r["generatedFiles"].items():\n'
+        '        budget("inspection-native-hash:" + name)\n'
+        '        path = root / name\n'
+        '        if path.is_symlink() or not path.is_file() or str(path.resolve(strict=True)) != str(path):\n'
+        '            raise ValueError("inspection-native-noncanonical-file:" + name)\n'
+        '        before = path.stat()\n'
+        '        fields = [before.st_size, before.st_mtime_ns, before.st_ino]\n'
+        '        if fields != inventory_record:\n'
+        '            raise ValueError("inspection-native-inventory-changed-before-file-hash:" + name)\n'
+        '        actual[name] = {"bytes": before.st_size, "sha256": sha(path)}\n'
+        '        after = path.stat()\n'
+        '        if fields != [after.st_size, after.st_mtime_ns, after.st_ino]:\n'
+        '            raise ValueError("inspection-native-inventory-changed-during-file-hash:" + name)\n'
+        '    if generated() != r["generatedFiles"]:\n'
+        '        raise ValueError("inspection-native-inventory-changed-after-hash")\n'
+        '    return sorted(name for name in set(baseline) | set(actual)\n'
+        '                  if baseline.get(name) != actual.get(name))\n'
+    ).body[0]
+    function.body[0] = replacement
+    result = ast.unparse(ast.fix_missing_locations(tree)) + "\n"
+    compile(result, "<current-inspection-core-with-actual-inventory-to-hash-contract>", "exec")
+    return result

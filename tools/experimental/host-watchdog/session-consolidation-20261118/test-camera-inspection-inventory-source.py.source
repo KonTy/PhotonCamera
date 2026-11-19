@@ -1,0 +1,244 @@
+import ast
+import copy
+import hashlib
+import io
+import json
+import pathlib
+import re
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+base = json.loads((OUT / "native-build-controller-257.json").read_bytes())
+blocked = json.loads((OUT / "apv-helper-controller-260.json").read_bytes())
+candidate_path = OUT / "apv-helper-controller-261.json"
+actual_frozen_model = candidate_path.is_file()
+if actual_frozen_model:
+    candidate = json.loads(candidate_path.read_bytes())
+    source = candidate["entrypointSource"]
+else:
+    candidate = copy.deepcopy(blocked)
+    adapter_path = OUT / "camera-inspection-core-inventory.py"
+    adapter = {"__file__": str(adapter_path), "__name__": "__inspection_inventory_core_definitions_only__"}
+    exec(compile(adapter_path.read_bytes(), "<inspection-inventory-source-builder-only>", "exec"), adapter)
+    source = adapter["build_inspection_core"](base["entrypointSource"])
+config = candidate["frozenInputs"]["configuration"]
+plan = candidate["frozenInputs"]["plan"]
+baseline = candidate["frozenInputs"]["native"]["partialBaselineRechecked"]
+assert plan["expectedTaskWhitelist"] == [] and config["nativeVersionBuild"] == 27235
+assert not set(config) & {"androidPackage", "androidCompile", "project"}
+native_bytes, native_stats = {}, {}
+for name, record in baseline.items():
+    path = pathlib.Path(config["root"]) / name
+    data = path.read_bytes()
+    before = path.stat()
+    assert {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()} == record
+    native_bytes[str(path)] = data
+    native_stats[str(path)] = before
+assert len(native_bytes) == 150 and sum(map(len, native_bytes.values())) == 119844012
+settings_name = "app/src/main/cpp/CMakeSettings.json"
+settings = (pathlib.Path(config["root"]) / settings_name).read_bytes()
+assert hashlib.sha256(settings).hexdigest() == plan["sourceFreeze"][settings_name]
+nodes = {node.name: node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)}
+names = {
+    "inventory", "generated", "sha", "nonprobe_outputs", "project_elf_outputs", "final_checks",
+    "inspect_both_abi_metadata", "dispatch_owned_process", "check_owned_identity",
+    "check_wrapper_environment", "observation_key", "classify",
+}
+selected = ast.Module(body=[nodes[name] for name in sorted(names)], type_ignores=[])
+cases = (
+    "unchanged", "signer-java", "aapt2", "same-size-shared-content-drift",
+    "same-size-metadata-content-drift", "metadata-size-drift", "extra", "missing",
+    "read-error", "inventory-race-during-hash", "deadline-during-hash",
+    "symlink", "unexpected-gradle-task",
+)
+results = []
+for case in cases:
+    image = dict(native_bytes)
+    paths = {str(pathlib.Path(config["root"]) / name): bytes.fromhex(prefix) + b" synthetic fixture\n"
+             for name, prefix in config["helperStage"]["outputs"].items()}
+    shared = next(name for name in image if name.endswith(".so"))
+    metadata_file = next(name for name in image if "configure_fingerprint" in name)
+    if case in ("same-size-shared-content-drift", "same-size-metadata-content-drift"):
+        changed = shared if case == "same-size-shared-content-drift" else metadata_file
+        image[changed] = bytes([image[changed][0] ^ 1]) + image[changed][1:]
+    elif case == "metadata-size-drift":
+        image[metadata_file] += b"drift"
+    elif case == "extra":
+        image[config["root"] + "/app/.cxx/unreviewed.o"] = b"extra"
+    elif case == "missing":
+        del image[next(iter(image))]
+    clock_calls, opened, hashing = [], [], {"native": False}
+
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __str__(self):
+            return self.value
+
+        def __truediv__(self, value):
+            return FakePath(pathlib.PurePath(self.value) / value)
+
+        @property
+        def name(self):
+            return pathlib.PurePath(self.value).name
+
+        @property
+        def suffix(self):
+            return pathlib.PurePath(self.value).suffix
+
+        def relative_to(self, value):
+            return pathlib.PurePath(self.value).relative_to(str(value))
+
+        def exists(self):
+            return self.value in image or self.value in paths or any(
+                name.startswith(self.value + "/") for name in (*image, *paths))
+
+        def is_file(self):
+            return self.value in image or self.value in paths
+
+        def is_symlink(self):
+            return case == "symlink" and self.value == shared
+
+        def resolve(self, strict=False):
+            return self
+
+        def rglob(self, pattern):
+            assert pattern == "*"
+            return [FakePath(name) for name in image if name.startswith(self.value + "/")]
+
+        def iterdir(self):
+            return [FakePath(name) for name in paths if name.rsplit("/", 1)[0] == self.value]
+
+        def stat(self):
+            data = image[self.value] if self.value in image else paths[self.value]
+            old = native_stats.get(self.value)
+            return types.SimpleNamespace(st_size=len(data), st_mtime_ns=old.st_mtime_ns if old else 1,
+                                         st_ino=old.st_ino if old else 1)
+
+        def read_bytes(self):
+            return paths[self.value]
+
+        def open(self, mode):
+            assert mode == "rb"
+            opened.append(self.value)
+            if case == "read-error" and self.value == shared:
+                raise OSError("Synthetic native hash read failure")
+            data = image[self.value]
+            if case == "inventory-race-during-hash" and len(opened) == 1:
+                image[config["root"] + "/app/.cxx/raced.o"] = b"race"
+            return io.BytesIO(data)
+
+    hashes = {}
+    for mapping in (plan["sourceFreeze"], plan["dirtySourceBookends"], plan["archiveSha256Bookends"]):
+        for name, digest in mapping.items():
+            path = str(pathlib.Path(config["root"]) / name)
+            assert path not in hashes or hashes[path] == digest
+            hashes[path] = digest
+
+    def budget(label):
+        clock_calls.append(label)
+        if label.startswith("inspection-native-hash:"):
+            hashing["native"] = True
+        if case == "deadline-during-hash" and label == "hash-chunk":
+            raise TimeoutError("Synthetic original deadline during actual streamed hash")
+
+    record = {
+        "environmentRejections": [], "finalGuardErrors": [], "finalGuardPasses": [],
+        "generatedFiles": None, "observedPids": ["111"], "tasks": [],
+        "released": True, "pidfdSignalCount": 1, "controls": {"synthetic": "controls"},
+        "partialBaselineBeforeVerified": True,
+    }
+    if case == "unexpected-gradle-task":
+        record["tasks"] = [(":app:packageDebug", "")]
+    namespace = {
+        "pathlib": types.SimpleNamespace(Path=FakePath, PurePath=pathlib.PurePath),
+        "hashlib": hashlib, "json": json, "re": re, "config": copy.deepcopy(config), "plan": plan,
+        "r": record, "root": FakePath(config["root"]), "frozen": candidate["frozenInputs"],
+        "inputs": {str(pathlib.Path(config["root"]) / name): digest
+                   for name, digest in plan["archiveSha256Bookends"].items()},
+        "source_inventory": {"synthetic": 1}, "inventory": None, "budget": budget,
+        "git": lambda *args: (plan["head"] + "\n").encode() if args == ("rev-parse", "HEAD") else b"",
+        "aliases_unchanged": lambda: None,
+        "resources": lambda: {"memAvailableBytes": 30 * 1024**3},
+        "state": lambda: {"LoadState": "not-found", "ActiveState": "inactive", "MainPID": "0", "ControlGroup": ""},
+        "cg": FakePath("/sys/synthetic"), "rc": 0, "proc": types.SimpleNamespace(poll=lambda: 0),
+        "expected": {"synthetic": "controls"}, "valid_freezer_evidence": lambda value: True,
+        "take_metadata": lambda name: (settings if name == settings_name else
+                                      native_bytes[str(pathlib.Path(config["root"]) / name)]).decode(),
+    }
+    exec(compile(selected, "<actual-frozen-native-producer-comparator-and-full-terminal>", "exec"), namespace)
+    actual_inventory, actual_sha = namespace["inventory"], namespace["sha"]
+    namespace["inventory"] = lambda path: (
+        {"synthetic": 1} if str(path) == config["root"] + "/app/src/main/cpp" else actual_inventory(path))
+    namespace["sha"] = lambda path: (
+        actual_sha(path) if hashing["native"] and str(path) in image else hashes[str(path)])
+    record["generatedFiles"] = {
+        **actual_inventory(FakePath(config["root"] + "/app/.cxx")),
+        **actual_inventory(FakePath(config["root"] + "/app/build/intermediates/cxx")),
+    }
+    assert all(isinstance(value, list) and len(value) == 3 for value in record["generatedFiles"].values())
+    if case == "unchanged":
+        old_nodes = {node.name: node for node in ast.walk(ast.parse(blocked["entrypointSource"]))
+                     if isinstance(node, ast.FunctionDef)}
+        previous = dict(namespace)
+        exec(compile(ast.Module(body=[old_nodes["nonprobe_outputs"]], type_ignores=[]),
+                     "<preserved260-actual-stat-list-comparator-counterexample>", "exec"), previous)
+        assert set(previous["nonprobe_outputs"]()) == set(baseline)
+    form_index = {"signer-java": 1, "aapt2": 2}.get(case, 0)
+    form = config["helperStage"]["forms"][form_index]
+    process = {
+        "pid": 111, "ppid": 100, "starttime": "123", "uid": [config["uid"]] * 4,
+        "cgroup": config["cgroup"], "exe": form["exe"], "argv": copy.deepcopy(form["argv"]),
+        "cwd": config["root"], "comm": pathlib.Path(form["exe"]).name,
+        "environment": copy.deepcopy(config["expected_environment"]),
+    }
+    seen = {}
+    assert namespace["dispatch_owned_process"](
+        process, lambda pid: copy.deepcopy(process),
+        lambda path: (_ for _ in ()).throw(AssertionError("Unexpected native probe read")),
+        namespace["config"], seen) == "allow:exact-apv-helper-compile"
+    assert seen == {111: "123"}
+    expired = False
+    try:
+        terminal = namespace["final_checks"]("synthetic-original-window")
+    except TimeoutError:
+        assert case == "deadline-during-hash"
+        terminal, expired = False, True
+    assert terminal is (case in ("unchanged", "signer-java", "aapt2")), (case, record["finalGuardErrors"])
+    if case not in ("unchanged", "signer-java", "aapt2", "deadline-during-hash", "unexpected-gradle-task"):
+        assert any(row["guard"] == "exactProjectOutputs" for row in record["finalGuardErrors"]), case
+    assert opened and any(label.startswith("inspection-native-hash:") for label in clock_calls), (
+        case, opened[:3], clock_calls[-5:], record["finalGuardErrors"])
+    results.append({"case": case, "qualified": terminal, "deadlinePropagated": expired,
+                    "actualInventoryStatLists": True, "actualNativeHashAndFullFinalChecks": True})
+
+current = ast.parse(source)
+old = ast.parse(blocked["entrypointSource"])
+for tree in (current, old):
+    function, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+                 and node.name == "nonprobe_outputs"]
+    assert ast.unparse(function.body[0].test) == "'helperStage' in config"
+    function.body.pop(0)
+    binding, = [node for node in tree.body[0].body if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "frozen" for target in node.targets)]
+    binding.value = ast.Constant("REVIEWED_FROZEN_CONFIGURATION")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            for artifact in (base, blocked, candidate):
+                unit = next(arg.removeprefix("--unit=") for arg in artifact["exactCommand"]
+                            if arg.startswith("--unit="))
+                node.value = node.value.replace(unit, "REVIEWED_UNIT").replace(
+                    artifact["durablePaths"]["receipt"].removesuffix(".json"), "REVIEWED_STEM")
+assert ast.dump(current, include_attributes=False) == ast.dump(old, include_attributes=False)
+print(json.dumps({
+    "sourceOnly": True, "actualFrozen261Model": actual_frozen_model, "passed": len(results), "cases": results,
+    "preserved260ActualProducerMismatchAll150Reproduced": True,
+    "wholeThreeFunctionCoreParity260ExceptDeclaredHelperHashBranchFrozenAndOwnedPaths": True,
+    "actualInventoryAndStreamedShaToComparatorToFullFinalChecks": True,
+    "nativeInputBytesVerifiedAgainstAll150PinnedCurrentRecords": True,
+    "filesystemDataAndProcessResourceDeadlineCallbacksVirtualNoCanonicalMutation": True,
+    "entrypointMainCallerDriverOwnerAnchorAdmissionSDKInspectionPhoneInvocations": 0,
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+}))

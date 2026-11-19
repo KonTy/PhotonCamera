@@ -1,0 +1,43 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+base_path = OUT / "run-camera-package-complete.py"
+base_source = base_path.read_bytes()
+assert hashlib.sha256(base_source).hexdigest() == "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0"
+base_tree = ast.parse(base_source)
+assert isinstance(base_tree.body[-1], ast.If)
+base = {"__file__": str(base_path), "__name__": "__blocked256_owner_definitions_only__"}
+exec(compile(ast.Module(body=base_tree.body[:-1], type_ignores=[]),
+             "<preserved256-owner-definitions-only-no-main>", "exec"), base)
+FIELD_NAMES = {
+    **base["FIELD_NAMES"],
+    "noGradleCompilationPackageSDKPhoneDecoderOrCleanup": "noJUnitSDKPhoneDecoderOrCleanup",
+}
+FUNCTION_NAMES = base["FUNCTION_NAMES"]
+
+
+def build_owner_tree():
+    tree = base["build_owner_tree"]()
+    assignment, = [
+        node for node in tree.body if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "boundary_checker" for target in node.targets)
+    ]
+    assert isinstance(assignment.value, ast.Dict)
+    keys = [ast.literal_eval(key) for key in assignment.value.keys]
+    assert keys == ["artifact", "spec", "sha", "live", "pathlib", "re", "hashlib"]
+    assignment.value.keys.append(ast.Constant("json"))
+    assignment.value.values.append(ast.Name(id="json", ctx=ast.Load()))
+    metadata, = [
+        node for node in ast.walk(tree) if isinstance(node, ast.keyword)
+        and node.arg == "noGradleCompilationPackageSDKPhoneDecoderOrCleanup"
+    ]
+    metadata.arg = "noJUnitSDKPhoneDecoderOrCleanup"
+    return ast.fix_missing_locations(tree)
+
+
+if __name__ == "__main__":
+    exec(compile(build_owner_tree(), "<maintained-package-owner-with-complete-isolated-checker-globals>",
+                 "exec"), globals())

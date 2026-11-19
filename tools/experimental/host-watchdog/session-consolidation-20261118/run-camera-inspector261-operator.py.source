@@ -1,0 +1,296 @@
+import argparse
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import shutil
+import subprocess
+import sys
+import time
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path("@CODE_ROOT@/sources/PhotonCamera")
+ARTIFACT_SHA = "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+PROOF_SHA = "7c5fc3a4c774c5f1ea391a1d0cc13534e49ab5b7c37cac6bd37bd687bda4e92c"
+OWNER_SHA = "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6"
+LABEL, STEM, UNIT = "camera-inspector261", "apv-helper-compile-81", "photon-apv-compile-ca36eff3-81.service"
+
+
+def sha(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def prepare():
+    artifact_path, proof_path = OUT / "apv-helper-controller-261.json", OUT / "camera-inspector261-source-proof.json"
+    assert sha(artifact_path) == ARTIFACT_SHA and sha(proof_path) == PROOF_SHA
+    artifact = json.loads(artifact_path.read_bytes())
+    owner_path = OUT / "run-camera-inspection-complete.py"
+    assert sha(owner_path) == OWNER_SHA
+    argv = [
+        "/usr/bin/python3", "-B", str(owner_path),
+        "--artifact", artifact_path.name, "--artifact-sha256", ARTIFACT_SHA,
+        "--entry-sha256", artifact["entrypointSha256"],
+        "--driver-sha256", artifact["completeOuterDriverSha256"],
+        "--proof", proof_path.name, "--proof-sha256", PROOF_SHA,
+    ]
+    assert artifact["completeOuterDriverArgv"] == [
+        "/usr/bin/python3", "-B", "-c", artifact["completeOuterDriverSource"], str(artifact_path),
+        "EXTERNALLY_REVIEWED_ARTIFACT_SHA256", artifact["completeOuterDriverSha256"],
+    ]
+    module = ast.parse(owner_path.read_bytes())
+    owner = {"__file__": str(owner_path), "__name__": "__inspection261_owner_definitions_only__"}
+    exec(compile(ast.Module(body=module.body[:-1], type_ignores=[]), "<maintained-owner-builder-only>", "exec"), owner)
+    tree = owner["build_owner_tree"]()
+    compile(tree, "<complete-reviewed-normal-and-post-owner-before-anchor>", "exec")
+    stop, = [index for index, node in enumerate(tree.body) if isinstance(node, ast.Assign)
+             and any(isinstance(target, ast.Name) and target.id == "post" for target in node.targets)]
+    ready = {"__file__": str(owner_path), "__name__": "__inspection261_readiness_prefix_only__"}
+    previous = sys.argv
+    try:
+        sys.argv = argv[2:]
+        exec(compile(ast.Module(body=tree.body[:stop], type_ignores=[]),
+                     "<actual-readiness-prefix-before-mode-and-anchor>", "exec"), ready)
+    finally:
+        sys.argv = previous
+    assert not set(ready) & {"post", "anchor", "deadline"}
+    observer = (OUT / "exercise-camera-apv.py").read_text()
+    assert hashlib.sha256(observer.encode()).hexdigest() == "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d"
+    node, = [node for node in ast.parse(observer).body
+             if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+    reader = ast.get_source_segment(observer, node)
+    old, new = 'return bytes(captured["stdout"])', 'return bytes(captured["stdout"]), bytes(captured["stderr"])'
+    assert reader.count(old) == 1
+    reader_namespace = dict(math=math, os=os, selectors=selectors, subprocess=subprocess, time=time)
+    exec(compile(reader.replace(old, new, 1), "<reviewed-return-shape-only-outer-capped-reader>", "exec"),
+         reader_namespace)
+    return artifact, argv, ready, reader_namespace["capped_output"]
+
+
+def resource_snapshot():
+    available = int(re.search(r"^MemAvailable:\s+(\d+)", pathlib.Path("/proc/meminfo").read_text(), re.M)[1]) * 1024
+    free = {name: shutil.disk_usage(name).free for name in ("/", str(ROOT))}
+    assert available >= 24 * 1024**3 and all(value >= 25 * 1024**3 for value in free.values())
+    return {"memAvailableBytes": available, "diskFreeBytes": free}
+
+
+def process_snapshot():
+    excluded, parent = {os.getpid(), 1654954}, os.getppid()
+    while parent > 0 and parent not in excluded:
+        excluded.add(parent)
+        try:
+            parent = int(pathlib.Path("/proc", str(parent), "stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (FileNotFoundError, ProcessLookupError):
+            break
+    conflicts, unreadable_exe, unreadable_cmdline, raced = [], [], [], []
+    for path in pathlib.Path("/proc").iterdir():
+        if not path.name.isdigit() or int(path.name) in excluded:
+            continue
+        try:
+            uid = path.stat().st_uid
+            try:
+                exe = os.readlink(path / "exe")
+            except PermissionError:
+                exe = None
+                unreadable_exe.append(int(path.name))
+            try:
+                argv = [part.decode("utf-8", "replace") for part in (path / "cmdline").read_bytes().split(b"\0") if part]
+            except PermissionError:
+                if uid == os.getuid():
+                    unreadable_cmdline.append(int(path.name))
+                continue
+            name = pathlib.Path(exe).name if exe else ""
+            relevant = re.fullmatch(r"(?:java|javac|gradle|cmake|ninja|clang(?:\+\+|-\d+)?|cc1|lld|ld\.lld|ffmpeg|ffprobe)", name)
+            owned = any(token in arg for token in (UNIT, "apv-helper-controller-261.json", STEM, LABEL, "rawserver")
+                        for arg in argv)
+            if relevant or owned:
+                conflicts.append({"pid": int(path.name), "exe": exe, "argv": argv})
+        except (FileNotFoundError, ProcessLookupError):
+            raced.append(int(path.name))
+    assert not conflicts and not unreadable_cmdline, (conflicts, unreadable_cmdline)
+    return {"readableRelevantWorkloads": conflicts, "unreadableExecutablePidsLimitation": unreadable_exe,
+            "sameUidUnreadableCmdline": unreadable_cmdline, "racedProcessReads": raced,
+            "notGlobalProcessClearance": True}
+
+
+def admit(prepared):
+    artifact, argv, ready, reader = prepared
+    started = time.monotonic()
+    admission_deadline = started + 30
+    observations = []
+
+    def remaining(limit=5):
+        left = admission_deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("External fresh admission expired before any workload")
+        return min(limit, left)
+
+    def command(args, cwd=None):
+        assert cwd is None or pathlib.Path(cwd) == ROOT
+        stdout, stderr = reader(args, remaining(), 1024**2, observations)
+        assert not stderr
+        return stdout.decode("utf-8", "strict")
+
+    ready.update(remaining=remaining, command=command)
+    state_before, foreign_before = ready["state"](), ready["foreign"]()
+    resources_before, processes_before = resource_snapshot(), process_snapshot()
+    cfg = artifact["frozenInputs"]["configuration"]
+    exact_group = pathlib.Path("/sys/fs/cgroup") / cfg["cgroup"].lstrip("/")
+    assert exact_group.name == UNIT and not exact_group.exists()
+    checks = {
+        "currentInputs": ready["check_inputs"](),
+        "native": ready["check_inspection_native"](),
+        "classpathClassesAndApk": ready["check_inspection_inputs"](),
+    }
+    node, = [node for node in ast.walk(ast.parse(artifact["entrypointSource"]))
+             if isinstance(node, ast.FunctionDef) and node.name == "aliases_unchanged"]
+    aliases = dict(pathlib=pathlib, os=os, sha=sha, config=cfg,
+                   aliasproof=artifact["frozenInputs"]["aliasproof"], review=artifact["frozenInputs"]["review"])
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<actual-frozen-alias-comparator-only>", "exec"), aliases)
+    aliases["aliases_unchanged"]()
+    paths = [OUT / (STEM + suffix) for suffix in (
+        ".json", ".pending.json", ".completion.json", ".log", "-handback.json",
+        ".actual.stdout", ".actual.stderr", ".strict-verifier.stdout", ".strict-verifier.stderr")]
+    paths += [OUT / (LABEL + suffix) for suffix in (
+        "-original-anchor.json", "-independent-handback.json", "-inspection.json",
+        "-owner-handback.json", "-post-return.json", "-full-driver.stdout", "-full-driver.stderr")]
+    paths += [OUT / STEM / name for name in ("signer.txt", "badging.txt")]
+    assert len(paths) == 18 and not any(os.path.lexists(path) for path in paths)
+    assert list((OUT / STEM).iterdir()) == []
+    assert sha(OUT / "apv-helper-controller-261.json") == ARTIFACT_SHA
+    assert sha(OUT / "camera-inspector261-source-proof.json") == PROOF_SHA
+    assert sha(OUT / "run-camera-inspection-complete.py") == OWNER_SHA
+    processes_after, resources_after = process_snapshot(), resource_snapshot()
+    state_after, foreign_after = ready["state"](), ready["foreign"]()
+    assert state_before == state_after and foreign_before == foreign_after and not exact_group.exists()
+    assert all(record["reaped"] and record["pipesClosed"] and not pathlib.Path(
+        "/proc", str(record["pid"])).exists() for record in observations)
+    remaining()
+    return {
+        "externalFreshAdmissionNotOriginalWindow": True,
+        "elapsedSeconds": time.monotonic() - started,
+        "stateBefore": state_before, "stateAfter": state_after, "exactCgroupAbsent": str(exact_group),
+        "foreignProcOnlyBefore": foreign_before, "foreignProcOnlyAfter": foreign_after,
+        "resourcesBefore": resources_before, "resourcesAfter": resources_after,
+        "processesBefore": processes_before, "processesAfter": processes_after,
+        "allFrozenSourceGitAliasNativeClassClasspathApkAndFreshOutputs": True,
+        "nativeFiles": len(checks["native"]), "nativeBytes": sum(row["bytes"] for row in checks["native"].values()),
+        "readOnlyAdmissionClientObservations": observations,
+    }
+
+
+def execute(prepared, admission):
+    artifact, normal_argv, ready, reader = prepared
+    phases = []
+
+    def phase(argv, timeout):
+        observations = []
+        launched = time.monotonic()
+        stdout = stderr = b""
+        failure = None
+        try:
+            stdout, stderr = reader(argv, timeout, 8 * 1024**2, observations)
+        except subprocess.CalledProcessError as error:
+            stdout, stderr = error.output, error.stderr
+            failure = {"type": type(error).__name__, "actualExit": error.returncode}
+        except Exception as error:
+            failure = {"type": type(error).__name__, "message": str(error)}
+        returned = time.monotonic()
+        assert len(observations) == 1
+        observed = observations[0]
+        result = {"argv": argv, "launchedMonotonic": launched, "returnedMonotonic": returned,
+                  "actualExit": observed.get("returncode"), "observation": observed,
+                  "stdout": stdout.decode("utf-8", "replace"), "stderr": stderr.decode("utf-8", "replace"),
+                  "failure": failure}
+        phases.append(result)
+        return result
+
+    print(json.dumps({"actualNormalOwnerStartRequested": True, "artifactSha256": ARTIFACT_SHA,
+                      "freshAdmission": admission}), flush=True)
+    normal = phase(normal_argv, 230)
+    owner_path = OUT / (LABEL + "-owner-handback.json")
+    input_failures = []
+
+    def outcome(path):
+        try:
+            data = path.read_bytes()
+            value = json.loads(data)
+            if not isinstance(value, dict):
+                raise ValueError("Required operator outcome is not an object")
+            return data, value
+        except (OSError, ValueError) as error:
+            input_failures.append({"path": path.name, "type": type(error).__name__, "message": str(error)})
+            return None, None
+
+    owner_bytes, owner = outcome(owner_path)
+    if owner is None or normal["actualExit"] not in (0, 1):
+        print(json.dumps({
+            "actualCompleteInspection261OperatorResult": False, "phases": phases,
+            "inputFailures": input_failures,
+            "sameOriginalPostAuditBlocked": "Original owner receipt or supported actual owner exit unavailable",
+            "pendingIndependentDispositionHoldsNotReleased": True,
+            "noRetryOrPromotion": True,
+        }), flush=True)
+        return 1
+    original = owner["originalWindowStartMonotonic"]
+    deadline = original + 240
+    left = deadline - time.monotonic()
+    assert left > 0
+    post_argv = normal_argv + [
+        "--post-owner-exit", str(normal["actualExit"]),
+        "--owner-handback-sha256", hashlib.sha256(owner_bytes).hexdigest(),
+    ]
+    post = phase(post_argv, left)
+    completed = time.monotonic()
+    _, report = outcome(OUT / (LABEL + "-post-return.json"))
+    _, strict = outcome(OUT / (STEM + "-handback.json"))
+    _, driver = outcome(OUT / (LABEL + "-independent-handback.json"))
+    positive = (
+        not input_failures and normal["actualExit"] == post["actualExit"] == driver["actualCallerExitCode"]
+        == driver["ordinaryVerifierExit"] == 0
+        and strict["qualified"] is True
+        and owner["candidateCompleteInspectionQualified"] is True
+        and report["candidateCompleteInspectionQualified"] is True
+        and report["postReturnPreservationAuditQualified"] is True
+        and completed < deadline
+    )
+    for item in phases:
+        observed = item["observation"]
+        positive = positive and observed["reaped"] and observed["pipesClosed"] and not (
+            observed["terminateSent"] or observed["killSent"] or item["stderr"] or item["failure"])
+        positive = positive and not pathlib.Path("/proc", str(observed["pid"])).exists()
+    evidence = {}
+    for path in (
+        owner_path, OUT / (LABEL + "-post-return.json"), OUT / (LABEL + "-independent-handback.json"),
+        OUT / (STEM + "-handback.json"), OUT / artifact["frozenInputs"]["plan"]["completeInspection"]["output"],
+    ):
+        try:
+            evidence[path.name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        except OSError as error:
+            input_failures.append({"path": path.name, "type": type(error).__name__, "message": str(error)})
+            positive = False
+    print(json.dumps({
+        "actualCompleteInspection261OperatorResult": bool(positive), "phases": phases,
+        "originalWindowStartMonotonic": original, "originalDeadlineMonotonic": deadline,
+        "actualOwnerReturnElapsedSeconds": normal["returnedMonotonic"] - original,
+        "actualPostAuditReturnElapsedSeconds": post["returnedMonotonic"] - original,
+        "operatorCompletedElapsedSeconds": completed - original,
+        "availableOutcomeEvidence": evidence, "inputFailures": input_failures,
+        "pendingIndependentDispositionHoldsNotReleased": True,
+        "noPhoneOrFunctionalAcceptance": True,
+    }), flush=True)
+    return 0 if positive else 1
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--execute-after-explicit-grant", action="store_true", required=True)
+    parser.parse_args()
+    prepared = prepare()
+    admission = admit(prepared)
+    raise SystemExit(execute(prepared, admission))

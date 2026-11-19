@@ -1,0 +1,524 @@
+{
+  "scope": "BOUNDED_TOP_LEVEL_PYTHON_HASH_CANDIDATES_NOT_A_UNIQUE_FUNCTIONAL_DELTA_CLAIM",
+  "inventoryStatus": "HISTORICAL_PRE_REVIEW_BYTE_HASH_CANDIDATES",
+  "currentSemanticDispositions": "docs/evidence/camera-20261118/source-dispositions.json",
+  "remainingUnreviewedCandidatesInThisFiniteSet": 0,
+  "originalRoot": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files",
+  "candidates": [
+    {
+      "originalName": "advance-camera-controller.py",
+      "bytes": 197087,
+      "sha256": "fc763b7819ddc817b057513d8f0340f81a62970408fea1a5f48b80aa19ee75a9",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "advance-camera-helper.py",
+      "bytes": 212523,
+      "sha256": "f7f0eb7dbfd7612c4e0c22655fe32205392f78b89e27a79a141b3906d6450b7d",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "audit-current-apv.py",
+      "bytes": 7087,
+      "sha256": "cc384be283d6e09f6627c70aab43aa0f7375b9886a978a3a64f9229eb86b8627",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "audit-test-app-retirement-data.py",
+      "bytes": 9243,
+      "sha256": "6f24d4b2a467e3e2816f7275815a1b89831e2538ac4ab23eef5828cf91b44a9d",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary251-blocked-author-source.py",
+      "bytes": 15795,
+      "sha256": "0796dbc45d0313dae4946531ce782b1b441a4cd0c7f1e6c550ba1d4c60262867",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary251-blocked-owner-source.py",
+      "bytes": 14062,
+      "sha256": "baebcf2d1cef3e2ab60e0f038f12448a5d397649700e4d4a73f6788c80bc95f8",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-author-source.py",
+      "bytes": 18097,
+      "sha256": "a61135cf20f88b44c3a16d0332096319982be43585f2121287b0b060b451fbf5",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-fixture-source.py",
+      "bytes": 11029,
+      "sha256": "b0ee6c5113cf50d5a30dc10b0b9c3fcb57747632e45986b82bc7de673f04386e",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary252-withdrawn-owner-source.py",
+      "bytes": 15547,
+      "sha256": "5e81418a3933ed2f9f9e4e78c1861acdd300c57e7d78cb8bca326666c7a15557",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary253-blocked-author-source.py",
+      "bytes": 19927,
+      "sha256": "0ef1df013c134defbb8245d292693fce6306f867c25f2b579eb58715153b16dc",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary253-blocked-fixture-source.py",
+      "bytes": 15127,
+      "sha256": "2500bd0b886f41c53cfb91d39d0c7ca39d562c906a0e5ed3e0cec2fb690441b7",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary253-blocked-owner-source.py",
+      "bytes": 18090,
+      "sha256": "a8f27cd85539ed5af089b9fda9c62498da93653b33abe458d3949e6737891b9f",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-author-source.py",
+      "bytes": 21575,
+      "sha256": "58924ef8d854de04eb706337cdc381d179c0c5d8fa799916606d6ca0612b753f",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-fixture-source.py",
+      "bytes": 19209,
+      "sha256": "a095725fa579a38d5750b5b63f8fc8f6b37f65bd813dec91af7f1cbfbe84b265",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-boundary254-withdrawn-owner-source.py",
+      "bytes": 19904,
+      "sha256": "57b0289044232c2ba7825cdb8de3a3671120be1ed46d3e457e940015fd5c96bc",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-census-handback-checks.py",
+      "bytes": 21960,
+      "sha256": "f9dd3d9bec6cbb98fdaf14a5e3f727bc0987443117e05b087e1cbbdfb9d8109a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-phone-retirement-census.py",
+      "bytes": 6980,
+      "sha256": "afd3b3491282a8918f470953196b99a06dc5b001cbd5210e3d824374263614eb",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera-sdr459-baseline.py",
+      "bytes": 3143,
+      "sha256": "45a715bbe4ec28a419f4334133f6e9b8ab2aaf118dc81599ec9330e112c424e7",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera_gate_readiness.py",
+      "bytes": 3694,
+      "sha256": "ee937d7852ff5476d69ba442acd6742cf614a07954c9d09288e30247a7d145f1",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "camera_observation_freezer.py",
+      "bytes": 21324,
+      "sha256": "e9ab28fcee106ebbbfe750c4a2c32e1b71102f87f8eb1fc36b751ee060a25fca",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "check-camera-capture-deadline-source.py",
+      "bytes": 6791,
+      "sha256": "ad8b4a1878636f5c91eeb88ce04e9bdd398c1f9b5b5bbd476c7ffacc211bdc7b",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "check-camera-compile-post-return.py",
+      "bytes": 6050,
+      "sha256": "4f74dc7198e5793f31f43644d9e42a72c6580ba1ccaa60b29ac3f50e18ae58a2",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "check-camera-compile248-failed.py",
+      "bytes": 8247,
+      "sha256": "ef31e809465457aa67e4b7a0f41840423c6ce69a2ee8fe3fcb4de1cefab4cdd3",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "check-camera-compile249-post-return.py",
+      "bytes": 3888,
+      "sha256": "8126a940560f5eb31e84688e74ca8bf1fbc34bfb36b2ce377c0129840419d25a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "check-camera-sustained-source.py",
+      "bytes": 8469,
+      "sha256": "da5cbff62e5225b926fa17ec58a4fd3f50d19622329b477bf89b0f246f843d63",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "deliver-camera-basics.py",
+      "bytes": 6767,
+      "sha256": "3a3fc8e5261866d97eabf582c7b13b2d8ab688c71b7dda64c2ce4c04f6e7c46c",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "deliver-camera.py",
+      "bytes": 25578,
+      "sha256": "b812a3b47ed398ae2ed775d09624ad40a8526964ed6020cc097e6dac2ac5f205",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "inspect-mcraw-27232.py",
+      "bytes": 7274,
+      "sha256": "b73200fe751f3036f76802147121ef694d9c6f6741d60045edfd865753f7335a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "inspect-native-archive-identities.py",
+      "bytes": 5785,
+      "sha256": "6e0a31f365b92c59faed511ee82e8601b6144c1937f122d020ad8d9441be2291",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "inspect-retained-apv-tables.py",
+      "bytes": 14272,
+      "sha256": "e11eeeb2a1f80df2d2adf7e8912b886e2c4f27dfa42865f7173a7eeac0f9126c",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "install-camera-basics-27250.py",
+      "bytes": 3069,
+      "sha256": "f7a5b3da93ba9c2d5dce879c188f91c1727484dfbfb909a948fbec2a13065737",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "investigate-apv-muxer-timestamps.py",
+      "bytes": 4368,
+      "sha256": "9f98810fc1fa0849448f548a879dc1f8f87158c739ecbc213e5c4ce198dd3c05",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prepare-camera-cadence-compile.py",
+      "bytes": 23566,
+      "sha256": "295af9123e0f24aac553e4c1a4779e3b46b73d9b5a7df3068866d401d26824b0",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prepare-camera-cadence-tests.py",
+      "bytes": 23256,
+      "sha256": "227860ae6839469278a2a5724c5df2348d988d1aa860d44c333bb34d63b2a497",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prepare-camera-hlg-census.py",
+      "bytes": 15370,
+      "sha256": "580898f09d2c878cdc738e20e43d161b4ff2c402c3b46772f660e5441640a361",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prepare-camera-package-current.py",
+      "bytes": 3283,
+      "sha256": "f161e49301cf1bfa89442850efbaa08043bda61b8f9052fd3009551ae7d3d927",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prepare-camera-package.py",
+      "bytes": 17191,
+      "sha256": "7eb56feb02f34536f1e8e5f5a3f644c849220ae613cca27ec74f4b38c37433ec",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prove-camera-capture-deadline-source.py",
+      "bytes": 8657,
+      "sha256": "3f123fe9707b480efec7840d2d4b9ddae43425836de812921311f6a7345910ee",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prove-camera-sustained-correction.py",
+      "bytes": 10308,
+      "sha256": "febc32ae9b49ed4c11c5150b0b9f2bea898913d7984d846643e670cf0768a8d4",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "prove-camera-sustained-reversal.py",
+      "bytes": 5923,
+      "sha256": "e0fbd171aea5172aadd4e1e1aa16292fbe4a4e8f4c58a899f71db4c8930de062",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "qualify-camera-hdr-bitrate-policy.py",
+      "bytes": 6599,
+      "sha256": "6511f193e4c73b2cc0eb4d07903ac2cdbe4e5b7a0320071f904d4d2546770459",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "qualify-camera-inspector262-identity-source.py",
+      "bytes": 4068,
+      "sha256": "9e461e9b2bb4953b0610019a2058b19340ae66fbf8bf18c7257a5c470659cc7c",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "reconcile-eightk-main10-246.py",
+      "bytes": 5372,
+      "sha256": "cc8541d60dc0de6bf31691b586ab8914a3c999807d3167f19495833abdc9f5ff",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "reconcile-main10-delivery254.py",
+      "bytes": 5421,
+      "sha256": "64cf65060c786e0c391eaaa6778ddb56b41080f151c551137958b200964afca3",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "reconcile-retained-8k-hdr.py",
+      "bytes": 3844,
+      "sha256": "63ca10c039157f08226743b9be0cb91dad9eef991a4180395c5b32f644010bc7",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "retire-legacy-probe324.py",
+      "bytes": 3900,
+      "sha256": "97d82900f0409474c0bbae8a8db88c758f716c403a1e86a09d6c9ea6e47c3c1d",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-apv-ingress.py",
+      "bytes": 5063,
+      "sha256": "abba579a8c12c7e398aa3710304d00e41835d8276bedcab3667ff193e12105c2",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-basics-zoom-device.py",
+      "bytes": 4135,
+      "sha256": "8147208eeafd851075779188c270bd6776add0f5ae15c2886a2956d890fc162a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-census-complete.py",
+      "bytes": 22522,
+      "sha256": "dd4502de75f8bb6e2d6c01f52c56135a95c8acfa87c42445ff2ce6fac38e97aa",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-compile248.py",
+      "bytes": 13561,
+      "sha256": "0776fe78828dd57a2bfc4f8ba2e42fd77cfb5e40de83d391f5545e36c7a04317",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-inspector262-terminal-identity-operator.py",
+      "bytes": 1732,
+      "sha256": "bfb5f4317ed65a1b8abf63910d540022743143aa3d0195a560fd2913545a7006",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-package-complete-current.py",
+      "bytes": 1823,
+      "sha256": "e9920e6f0b3871ccad26424671ba454be3c5fe325d2babaa04fd6a6db86ed65d",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-package-complete.py",
+      "bytes": 7456,
+      "sha256": "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-phone-census-current.py",
+      "bytes": 3840,
+      "sha256": "50ab7a3784efd63b27ee46b5e6142dc9be56bdf64d9fc5c81087622d36baa482",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-camera-phone-census.py",
+      "bytes": 20968,
+      "sha256": "31b8b3f909144d670ed48ac25b8bebf6509a2891236cd603f1be14122dc266d2",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-forced-rear-rates266-277.py",
+      "bytes": 5081,
+      "sha256": "47498e4969d8b59bc50c400d9fc06d3e7f1473f0e900b792310d45706ad70453",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-main10-fn255-258.py",
+      "bytes": 2744,
+      "sha256": "e9e7d117a522a3200f8e3497ea2cef2e82735234bff285ac5a4f9f023a991ba4",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "run-rear-color-grid279-290.py",
+      "bytes": 3147,
+      "sha256": "91050bb99c9c51df99698021ff5c31e012ba7706c5c895ad5d0ea10836aa68a4",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "set-camera-recorder-only-hdr.py",
+      "bytes": 3635,
+      "sha256": "31a6f16266c90e3a01de6f5f3ea76e1758e3c926380281c9a4f50cadffea7f5e",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-boundary-positive-source.py",
+      "bytes": 7923,
+      "sha256": "72c78f6dd1f5ecf17d96a0f3b0ef76ad4ad77ce28c5813874416e96faadc99f4",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-author-gates-source.py",
+      "bytes": 6850,
+      "sha256": "164e129a99b067d6476182d4226a5cf3ab73b5e9d290cd2aaccb19dd747e2dfd",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-current-binary-source.py",
+      "bytes": 11465,
+      "sha256": "61d1279df2f0b2a247464e2ebcc39223aa44e48f926ee56263e75293c3f5d026",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-handback-checks-source.py",
+      "bytes": 17132,
+      "sha256": "d88b3d636c922765f4b3b27c2ce285ed45b5889a458e10d473134e7c088c430a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-owned-pipeline-source.py",
+      "bytes": 10553,
+      "sha256": "6341667bf569bc5e2212ddbf7dc7cc9f8ca2b8120978667b21ef95b4112b38a0",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-persistence-source.py",
+      "bytes": 4699,
+      "sha256": "9c582bf20f489e351b828e7d0ecff275fbae85fe7c0b3756097427ac3e4ecfe2",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-census-protocol-source.py",
+      "bytes": 4000,
+      "sha256": "11472a86b1aba74d4dcdd35598833475292f4a4267de16cbedf8e9679bdc2be0",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-current-census.py",
+      "bytes": 7598,
+      "sha256": "344f45e269b6d9fdfa2cf4cbacf52b102ba3d4e2aff50acc898bf7b2e066dfd7",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-inspector-sdk-source.py",
+      "bytes": 4066,
+      "sha256": "b89bb96c15e11c76bdf1ce32d8e7163a21b475b7f2fee1e48dc91bb97693465c",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-inspector261-external-operator-source.py",
+      "bytes": 10517,
+      "sha256": "4e5063be9b36e8c4910b06591e9552cab6713ecb973ca897b7f8bcffbf05f695",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-inspector262-terminal-identity-source.py",
+      "bytes": 2894,
+      "sha256": "7a324de880f9f4a29f9adef0cd4467d570ecb4807c9ff777aa5bdb250ea22e81",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-native-admission-source.py",
+      "bytes": 4624,
+      "sha256": "74cbf3ecdf329cb2cbd309b73f67a1502f1dfae76636e17f0de0b409572fe212",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-package-count.py",
+      "bytes": 5190,
+      "sha256": "3d7cf6d30de9b913851f229ce8dff3a19eade6a004f3a4d3106cd80874efb0ac",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-package-owner-current-source.py",
+      "bytes": 970,
+      "sha256": "eda2098be1786741d5432a37a21f56402f567d28c61c654e997f4bb9bb15df6a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-package-owner-source.py",
+      "bytes": 5522,
+      "sha256": "88bbbe2c3dc80242beaca308b71ed7d972617784e013db1a1e68968ff0fc547b",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-package-positive-current-source.py",
+      "bytes": 5173,
+      "sha256": "59cdf1be121c5784f8ac53f04fdf7735f71224837e8aed6425d386e32b701ebf",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-package-positive-source.py",
+      "bytes": 10970,
+      "sha256": "604c72df0d18d8b06c67a89a261271ac136b6a7b246197ccb54bca96e55a2acb",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-camera-terminal-binding.py",
+      "bytes": 94427,
+      "sha256": "d97b9fab7f14a6ff5d8b67a2dafad920b6f402f44c625630d0608513c351c330",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-exercise-camera-apv.py",
+      "bytes": 18085,
+      "sha256": "f05af6876b27d0e15aae2fd4b4df9688ebb340cb57ef53ad4aa548c06b835ad4",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "test-retained-apv-verifier.py",
+      "bytes": 8547,
+      "sha256": "7177c156a967361c57f13fe1270fda76253440a441b34af4040257d8a4619ab8",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "update-configure-observer-12.py",
+      "bytes": 34205,
+      "sha256": "f1d2fdbe313199853bf3c69362bb9738bdab219a2e058bd60a2a6e898baf9ac3",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "verify-4k-high-rate-coverage.py",
+      "bytes": 11225,
+      "sha256": "fac1fc7eef0e9152893c7c52977a8fbce8bd442f8f856440c72864ca609c3d80",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "verify-camera-video-error-27253.py",
+      "bytes": 3388,
+      "sha256": "6ed377fdafce6d006199f96a2092dd1e5eaa3f751e6624ca09c417acbf942ca8",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "verify-hdr-caption263.py",
+      "bytes": 5209,
+      "sha256": "ae6e0568d17096a50040767e6d20a7f874c5a04bcdc0508be6350ed667af974a",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "verify-rear-color-coverage.py",
+      "bytes": 6225,
+      "sha256": "1171c04b08eb9b6c7e4d743442bc4d6806596576b226680ebcb08bbbe8f051fb",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    },
+    {
+      "originalName": "verify-retained-apv-decode.py",
+      "bytes": 22804,
+      "sha256": "83191b71147e3e7862421e9b23f089986d00acb0416943e8fb7b3be1af42edbd",
+      "status": "NOT_CLEARED_BY_SELECTED_SOURCE_HASH_INDEXES"
+    }
+  ],
+  "limits": [
+    "A byte difference is not proof of unique useful logic or a need to retain every variant.",
+    "No whole-source dump was copied. Review these exact remaining candidates before blanket camera-session deletion.",
+    "Nested non-Python work and other historical raw evidence remain outside this bounded source inventory."
+  ]
+}

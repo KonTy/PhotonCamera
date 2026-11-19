@@ -1,0 +1,107 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "prepare-camera-inspection.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "d21a68942f1f6a427b15ee056d9b35f555dd2bb2c9549e5271ca27331edf014f"
+adapter_path = OUT / "camera-inspection-core.py"
+adapter = {"__file__": str(adapter_path), "__name__": "__inspection_core_definitions_only__"}
+exec(compile(adapter_path.read_bytes(), "<inspection-core-source-builder-only>", "exec"), adapter)
+build_inspection_core = adapter["build_inspection_core"]
+preserved = {
+    "apv-helper-controller-258.json": "28d1c78d6d6bf1e6a7a920b138d50e18687e450b3848927cf03589e09f1a22e5",
+    "camera-inspector258-source-proof.json": "b6cc28aa42d76325e1f151f9259edae10597dfa7dc10c14cc313f2d3aa91a7de",
+    "prepare-camera-inspection.py": "d21a68942f1f6a427b15ee056d9b35f555dd2bb2c9549e5271ca27331edf014f",
+    "test-camera-inspection-positive-source.py": "ae0ed66ed33196a013115daf988498bdb3578a0d66697b4a4d618426b816b7e5",
+    "apv-helper-controller-259.json": "43c2954eb81e94b4cbb80489117f4ae4f1ff2c155099d553e8328331d46e7bad",
+    "camera-inspector259-source-proof.json": "b5bb67e7a55552eab47e8b5543ce83f4f80e19c3221e4e885f73ac5409db5433",
+    "prepare-camera-inspection-current.py": "1611b5951e0050564fe184858b0658af96ccc1085c9fe1e3fa839c06c2d07796",
+    "test-camera-inspection-positive-current-source.py": "15471a130f6589fe32bf1b69fbc141dba628089d1d225c30ea10ffed115bcdc2",
+    "camera-inspection-core.py": hashlib.sha256(adapter_path.read_bytes()).hexdigest(),
+    "test-camera-inspection-core-source.py":
+        hashlib.sha256((OUT / "test-camera-inspection-core-source.py").read_bytes()).hexdigest(),
+}
+
+
+class HelperAuthor(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "apv-helper-controller-258.json": "apv-helper-controller-260.json",
+            "camera-inspector258-source-proof.json": "camera-inspector260-source-proof.json",
+            "camera-inspector258": "camera-inspector260",
+            "photon-apv-compile-ca36eff3-78.service": "photon-apv-compile-ca36eff3-80.service",
+            "apv-helper-compile-78": "apv-helper-compile-80",
+            "prepare-camera-inspection.py": "prepare-camera-inspection-helper.py",
+            "test-camera-inspection-positive-source.py": "test-camera-inspection-positive-helper-source.py",
+            "Exact stage78 signer.txt/badging.txt and declared inspector258/unit78 host evidence only.":
+                "Exact stage80 signer.txt/badging.txt and declared inspector260/unit80 host evidence only.",
+            "<inspection258-full-driver-source-only>": "<inspection260-full-driver-source-only>",
+            "<source-only-inspection258-preparation>": "<source-only-inspection260-preparation>",
+            "wholeCoreAstParityOutsideFrozenAndOwnedPaths":
+                "wholeCoreAstParityOutsideFrozenOwnedPathsAndDeclaredInspectionHelperBranches",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Subscript(self, node):
+        if isinstance(node.value, ast.Name) and node.value.id == "parent" and isinstance(node.slice, ast.Constant):
+            if node.slice.value == "entrypointSource":
+                return ast.parse(
+                    'build_inspection_core(packaged["entrypointSource"])'
+                    '.replace("photon-native-build-ca36eff3-77.service", old_unit)'
+                    '.replace("native-build-77", old_stem)', mode="eval").body
+            if node.slice.value == "entrypointLoaderSource":
+                return ast.parse('packaged["entrypointLoaderSource"]', mode="eval").body
+        return self.generic_visit(node)
+
+    def visit_Expr(self, node):
+        if (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute)
+                and isinstance(node.value.func.value, ast.Name) and node.value.func.value.id == "plan"
+                and node.value.func.attr == "pop"
+                and len(node.value.args) == 1 and isinstance(node.value.args[0], ast.Constant)
+                and node.value.args[0].value == "expectedTaskWhitelist"):
+            return ast.parse('plan["expectedTaskWhitelist"] = []').body[0]
+        return self.generic_visit(node)
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if any(isinstance(target, ast.Name) and target.id == "pins" for target in node.targets):
+            for name, digest in preserved.items():
+                node.value.keys.append(ast.Constant(name))
+                node.value.values.append(ast.Constant(digest))
+        if (any(isinstance(target, ast.Name) and target.id == "config" for target in node.targets)
+                and isinstance(node.value, ast.Subscript)):
+            return [node, ast.parse(
+                'config["nativeVersionBuild"] = '
+                'packaged["frozenInputs"]["configuration"]["nativeVersionBuild"]'
+            ).body[0]]
+        return node
+
+    def visit_Dict(self, node):
+        node = self.generic_visit(node)
+        for index, key in enumerate(node.keys):
+            if isinstance(key, ast.Constant) and key.value == "inheritedSourceParentSha256":
+                node.values[index] = ast.parse('pins["native-build-controller-257.json"]', mode="eval").body
+                node.keys.extend([ast.Constant("inheritedInspectionProfileSha256"),
+                                  ast.Constant("blockedSourceOnly259ArtifactSha256")])
+                node.values.extend([
+                    ast.parse('pins["apv-helper-controller-244.json"]', mode="eval").body,
+                    ast.Constant(preserved["apv-helper-controller-259.json"]),
+                ])
+                break
+        return node
+
+
+tree = ast.fix_missing_locations(HelperAuthor().visit(ast.parse(source)))
+program = {"__file__": str(pathlib.Path(__file__)), "__name__": "__inspection260_source_definitions_only__",
+           "build_inspection_core": build_inspection_core}
+exec(compile(tree, "<inspection-author-current-core-plus-reviewed-helper-contract-no-main>", "exec"), program)
+build_driver_source = program["build_driver_source"]
+main = program["main"]
+
+
+if __name__ == "__main__":
+    main()

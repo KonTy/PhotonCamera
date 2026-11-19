@@ -1,0 +1,139 @@
+{
+  "scope": "FINITE_SOURCE_REVIEW_REACHED_FORENSIC_AND_MATCHED_WORKING_CONTROL_INPUTS",
+  "files": [
+    {
+      "original": "camera-native-archive-compiler-identities.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-native-archive-compiler-identities.json",
+      "bytes": 8661,
+      "sha256": "1e48f43e33b6ca8e3b9038f177f62f28446814b8499f8b5630cbb175fb3e4d49"
+    },
+    {
+      "original": "camera-apv-retained-clock-reconciliation.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-apv-retained-clock-reconciliation.json",
+      "bytes": 13534,
+      "sha256": "e2c2aca4172b51aa0a1fd576f677dd44ec04f61d3341c6ecd5ed206523655afe"
+    },
+    {
+      "original": "camera-apv547-full-source-muxer-model.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-apv547-full-source-muxer-model.json",
+      "bytes": 2429,
+      "sha256": "e80b26c5648463418b3be87fcf955abee2fb208307599250cb061016a8136211"
+    },
+    {
+      "original": "camera-apv549-retained-wall-timing.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-apv549-retained-wall-timing.json",
+      "bytes": 6228,
+      "sha256": "8bb277b76c995786bebcc4d9204f68b09ae53086b837767d8fca769149b870a2"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01.kernel.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01.kernel.log",
+      "bytes": 404281,
+      "sha256": "e1a9a7f1cccda2c5df68d5abf448d3ce1f53dd47f7193cf40d8e1faebd67c1a8"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01.kernel.stderr",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01.kernel.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01.log",
+      "bytes": 637,
+      "sha256": "0609b423c00cf24f9ddcc639914de021c0d135585f12a75e28689355134e85a0"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/matrix.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/matrix.json",
+      "bytes": 2610,
+      "sha256": "0ece63847d93d31e46829f4a9dab13854d2982e3f84e913123c39a6b1b93158e"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30/capture.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30/capture.json",
+      "bytes": 1874,
+      "sha256": "78d4c70c2aa5a28a12ec54b2c8ea0790d1846a447ca641dc317fb539584c2c80"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30/logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30/logcat.txt",
+      "bytes": 6993,
+      "sha256": "7c4393b8fdf9222b7d316084340a19ac88019d58fec72fb7ca71706fa169b92b"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/audio-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/audio-frames.json",
+      "bytes": 33568,
+      "sha256": "591cab42fe4b84293f2e7d3019fe6df3fdfbebda5f57b5a9338304d0ea78d8c9"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/native-frame-sha256.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/native-frame-sha256.txt",
+      "bytes": 30686,
+      "sha256": "c9e2c5d93fa840d9ee4407ea8558ee4e5e9a54436d9f8a3e290dfae291487ee0"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/report.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/report.json",
+      "bytes": 5246,
+      "sha256": "8cf03cee89609d37e548972581d53092fdb09c13d8a96727d421b8bf649a8f5e"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/streams.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/streams.json",
+      "bytes": 5101,
+      "sha256": "fe1b8413204d9b9011ed511e485346f612ebb7d69da464c69f8d5ad3f83298ed"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/tool-stderr.log",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/tool-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/video-frames.json",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27254-rear-drv-control-01/1x-1920x1080-30-analysis/video-frames.json",
+      "bytes": 127829,
+      "sha256": "d0b8ef7131a50d819484cace5fb2b5cf6e1bde8fdee626c1d9a7d66593a00b66"
+    },
+    {
+      "original": "camera-basics-27266-apv-rgb10-control152/logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27266-apv-rgb10-control152/logcat.txt",
+      "bytes": 127404,
+      "sha256": "4da3e2f4335d6c441cd8eba409db7cbcfdbbebb885eef39ebdae6bf0ef1ae97c"
+    },
+    {
+      "original": "camera-basics-27266-apv-p210-control153/logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27266-apv-p210-control153/logcat.txt",
+      "bytes": 141887,
+      "sha256": "46a44a6927cf48f34dfee026160fdf3493fca217f810ded8bc9ca9668aba0c03"
+    },
+    {
+      "original": "camera-basics-27266-apv-p210-telemetry185/logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27266-apv-p210-telemetry185/logcat.txt",
+      "bytes": 897413,
+      "sha256": "859c1617516b4a70662e04c4bb56db8491cbc64f7695f7894d7ada4f532d1c82"
+    },
+    {
+      "original": "camera-basics-27266-apv-p210-telemetry185/progress-logcat.txt",
+      "surviving": "/mnt/code/copilot-preserved/PhotonCamera/qualification-20261118/semantic-review/camera-basics-27266-apv-p210-telemetry185/progress-logcat.txt",
+      "bytes": 665136,
+      "sha256": "bcdadbf74b945307a792e91a3dabfe3ed20c815afc11dba34eaa7bafa30290f9"
+    }
+  ],
+  "fileCount": 20,
+  "bytes": 2481517,
+  "allOriginalAndSurvivingHashesVerified": true,
+  "outcomesUnchanged": [
+    "Reference muxer model matching is not authenticated installed OEM source or precision requalification.",
+    "Wall timing includes queue/synchronization and is not causal GPU/codec utilization proof.",
+    "The same CSID2 guard occurs in a working rear control; no front-specific DRV fix is justified.",
+    "Native compiler comments do not close exact dependency producer/options/license provenance."
+  ],
+  "limits": [
+    "Only these explicit earlier inputs were reached and preserved, not every historical capture/log.",
+    "Original absolute paths remain historical; these hashes are not fresh runtime bindings.",
+    "No original rewritten, no operator/decoder/test/build/phone command executed."
+  ]
+}

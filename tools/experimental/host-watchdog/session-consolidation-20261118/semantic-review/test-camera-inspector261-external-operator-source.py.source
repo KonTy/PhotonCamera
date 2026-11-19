@@ -1,0 +1,212 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+import types
+
+
+ROOT = pathlib.Path(__file__).resolve().parent
+PATH = ROOT / "run-camera-inspector261-bound-cgroup-operator.py"
+namespace = {"__file__": str(PATH), "__name__": "__source_definitions_only__"}
+tree = ast.parse(PATH.read_bytes())
+exec(compile(ast.Module(body=tree.body[:-1], type_ignores=[]), "<adapter-definitions-only>", "exec"), namespace)
+corrected = namespace["build_operator_tree"]()
+historical = ast.parse(namespace["BASE"].read_bytes())
+normalized = copy.deepcopy(corrected)
+new_admit, = [node for node in normalized.body if isinstance(node, ast.FunctionDef) and node.name == "admit"]
+old_admit, = [node for node in historical.body if isinstance(node, ast.FunctionDef) and node.name == "admit"]
+new_assignment, = [node for node in new_admit.body if isinstance(node, ast.Assign)
+                   and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "exact_group"]
+old_assignment, = [node for node in old_admit.body if isinstance(node, ast.Assign)
+                   and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "exact_group"]
+new_assignment.value = copy.deepcopy(old_assignment.value)
+assert ast.dump(normalized) == ast.dump(historical)
+artifact = json.loads((ROOT / "apv-helper-controller-261.json").read_bytes())
+assert hashlib.sha256((ROOT / "apv-helper-controller-261.json").read_bytes()).hexdigest() == (
+    "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+)
+assert artifact["frozenInputs"]["configuration"]["cgroup"] == "UNBOUND"
+unit = "photon-apv-compile-ca36eff3-81.service"
+group = f"/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}"
+assert str(namespace["expected_cgroup"](artifact, unit)) == group
+results = [{"case": "whole-operator-parity-outside-one-cgroup-assignment", "passed": True},
+           {"case": "actual-frozen-UNBOUND-model-actual-driver-derived-cgroup", "passed": True}]
+
+
+def exercise(name, change=None, old=False, rejected=False):
+    model = {
+        "groupPresent": False, "lateGroup": False, "existingOutputs": set(), "stage": [],
+        "stateDrift": False, "foreignDrift": False, "stderr": False,
+        "sourceFailure": False, "nativeFailure": False, "classpathFailure": False,
+        "badPin": False, "badWrapper": False, "readerNotReaped": False,
+        "readerNotClosed": False, "readerStillPresent": False, "statDrift": False,
+        "aliasDrift": False, "symlinkDrift": False,
+    }
+    if change:
+        model.update(change)
+    stats = {
+        path: [record[key] for key in ("dev", "ino", "size", "mtime_ns")]
+        for path, record in artifact["frozenInputs"]["aliasproof"].items()
+    }
+    cfg, review = artifact["frozenInputs"]["configuration"], artifact["frozenInputs"]["review"]
+    extra = {review["bashProof"]["realpath"]: review["bashProof"],
+             review["pythonAliasReadOnlyProof"]["path"]: review["pythonAliasReadOnlyProof"],
+             **{record["exe"]: record for record in cfg["helper_forms"].values()}}
+    stats.update({path: record["stat"] for path, record in extra.items()})
+    counts = dict(state=0, foreign=0, group=0, source=0, native=0, classpath=0, reader=0, stat=0)
+
+    class FakePath(pathlib.PurePosixPath):
+        def exists(self):
+            if str(self) == group:
+                counts["group"] += 1
+                return model["groupPresent"] or (model["lateGroup"] and counts["group"] > 1)
+            return str(self).startswith("/proc/") and model["readerStillPresent"]
+
+        def iterdir(self):
+            assert str(self) == str(ROOT / "apv-helper-compile-81")
+            return iter(model["stage"])
+
+        def stat(self):
+            counts["stat"] += 1
+            values = list(stats[str(self)])
+            if model["statDrift"]:
+                values[3] += 1
+            return types.SimpleNamespace(**dict(zip(("st_dev", "st_ino", "st_size", "st_mtime_ns"), values)))
+
+        def resolve(self, strict=False):
+            record = artifact["frozenInputs"]["aliasproof"].get(str(self), {})
+            target = record.get("realpath", str(self))
+            return FakePath(target + "-changed" if model["aliasDrift"] else target)
+
+        def is_symlink(self):
+            return artifact["frozenInputs"]["aliasproof"].get(str(self), {}).get("symlink") is not None
+
+    fake_paths = types.SimpleNamespace(Path=FakePath)
+    fake_os = types.SimpleNamespace(
+        path=types.SimpleNamespace(lexists=lambda path: str(path) in model["existingOutputs"]),
+        readlink=lambda path: artifact["frozenInputs"]["aliasproof"][str(path)]["symlink"]
+        + ("-changed" if model["symlinkDrift"] else ""),
+    )
+    ns = {
+        "__file__": str(PATH), "__name__": "__operator_functions_only__",
+        "expected_cgroup": namespace["expected_cgroup"],
+    }
+    exec(compile(ast.Module(body=(historical if old else corrected).body[:-1], type_ignores=[]),
+                 "<actual-external-operator-with-fake-IO-only>", "exec"), ns)
+    ns.update(pathlib=fake_paths, os=fake_os, OUT=FakePath(str(ROOT)),
+              resource_snapshot=lambda: {"synthetic": True},
+              process_snapshot=lambda: {"synthetic": True})
+    tick = [0]
+
+    def monotonic():
+        tick[0] += 1
+        return tick[0] / 1000
+
+    ns["time"] = types.SimpleNamespace(monotonic=monotonic)
+    pins = {
+        "apv-helper-controller-261.json": ns["ARTIFACT_SHA"],
+        "camera-inspector261-source-proof.json": ns["PROOF_SHA"],
+        "run-camera-inspection-complete.py": ns["OWNER_SHA"],
+    }
+
+    def sha(path):
+        if str(path) == cfg["wrapper_path"]:
+            return "changed" if model["badWrapper"] else cfg["wrapper_sha256"]
+        return "changed" if model["badPin"] else pins[path.name]
+
+    ns["sha"] = sha
+    ready = {}
+
+    def state():
+        counts["state"] += 1
+        return json.loads(ready["command"](["fake-unit-state"]))
+
+    def foreign():
+        counts["foreign"] += 1
+        return {"pid": 1654954, "start": 2 if model["foreignDrift"] and counts["foreign"] > 1 else 1}
+
+    def checked(key):
+        counts[key] += 1
+        if model[key + "Failure"]:
+            raise OSError("Synthetic " + key + " preservation failure")
+        return artifact["partialBaseline"] if key == "native" else {"synthetic": True}
+
+    ready.update(state=state, foreign=foreign, check_inputs=lambda: checked("source"),
+                 check_inspection_native=lambda: checked("native"),
+                 check_inspection_inputs=lambda: checked("classpath"))
+
+    def reader(argv, timeout, cap, observations):
+        counts["reader"] += 1
+        observations.append({"pid": 90000000 + counts["reader"],
+                             "reaped": not model["readerNotReaped"],
+                             "pipesClosed": not model["readerNotClosed"]})
+        value = {"LoadState": "not-found", "ActiveState": "inactive", "MainPID": "0", "ControlGroup": ""}
+        if model["stateDrift"] and counts["state"] > 1:
+            value["MainPID"] = "99"
+        return json.dumps(value).encode(), b"synthetic error" if model["stderr"] else b""
+
+    original_pathlib = namespace["pathlib"]
+    namespace["pathlib"] = fake_paths
+    try:
+        try:
+            result = ns["admit"]((artifact, [], ready, reader))
+        except (AssertionError, OSError):
+            if not rejected:
+                raise
+        else:
+            assert not rejected, name
+            assert result["exactCgroupAbsent"] == group
+            assert result["nativeFiles"] == 150 and result["nativeBytes"] == 119844012
+            assert counts["source"] == counts["native"] == counts["classpath"] == 1
+            assert counts["state"] == counts["foreign"] == counts["reader"] == 2
+            assert counts["stat"] >= len(stats)
+        if old or model["groupPresent"]:
+            assert counts["source"] == counts["native"] == counts["classpath"] == 0
+    finally:
+        namespace["pathlib"] = original_pathlib
+    results.append({"case": name, "passed": True})
+
+
+exercise("historical-actual-admit-reproduces-UNBOUND-failure-before-source-checks", old=True, rejected=True)
+exercise("corrected-actual-admit-actual-model-through-complete-boundaries-with-fake-IO")
+for name, key in (
+    ("existing-exact-derived-unit-cgroup-denied", "groupPresent"),
+    ("late-derived-unit-cgroup-denied", "lateGroup"),
+    ("source-preservation-failure-propagates", "sourceFailure"),
+    ("native-preservation-failure-propagates", "nativeFailure"),
+    ("classpath-preservation-failure-propagates", "classpathFailure"),
+    ("alias-stat-drift-denied", "statDrift"),
+    ("alias-resolution-drift-denied", "aliasDrift"),
+    ("alias-symlink-drift-denied", "symlinkDrift"),
+    ("wrapper-digest-drift-denied", "badWrapper"),
+    ("external-source-pin-drift-denied", "badPin"),
+    ("unit-bookend-drift-denied", "stateDrift"),
+    ("foreign-PROC-bookend-drift-denied", "foreignDrift"),
+    ("read-only-command-stderr-denied", "stderr"),
+    ("read-only-reader-unreaped-denied", "readerNotReaped"),
+    ("read-only-reader-unclosed-denied", "readerNotClosed"),
+    ("read-only-reader-still-present-denied", "readerStillPresent"),
+):
+    exercise(name, {key: True}, rejected=True)
+exercise("preexisting-runtime-output-denied",
+         {"existingOutputs": {str(ROOT / "camera-inspector261-original-anchor.json")}}, rejected=True)
+exercise("nonempty-staging-directory-denied", {"stage": ["synthetic-file"]}, rejected=True)
+for replacement in ("", "cgroup = pathlib.Path('/tmp') / unit",
+                    artifact["completeOuterDriverSource"] + "\ncgroup = pathlib.Path('/tmp') / unit\n"):
+    modified = dict(artifact, completeOuterDriverSource=replacement)
+    try:
+        namespace["expected_cgroup"](modified, unit)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Invalid frozen cgroup construction accepted")
+    results.append({"case": "missing-changed-or-duplicate-frozen-cgroup-derivation-denied", "passed": True})
+assert artifact["frozenInputs"]["configuration"]["cgroup"] == "UNBOUND"
+print(json.dumps({
+    "scope": "SOURCE ONLY; actual external admit and actual frozen model/alias/driver path; IO, process, "
+             "clock, preservation callbacks and resources explicitly synthetic; no admission/runtime qualification",
+    "cases": results, "passed": len(results), "failed": 0,
+    "historicalOperatorSha256": namespace["BASE_SHA256"],
+    "adapterSha256": hashlib.sha256(PATH.read_bytes()).hexdigest(),
+}, sort_keys=True))

@@ -1,0 +1,150 @@
+class FakeRuntime:
+    def __init__(self, mode="normal"):
+        self.files=dict(fixture);self.hashes=dict(hash_overrides);self.mode=mode;self.clock=100.0;self.events=[];self.phase="before";self.polls=0;self.fds={};self.nextfd=100;self.links={};self.proofs={};self.purestats={};self.nextino=1000
+        self.unit="photon-configure-only-ca36eff3-10.service";self.group="/user.slice/user-1000.slice/user@1000.service/app.slice/"+self.unit;self.cg="/sys/fs/cgroup"+self.group
+        for name,proof in frozen["aliasproof"].items():
+            self.proofs[name]=[proof[k] for k in ["dev","ino","size","mtime_ns"]]
+            if proof["symlink"] is not None:self.links[name]=proof["symlink"]
+            self.proofs[proof["realpath"]]=self.proofs[name]
+        proofs={frozen["review"]["bashProof"]["realpath"]:frozen["review"]["bashProof"],frozen["review"]["pythonAliasReadOnlyProof"]["path"]:frozen["review"]["pythonAliasReadOnlyProof"],**{v["exe"]:v for v in frozen["configuration"]["helper_forms"].values()}}
+        for name,proof in proofs.items():
+            self.proofs[name]=proof["stat"]
+            if proof.get("realpath",name)!=name:self.links[name]=proof["realpath"]
+        if mode=="collision":self.files[str(out/"native-configure-only-10.json")]=b"existing"
+        runtime=self
+        class MemoryFile:
+            def __init__(self,path,mode):
+                self.path=str(path);self.mode=mode;self.buffer=io.BytesIO(runtime.read(self.path) if mode.startswith("r") else b"") if "b" in mode else io.StringIO(runtime.read(self.path).decode() if mode.startswith("r") else "")
+                if mode.startswith("x") and runtime.exists(self.path):raise FileExistsError(self.path)
+                runtime.nextfd+=1;self.fd=runtime.nextfd;runtime.fds[self.fd]=[self.path,0]
+            def read(self,n=-1):return self.buffer.read(n)
+            def write(self,data):
+                runtime.persistence.append(["write-start",self.path,runtime.clock])
+                data=runtime.transform_write(self.path,data)
+                result=self.buffer.write(data)
+                if not self.mode.startswith("r"):runtime.files[self.path]=self.buffer.getvalue() if "b" in self.mode else self.buffer.getvalue().encode()
+                runtime.after_write(self.path)
+                return result - 1 if runtime.mode=="short-write" and self.path.endswith("only-10.json") else result
+            def flush(self):pass
+            def fileno(self):return self.fd
+            def __enter__(self):return self
+            def __exit__(self,*args):runtime.fds.pop(self.fd,None);return False
+        class MemoryPath:
+            def __init__(self,*parts):self.path=str(pathlib.PurePosixPath(*(str(p) for p in parts)));self.path=self.path if self.path.startswith("/") else str(pathlib.PurePosixPath(root)/self.path)
+            def __str__(self):return self.path
+            def __fspath__(self):return self.path
+            def __truediv__(self,other):return MemoryPath(self.path,str(other))
+            def __eq__(self,other):return self.path==str(other)
+            def __hash__(self):return hash(self.path)
+            @classmethod
+            def cwd(cls):return cls(root)
+            @property
+            def name(self):return pathlib.PurePosixPath(self.path).name
+            @property
+            def suffix(self):return pathlib.PurePosixPath(self.path).suffix
+            @property
+            def parent(self):return MemoryPath(pathlib.PurePosixPath(self.path).parent)
+            @property
+            def parents(self):return [MemoryPath(p) for p in pathlib.PurePosixPath(self.path).parents]
+            def is_absolute(self):return self.path.startswith("/")
+            def relative_to(self,p):return pathlib.PurePosixPath(self.path).relative_to(str(p))
+            def exists(self):return runtime.exists(self.path)
+            def is_file(self):return self.path in runtime.files
+            def is_symlink(self):return self.path in runtime.links
+            def resolve(self,strict=False):
+                p=self.path;seen=set()
+                while p in runtime.links:
+                    if p in seen:raise ValueError("fake-symlink-cycle")
+                    seen.add(p);target=runtime.links[p];p=target if target.startswith("/") else str(pathlib.PurePosixPath(p).parent/target)
+                return MemoryPath(p)
+            def stat(self):return runtime.stat(self.path)
+            def open(self,mode="r",buffering=-1):return MemoryFile(self.path,mode)
+            def read_bytes(self):return runtime.read(self.path)
+            def read_text(self,errors="strict"):return runtime.read(self.path).decode(errors=errors)
+            def rglob(self,pattern):return [MemoryPath(p) for p in sorted(runtime.files) if p.startswith(self.path+"/")]
+            def iterdir(self):
+                if self.path=="/proc":runtime.events.append(["fake-preflight-proc-list"]);return []
+                return []
+        self.Path=MemoryPath
+        class Hash:
+            def __init__(self,data=b""):self.data=bytes(data)
+            def update(self,data):self.data+=bytes(data)
+            def hexdigest(self):return runtime.hashes.get(self.data,hashlib.sha256(self.data).hexdigest())
+        class Poll:
+            def register(self,fd,flags):runtime.events.append(["fake-pidfd-register",fd])
+            def poll(self,timeout):return []
+        class Client:
+            def poll(self):
+                if runtime.phase=="retired":return 0
+                if runtime.phase=="running":
+                    runtime.polls+=1
+                    if runtime.polls>=2:runtime.phase="retired";return 0
+                return 143 if runtime.phase=="stopped" else None
+            def wait(self,timeout):return 143 if runtime.phase=="stopped" else 0
+        def popen(command,stdin,stdout,stderr):
+            assert command==artifact["exactCommand"];runtime.events.append(["fake-launch",command]);runtime.phase="gate";runtime.client=Client()
+            stdout.write("> Task :app:preBuild UP-TO-DATE\n> Task :app:preManualPhotoBuild UP-TO-DATE\n> Task :app:configureCMakeDebug[arm64-v8a]\n> Task :app:configureCMakeDebug[armeabi-v7a]\nBUILD SUCCESSFUL\nMain processes terminated with: code=exited, status=0/SUCCESS\nFinished with result: success\n")
+            return runtime.client
+        def run(command,timeout,check):
+            assert command[:3]==["systemctl","--user","stop"] and command[-1]==runtime.unit;runtime.events.append(["fake-owned-stop",runtime.unit]);runtime.phase="stopped"
+            return types.SimpleNamespace(returncode=0)
+        def check_output(command,text=False):
+            runtime.events.append(["fake-check-output",command])
+            if command[:3]==["systemctl","--user","show"]:
+                live=runtime.phase in {"gate","running"};s={"LoadState":"loaded" if live else "not-found","ActiveState":"active" if live else "inactive","MainPID":"900001" if live else "0","ControlGroup":runtime.group if live else ""};result="\n".join(k+"="+v for k,v in s.items())+"\n";return result if text else result.encode()
+            if command==["git","rev-parse","HEAD"]:return frozen["plan"]["head"].encode()+b"\n"
+            if command==["git","diff","--cached","--name-only"]:return b""
+            if command==["git","ls-files","-m","-o","--exclude-standard","-z"]:return ("\0".join(frozen["plan"]["dirtySourceBookends"])+"\0").encode()
+            raise AssertionError(("unmodeled-subprocess",command))
+        def fdopen(p,flags):
+            self.nextfd+=1;self.fds[self.nextfd]=[str(p),0];return self.nextfd
+        def fdread(fd,n):
+            p,offset=self.fds[fd];chunk=self.read(p)[offset:offset+n];self.fds[fd][1]+=len(chunk);return chunk
+        def close(fd):self.fds.pop(fd,None)
+        def resume(fd,sig,info,flags):
+            assert fd==99999 and sig==signal.SIGCONT and self.phase=="gate";self.events.append(["fake-single-pidfd-resume",fd]);self.phase="running"
+        def pidfd_open(pid,flags):self.events.append(["fake-pidfd-open",pid]);assert pid==900001;return 99999
+        self.capabilities={"pathlib":types.SimpleNamespace(Path=MemoryPath,PurePath=pathlib.PurePath,PurePosixPath=pathlib.PurePosixPath),"subprocess":types.SimpleNamespace(Popen=popen,run=run,check_output=check_output,DEVNULL=-3,STDOUT=-2,TimeoutExpired=subprocess.TimeoutExpired),"time":types.SimpleNamespace(monotonic=self.now,sleep=self.sleep),"hashlib":types.SimpleNamespace(sha256=Hash),"os":types.SimpleNamespace(getuid=lambda:1000,readlink=self.readlink,open=fdopen,read=fdread,close=close,fstat=lambda fd:self.stat(self.fds[fd][0]),O_RDONLY=os.O_RDONLY,O_NOFOLLOW=os.O_NOFOLLOW,pidfd_open=pidfd_open),"shutil":types.SimpleNamespace(disk_usage=lambda p:types.SimpleNamespace(free=30*1024**3)),"signal":types.SimpleNamespace(SIGCONT=signal.SIGCONT,pidfd_send_signal=resume),"select":types.SimpleNamespace(poll=Poll,POLLIN=1)}
+    def now(self):self.clock+=.001;return self.clock
+    def sleep(self,delay):self.clock+=delay
+    def exists(self,p):
+        if p==self.cg or p.startswith(self.cg+"/"):return self.phase in {"gate","running"}
+        if p.startswith("/proc/9"):return self.phase in {"gate","running"}
+        return p in self.files or p in self.proofs or any(k.startswith(p.rstrip("/")+"/") for k in self.files)
+    def stat(self,p):
+        proof=self.proofs.get(p)
+        if proof is not None:dev,ino,size,mtime=proof
+        else:
+            if p not in self.purestats:self.nextino+=1;self.purestats[p]=self.nextino
+            dev,ino,size,mtime=1,self.purestats[p],len(self.read(p)),1
+        return types.SimpleNamespace(st_dev=dev,st_ino=ino,st_size=size,st_mtime_ns=mtime,st_mode=stat.S_IFREG|0o644)
+    def processes(self):
+        c=frozen["configuration"];base={"pid":900001,"ppid":42,"uid":[1000]*4,"comm":"bash","state":"T (stopped)","starttime":"10000","exe":"/usr/bin/bash","argv":artifact["exactCommand"][artifact["exactCommand"].index("/usr/bin/bash"):],"cwd":root,"cgroup":"1:net_cls:/\n0::"+self.group,"environment":dict(c["expected_environment"])}
+        if self.phase=="gate":return {900001:base}
+        wrapper={**copy.deepcopy(base),"comm":"java","state":"S (sleeping)","exe":c["java_exe"],"argv":c["java_wrapper_argv"]}
+        daemon={**copy.deepcopy(wrapper),"pid":900002,"ppid":900001,"starttime":"10001","argv":c["java_daemon_argv"]}
+        cwd=c["native"]["abi_roots"]["arm64-v8a"]+"/CMakeFiles/CMakeTmp"
+        cmake={**copy.deepcopy(wrapper),"pid":900003,"ppid":900002,"starttime":"10002","comm":"cmake","exe":c["cmake_commands"][0][0],"argv":c["cmake_commands"][0],"cwd":cwd}
+        n=c["native"];native={**copy.deepcopy(cmake),"pid":900004,"ppid":900003,"starttime":"10003","comm":"ld.lld","exe":n["aliases"][n["bin"]+"/ld.lld"],"argv":[n["bin"]+"/ld.lld","-o",cwd+"/cmTC_5ebe8",cwd+"/CMakeFiles/cmTC_5ebe8.dir/CMakeCCompilerABI.c.o"]}
+        if self.mode=="project-negative":native["argv"][-1]=cwd+"/project.cpp.o"
+        return {p["pid"]:p for p in [wrapper,daemon,cmake,native]}
+    def readlink(self,p):
+        p=str(p)
+        if p.startswith("/proc/"):
+            _,_,pid,key=p.split("/",3);return self.processes()[int(pid)][key]
+        return self.links[p]
+    def read(self,p):
+        if p=="/proc/meminfo":return ("MemAvailable: "+str((20 if self.mode=="ram-floor" else 32)*1024**2)+" kB\n").encode()
+        if p.startswith(self.cg+"/"):
+            name=p[len(self.cg)+1:];values={"memory.max":"4294967296","memory.swap.max":"0","cpuset.cpus.effective":"0-1","cpu.max":"200000 100000","memory.peak":"800000000","cgroup.procs":"900001" if self.phase=="gate" else "900001\n900002\n900003\n900004"};return values[name].encode()
+        if p.startswith("/proc/"):
+            _,_,pid,key=p.split("/",3);v=self.processes()[int(pid)]
+            if key=="status":return ("PPid:\t"+str(v["ppid"])+"\nUid:\t1000\t1000\t1000\t1000\nState:\t"+v["state"]+"\n").encode()
+            if key=="environ":return b"".join(k.encode()+b"="+x.encode()+b"\0" for k,x in v["environment"].items())
+            if key=="comm":return v["comm"].encode()
+            if key=="stat":return (pid+" (fake) "+" ".join(["S"]*19+[v["starttime"]])).encode()
+            if key=="cmdline":return b"\0".join(x.encode() for x in v["argv"])+b"\0"
+            if key=="cgroup":return v["cgroup"].encode()
+            raise AssertionError(("unmodeled-proc-key",p))
+        if p not in self.files:raise FileNotFoundError(p)
+        return self.files[p]

@@ -1,0 +1,39 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+BLOCKED = OUT / "run-camera-inspector262-terminal-operator.py"
+source = BLOCKED.read_bytes()
+if hashlib.sha256(source).hexdigest() != "5283bc5b44a54c808227f1a1a6f87458bb88de1f54cb5a019b0c70ee9741e31c":
+    raise ValueError("Historical blocked262 external operator changed")
+module = ast.parse(source)
+assert isinstance(module.body[-1], ast.If)
+blocked = {"__file__": str(BLOCKED), "__name__": "__blocked262_operator_definitions_only__"}
+exec(compile(ast.Module(body=module.body[:-1], type_ignores=[]),
+             "<pinned-blocked262-definitions-only-no-main>", "exec"), blocked)
+ADAPTER = blocked["ADAPTER"]
+accepted_source_tree = blocked["accepted_source_tree"]
+build_retained_reader = blocked["build_retained_reader"]
+durable_operator_bytes = blocked["durable_operator_bytes"]
+
+
+def bind_candidate_tree(tree):
+    tree = blocked["bind_candidate_tree"](tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and node.value == "candidateCompleteInspection261OperatorResult":
+            node.value = "candidateCompleteInspection262OperatorResult"
+    return ast.fix_missing_locations(tree)
+
+
+def build_terminal_operator_tree():
+    tree, expected_cgroup = blocked["build_terminal_operator_tree"]()
+    assert sum(isinstance(node, ast.Constant) and node.value == "candidateCompleteInspection261OperatorResult"
+               for node in ast.walk(tree)) == 1
+    return bind_candidate_tree(tree), expected_cgroup
+
+
+if __name__ == "__main__":
+    tree, expected_cgroup = build_terminal_operator_tree()
+    exec(compile(tree, "<same-reviewed262-terminal-with-distinct-persisted-candidate-identity>", "exec"), globals())

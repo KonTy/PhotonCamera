@@ -1,0 +1,194 @@
+import argparse
+import ast
+import builtins
+import contextlib
+import fractions
+import hashlib
+import io
+import json
+import pathlib
+import re
+import traceback
+import types
+
+OUT = pathlib.Path(__file__).parent
+source_path = OUT / "verify-retained-apv-decode.py"
+source = source_path.read_text()
+assertions = {node.lineno: ast.unparse(node.test)
+              for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Assert)}
+audit_path = OUT / "camera-apv-retained-clock-reconciliation.json"
+audit = json.loads(audit_path.read_bytes())
+base = {str(audit_path): audit_path.read_bytes(), str(source_path): source.encode(),
+        str(OUT / "apv-helper-controller-201.json"):
+        (OUT / "apv-helper-controller-201.json").read_bytes()}
+for row in audit["inputClosure"]:
+    data = pathlib.Path(row["preserved_object"]).read_bytes()
+    assert len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"]
+    base[row["preserved_object"]] = data
+media = OUT / "apv-helper-compile-45"
+for path in sorted((OUT / "apv-helper-compile-44").glob("*")):
+    if path.name.endswith(("-metadata.json", "-frames.sha256")):
+        data = path.read_bytes()
+        if path.name.endswith("-video-frames.sha256"):
+            data, changed = re.subn(rb"(?m)^#dimensions 0: 720x1280$",
+                                   b"#dimensions 0: 1280x720", data)
+            assert changed == 1
+        base[str(media / path.name)] = data
+
+results = []
+for case in ("synthetic-coded-domain-positive", "missing-handback-pin",
+             "malformed-handback-pin", "wrong-handback-pin", "unqualified-handback",
+             "wrong-controller", "wrong-unit", "evidence-hash-drift",
+             "display-geometry-rejected"):
+    files = dict(base)
+    evidence_name = "synthetic-stage45-evidence.json"
+    files[str(OUT / evidence_name)] = b'{"syntheticOnly":true}'
+    handback = {
+        "controllerArtifactSha256":
+        "6c5c42021a7a6e5a3f6a5b5d99504949ba45e9f7e6ae0f21de37c6c3c45d9828",
+        "qualified": True, "fullOwnedRetirementConfirmed": True,
+        "actualCallerExitCode": 0, "rawClientExit": 0,
+        "unit": "photon-apv-compile-ca36eff3-45.service",
+        "inputSourceHashMatches": {"synthetic": True},
+        "evidenceSha256": {
+            evidence_name: hashlib.sha256(files[str(OUT / evidence_name)]).hexdigest()}}
+    expected_guard = None
+    if case == "unqualified-handback":
+        handback["qualified"] = False
+        expected_guard = "handback['qualified']"
+    if case == "wrong-controller":
+        handback["controllerArtifactSha256"] = (
+            "b157de0f4006948401dbf27b5ba08c1590011e70b36db1dda7c87c6a48d70b06")
+        expected_guard = "handback['controllerArtifactSha256']"
+    if case == "wrong-unit":
+        handback["unit"] = "photon-apv-compile-ca36eff3-44.service"
+        expected_guard = "handback['unit']"
+    if case == "evidence-hash-drift":
+        files[str(OUT / evidence_name)] = b'{"syntheticOnly":"drift"}'
+        expected_guard = "== digest"
+    if case == "display-geometry-rejected":
+        key = str(media / "home02-video-frames.sha256")
+        files[key] = files[key].replace(b"#dimensions 0: 1280x720",
+                                       b"#dimensions 0: 720x1280")
+        expected_guard = "video_headers['dimensions 0']"
+    handback_raw = json.dumps(handback, sort_keys=True).encode()
+    files[str(OUT / "apv-helper-compile-45-handback.json")] = handback_raw
+    argv = ["--stage", "45", "--handback-sha256",
+            hashlib.sha256(handback_raw).hexdigest()]
+    if case == "missing-handback-pin":
+        argv = ["--stage", "45"]
+    if case == "malformed-handback-pin":
+        argv[-1] = "not-a-sha"
+    if case == "wrong-handback-pin":
+        argv[-1] = "0" * 64
+        expected_guard = "== expected_handback"
+    saved = {}
+    output_key = str(OUT / "camera-27235-apv-unrotated-decoded.json")
+
+    class MemoryWriter(io.StringIO):
+        def close(self):
+            if not self.closed:
+                saved[output_key] = self.getvalue().encode()
+            super().close()
+
+    class MockPath:
+        def __init__(self, value):
+            self.path = pathlib.Path(value)
+
+        def __str__(self):
+            return str(self.path)
+
+        def __lt__(self, other):
+            return self.path < other.path
+
+        def __truediv__(self, value):
+            return MockPath(self.path / value)
+
+        @property
+        def parent(self):
+            return MockPath(self.path.parent)
+
+        @property
+        def name(self):
+            return self.path.name
+
+        def read_bytes(self):
+            assert str(self.path) in files, ("Unexpected fixture read", str(self.path))
+            return files[str(self.path)]
+
+        def read_text(self):
+            return self.read_bytes().decode()
+
+        def exists(self):
+            return str(self.path) in files
+
+        def stat(self):
+            return types.SimpleNamespace(st_size=len(self.read_bytes()))
+
+        def is_symlink(self):
+            return False
+
+        def open(self, mode):
+            if mode == "rb":
+                return io.BytesIO(self.read_bytes())
+            assert mode == "x" and str(self.path) == output_key
+            assert str(self.path) not in files
+            return MemoryWriter()
+
+        def glob(self, pattern):
+            return [MockPath(path) for path in sorted(files)
+                    if pathlib.Path(path).parent == self.path
+                    and pathlib.PurePath(path).match(pattern)]
+
+    class FixtureParser(argparse.ArgumentParser):
+        def parse_args(self, args=None, namespace=None):
+            return super().parse_args(argv, namespace)
+
+    modules = {
+        "argparse": types.SimpleNamespace(ArgumentParser=FixtureParser),
+        "hashlib": hashlib, "json": json,
+        "pathlib": types.SimpleNamespace(Path=MockPath), "re": re, "fractions": fractions}
+
+    def fixture_import(name, *args, **kwargs):
+        assert name in modules, ("Unexpected fixture import", name)
+        return modules[name]
+
+    namespace = {"__file__": str(source_path), "__name__": "__main__",
+                 "__builtins__": dict(vars(builtins), __import__=fixture_import)}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            exec(compile(source, str(source_path), "exec"), namespace)
+            assert case == "synthetic-coded-domain-positive"
+            report = json.loads(saved[output_key])
+            assert report["decodedVideoFrames"] == 59 and report["decodedAudioBlocks"] == 23
+            assert report["remaining"][-1] == (
+                "Historical lifecycle01 decoding does not qualify lifecycle02 compilation, "
+                "delivery or application acceptance")
+            assert all(row["video"]["decoderAutoRotationApplied"] is False
+                       and row["video"]["decodedCodedDimensions"] == [1280, 720]
+                       for row in report["results"].values())
+            outcome = "synthetic-only-positive; report retained in memory, not runtime evidence"
+        except SystemExit as error:
+            assert case in {"missing-handback-pin", "malformed-handback-pin"}
+            assert error.code == 2 and not saved
+            outcome = "argument-rejection-before-evidence-read"
+        except AssertionError as error:
+            assert expected_guard is not None, traceback.format_exc()
+            final = traceback.extract_tb(error.__traceback__)[-1]
+            assert final.filename == str(source_path)
+            assert expected_guard in assertions[final.lineno], (case, final, expected_guard)
+            assert not saved
+            outcome = "denied-at-exact-guard: " + assertions[final.lineno]
+    results.append({"case": case, "result": outcome, "realProcessActions": 0,
+                    "realRuntimeReportWrites": 0})
+
+assert not (OUT / "apv-helper-compile-45-handback.json").exists()
+assert not (OUT / "camera-27235-apv-unrotated-decoded.json").exists()
+print(json.dumps({
+    "source": str(source_path), "sourceSha256": hashlib.sha256(source.encode()).hexdigest(),
+    "cases": results, "wholeScriptSyntheticIO": True,
+    "codedDomainRuntimeAcceptanceClaimed": False, "realProcessActions": 0,
+    "realRuntimeReportWrites": 0, "historicalMediaUsedOnlyAsSyntheticParserFixtures": True,
+    "fixtureCorrection": "Initial inline fixture lacked Path ordering and failed before writing; "
+                         "the maintained fixture implements ordering. Product source unchanged."},
+    indent=2))

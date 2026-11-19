@@ -1,0 +1,12 @@
+def prepare_fake_namespace(artifact, out):
+    frozen=artifact["frozenInputs"];root=frozen["configuration"]["root"];fixture={};hash_overrides={}
+    for name,h in {**frozen["plan"]["dirtySourceBookends"],**frozen["plan"]["sourceFreeze"],"gradlew":frozen["configuration"]["wrapper_sha256"]}.items():
+        p=pathlib.Path(root)/name;data=p.read_bytes();assert hashlib.sha256(data).hexdigest()==h;fixture[str(p)]=data
+    for name,v in artifact["partialBaseline"].items():
+        p=pathlib.Path(root)/name;data=p.read_bytes();assert len(data)==v["bytes"] and hashlib.sha256(data).hexdigest()==v["sha256"];fixture[str(p)]=data
+    module=frozen["configuration"]["native"]["modules"]+"/CMakeCCompilerABI.c";fixture[module]=pathlib.Path(module).read_bytes();fixture[str(out/"native-configure-cmake-dispatch-09.json")]=(out/"native-configure-cmake-dispatch-09.json").read_bytes()
+    for name,h in {**frozen["plan"]["archiveSha256Bookends"],frozen["plan"]["declaredAar"]["path"]:frozen["plan"]["declaredAar"]["sha256"]}.items():
+        p=str(pathlib.Path(root)/name);token=("fake-input:"+p).encode();fixture[p]=token;hash_overrides[token]=h
+    ns=dict(json=json,fixture=fixture,hash_overrides=hash_overrides,frozen=frozen,artifact=artifact,root=root,out=out,pathlib=pathlib,types=types,io=io,hashlib=hashlib,copy=copy,os=os,signal=signal,subprocess=subprocess,stat=stat,inspect=inspect)
+    exec(compile(artifact["finalizationFakeIoBaseSource"]+"\n"+artifact["finalizationFakeIoSource"],"<same-memory-I/O-finalization>","exec"),ns)
+    return ns

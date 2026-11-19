@@ -1,0 +1,324 @@
+import argparse
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import selectors
+import subprocess
+import sys
+import time
+
+
+OUT = pathlib.Path(__file__).parent
+ROOT = pathlib.Path("@CODE_ROOT@/sources/PhotonCamera")
+
+
+def sha(path):
+    digest = hashlib.sha256()
+    with pathlib.Path(path).open("rb") as stream:
+        while chunk := stream.read(256 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def persist(name, value):
+    path = OUT / name
+    encoded = value if isinstance(value, bytes) else (json.dumps(value, indent=2) + "\n").encode()
+    with path.open("xb") as stream:
+        assert stream.write(encoded) == len(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    assert path.read_bytes() == encoded
+    directory = os.open(OUT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    return sha(path)
+
+
+def remaining(limit=5):
+    left = anchor + 240 - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("Original complete-compile owner handback deadline expired")
+    return min(limit, left)
+
+
+def command(argv, cwd=None):
+    return subprocess.check_output(
+        argv, cwd=cwd, text=True, timeout=remaining(),
+        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
+
+
+def state():
+    value = command(["/usr/bin/systemctl", "--user", "show", unit, "-p", "LoadState",
+                     "-p", "ActiveState", "-p", "MainPID", "-p", "ControlGroup"])
+    pairs = [line.split("=", 1) for line in value.splitlines()]
+    assert len(pairs) == 4 and len({key for key, _ in pairs}) == 4
+    result = dict(pairs)
+    assert result == dict(LoadState="not-found", ActiveState="inactive", MainPID="0", ControlGroup="")
+    return result
+
+
+def foreign():
+    path = pathlib.Path("/proc/1654954")
+    result = {"exe": os.readlink(path / "exe"),
+              "starttime": (path / "stat").read_text().rsplit(")", 1)[1].split()[19]}
+    assert result == {"exe": "@HOME@/Android/Sdk/platform-tools/adb", "starttime": "26816064"}
+    return result
+
+
+def check_inputs():
+    lexical, resolved = {}, {}
+    for mapping in (plan["sourceFreeze"], plan["dirtySourceBookends"], plan["archiveSha256Bookends"],
+                    {plan["declaredAar"]["path"]: plan["declaredAar"]["sha256"]}):
+        for name, digest in mapping.items():
+            assert name not in lexical or lexical[name] == digest
+            lexical[name] = digest
+            canonical = str((ROOT / name).resolve(strict=True))
+            assert canonical not in resolved or resolved[canonical] == digest
+            resolved[canonical] = digest
+    for name, digest in lexical.items():
+        remaining()
+        assert sha(ROOT / name) == digest, name
+    assert command(["git", "rev-parse", "HEAD"], ROOT).strip() == proof["head"]
+    assert command(["git", "diff", "--cached", "--raw", "-z"], ROOT) == proof["stagedRaw"]
+    assert sha(ROOT / ".git/index") == proof["indexSha256"]
+    dirty = {name for name in command(
+        ["git", "ls-files", "-m", "-o", "--exclude-standard", "-z"], ROOT).split("\0") if name}
+    assert dirty == set(proof["dirtySourceBookends"])
+    return {"lexical": len(lexical), "resolved": len(resolved), "dirty": len(dirty),
+            "headIndexStagedAndAllDuplicateHashesMatch": True}
+
+
+def check_native():
+    current = {}
+    for root in (ROOT / "app/.cxx", ROOT / "app/build/intermediates/cxx"):
+        for path in root.rglob("*"):
+            if path.is_file():
+                remaining()
+                current[str(path.relative_to(ROOT))] = {
+                    "bytes": path.stat().st_size, "sha256": sha(path)}
+    assert current == artifact["partialBaseline"] == artifact["frozenInputs"]["native"][
+        "partialBaselineRechecked"] == proof["nativeBaseline"]
+    assert len(current) == 150 and sum(row["bytes"] for row in current.values()) == 119843798
+    return current
+
+
+def check_classes():
+    current, changed = {}, {}
+    for name in artifact["frozenInputs"]["configuration"]["androidCompile"]["classOutputs"]:
+        remaining()
+        path = pathlib.Path(name)
+        if path.exists():
+            assert path.is_file() and not path.is_symlink() and path.stat().st_size <= 32 * 1024**2
+            current[name] = {"bytes": path.stat().st_size, "sha256": sha(path)}
+        else:
+            assert name in spec["freshClassOutputs"], name
+    for name, record in spec["immutablePrevious12Classes"].items():
+        assert current[name] == record, name
+    for name, before in spec["mutableCompilerInputClasses"].items():
+        if before != current[name]:
+            changed[name] = {"before": before, "after": current[name]}
+    return {"current": current, "mutableDelta": changed,
+            "freshOutputsPresent": [name for name in spec["freshClassOutputs"] if name in current],
+            "previous12ClassBytesUnchanged": True}
+
+
+def check_processes(raw, observed):
+    assert observed["reaped"] and observed["pipesClosed"]
+    pids = list(raw["observedPids"]) + [observed["pid"]]
+    assert not [pid for pid in pids if pathlib.Path("/proc", str(pid)).exists()]
+    excluded, parent = {os.getpid()}, os.getppid()
+    while parent > 0 and parent not in excluded:
+        excluded.add(parent)
+        try:
+            parent = int(pathlib.Path("/proc", str(parent), "stat").read_text().rsplit(
+                ")", 1)[1].split()[1])
+        except FileNotFoundError:
+            break
+    matching, unreadable = [], []
+    for path in pathlib.Path("/proc").iterdir():
+        if not path.name.isdigit() or int(path.name) in excluded:
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            argv = (path / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            unreadable.append(path.name)
+            continue
+        if any(token in argv for token in (unit, args.artifact, stem + ".json", stem + "-handback.json")):
+            matching.append({"pid": int(path.name), "command": argv})
+    assert not matching, matching
+    return {"observedPidsAndDriverAbsent": pids, "readableMatchingOwnedProcesses": matching,
+            "unreadableCmdlinePids": unreadable, "notGlobalProcessClearance": True}
+
+
+def check_success(raw, raw_bytes, completion_bytes, driver, native, classes, stdout):
+    strict = json.loads((OUT / (stem + "-handback.json")).read_bytes())
+    summary = json.loads(stdout)
+    completion = json.loads(completion_bytes)
+    lines = [line for line in (OUT / (stem + ".actual.stdout")).read_text().splitlines()
+             if line.startswith("PHOTON_CONFIGURE_FINALIZATION=")]
+    assert len(lines) == 1 and json.loads(lines[0].split("=", 1)[1]) == completion
+    assert completion["receiptSha256"] == hashlib.sha256(raw_bytes).hexdigest()
+    assert completion["controllerSha256"] == args.entry_sha256 and completion["unit"] == unit
+    assert completion["actualCallerExitRequired"] == 0
+    assert lines == driver["actualOriginalFinalizationLines"] == strict["actualEmittedFinalizationLines"]
+    assert driver["actualCallerExitCode"] == strict["actualCallerExitCode"] == 0
+    assert driver["ordinaryVerifierExit"] == summary["strictVerifierExit"] == 0
+    assert driver["ordinaryVerifierQualifiedBoolean"] is summary["strictQualifiedBoolean"] is True
+    assert strict["qualified"] is True and driver["completeCompileQualified"] is True
+    assert finalizer["verify_finalized_window"](
+        raw_bytes, completion_bytes, lines, 0, unit, args.entry_sha256)
+    assert raw["qualified"] is False and raw["status"] == "PENDING_FINALIZATION"
+    assert native == raw["finalRetiredOutputBaseline"] == strict["finalGeneratedBaseline"]
+    assert driver["originalWindowStartMonotonic"] == anchor and summary["fullElapsedSeconds"] < 240
+    for name, digest in driver["evidenceSha256"].items():
+        assert sha(OUT / name) == digest
+    assert sha(OUT / (label + "-independent-handback.json")) == summary["independentHandbackSha256"]
+    compiled_path = OUT / spec["output"]
+    assert sha(compiled_path) == driver["actualCompiledOutputCheckSha256"]
+    compiled = json.loads(compiled_path.read_bytes())
+    assert compiled == driver["actualCompiledOutputCheck"] == summary["actualCompiledOutputCheck"]
+    assert compiled["actualCompiledOutputs"] == classes["current"] and len(classes["current"]) == 36
+    assert compiled["actualCompilerInputClassesAtAdmission"] == spec["mutableCompilerInputClasses"]
+    assert set(spec["changedExistingClasses"]) <= set(classes["mutableDelta"])
+    assert set(classes["freshOutputsPresent"]) == set(spec["freshClassOutputs"])
+    return {"actualCallerExit": 0, "actualStrictCLIExit": 0, "strictTRUE": True,
+            "actualOriginalTuple": lines, "actualCompleteCompileQualified": True,
+            "compiledOutputSha256": sha(compiled_path), "compiledClasses": 36}
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--artifact", required=True)
+parser.add_argument("--artifact-sha256", required=True)
+parser.add_argument("--entry-sha256", required=True)
+parser.add_argument("--driver-sha256", required=True)
+parser.add_argument("--proof", required=True)
+parser.add_argument("--proof-sha256", required=True)
+args = parser.parse_args()
+assert pathlib.Path(args.artifact).name == args.artifact
+assert pathlib.Path(args.proof).name == args.proof
+artifact_path = OUT / args.artifact
+assert sha(artifact_path) == args.artifact_sha256
+assert sha(OUT / args.proof) == args.proof_sha256
+artifact = json.loads(artifact_path.read_bytes())
+proof = json.loads((OUT / args.proof).read_bytes())
+plan, spec = artifact["frozenInputs"]["plan"], artifact["frozenInputs"]["plan"]["completeCompile"]
+unit, = [value.removeprefix("--unit=") for value in artifact["exactCommand"] if value.startswith("--unit=")]
+stem = artifact["durablePaths"]["receipt"].removesuffix(".json")
+label = "camera-compile" + artifact_path.stem.rsplit("-", 1)[1]
+assert len(plan["expectedTaskWhitelist"]) == 59
+assert hashlib.sha256(artifact["entrypointSource"].encode()).hexdigest() == args.entry_sha256
+assert hashlib.sha256(artifact["completeOuterDriverSource"].encode()).hexdigest() == args.driver_sha256
+for source in (artifact["entrypointSource"], artifact["exactInvocationSource"],
+               artifact["completeOuterDriverSource"], (OUT / "verify-configure-handback.py").read_text()):
+    compile(source, "<ready-before-sole-original-anchor>", "exec")
+finalizer = {}
+exec(compile(artifact["entrypointSource"], "<frozen-finalizer-definitions-only>", "exec"), finalizer)
+observer = (OUT / "exercise-camera-apv.py").read_text()
+assert hashlib.sha256(observer.encode()).hexdigest() == (
+    "afa275f65d00b43a9d4c6b303db19860cdf0b2591bd0a415367a2b677127336d")
+node, = [node for node in ast.parse(observer).body
+         if isinstance(node, ast.FunctionDef) and node.name == "capped_output"]
+helper = ast.get_source_segment(observer, node)
+old, new = 'return bytes(captured["stdout"])', 'return bytes(captured["stdout"]), bytes(captured["stderr"])'
+assert helper.count(old) == 1
+helper = helper.replace(old, new, 1)
+assert helper.replace(new, old, 1) == ast.get_source_segment(observer, node)
+exec(compile(helper, "<accepted-capped-reader-stdout-stderr-return-only>", "exec"), globals())
+argv = list(artifact["completeOuterDriverArgv"])
+assert argv == ["/usr/bin/python3", "-B", "-c", artifact["completeOuterDriverSource"],
+                str(artifact_path), "EXTERNALLY_REVIEWED_ARTIFACT_SHA256", args.driver_sha256]
+argv[5] = args.artifact_sha256
+for suffix in ("-owner-handback.json", "-full-driver.stdout", "-full-driver.stderr"):
+    assert not (OUT / (label + suffix)).exists()
+owner_sha = sha(pathlib.Path(__file__))
+foreign_before = foreign()
+observations, driver_error = [], None
+stdout, stderr = b"", b""
+try:
+    stdout, stderr = capped_output(argv, 220, 8 * 1024**2, observations)
+except subprocess.CalledProcessError as error:
+    driver_error = {"type": type(error).__name__, "actualExit": error.returncode}
+    stdout, stderr = error.output, error.stderr
+except Exception as error:
+    driver_error = {"type": type(error).__name__, "message": str(error)}
+persist(label + "-full-driver.stdout", stdout)
+persist(label + "-full-driver.stderr", stderr)
+anchor_path = OUT / (label + "-original-anchor.json")
+anchor_record = json.loads(anchor_path.read_bytes())
+anchor = anchor_record["originalWindowStartMonotonic"]
+remaining()
+observed, = observations
+result = {
+    "artifactSha256": args.artifact_sha256, "entrypointSha256": args.entry_sha256,
+    "fullDriverSha256": args.driver_sha256, "ownerProgramSha256": owner_sha,
+    "actualOwnerArgv": sys.argv, "ownerPid": os.getpid(),
+    "ownerStarttime": pathlib.Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19],
+    "originalWindowStartMonotonic": anchor, "actualDriverExit": observed["returncode"],
+    "driverObservations": observations, "driverError": driver_error,
+    "candidateCompleteCompileQualified": False, "preservationAndRetirementVerified": False,
+    "actualOwnerExitAndWithinOriginalDeadlinePostReturnCheckRequired": True,
+    "noJUnitPackageNativeSDKPhoneDecoderOrCleanup": True,
+}
+failure = None
+try:
+    raw_bytes = (OUT / (stem + ".json")).read_bytes()
+    raw = json.loads(raw_bytes)
+    completion_bytes = (OUT / (stem + ".completion.json")).read_bytes()
+    driver = json.loads((OUT / (label + "-independent-handback.json")).read_bytes())
+    checks, errors = {}, []
+    for name, run in (
+            ("unitBefore", state), ("currentInputs", check_inputs), ("native", check_native),
+            ("classes", check_classes), ("currentProcesses", lambda: check_processes(raw, observed)),
+            ("unitAfter", state), ("foreignADBProcOnly", foreign)):
+        try:
+            checks[name] = run()
+        except Exception as error:
+            errors.append({"check": name, "type": type(error).__name__, "message": str(error)})
+    result["commonChecks"], result["commonFailures"] = checks, errors
+    result["exactCgroupAbsent"] = not pathlib.Path(driver["exactCgroup"]).exists()
+    assert not errors, errors
+    first, native, classes = checks["unitBefore"], checks["native"], checks["classes"]
+    assert native == raw["finalRetiredOutputBaseline"]
+    assert result["exactCgroupAbsent"] and checks["unitAfter"] == first
+    assert checks["foreignADBProcOnly"] == foreign_before
+    assert sha(artifact_path) == args.artifact_sha256 and sha(pathlib.Path(__file__)) == owner_sha
+    result.update(preservationAndRetirementVerified=True, actualUnitBookends=[first, first],
+                  exactCgroupAbsent=True, foreignADBProcOnly=foreign_before,
+                  rawStatus=raw["status"], rawAbortReason=raw["abortReason"],
+                  actualCallerExit=driver["actualCallerExitCode"])
+    if driver_error is not None:
+        raise RuntimeError("Frozen full driver failed: " + json.dumps(driver_error))
+    assert observed["returncode"] == 0
+    assert observed["acquiredBytes"] == observed["retainedBytes"] == len(stdout) + len(stderr)
+    assert not stderr
+    result["successfulCompileEvidence"] = check_success(
+        raw, raw_bytes, completion_bytes, driver, native, classes, stdout)
+    result["candidateCompleteCompileQualified"] = True
+except Exception as error:
+    failure = error
+    result["failure"] = {"type": type(error).__name__, "message": str(error)}
+result["elapsedBeforePersistence"] = time.monotonic() - anchor
+if result["elapsedBeforePersistence"] >= 240:
+    result["candidateCompleteCompileQualified"] = False
+    result["preservationAndRetirementVerified"] = False
+digest = persist(label + "-owner-handback.json", result)
+remaining()
+print(json.dumps({
+    "candidateCompleteCompileQualified": result["candidateCompleteCompileQualified"],
+    "preservationAndRetirementVerified": result["preservationAndRetirementVerified"],
+    "ownerHandbackSha256": digest, "failure": result.get("failure"),
+    "fullElapsedAfterPersistence": time.monotonic() - anchor,
+    "originalWindowStartMonotonic": anchor, "pendingActualOwnerExit": True,
+}), flush=True)
+remaining()
+if failure or not result["candidateCompleteCompileQualified"]:
+    raise SystemExit(1)

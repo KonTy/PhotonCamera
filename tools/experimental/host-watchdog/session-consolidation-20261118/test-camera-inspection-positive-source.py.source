@@ -1,0 +1,339 @@
+import ast
+import copy
+import hashlib
+import io
+import json
+import pathlib
+import re
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+
+
+def definitions(name):
+    path = OUT / name
+    tree = ast.parse(path.read_bytes())
+    assert isinstance(tree.body[-1], ast.If)
+    namespace = {"__file__": str(path), "__name__": "__inspection_source_definitions_only__"}
+    exec(compile(ast.Module(body=tree.body[:-1], type_ignores=[]),
+                 "<actual-inspection-definitions-only-no-author-or-owner-main>", "exec"), namespace)
+    return namespace
+
+
+owner = definitions("run-camera-inspection-complete.py")["build_owner_tree"]()
+author = definitions("prepare-camera-inspection.py")
+parent = json.loads((OUT / "apv-helper-controller-244.json").read_bytes())
+driver_source = author["build_driver_source"](parent["completeOuterDriverSource"])
+checker, = [node for node in ast.parse(driver_source).body
+            if isinstance(node, ast.FunctionDef) and node.name == "complete_apk_inspection"]
+assignment, = [node for node in owner.body if isinstance(node, ast.Assign)
+               and any(isinstance(target, ast.Name) and target.id == "boundary_checker" for target in node.targets)]
+verifier_nodes = [node for node in owner.body if isinstance(node, ast.FunctionDef)
+                  and node.name in ("verify_inspection", "driver_evidence_names", "check_inspection_inputs")]
+assert len(verifier_nodes) == 3
+expected_keys = ["artifact", "spec", "sha", "live", "pathlib", "re", "hashlib",
+                 "json", "zipfile", "root", "stem"]
+assert [ast.literal_eval(key) for key in assignment.value.keys] == expected_keys
+cases = (
+    "success", "apk-hash", "apk-size", "aar-hash", "signer-digest", "signer-count",
+    "signature-v2", "package-name", "version-code", "version-name", "abi-badging",
+    "duplicate-zip-entry", "expanded-zip-size", "crc-failure", "missing-native", "extra-native",
+    "source-merged", "stripped-packaged", "source-byte-count", "source-oversize", "source-empty",
+    "aar-entry-oversize", "packaged-native-oversize", "packaged-native-empty", "notice",
+    "source-read-failure", "apk-zip-read-failure", "aar-zip-read-failure",
+    "signer-read-failure", "badging-read-failure", "missing-real-zipfile-binding",
+    "missing-real-root-binding", "missing-real-stem-binding",
+    "class-drift", "class-symlink", "classpath-inventory", "absent-classpath-present",
+    "driver-caller-exit", "strict-caller-exit", "driver-strict-exit", "summary-strict-exit",
+    "driver-strict-false", "summary-strict-false", "strict-false", "driver-inspection-false",
+    "finalizer-false", "raw-qualified", "raw-not-pending", "raw-native-drift",
+    "driver-clock-drift", "deadline", "driver-evidence-subset", "driver-evidence-extra",
+    "driver-evidence-hash", "summary-driver-hash", "inspection-output-hash",
+    "output-functional-claim", "output-package-provenance", "output-compile-provenance",
+    "output-test-provenance", "output-signer-text-hash", "output-badging-text-hash",
+)
+results = []
+for case in cases:
+    files, sizes, archives, symlinks, open_archives = {}, {}, {}, set(), []
+    active_case = "success"
+
+    def encode(value):
+        return json.dumps(value, sort_keys=True).encode()
+
+    def digest(value):
+        return hashlib.sha256(value).hexdigest()
+
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __str__(self):
+            return self.value
+
+        def __truediv__(self, value):
+            return FakePath(self.value + "/" + value)
+
+        def read_bytes(self):
+            if self.value not in files:
+                raise FileNotFoundError(self.value)
+            if (active_case == "source-read-failure" and self.value == first_source
+                    or active_case == "signer-read-failure" and self.value == "/synthetic/stage/signer.txt"
+                    or active_case == "badging-read-failure" and self.value == "/synthetic/stage/badging.txt"):
+                raise OSError("Synthetic read failure")
+            return files[self.value]
+
+        def read_text(self):
+            return self.read_bytes().decode("utf-8")
+
+        def stat(self):
+            return types.SimpleNamespace(st_size=sizes.get(self.value, len(self.read_bytes())))
+
+        def is_file(self):
+            return self.value in files
+
+        def is_symlink(self):
+            return self.value in symlinks
+
+        def exists(self):
+            return self.value in files
+
+        def rglob(self, pattern):
+            assert pattern == "*"
+            return [FakePath(name) for name in files if name.startswith(self.value + "/")]
+
+        def open(self, mode):
+            assert mode == "rb"
+            return io.BytesIO(self.read_bytes())
+
+    class FakeZipFile:
+        def __init__(self, path):
+            self.path = str(path)
+            if (active_case == "apk-zip-read-failure" and self.path == "/synthetic/app.apk"
+                    or active_case == "aar-zip-read-failure" and self.path == "/synthetic/native.aar"):
+                raise OSError("Synthetic ZIP read failure")
+            assert self.path in archives
+
+        def __enter__(self):
+            open_archives.append(self.path)
+            return self
+
+        def __exit__(self, *unused):
+            open_archives.remove(self.path)
+
+        def namelist(self):
+            names = list(archives[self.path])
+            if active_case == "duplicate-zip-entry" and self.path == "/synthetic/app.apk":
+                names.append(names[0])
+            return names
+
+        def infolist(self):
+            return [self.getinfo(name) for name in self.namelist()]
+
+        def getinfo(self, name):
+            size = len(archives[self.path][name])
+            if active_case == "expanded-zip-size" and name == "assets/third_party_native_notices.txt":
+                size = 512 * 1024**2 + 1
+            elif active_case == "aar-entry-oversize" and self.path.endswith(".aar"):
+                size = 128 * 1024**2 + 1
+            elif active_case == "packaged-native-oversize" and name == first_entry:
+                size = 128 * 1024**2 + 1
+            elif active_case == "packaged-native-empty" and name == first_entry:
+                size = 0
+            return types.SimpleNamespace(file_size=size)
+
+        def testzip(self):
+            return first_entry if active_case == "crc-failure" else None
+
+        def read(self, name):
+            return archives[self.path][name]
+
+    files["/synthetic/app.apk"] = b"synthetic-not-an-actual-apk"
+    files["/synthetic/native.aar"] = b"synthetic-not-an-actual-aar"
+    signer = "a" * 64
+    files["/synthetic/stage/signer.txt"] = (
+        "Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\n"
+        "Number of signers: 1\nSigner #1 certificate SHA-256 digest: " + signer + "\n").encode()
+    files["/synthetic/stage/badging.txt"] = (
+        "package: name='com.particlesdevs.photoncamera' versionCode='27235' versionName='0.97'\n"
+        "native-code: 'arm64-v8a' 'armeabi-v7a'\n").encode()
+    notice_name = "assets/third_party_native_notices.txt"
+    files["/synthetic/root/app/src/main/" + notice_name] = b"synthetic notices"
+    archives["/synthetic/app.apk"] = {notice_name: b"synthetic notices"}
+    archives["/synthetic/native.aar"] = {}
+    native_sources, byte_counts = {}, {}
+    for entry, source in parent["frozenInputs"]["plan"]["completeInspection"]["nativeSources"].items():
+        payload = ("synthetic source " + entry).encode()
+        relative = entry.removeprefix("lib/")
+        files["/synthetic/merged/" + relative] = payload
+        files["/synthetic/stripped/" + relative] = payload
+        archives["/synthetic/app.apk"][entry] = payload
+        if source["kind"] == "aar":
+            native_sources[entry] = {"kind": "aar", "entry": source["entry"]}
+            archives["/synthetic/native.aar"][source["entry"]] = payload
+        else:
+            path = "/synthetic/obj/" + relative
+            files[path] = payload
+            native_sources[entry] = {"kind": "cxx", "path": path}
+            byte_counts[path] = len(payload)
+    first_entry = next(name for name, row in native_sources.items() if row["kind"] == "cxx")
+    first_source = native_sources[first_entry]["path"]
+    first_relative = first_entry.removeprefix("lib/")
+    classes = {}
+    for index in range(36):
+        name = "/synthetic/classes/class" + str(index)
+        files[name] = b"\xca\xfe\xba\xbe synthetic class"
+        classes[name] = {"bytes": len(files[name]), "sha256": digest(files[name])}
+    spec = {
+        "apk": "/synthetic/app.apk", "apkSha256": digest(files["/synthetic/app.apk"]),
+        "apkBytes": len(files["/synthetic/app.apk"]), "aar": "/synthetic/native.aar",
+        "aarSha256": digest(files["/synthetic/native.aar"]), "signerSha256": signer,
+        "mergedRoot": "/synthetic/merged", "strippedRoot": "/synthetic/stripped",
+        "nativeSources": native_sources, "inputByteCounts": byte_counts, "revision": "synthetic",
+        "output": "inspection.json", "acceptedPackageStem": "synthetic-package",
+        "acceptedCompileStem": "synthetic-compile", "acceptedBoundaryStem": "synthetic-tests",
+        "qualifiedCompileOutputs": classes,
+        "compiledClasses": {name: row["sha256"] for name, row in classes.items()},
+    }
+    native = {"synthetic-native": {"bytes": 1, "sha256": "b" * 64}}
+    namespace = {
+        "json": json, "hashlib": hashlib, "re": re, "pathlib": types.SimpleNamespace(Path=FakePath),
+        "zipfile": types.SimpleNamespace(ZipFile=FakeZipFile), "ROOT": FakePath("/synthetic/root"),
+        "OUT": FakePath("/synthetic"), "stem": "unit", "label": "owner", "unit": "synthetic.service",
+        "anchor": 1, "remaining": lambda: 10, "sha": lambda path: digest(path.read_bytes()),
+        "artifact": {"entrypointSha256": "e" * 64, "partialBaseline": native,
+                     "frozenInputs": {"configuration": {"helperStage": {"directory": "/synthetic/stage"}}}},
+        "checks": {"native": native}, "spec": spec,
+        "plan": {"qualifiedClasspathDirectories": {"/synthetic/classes": sorted(classes)},
+                 "qualifiedAbsentClasspath": ["/synthetic/absent"]},
+        "finalizer": {"verify_finalized_window": lambda *unused: case != "finalizer-false"},
+    }
+    exec(compile(ast.Module(body=[assignment], type_ignores=[]),
+                 "<actual-maintained-inspection-isolated-namespace-construction>", "exec"), namespace)
+    assert list(namespace["boundary_checker"]) == expected_keys
+    exec(compile(ast.Module(body=[checker], type_ignores=[]),
+                 "<actual-frozen-inspection-checker-in-actual-isolated-namespace>", "exec"),
+         namespace["boundary_checker"])
+    exec(compile(ast.Module(body=verifier_nodes, type_ignores=[]),
+                 "<actual-maintained-inspection-positive-verifier-and-input-audit>", "exec"), namespace)
+    inspection = namespace["boundary_checker"]["complete_apk_inspection"]()
+    assert not open_archives
+    active_case = case
+    raw = {"qualified": False, "status": "PENDING_FINALIZATION", "finalRetiredOutputBaseline": native}
+    strict = {"qualified": True, "actualCallerExitCode": 0, "finalGeneratedBaseline": native}
+    driver = {"actualCallerExitCode": 0, "ordinaryVerifierExit": 0,
+              "ordinaryVerifierQualifiedBoolean": True, "completeInspectionQualified": True,
+              "originalWindowStartMonotonic": 1}
+    summary = {"strictVerifierExit": 0, "strictQualifiedBoolean": True, "fullElapsedSeconds": 2}
+    mutations = {
+        "driver-caller-exit": (driver, "actualCallerExitCode", 1),
+        "strict-caller-exit": (strict, "actualCallerExitCode", 1),
+        "driver-strict-exit": (driver, "ordinaryVerifierExit", 1),
+        "summary-strict-exit": (summary, "strictVerifierExit", 1),
+        "driver-strict-false": (driver, "ordinaryVerifierQualifiedBoolean", False),
+        "summary-strict-false": (summary, "strictQualifiedBoolean", False),
+        "strict-false": (strict, "qualified", False),
+        "driver-inspection-false": (driver, "completeInspectionQualified", False),
+        "raw-qualified": (raw, "qualified", True), "raw-not-pending": (raw, "status", "QUALIFIED"),
+        "raw-native-drift": (raw, "finalRetiredOutputBaseline", {}),
+        "driver-clock-drift": (driver, "originalWindowStartMonotonic", 2),
+        "deadline": (summary, "fullElapsedSeconds", 240),
+        "output-functional-claim": (inspection, "functionalAcceptanceQualified", True),
+        "output-package-provenance": (inspection, "qualifiedPackage", "old"),
+        "output-compile-provenance": (inspection, "acceptedCompileInput", "old"),
+        "output-test-provenance": (inspection, "qualifiedBoundaryTests", "old"),
+        "output-signer-text-hash": (inspection, "signerTextSha256", "0" * 64),
+        "output-badging-text-hash": (inspection, "badgingTextSha256", "0" * 64),
+    }
+    if case in mutations:
+        target, key, value = mutations[case]
+        target[key] = value
+    if case == "apk-hash":
+        files[spec["apk"]] += b"changed"
+    elif case == "apk-size":
+        sizes[spec["apk"]] = spec["apkBytes"] + 1
+    elif case == "aar-hash":
+        files[spec["aar"]] += b"changed"
+    elif case in ("signer-digest", "signer-count", "signature-v2"):
+        old, new = {"signer-digest": (signer.encode(), b"b" * 64),
+                    "signer-count": (b"Number of signers: 1", b"Number of signers: 2"),
+                    "signature-v2": (b"v2): true", b"v2): false")}[case]
+        files["/synthetic/stage/signer.txt"] = files["/synthetic/stage/signer.txt"].replace(old, new)
+    elif case in ("package-name", "version-code", "version-name", "abi-badging"):
+        old, new = {"package-name": (b"com.particlesdevs.photoncamera", b"wrong"),
+                    "version-code": (b"27235", b"27234"), "version-name": (b"0.97", b"0.96"),
+                    "abi-badging": (b"'arm64-v8a' 'armeabi-v7a'", b"'arm64-v8a'")}[case]
+        files["/synthetic/stage/badging.txt"] = files["/synthetic/stage/badging.txt"].replace(old, new)
+    elif case == "missing-native":
+        del archives[spec["apk"]][first_entry]
+    elif case == "extra-native":
+        archives[spec["apk"]]["lib/arm64-v8a/extra.so"] = b"extra"
+    elif case == "source-merged":
+        files["/synthetic/merged/" + first_relative] = b"changed"
+    elif case == "stripped-packaged":
+        files["/synthetic/stripped/" + first_relative] = b"changed"
+    elif case == "source-byte-count":
+        byte_counts[first_source] += 1
+    elif case in ("source-oversize", "source-empty"):
+        sizes[first_source] = 128 * 1024**2 + 1 if case == "source-oversize" else 0
+        byte_counts[first_source] = sizes[first_source]
+    elif case == "notice":
+        files["/synthetic/root/app/src/main/" + notice_name] = b"changed"
+    elif case.startswith("missing-real-"):
+        key = case.removeprefix("missing-real-").removesuffix("-binding")
+        del namespace["boundary_checker"][key]
+    elif case == "class-drift":
+        files[next(iter(classes))] = b"changed"
+    elif case == "class-symlink":
+        symlinks.add(next(iter(classes)))
+    elif case == "classpath-inventory":
+        files["/synthetic/classes/extra"] = b"extra"
+    elif case == "absent-classpath-present":
+        files["/synthetic/absent"] = b"present"
+    raw_bytes = encode(raw)
+    completion = {"receiptSha256": digest(raw_bytes), "controllerSha256": "e" * 64,
+                  "unit": "synthetic.service", "actualCallerExitRequired": 0}
+    completion_bytes = encode(completion)
+    lines = ["PHOTON_CONFIGURE_FINALIZATION=" + json.dumps(completion)]
+    driver["actualOriginalFinalizationLines"] = strict["actualEmittedFinalizationLines"] = lines
+    files.update({"/synthetic/unit.actual.stdout": ("\n".join(lines) + "\n").encode(),
+                  "/synthetic/unit.actual.stderr": b"", "/synthetic/unit-handback.json": encode(strict),
+                  "/synthetic/unit.json": raw_bytes, "/synthetic/unit.completion.json": completion_bytes,
+                  "/synthetic/inspection.json": encode(inspection)})
+    driver["evidenceSha256"] = {
+        name: digest(files["/synthetic/" + name]) for name in namespace["driver_evidence_names"]()}
+    if case == "driver-evidence-subset":
+        del driver["evidenceSha256"]["unit.actual.stderr"]
+    elif case == "driver-evidence-extra":
+        driver["evidenceSha256"]["extra"] = "0" * 64
+    elif case == "driver-evidence-hash":
+        driver["evidenceSha256"]["unit.actual.stderr"] = "0" * 64
+    driver["actualInspectionSha256"] = digest(files["/synthetic/inspection.json"])
+    if case == "inspection-output-hash":
+        driver["actualInspectionSha256"] = "0" * 64
+    driver["actualInspection"] = summary["actualInspection"] = inspection
+    files["/synthetic/owner-independent-handback.json"] = encode(driver)
+    summary["independentHandbackSha256"] = digest(files["/synthetic/owner-independent-handback.json"])
+    if case == "summary-driver-hash":
+        summary["independentHandbackSha256"] = "0" * 64
+    denied = False
+    try:
+        namespace["check_inspection_inputs"]()
+        answer = namespace["verify_inspection"](raw_bytes, completion_bytes, driver, encode(summary))
+        assert answer["compiledClasses"] == 36 and answer["functionalOrDeviceAcceptance"] is False
+    except (AssertionError, OSError, NameError):
+        denied = True
+    assert not open_archives, case
+    assert denied == (case != "success"), case
+    results.append({"case": case, "denied": denied})
+print(json.dumps({
+    "sourceOnly": True, "cases": results, "passed": len(results),
+    "actualMaintainedVerifierCheckerInputAuditAndIsolatedNamespaceConstruction": True,
+    "finalizerIsExplicitSyntheticStub": True,
+    "allApkAarClassSignerManifestReceiptAndZipInputsSyntheticInMemory": True,
+    "allSyntheticZipContextsClosed": True,
+    "actualOwnerMainCallerAnchorAdmissionUnitInspectorSDKPhoneInvocations": 0,
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "adapterSha256": hashlib.sha256((OUT / "run-camera-inspection-complete.py").read_bytes()).hexdigest(),
+    "driverSha256": hashlib.sha256(driver_source.encode()).hexdigest(),
+}))

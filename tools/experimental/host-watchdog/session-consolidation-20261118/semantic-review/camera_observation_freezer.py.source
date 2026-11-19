@@ -1,0 +1,391 @@
+import ast
+
+
+def correct_terminal_gate_retirement(source):
+    marker = "    def state():\n"
+    assert source.count(marker) == 1
+    source = source.replace(marker, "    def state(timeout_cap=5):\n", 1)
+    marker = "text=True,timeout=remaining_timeout(5));pairs="
+    assert source.count(marker) == 1
+    source = source.replace(marker, "text=True,timeout=remaining_timeout(timeout_cap));pairs=", 1)
+    marker = "    def positively_retired_owned_payload():\n"
+    assert source.count(marker) == 1
+    helpers = '''    def terminal_owned_transition():
+        if "terminalOwnedTransition" not in r:
+            began = time.monotonic()
+            r["terminalOwnedTransition"] = {
+                "beganMonotonic": began, "deadlineMonotonic": min(deadline, began + 2),
+                "observations": [], "observationsDropped": 0, "lastRank": 0}
+        return r["terminalOwnedTransition"]
+
+    def terminal_owned_remaining():
+        remaining = terminal_owned_transition()["deadlineMonotonic"] - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("terminal-owned-full-retirement-deadline")
+        return remaining
+
+    def require_terminal_owned_unit(value):
+        trace = terminal_owned_transition()
+        group = str(cg).removeprefix("/sys/fs/cgroup")
+        active = {"LoadState": "loaded", "ActiveState": "active",
+                  "MainPID": str(config["gate_pid"]), "ControlGroup": group}
+        terminal = [{"LoadState": load, "ActiveState": "inactive",
+                     "MainPID": "0", "ControlGroup": ""}
+                    for load in ("loaded", "not-found")]
+        stopping = [{"LoadState": "loaded", "ActiveState": "deactivating",
+                     "MainPID": pid, "ControlGroup": owned_group}
+                    for pid, owned_group in ((str(config["gate_pid"]), group),
+                                             ("0", group), ("0", ""))]
+        rank = 0 if value == active else 1 if value in stopping else 2 if value in terminal else -1
+        if len(trace["observations"]) == 16:
+            trace["observations"].pop(0)
+            trace["observationsDropped"] += 1
+        trace["observations"].append({"unit": value, "monotonic": time.monotonic()})
+        if rank < trace["lastRank"]:
+            raise ValueError("terminal-owned-unit-invalid-or-reanimated")
+        trace["lastRank"] = rank
+
+    def wait_for_terminal_owned_retirement():
+        if not poller.poll(0):
+            return False
+        trace = terminal_owned_transition()
+        while time.monotonic() < trace["deadlineMonotonic"]:
+            if not poller.poll(0):
+                raise ValueError("terminal-owned-bound-pidfd-no-longer-terminal")
+            if positively_retired_owned_payload():
+                trace["fullRetirementProvedMonotonic"] = time.monotonic()
+                return True
+            time.sleep(min(.005, max(0, trace["deadlineMonotonic"] - time.monotonic())))
+        raise TimeoutError("terminal-owned-full-retirement-deadline")
+
+'''
+    source = source.replace(marker, helpers + marker, 1)
+    for label in ("first", "second"):
+        marker = f"        {label} = state()\n"
+        assert source.count(marker) == 1
+        source = source.replace(
+            marker, f"        {label} = state(terminal_owned_remaining())\n"
+            + f"        require_terminal_owned_unit({label})\n", 1)
+    marker = '        for pid in r["observedPids"]:\n'
+    assert source.count(marker) == 1
+    source = source.replace(marker, marker + "            terminal_owned_remaining()\n", 1)
+    marker = '        r["payloadRetirementBeforeClientCompletion"] = {\n'
+    assert source.count(marker) == 1
+    source = source.replace(marker, "        terminal_owned_remaining()\n" + marker, 1)
+    original = '''        owned = state()
+        if positively_retired_owned_payload():
+            raise RetiredOwnedCgroup("owned payload retired; client/final guards still required")
+        if (owned != {"LoadState": "loaded", "ActiveState": "active",
+                      "ControlGroup": str(cg).removeprefix("/sys/fs/cgroup"),
+                      "MainPID": str(config["gate_pid"])}
+                or poller.poll(0) or limits(cg) != expected):
+            raise ValueError("observation-freezer-owned-unit-binding-failed")
+'''
+    replacement = '''        owned = state()
+        bound = {"LoadState": "loaded", "ActiveState": "active",
+                 "ControlGroup": str(cg).removeprefix("/sys/fs/cgroup"),
+                 "MainPID": str(config["gate_pid"])}
+        terminal = bool(poller.poll(0))
+        if owned != bound and not terminal:
+            r["freezerBindingFailure"] = {
+                "operand": "unit", "observedUnit": owned, "expectedUnit": bound,
+                "boundGatePidfdTerminal": terminal}
+            raise ValueError("observation-freezer-owned-unit-binding-failed")
+        if terminal or poller.poll(0):
+            require_terminal_owned_unit(owned)
+            if wait_for_terminal_owned_retirement():
+                raise RetiredOwnedCgroup("owned payload retired; client/final guards still required")
+            raise ValueError("terminal-owned-retirement-unproved")
+        controls = limits(cg)
+        if controls != expected:
+            r["freezerBindingFailure"] = {
+                "operand": "controls", "observedUnit": owned, "expectedUnit": bound,
+                "observedControls": controls, "expectedControls": expected,
+                "boundGatePidfdTerminal": False}
+            raise ValueError("observation-freezer-owned-unit-binding-failed")
+'''
+    assert source.count(original) == 1
+    source = source.replace(original, replacement, 1)
+    marker = '''        except subprocess.CalledProcessError as error:
+            if positively_retired_owned_payload():
+'''
+    assert source.count(marker) == 1
+    source = source.replace(marker, '''        except subprocess.CalledProcessError as error:
+            if wait_for_terminal_owned_retirement():
+''', 1)
+    marker = '''            if observation_freezer_state()["frozen"] == "1":
+                break
+'''
+    assert source.count(marker) == 1
+    source = source.replace(marker, '''            if poller.poll(0) and wait_for_terminal_owned_retirement():
+                raise RetiredOwnedCgroup("owned payload retired before a frozen snapshot")
+''' + marker, 1)
+    marker = '''            except FileNotFoundError:
+                if positively_retired_owned_payload():
+                    return
+'''
+    assert source.count(marker) == 1
+    source = source.replace(marker, '''            except FileNotFoundError:
+                if wait_for_terminal_owned_retirement():
+                    return
+''', 1)
+    marker = '''          control_paths={str(cg/name) for name in set(expected)|{
+              "memory.peak","cgroup.procs","cgroup.threads","cgroup.freeze","cgroup.events"}}
+          if freezer_error.filename in control_paths and positively_retired_owned_payload():
+'''
+    assert source.count(marker) == 1
+    source = source.replace(marker, '''          control_paths={str(cg)}|{str(cg/name) for name in set(expected)|{
+              "memory.peak","cgroup.procs","cgroup.threads","cgroup.freeze","cgroup.events","cgroup.type"}}
+          if freezer_error.filename in control_paths and wait_for_terminal_owned_retirement():
+''', 1)
+    compile(source, "<complete-entrypoint-terminal-gate-retirement>", "exec")
+    return source
+
+
+def correct_terminal_freeze_failure(source):
+    marker = '''        subprocess.run(["systemctl", "--user", "freeze", unit],
+                       timeout=min(remaining_timeout(2), max(.001, freeze_end - time.monotonic())),
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+'''
+    assert source.count(marker) == 1
+    replacement = '''        try:
+            subprocess.run(["systemctl", "--user", "freeze", unit],
+                           timeout=min(remaining_timeout(2), max(.001, freeze_end - time.monotonic())),
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as error:
+            if positively_retired_owned_payload():
+                r["freezeCommandFailedAfterProvenPayloadRetirement"] = {
+                    "argv": list(error.cmd), "returncode": error.returncode,
+                    "stdoutHex": (error.stdout or b"").hex(),
+                    "stderrHex": (error.stderr or b"").hex(),
+                    "failedIdentitySnapshotAccepted": False}
+                raise RetiredOwnedCgroup("freeze command failed after independently proved payload retirement")
+            raise
+'''
+    return source.replace(marker, replacement, 1)
+
+
+def correct_observation_freezer(source):
+    validation = '''    def valid_freezer_evidence(value):
+        requested = value["freezerRequestedCycles"]
+        completed = value["freezerCompletedCycles"]
+        rows = value["freezerObservations"]
+        dropped = value["freezerObservationsDropped"]
+        return (type(requested) is int and type(completed) is int
+                and requested > 0 and completed == requested
+                and type(dropped) is int and dropped == max(0, requested - 128)
+                and isinstance(rows, list) and len(rows) == min(requested, 128)
+                and all(row["stage"] in {"thawed", "retired-after-thaw",
+                                        "payload-retired-no-snapshot"} for row in rows))
+
+'''
+    marker = "    def sample_live_owned_cgroup():\n"
+    assert source.count(marker) == 1
+    helpers = '''    def observation_freezer_state():
+        pairs = [line.split() for line in (cg / "cgroup.events").read_text().splitlines()]
+        if any(len(pair) != 2 for pair in pairs):
+            raise ValueError("malformed-observation-freezer-events")
+        result = dict(pairs)
+        if len(result) != len(pairs) or set(result) != {"populated", "frozen"}:
+            raise ValueError("unsupported-observation-freezer-events")
+        if any(value not in {"0", "1"} for value in result.values()):
+            raise ValueError("invalid-observation-freezer-event-value")
+        return result
+
+    def require_frozen_observation():
+        if (cg / "cgroup.freeze").read_text().strip() != "1":
+            raise ValueError("owned-observation-freeze-not-requested")
+        if observation_freezer_state() != {"populated": "1", "frozen": "1"}:
+            raise ValueError("owned-observation-freeze-unproved")
+
+    def positively_retired_owned_payload():
+        if not poller.poll(0):
+            return False
+        allowed = [{"LoadState": load, "ActiveState": "inactive", "MainPID": "0",
+                    "ControlGroup": ""} for load in ("loaded", "not-found")]
+        first = state()
+        if first not in allowed:
+            return False
+        try:
+            cg.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            return False
+        for pid in r["observedPids"]:
+            try:
+                (pathlib.Path("/proc") / pid).stat()
+            except FileNotFoundError:
+                continue
+            return False
+        second = state()
+        if second not in allowed or not poller.poll(0):
+            return False
+        r["payloadRetirementBeforeClientCompletion"] = {
+            "knownOwnedCgroup": str(cg), "gatePid": config["gate_pid"],
+            "gateStarttime": config["gate_starttime"],
+            "boundGatePidfdTerminal": True, "knownCgroupPositivelyAbsent": True,
+            "allObservedNumericPidsPositivelyAbsent": True,
+            "unitBefore": first, "unitAfter": second,
+            "actualClientExitAtProof": proc.poll(),
+            "failedIdentitySnapshotAccepted": False,
+            "provedMonotonic": time.monotonic()}
+        requested, completed = r["freezerRequestedCycles"], r["freezerCompletedCycles"]
+        if requested == completed + 1:
+            if requested <= 128:
+                r["freezerObservations"][-1].update(
+                    stage="payload-retired-no-snapshot", endedMonotonic=time.monotonic())
+            r["freezerCompletedCycles"] += 1
+        elif requested != completed:
+            raise ValueError("invalid-pending-freezer-retirement-count")
+        return True
+
+    def begin_frozen_observation():
+        token = {"stage": "requested", "beganMonotonic": time.monotonic()}
+        owned = state()
+        if positively_retired_owned_payload():
+            raise RetiredOwnedCgroup("owned payload retired; client/final guards still required")
+        if (owned != {"LoadState": "loaded", "ActiveState": "active",
+                      "ControlGroup": str(cg).removeprefix("/sys/fs/cgroup"),
+                      "MainPID": str(config["gate_pid"])}
+                or poller.poll(0) or limits(cg) != expected):
+            raise ValueError("observation-freezer-owned-unit-binding-failed")
+        if (cg / "cgroup.type").read_text().strip() != "domain":
+            raise ValueError("observation-freezer-requires-domain-cgroup")
+        if any(path.is_dir() for path in cg.iterdir()):
+            raise ValueError("observation-freezer-unsupported-child-cgroup")
+        if (cg / "cgroup.freeze").read_text().strip() != "0":
+            raise ValueError("observation-freezer-unexpected-initial-freeze")
+        initial = observation_freezer_state()
+        if initial["frozen"] != "0":
+            raise ValueError("observation-freezer-unexpected-initial-frozen-event")
+        r["freezerRequestedCycles"] += 1
+        if len(r["freezerObservations"]) < 128:
+            r["freezerObservations"].append(token)
+        else:
+            r["freezerObservationsDropped"] += 1
+        freeze_end = min(deadline, time.monotonic() + 2)
+        subprocess.run(["systemctl", "--user", "freeze", unit],
+                       timeout=min(remaining_timeout(2), max(.001, freeze_end - time.monotonic())),
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while True:
+            if time.monotonic() >= freeze_end:
+                raise TimeoutError("owned-observation-freeze-deadline")
+            if observation_freezer_state()["frozen"] == "1":
+                break
+            time.sleep(min(.005, freeze_end - time.monotonic()))
+        require_frozen_observation()
+        if state() != owned or poller.poll(0) or limits(cg) != expected:
+            raise ValueError("observation-freezer-owned-unit-raced")
+        token.update(stage="frozen", unit=owned,
+                     members=sorted((cg / "cgroup.procs").read_text().split()),
+                     threads=sorted((cg / "cgroup.threads").read_text().split()),
+                     frozenMonotonic=time.monotonic())
+        if (not token["members"] or not token["threads"]
+                or any(not pid.isdigit() or int(pid) <= 0
+                       for pid in token["members"] + token["threads"])
+                or len(set(token["members"])) != len(token["members"])
+                or len(set(token["threads"])) != len(token["threads"])):
+            raise ValueError("observation-freezer-invalid-member-inventory")
+        return token
+
+    def finish_frozen_observation(token):
+        require_frozen_observation()
+        members = sorted((cg / "cgroup.procs").read_text().split())
+        threads = sorted((cg / "cgroup.threads").read_text().split())
+        if (state() != token["unit"] or poller.poll(0) or limits(cg) != expected
+                or members != token["members"] or threads != token["threads"]):
+            raise ValueError("observation-freezer-membership-or-unit-raced")
+        token["stage"] = "validated"
+        thaw_end = min(deadline, time.monotonic() + 2)
+        subprocess.run(["systemctl", "--user", "thaw", unit],
+                       timeout=min(remaining_timeout(2), max(.001, thaw_end - time.monotonic())),
+                       check=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        while True:
+            if time.monotonic() >= thaw_end:
+                raise TimeoutError("owned-observation-thaw-deadline")
+            try:
+                if ((cg / "cgroup.freeze").read_text().strip() == "0"
+                        and observation_freezer_state()["frozen"] == "0"):
+                    break
+            except FileNotFoundError:
+                if positively_retired_owned_payload():
+                    return
+                raise
+            time.sleep(min(.005, thaw_end - time.monotonic()))
+        token.update(stage="thawed", endedMonotonic=time.monotonic())
+        r["freezerCompletedCycles"] += 1
+
+'''
+    source = source.replace(marker, validation + helpers + marker, 1)
+    original = '''         current_controls,current_peak,current_members=sample_live_owned_cgroup()
+         assert current_controls==expected;peak=max(peak,current_peak)
+         for pid in current_members:
+          if pid not in r['observedPids']:r['observedPids'].append(pid)
+          try:d=observe_owned(int(pid), "monitor-initial")
+          except (FileNotFoundError,ProcessLookupError):continue
+          except PermissionError as e:r['identityErrors'].append({'pid':pid,'errno':e.errno,'filename':e.filename});raise
+          safe={k:v for k,v in d.items() if k!='environment'};r['latestOwnedObservation']=safe
+          kind=dispatch_owned_process(d,observe_owned,stable_read,config,pid_starttimes);key=(pid,d['exe'],tuple(d['argv']))
+          if key not in seen:seen.add(key);r['observedProcesses'].append({'elapsedSeconds':time.monotonic()-start,'kind':kind,**safe})
+'''
+    assert source.count(original) == 1
+    replacement = '''         freezer_token=None
+         try:
+          freezer_token=begin_frozen_observation()
+          current_controls,current_peak,current_members=sample_live_owned_cgroup()
+          assert current_controls==expected;peak=max(peak,current_peak)
+          assert sorted(current_members)==freezer_token["members"],"frozen-member-inventory-raced"
+          for pid in current_members:
+           if pid not in r['observedPids']:r['observedPids'].append(pid)
+           d=observe_owned(int(pid), "monitor-initial")
+           safe={k:v for k,v in d.items() if k!='environment'};r['latestOwnedObservation']=safe
+           kind=dispatch_owned_process(d,observe_owned,stable_read,config,pid_starttimes);key=(pid,d['exe'],tuple(d['argv']))
+           if key not in seen:seen.add(key);r['observedProcesses'].append({'elapsedSeconds':time.monotonic()-start,'kind':kind,**safe})
+          finish_frozen_observation(freezer_token)
+         except RetiredOwnedCgroup:
+          if positively_retired_owned_payload():raise
+          raise ValueError("unproved-payload-retirement-during-frozen-observation")
+         except FileNotFoundError as freezer_error:
+          control_paths={str(cg/name) for name in set(expected)|{
+              "memory.peak","cgroup.procs","cgroup.threads","cgroup.freeze","cgroup.events"}}
+          if freezer_error.filename in control_paths and positively_retired_owned_payload():
+           raise RetiredOwnedCgroup("owned payload retired; no failed identity snapshot accepted")
+          failure={"stage":"failed-no-thaw","errorType":type(freezer_error).__name__,
+                   "error":str(freezer_error),"failedMonotonic":time.monotonic()}
+          if freezer_token is not None:freezer_token.update(failure)
+          r["freezerFailure"]=failure
+          raise ValueError("frozen-owned-observation-failed") from freezer_error
+         except BaseException as freezer_error:
+          failure={"stage":"failed-no-thaw","errorType":type(freezer_error).__name__,
+                   "error":str(freezer_error),"failedMonotonic":time.monotonic()}
+          if freezer_token is not None:freezer_token.update(failure)
+          r["freezerFailure"]=failure
+          raise ValueError("frozen-owned-observation-failed") from freezer_error
+'''
+    source = source.replace(original, replacement, 1)
+    marker = ";bound=None\n"
+    assert source.count(marker) == 1
+    source = source.replace(marker, marker + '''    r["freezerRequestedCycles"]=0
+    r["freezerCompletedCycles"]=0
+    r["freezerObservations"]=[]
+    r["freezerObservationsDropped"]=0
+''', 1)
+    marker = '        check("bothAbiMetadata", metadata)\n'
+    assert source.count(marker) == 1
+    source = source.replace(marker, marker + '        check("frozenOwnedSnapshots", lambda: valid_freezer_evidence(r))\n', 1)
+    tree = ast.parse(source)
+    verifier = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "verify_finalized_window")
+    lines = source.splitlines(keepends=True)
+    lines[verifier.lineno:verifier.lineno] = validation.splitlines(keepends=True)
+    source = "".join(lines)
+    marker = '"exactProjectOutputs", "exactTasks", "gateAndControls", "bothAbiMetadata"}'
+    assert source.count(marker) == 1
+    source = source.replace(marker, '"exactProjectOutputs", "exactTasks", "gateAndControls", "bothAbiMetadata", "frozenOwnedSnapshots"}', 1)
+    marker = 'and all(value is True for value in receipt["finalGuardPasses"][0]["checks"].values())'
+    assert source.count(marker) == 1
+    source = source.replace(marker, marker + '\n                and valid_freezer_evidence(receipt)', 1)
+    compile(source, "<complete-entrypoint-owned-observation-freezer>", "exec")
+    return source

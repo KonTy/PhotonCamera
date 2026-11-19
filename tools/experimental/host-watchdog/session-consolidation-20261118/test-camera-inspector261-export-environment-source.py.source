@@ -1,0 +1,96 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+artifact_bytes = (OUT / "apv-helper-controller-261.json").read_bytes()
+raw_bytes = (OUT / "apv-helper-compile-81.json").read_bytes()
+assert hashlib.sha256(artifact_bytes).hexdigest() == "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+assert hashlib.sha256(raw_bytes).hexdigest() == "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19"
+artifact, raw = json.loads(artifact_bytes), json.loads(raw_bytes)
+configuration = artifact["frozenInputs"]["configuration"]
+rejection, = raw["environmentRejections"]
+aapt2 = configuration["helperStage"]["forms"][2]["exe"]
+assert rejection["exe"] == aapt2 and rejection["reason"] == "unreviewed-exported-command"
+assert rejection["valuesSha256"]["_"] == hashlib.sha256(aapt2.encode()).hexdigest()
+assert aapt2 not in configuration["underscore_values"]
+environment = {}
+known = set(configuration["expected_environment"].values()) | {
+    configuration["root"], configuration["root"] + "/app", aapt2,
+} | {str(index) for index in range(9)}
+for name in rejection["actualKeys"]:
+    matches = [value for value in known
+               if hashlib.sha256(value.encode()).hexdigest() == rejection["valuesSha256"][name]]
+    assert len(matches) == 1, (name, matches)
+    environment[name] = matches[0]
+assert set(environment) == set(rejection["valuesSha256"])
+assert all(environment[name] == value for name, value in configuration["expected_environment"].items())
+process = {
+    "pid": rejection["pid"], "starttime": rejection["starttime"],
+    "exe": rejection["exe"], "cwd": rejection["cwd"], "environment": environment,
+}
+validator, = [
+    node for node in ast.walk(ast.parse(artifact["entrypointSource"]))
+    if isinstance(node, ast.FunctionDef) and node.name == "check_wrapper_environment"
+]
+corrected = copy.deepcopy(configuration)
+corrected["underscore_values"].append(aapt2)
+assert {key for key in corrected if corrected[key] != configuration[key]} == {"underscore_values"}
+results = []
+
+
+def exercise(name, config, mutate=None, denied=None):
+    value = copy.deepcopy(process)
+    if mutate:
+        mutate(value)
+    report = {"environmentRejections": []}
+    namespace = {"r": report, "hashlib": hashlib}
+    exec(compile(ast.Module(body=[copy.deepcopy(validator)], type_ignores=[]),
+                 "<actual-frozen-environment-validator-only>", "exec"), namespace)
+    try:
+        namespace["check_wrapper_environment"](value, config)
+    except ValueError as error:
+        assert str(error) == denied, (name, str(error), denied)
+        assert report["environmentRejections"][-1]["reason"] == denied
+    else:
+        assert denied is None, name
+        assert report["environmentRejections"] == []
+    results.append({"case": name, "passed": True, "expectedDenial": denied})
+
+
+exercise("actual-hash-bound-aapt2-environment-reproduces-frozen261-denial",
+         configuration, denied="unreviewed-exported-command")
+exercise("only-exact-reviewed-aapt2-underscore-addition-accepts-same-hash-bound-input", corrected)
+for name, value in (
+    ("unreviewed-absolute-tool", "/unreviewed/bin/aapt2"),
+    ("unreviewed-relative-tool", "aapt2"),
+    ("native-clang-not-helper-underscore-authority", configuration["native"]["bin"] + "/clang"),
+    ("prefix-confusion", aapt2 + "-other"),
+    ("trailing-space", aapt2 + " "),
+):
+    exercise(name, corrected, lambda process, value=value: process["environment"].update(_=value),
+             "unreviewed-exported-command")
+exercise("wrong-required-env-still-denied", corrected,
+         lambda process: process["environment"].update(PATH="/unreviewed"), "launch-environment-mismatch")
+exercise("extra-env-still-denied", corrected,
+         lambda process: process["environment"].update(UNREVIEWED="1"), "unreviewed-environment-key")
+exercise("wrong-current-directory-still-denied", corrected,
+         lambda process: process["environment"].update(PWD="/unreviewed"), "cwd-environment-mismatch")
+exercise("shell-level-still-denied", corrected,
+         lambda process: process["environment"].update(SHLVL="9"), "invalid-shell-level")
+assert artifact["frozenInputs"]["configuration"] == configuration
+assert hashlib.sha256((OUT / "apv-helper-controller-261.json").read_bytes()).hexdigest() == (
+    "14d3078e0116e87e470c9d676d2b8156887884fd96093229c340de1aafc5adc8"
+)
+print(json.dumps({
+    "scope": "SOURCE ONLY; actual frozen validator, hash-bound reconstruction of all sanitized saved rejection "
+             "environment values; only in-memory model addition, no artifact/core/receipt writes or main/runtime",
+    "actualRejectedPid": rejection["pid"], "actualRejectedExecutable": aapt2,
+    "everyReconstructedEnvironmentValueMatchesActualSavedSha256": True,
+    "soleProposedModelChange": {"underscore_valuesAddExactly": aapt2},
+    "cases": results, "passed": len(results), "failed": 0,
+    "notARefreshedCandidateSourceAcceptanceRuntimeGrantOrInspectionQualification": True,
+}, sort_keys=True))

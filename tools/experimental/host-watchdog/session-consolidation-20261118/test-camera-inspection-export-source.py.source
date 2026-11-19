@@ -1,0 +1,132 @@
+import ast
+import copy
+import hashlib
+import json
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+original = (OUT / "test-camera-inspection-inventory-source.py").read_bytes()
+assert hashlib.sha256(original).hexdigest() == "eb34ad40e2775940249528f172bd7e39b0c4f597f542b17ca7aed758cffdaff9"
+raw_bytes = (OUT / "apv-helper-compile-81.json").read_bytes()
+assert hashlib.sha256(raw_bytes).hexdigest() == "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19"
+failed_original = json.loads(raw_bytes)
+rejection, = failed_original["environmentRejections"]
+
+
+def helper_environment(form, configuration):
+    if form["exe"] != rejection["exe"]:
+        return dict(configuration["expected_environment"], _=form["exe"], PWD=configuration["root"], SHLVL="1")
+    known = set(configuration["expected_environment"].values()) | {
+        configuration["root"], configuration["root"] + "/app", form["exe"],
+    } | {str(index) for index in range(9)}
+    environment = {}
+    for key in rejection["actualKeys"]:
+        values = [value for value in known
+                  if hashlib.sha256(value.encode()).hexdigest() == rejection["valuesSha256"][key]]
+        assert len(values) == 1
+        environment[key] = values[0]
+    return environment
+
+
+class ExportFixture(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        if node.value == "apv-helper-controller-261.json":
+            node.value = "apv-helper-controller-262.json"
+        elif node.value == "actualFrozen261Model":
+            node.value = "actualFrozen262Model"
+        return node
+
+    def visit_Dict(self, node):
+        node = self.generic_visit(node)
+        for index, key in enumerate(node.keys):
+            if isinstance(key, ast.Constant) and key.value == "environment":
+                assert ast.dump(node.values[index]) == ast.dump(
+                    ast.parse('copy.deepcopy(config["expected_environment"])', mode="eval").body)
+                node.values[index] = ast.parse("helper_environment(form, config)", mode="eval").body
+        return node
+
+
+tree = ast.fix_missing_locations(ExportFixture().visit(ast.parse(original)))
+namespace = {
+    "__file__": str(pathlib.Path(__file__)), "__name__": "__inspection262_export_source_cases_only__",
+    "helper_environment": helper_environment,
+}
+exec(compile(tree, "<actual262-environment-dispatch-inventory-comparator-full-terminal-source-only>", "exec"), namespace)
+assert namespace["actual_frozen_model"]
+loop, = [node for node in tree.body if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+         and node.target.id == "case"]
+stop, = [index for index, node in enumerate(loop.body) if isinstance(node, ast.Assign)
+         and any(isinstance(target, ast.Name) and target.id == "seen" for target in node.targets)]
+setup = ast.Module(body=loop.body[:stop], type_ignores=[])
+freezer_nodes = [
+    node for node in ast.walk(ast.parse(namespace["source"]))
+    if isinstance(node, ast.FunctionDef) and node.name == "valid_freezer_evidence"
+]
+assert freezer_nodes and all(ast.dump(node) == ast.dump(freezer_nodes[0]) for node in freezer_nodes)
+cases = [
+    ("unreviewed-command", "environment", "_", "/unreviewed/bin/aapt2", "unreviewed-exported-command", False),
+    ("relative-command", "environment", "_", "aapt2", "unreviewed-exported-command", False),
+    ("native-clang-not-helper", "environment", "_",
+     namespace["config"]["native"]["bin"] + "/clang", "unreviewed-exported-command", False),
+    ("prefix-confusion", "environment", "_", rejection["exe"] + "-other", "unreviewed-exported-command", False),
+    ("wrong-path", "environment", "PATH", "/unreviewed", "launch-environment-mismatch", False),
+    ("extra-env", "environment", "UNREVIEWED", "1", "unreviewed-environment-key", False),
+    ("java-options", "environment", "JAVA_OPTS", "-Xmx1g", "unreviewed-environment-key", False),
+    ("wrong-pwd", "environment", "PWD", "/unreviewed", "cwd-environment-mismatch", False),
+    ("wrong-oldpwd", "environment", "OLDPWD", "/unreviewed", "foreign-oldpwd", False),
+    ("shell-level", "environment", "SHLVL", "9", "invalid-shell-level", False),
+    ("second-export-changed", "environment", "_", "/unreviewed/bin/aapt2", "unreviewed-exported-command", True),
+    ("second-env-changed", "environment", "PATH", "/unreviewed", "launch-environment-mismatch", True),
+    ("foreign-uid", "identity", "uid", [-1] * 4, "foreign-owner-or-group", False),
+    ("foreign-cgroup", "identity", "cgroup", "/foreign", "foreign-owner-or-group", False),
+    ("wrong-argv", "identity", "argv", ["unreviewed"], "unapproved-helper-stage-action", False),
+    ("wrong-exe", "identity", "exe", "/foreign/aapt2", "unapproved-helper-stage-action", False),
+    ("wrong-cwd", "identity", "cwd", "/foreign", "unapproved-helper-stage-action", False),
+    ("second-uid", "identity", "uid", [-1] * 4, "foreign-owner-or-group", True),
+    ("second-starttime", "identity", "starttime", "124", "helper-stage-identity-raced", True),
+    ("second-argv", "identity", "argv", ["unreviewed"], "helper-stage-identity-raced", True),
+]
+results = []
+for label, role, key, value, denial, reread in cases:
+    scope = dict(namespace, case="aapt2")
+    exec(compile(setup, "<same-actual262-native-producer-and-full-terminal-virtual-setup>", "exec"), scope)
+    process, actual = scope["process"], scope["namespace"]
+    again = copy.deepcopy(process)
+    changed = again if reread else process
+    (changed["environment"] if role == "environment" else changed)[key] = value
+    seen = {}
+    try:
+        actual["dispatch_owned_process"](
+            process, lambda pid: copy.deepcopy(again),
+            lambda path: (_ for _ in ()).throw(AssertionError("Unexpected native probe read")),
+            actual["config"], seen)
+    except ValueError as error:
+        assert str(error) == denial, (label, str(error), denial)
+    else:
+        raise AssertionError("Denied262 helper was accepted: " + label)
+    assert seen == {}
+    exec(compile(ast.Module(body=[copy.deepcopy(freezer_nodes[0])], type_ignores=[]),
+                 "<actual262-freezer-completeness-validator-only>", "exec"), actual)
+    for key in ("freezerRequestedCycles", "freezerCompletedCycles",
+                "freezerObservations", "freezerObservationsDropped"):
+        scope["record"][key] = copy.deepcopy(failed_original[key])
+    assert actual["valid_freezer_evidence"](scope["record"]) is False
+    terminal = actual["final_checks"]("synthetic-original-window")
+    assert terminal is False
+    assert any(row["guard"] == "frozenOwnedSnapshots" for row in scope["record"]["finalGuardErrors"])
+    if role == "environment":
+        assert scope["record"]["environmentRejections"][-1]["reason"] == denial
+    results.append({
+        "case": label, "passed": True, "actualDispatchDenial": denial, "seenRemainsEmpty": True,
+        "actualFullFinalChecks": terminal, "syntheticIdentityAndProcessCallbacks": True,
+        "actualFailed81FreezerEvidenceReplayedWithoutPromotion": True,
+    })
+print(json.dumps({
+    "sourceOnly": True, "actualFrozen262Model": True,
+    "allActualFailedAapt2EnvironmentValuesSha256Bound": True,
+    "actualEnvironmentDispatchProducerComparatorFullTerminalCases": 13,
+    "negativeEnvironmentIdentityRereadCases": results, "passed": 13 + len(results),
+    "noActualOwnerCallerDriverStrictMainAnchorAdmissionResourcesProcessesSdkOrDevice": True,
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+}, sort_keys=True))

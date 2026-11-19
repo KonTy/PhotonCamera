@@ -1,0 +1,138 @@
+import argparse
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path.cwd() / "tools/video-lab"))
+from record import acknowledge_preview_warning
+from report_io import write_json
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--version", type=int, required=True)
+parser.add_argument("--output", type=Path, required=True)
+args = parser.parse_args()
+out = Path(__file__).parent
+assert args.version >= 27289 and args.output.parent == out
+args.output.mkdir(exist_ok=False)
+source = out / "run-camera-basics-sdr-matrix.py"
+source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+adb = ["@HOME@/Android/Sdk/platform-tools/adb", "-s", "3B164H00N0900000"]
+package = "com.particlesdevs.photoncamera"
+namespace = dict(ast=ast, hashlib=hashlib, json=json, os=os, Path=Path, re=re,
+                 shlex=shlex, subprocess=subprocess, sys=sys, time=time,
+                 acknowledge_preview_warning=acknowledge_preview_warning,
+                 args=SimpleNamespace(output=args.output, version=args.version,
+                                      restore_only=False),
+                 OUT=out, ADB=adb, PACKAGE=package, ui_sequence=0,
+                 ENV=dict(os.environ, PATH="@HOME@/Android/Sdk/platform-tools:"
+                          + os.environ["PATH"]))
+definitions = [node for node in ast.parse(source.read_text()).body
+               if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+exec(compile(ast.Module(body=definitions, type_ignores=[]), str(source), "exec"), namespace)
+report = dict(version=args.version, result="INCOMPLETE",
+              scope="ACTUAL_NORMAL_FN_HDR_BITRATE_POLICY_NOT_CAPTURE_QUALIFICATION",
+              noRecordingAttempted=True, operatorSha256=source_hash, cases=[])
+receipt = args.output / "qualification.json"
+
+
+def restore(name):
+    namespace["device"]("input", "keyevent", "KEYCODE_WAKEUP")
+    namespace["device"]("am", "start", "-W", "-n", package + "/.ui.SplashActivity")
+    command = [sys.executable, "-B", str(source), "--version", str(args.version),
+               "--output", str(args.output / name), "--restore-only"]
+    with (args.output / (name + ".log")).open("xb") as log:
+        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
+                       check=True, timeout=600)
+
+
+def home():
+    namespace["device"]("input", "keyevent", "KEYCODE_HOME")
+    for _ in range(60):
+        if ("Active Camera Clients:\n[]" in namespace["device"]("dumpsys", "media.camera")
+                and re.search(r"^\s*Inputs \(0\):\s*$",
+                              namespace["device"]("dumpsys", "media.audio_policy"), re.M)):
+            return
+        time.sleep(.5)
+    raise RuntimeError("UI-only policy check did not retire camera/audio")
+
+
+try:
+    namespace["guard"]()
+    assert "Active Camera Clients:\n[]" in namespace["device"]("dumpsys", "media.camera")
+    restore("initial-normal-settings")
+    namespace["device"]("input", "keyevent", "KEYCODE_WAKEUP")
+    namespace["device"]("am", "start", "-W", "-n", package + "/.ui.SplashActivity")
+    for lens, color, failed in (("3x", "HLG10", True),
+                                ("3x", "HDR10 PQ", True),
+                                ("0.6x", "HDR10 PQ", True),
+                                ("0.6x", "HLG10", False),
+                                ("1x", "HDR10 PQ", False)):
+        namespace["guard"]()
+        namespace["lens"](lens)
+        if any(row.get("content-desc", "").startswith("Video Lab:")
+               for row in namespace["ui"]()):
+            namespace["select_lab_preset"](30, restoring=True)
+        namespace["choose"]("Resolution", "1920x1080")
+        namespace["choose"]("Frame rate", "30 fps")
+        namespace["choose"]("Color", "SDR 8-bit")
+        namespace["choose"]("Format", "HEVC / H.265")
+        namespace["choose"]("Bit rate", "50 Mbit/s")
+        namespace["choose"]("Color", color)
+        namespace["close"]()
+        namespace["tap"](namespace["unique"](namespace["ui"](), "resource-id",
+                                               package + ":id/settings_button"))
+        namespace["set_lab_recorder_only_hdr"](True)
+        namespace["ensure_camera_ui"]()
+        namespace["choose"]("Resolution", "7680x4320")
+        namespace["choose"]("Frame rate", "30 fps")
+        namespace["close"]()
+        namespace["tap"](namespace["unique"](namespace["ui"](), "text", "Fn"))
+        tiles = [row for row in namespace["ui"]()
+                 if row.get("content-desc", "").startswith("Bit rate: ")]
+        assert len(tiles) == 1
+        namespace["tap"](tiles[0])
+        rows = namespace["ui"]()
+        choices = {row["text"]: row for row in rows
+                   if re.fullmatch(r"\d+ Mbit/s", row.get("text", ""))}
+        assert {"30 Mbit/s", "50 Mbit/s", "100 Mbit/s",
+                "150 Mbit/s"} <= choices.keys(), sorted(choices)
+        minimum_failed = args.version >= 27290 and lens == "3x" and color == "HDR10 PQ"
+        assert ("15 Mbit/s" not in choices) == minimum_failed, (lens, color, choices)
+        if not minimum_failed:
+            assert choices["15 Mbit/s"]["enabled"] == "true"
+        assert ("200 Mbit/s" not in choices) == failed, (lens, color, choices)
+        assert choices["100 Mbit/s"]["enabled"] == "true"
+        if not failed:
+            namespace["tap"](choices["200 Mbit/s"])
+        namespace["close"]()
+        hud = [row["text"] for row in namespace["ui"]()
+               if row.get("resource-id") == package + ":id/capture_configuration_hud"]
+        assert len(hud) == 1 and "7680x4320" in hud[0] and "30 fps" in hud[0]
+        report["cases"].append(dict(lens=lens, color=color, failed200MAbsent=failed,
+                                    failed15MAbsent=minimum_failed,
+                                    bitrateChoices=sorted(choices), hud=hud[0]))
+        write_json(receipt, report)
+finally:
+    try:
+        restore("restored-normal-settings")
+        report["normalSettingsRestored"] = True
+    finally:
+        home()
+        report["homeCameraAudioIdle"] = True
+        report["retainedUiSha256"] = {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(args.output.glob("ui-*.txt"))}
+        assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+        write_json(receipt, report)
+assert len(report["cases"]) == 5
+report["result"] = "ACTUAL_FN_ROW_POLICY_PASS_NO_CAPTURE"
+write_json(receipt, report)
+print(json.dumps(report, indent=2))

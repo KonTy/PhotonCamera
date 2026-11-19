@@ -1,0 +1,201 @@
+import ast
+import copy
+import hashlib
+import io
+import json
+import pathlib
+import types
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+artifact_bytes = (OUT / "native-build-controller-256.json").read_bytes()
+assert hashlib.sha256(artifact_bytes).hexdigest() == "1f49f8de13093b6c91a6e5ee1e61f7b747e7fedc6778c670b8c1842da7b0dc40"
+artifact = json.loads(artifact_bytes)
+owner_bytes = (OUT / "run-camera-package-complete.py").read_bytes()
+assert hashlib.sha256(owner_bytes).hexdigest() == "723472a1f3286afd90c00de89ac1646589572244f47efd64bff8df4091ebf1a0"
+verifier, = [node for node in ast.parse(owner_bytes).body
+             if isinstance(node, ast.FunctionDef) and node.name == "verify_package"]
+checker, = [node for node in ast.parse(artifact["completeOuterDriverSource"]).body
+            if isinstance(node, ast.FunctionDef) and node.name == "complete_package_output_check"]
+cases = (
+    "success", "class-drift", "apk-missing", "apk-symlink", "apk-empty", "apk-oversize",
+    "apk-header", "unchanged-apk", "metadata-app-id", "metadata-variant", "metadata-elements",
+    "metadata-version-code", "metadata-version-name", "metadata-filters", "metadata-output",
+    "driver-caller-exit", "strict-caller-exit", "driver-strict-exit", "summary-strict-exit",
+    "driver-strict-false", "summary-strict-false", "strict-false", "driver-package-false",
+    "finalizer-false", "raw-qualified", "raw-not-pending", "raw-native-drift",
+    "driver-clock-drift", "deadline", "driver-evidence-subset", "driver-evidence-extra",
+    "driver-evidence-hash", "summary-driver-hash", "package-output-hash",
+    "previous-admission-drift", "output-class-claim", "output-inspection-claim",
+    "output-functional-claim", "native-delta-false", "native-stable-count",
+)
+results = []
+for case in cases:
+    files = {}
+    symlinks = set()
+    sizes = {}
+
+    def encode(value):
+        return json.dumps(value, sort_keys=True).encode()
+
+    def digest(value):
+        return hashlib.sha256(value).hexdigest()
+
+    class FakePath:
+        def __init__(self, value):
+            self.value = str(value)
+
+        def __str__(self):
+            return self.value
+
+        def __truediv__(self, name):
+            return FakePath(self.value + "/" + name)
+
+        @property
+        def name(self):
+            return self.value.rsplit("/", 1)[-1]
+
+        def read_bytes(self):
+            if self.value not in files:
+                raise FileNotFoundError(self.value)
+            return files[self.value]
+
+        def read_text(self):
+            return self.read_bytes().decode()
+
+        def is_file(self):
+            return self.value in files
+
+        def is_symlink(self):
+            return self.value in symlinks
+
+        def stat(self):
+            return types.SimpleNamespace(st_size=sizes.get(self.value, len(self.read_bytes())))
+
+        def open(self, mode):
+            assert mode == "rb"
+            return io.BytesIO(self.read_bytes())
+
+    package = {"apk": "/synthetic/app.apk", "metadata": "/synthetic/metadata.json", "versionCode": 27235}
+    classes = {"/synthetic/class" + str(index): digest(b"class") for index in range(36)}
+    for name in classes:
+        files[name] = b"class"
+    files[package["apk"]] = b"PK\x03\x04synthetic-not-an-actual-apk"
+    metadata = {"applicationId": "com.particlesdevs.photoncamera", "variantName": "debug",
+                "elements": [{"versionCode": 27235, "versionName": "0.97",
+                              "filters": [], "outputFile": "app.apk"}]}
+    previous = {"path": package["apk"], "bytes": 1, "sha256": "f" * 64}
+    spec = {"compiledClasses": classes, "qualifiedCompileOutputs": copy.deepcopy(classes),
+            "previousApkSha256": previous["sha256"], "previousApkAdmission": previous,
+            "output": "output.json"}
+    native = {"synthetic-native": {"bytes": 1, "sha256": "a" * 64}}
+    raw = {"qualified": False, "status": "PENDING_FINALIZATION", "finalRetiredOutputBaseline": native}
+    strict = {"qualified": True, "actualCallerExitCode": 0, "finalGeneratedBaseline": native}
+    driver = {"actualCallerExitCode": 0, "ordinaryVerifierExit": 0,
+              "ordinaryVerifierQualifiedBoolean": True, "completePackageQualified": True,
+              "originalWindowStartMonotonic": 1, "nativeAdmissionToFinalDeltaQualified": True,
+              "unchangedOtherNativeFileCount": 146}
+    summary = {"strictVerifierExit": 0, "strictQualifiedBoolean": True, "fullElapsedSeconds": 2}
+    namespace = {"json": json, "hashlib": hashlib, "pathlib": types.SimpleNamespace(Path=FakePath),
+                 "OUT": FakePath("/synthetic"), "stem": "unit", "label": "owner",
+                 "artifact": {"entrypointSha256": "e" * 64,
+                              "frozenInputs": {"configuration": {"androidPackage": package}}},
+                 "unit": "synthetic.service", "anchor": 1, "checks": {"native": native},
+                 "spec": spec, "admitted_previous_apk": previous, "live": lambda: 10,
+                 "sha": lambda path: digest(path.read_bytes()),
+                 "driver_evidence_names": lambda: {"raw.json", "completion.json", "strict.json", "log", "pending"},
+                 "finalizer": {"verify_finalized_window": lambda *unused: case != "finalizer-false"}}
+    namespace["boundary_checker"] = namespace
+    exec(compile(ast.Module(body=[checker, verifier], type_ignores=[]),
+                 "<actual-package-checker-and-owner-positive-verifier-synthetic-memory-only>", "exec"), namespace)
+    files[package["metadata"]] = encode(metadata)
+    packaged = namespace["complete_package_output_check"]()
+    if case.startswith("metadata-"):
+        if case == "metadata-app-id":
+            metadata["applicationId"] = "wrong"
+        elif case == "metadata-variant":
+            metadata["variantName"] = "release"
+        elif case == "metadata-elements":
+            metadata["elements"].append(copy.deepcopy(metadata["elements"][0]))
+        else:
+            key = {"metadata-version-code": "versionCode", "metadata-version-name": "versionName",
+                   "metadata-filters": "filters", "metadata-output": "outputFile"}[case]
+            metadata["elements"][0][key] = ["wrong"] if key == "filters" else "wrong"
+    if case == "class-drift":
+        files[next(iter(classes))] = b"changed"
+    elif case == "apk-missing":
+        del files[package["apk"]]
+    elif case == "apk-symlink":
+        symlinks.add(package["apk"])
+    elif case in ("apk-empty", "apk-header"):
+        files[package["apk"]] = b"" if case == "apk-empty" else b"NOPE"
+    elif case == "apk-oversize":
+        sizes[package["apk"]] = 128 * 1024**2 + 1
+    elif case == "unchanged-apk":
+        spec["previousApkSha256"] = packaged["actualApk"]["sha256"]
+    mutations = {
+        "driver-caller-exit": (driver, "actualCallerExitCode", 1),
+        "strict-caller-exit": (strict, "actualCallerExitCode", 1),
+        "driver-strict-exit": (driver, "ordinaryVerifierExit", 1),
+        "summary-strict-exit": (summary, "strictVerifierExit", 1),
+        "driver-strict-false": (driver, "ordinaryVerifierQualifiedBoolean", False),
+        "summary-strict-false": (summary, "strictQualifiedBoolean", False),
+        "strict-false": (strict, "qualified", False),
+        "driver-package-false": (driver, "completePackageQualified", False),
+        "raw-qualified": (raw, "qualified", True),
+        "raw-not-pending": (raw, "status", "QUALIFIED"),
+        "raw-native-drift": (raw, "finalRetiredOutputBaseline", {}),
+        "driver-clock-drift": (driver, "originalWindowStartMonotonic", 2),
+        "deadline": (summary, "fullElapsedSeconds", 240),
+        "previous-admission-drift": (packaged, "actualPreviousApkAdmission", {}),
+        "output-class-claim": (packaged, "compiledClassHashesUnchanged", False),
+        "output-inspection-claim": (packaged, "inspectionQualified", True),
+        "output-functional-claim": (packaged, "functionalAcceptanceQualified", True),
+        "native-delta-false": (driver, "nativeAdmissionToFinalDeltaQualified", False),
+        "native-stable-count": (driver, "unchangedOtherNativeFileCount", 145),
+    }
+    if case in mutations:
+        target, name, value = mutations[case]
+        target[name] = value
+    files[package["metadata"]] = encode(metadata)
+    raw_bytes = encode(raw)
+    completion = {"receiptSha256": digest(raw_bytes), "controllerSha256": "e" * 64,
+                  "unit": "synthetic.service", "actualCallerExitRequired": 0}
+    completion_bytes = encode(completion)
+    lines = ["PHOTON_CONFIGURE_FINALIZATION=" + json.dumps(completion)]
+    driver["actualOriginalFinalizationLines"] = strict["actualEmittedFinalizationLines"] = lines
+    files.update({"/synthetic/unit.actual.stdout": ("\n".join(lines) + "\n").encode(),
+                  "/synthetic/unit-handback.json": encode(strict), "/synthetic/raw.json": raw_bytes,
+                  "/synthetic/completion.json": completion_bytes, "/synthetic/strict.json": encode(strict),
+                  "/synthetic/log": b"synthetic", "/synthetic/pending": b"synthetic",
+                  "/synthetic/output.json": encode(packaged)})
+    driver["evidenceSha256"] = {name: digest(files["/synthetic/" + name])
+                               for name in namespace["driver_evidence_names"]()}
+    if case == "driver-evidence-subset":
+        del driver["evidenceSha256"]["pending"]
+    elif case == "driver-evidence-extra":
+        driver["evidenceSha256"]["extra"] = "0" * 64
+    elif case == "driver-evidence-hash":
+        driver["evidenceSha256"]["pending"] = "0" * 64
+    driver["actualPackageOutputCheckSha256"] = digest(files["/synthetic/output.json"])
+    if case == "package-output-hash":
+        driver["actualPackageOutputCheckSha256"] = "0" * 64
+    driver["actualPackageOutputCheck"] = summary["actualPackageOutputCheck"] = packaged
+    files["/synthetic/owner-independent-handback.json"] = encode(driver)
+    summary["independentHandbackSha256"] = digest(files["/synthetic/owner-independent-handback.json"])
+    if case == "summary-driver-hash":
+        summary["independentHandbackSha256"] = "0" * 64
+    denied = False
+    try:
+        answer = namespace["verify_package"](raw_bytes, completion_bytes, driver, encode(summary))
+        assert answer["compiledClasses"] == 36 and answer["inspectionOrDeviceAcceptance"] is False
+    except (AssertionError, FileNotFoundError):
+        denied = True
+    assert denied == (case != "success"), case
+    results.append({"case": case, "denied": denied})
+print(json.dumps({"sourceOnly": True, "cases": results, "passed": len(results),
+                  "actualMaintainedPackageVerifierAndFrozenPurePackageChecker": True,
+                  "finalizerIsExplicitSyntheticStub": True,
+                  "allPackageClassMetadataAndReceiptFilesSyntheticInMemory": True,
+                  "workloadAdmissionAnchorUnitPackageInspectionSDKPhoneInvocations": 0,
+                  "sourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}))

@@ -1,0 +1,681 @@
+import ast
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import selectors
+import shlex
+import subprocess
+import sys
+import time
+
+OUT = pathlib.Path(__file__).parent
+ADB = ["adb", "-s", "3B164H00N0900000"]
+PACKAGE = "com.particlesdevs.photoncamera"
+assert len(sys.argv) in (3, 4, 5)
+MODE, TRIAL = sys.argv[1:3]
+REVISION = sys.argv[3] if len(sys.argv) >= 4 else "lifecycle01"
+assert REVISION in {"lifecycle01", "lifecycle02", "candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}
+P210_REVISION = REVISION in {"p21001", "p21002", "p21003"}
+INPUT = sys.argv[4] if len(sys.argv) == 5 else ("p210" if P210_REVISION else "rgb10")
+assert INPUT in {"rgb10", "p210"} and (P210_REVISION or INPUT == "rgb10")
+assert MODE in {"normal", "home", "invalid", "sustained"}
+SUSTAINED = MODE == "sustained"
+if SUSTAINED:
+    assert REVISION == "p21003" and len(sys.argv) == 5
+assert re.fullmatch(r"[a-z]+[0-9]{2}", TRIAL)
+STEM = "camera-27235-apv-" + TRIAL
+assert not (OUT / (STEM + ".pending.json")).exists()
+START = time.monotonic()
+record = {"version": 27235, "mode": MODE, "trial": TRIAL, "requestedApvInput": INPUT,
+          "realCanonicalApplication": True, "opticalColorPrecisionQualified": False,
+          "exerciseSourceSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}
+if SUSTAINED:
+    record["sustainedScope"] = {
+        "minimumEncodedSourceSpanNs": 60_000_000_000,
+        "maximumCaptureObservationSeconds": 75,
+        "maximumLogBytesPerRead": 8 * 1024**2,
+        "logLimitAppliesToCombinedRawStdoutAndStderr": True,
+        "maximumOverflowProbeBytes": 1,
+        "ownedLogClientRetirementRequired": True,
+        "performanceAcceptanceSeparateFromApplicationFlow": True,
+        "requiresFreshExternalPhoneAdmissionAndFullDataPreservation": True,
+        "fixed30ThroughputQualified": False,
+    }
+launched = False
+modified = False
+capture_start_attempts = 0
+originals = {}
+
+
+def remaining(limit=30):
+    value = 180 - (time.monotonic() - START)
+    if value <= 0:
+        raise TimeoutError("APV application acceptance/retirement deadline")
+    return min(limit, value)
+
+
+def adb(*args, timeout=30):
+    return subprocess.check_output(ADB + list(args), timeout=remaining(timeout))
+
+
+def text(*args, timeout=30):
+    return adb(*args, timeout=timeout).decode("utf-8", "replace")
+
+
+def capped_output(argv, timeout, maximum_bytes, observations):
+    if not math.isfinite(timeout) or timeout <= 0 or maximum_bytes <= 0:
+        raise ValueError("A finite positive timeout and output cap are required")
+    started = time.monotonic()
+    grace = min(1., timeout / 4)
+    deadline = started + timeout - 2 * grace
+    observation = {"argv": argv, "maximumCombinedOutputBytes": maximum_bytes,
+                   "acquiredBytes": 0, "retainedBytes": 0, "terminateSent": False,
+                   "killSent": False, "reaped": False, "pipesClosed": False}
+    observations.append(observation)
+    selector = selectors.DefaultSelector()
+    try:
+        client = subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            bufsize=0, close_fds=True)
+    except OSError:
+        selector.close()
+        raise
+    observation["pid"] = client.pid
+    captured = {"stdout": bytearray(), "stderr": bytearray()}
+    try:
+        for name, stream in (("stdout", client.stdout), ("stderr", client.stderr)):
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ, name)
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            for key, _ in selector.select(left):
+                allowance = maximum_bytes - observation["retainedBytes"]
+                chunk = os.read(key.fd, min(65536, allowance + 1))
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                observation["acquiredBytes"] += len(chunk)
+                if len(chunk) > allowance:
+                    raise OverflowError(
+                        "Combined sustained log stdout/stderr exceeded "
+                        + str(maximum_bytes) + " bytes")
+                captured[key.data].extend(chunk)
+                observation["retainedBytes"] += len(chunk)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        try:
+            returncode = client.wait(timeout=left)
+        except subprocess.TimeoutExpired as failure:
+            raise subprocess.TimeoutExpired(argv, timeout) from failure
+        if returncode:
+            raise subprocess.CalledProcessError(
+                returncode, argv, output=bytes(captured["stdout"]),
+                stderr=bytes(captured["stderr"]))
+        return bytes(captured["stdout"])
+    finally:
+        try:
+            if client.poll() is None:
+                observation["terminateSent"] = True
+                client.terminate()
+                try:
+                    client.wait(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    observation["killSent"] = True
+                    client.kill()
+                    client.wait(timeout=grace)
+        finally:
+            selector.close()
+            client.stdout.close()
+            client.stderr.close()
+            observation["returncode"] = client.returncode
+            observation["reaped"] = client.returncode is not None
+            observation["pipesClosed"] = client.stdout.closed and client.stderr.closed
+            observation["elapsedSeconds"] = time.monotonic() - started
+
+
+def private_read(path):
+    return adb("exec-out", "run-as " + PACKAGE + " cat " + shlex.quote(path))
+
+
+def private_write(path, data):
+    command = "run-as " + PACKAGE + " sh -c " + shlex.quote("cat > " + shlex.quote(path))
+    subprocess.run(ADB + ["shell", "-T", command], input=data, check=True, timeout=remaining(10))
+    assert private_read(path) == data
+
+
+def released():
+    camera = text("shell", "dumpsys", "media.camera").split("== Camera service events log")[0]
+    audio = text("shell", "dumpsys", "media.audio_policy")
+    return ("Active Camera Clients:\n[]" in camera
+            and bool(re.search(r"^\s*Inputs \(0\):\s*$", audio, re.M)))
+
+
+def processes():
+    return text("shell", "ps", "-A", "-o", "PID,NAME,ARGS")
+
+
+def camera_processes(snapshot):
+    rows = snapshot.splitlines()
+    assert rows and rows[0].split()[0:2] == ["PID", "NAME"]
+    result = []
+    for row in rows[1:]:
+        fields = row.split(maxsplit=2)
+        assert len(fields) == 3 and fields[0].isdigit() and int(fields[0]) > 0
+        names = [fields[1], fields[2].split()[0]]
+        if any(name == PACKAGE or name.startswith(PACKAGE + ".")
+               or name.startswith(PACKAGE + ":") for name in names):
+            result.append(row)
+    return result
+
+
+def ui(stage):
+    value = subprocess.check_output(
+        [sys.executable, str(OUT / "camera-ui.py")], timeout=remaining(45)).decode("utf-8", "strict")
+    with (OUT / (STEM + "-" + stage + "-ui.log")).open("x") as stream:
+        stream.write(value)
+    nodes = [ast.literal_eval(line) for line in value.splitlines() if line.startswith("{")]
+    assert nodes and all(isinstance(node, dict) for node in nodes)
+    return nodes
+
+
+def outputs():
+    value = text("shell", "find /sdcard/DCIM/Camera /sdcard/DCIM/PhotonCamera"
+                 " -type f -name RAW_APV.mp4")
+    return set(value.splitlines())
+
+
+def save(suffix):
+    with (OUT / (STEM + suffix)).open("x") as stream:
+        json.dump(record, stream, indent=2)
+        stream.write("\n")
+
+
+error = None
+
+
+def expected_optional_tuning_warning(line):
+    match = re.fullmatch(
+        r"\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\s+\d+\s+\d+ W DocumentFile: "
+        r"Failed query: java\.lang\.IllegalArgumentException: Failed to determine if "
+        r"primary:DCIM/PhotonCamera/Tuning/(DeviceSpecific|SensorSpecifics)\.txt "
+        r"is child of primary:DCIM: java\.io\.FileNotFoundException: Missing file for "
+        r"primary:DCIM/PhotonCamera/Tuning/\1\.txt at "
+        r"/storage/emulated/0/DCIM/PhotonCamera/Tuning/\1\.txt", line)
+    return match is not None
+
+
+def expected_invalid_start_exception(line):
+    return re.fullmatch(
+        r"\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\s+\d+\s+\d+ E CaptureController: "
+        r"java\.lang\.IllegalArgumentException: RAW APV requires fixed30fps and unbinned RAW input",
+        line) is not None
+
+
+def apv_error(line):
+    return "RAW APV" in line and (
+        re.search(r"\b(?:failed|could not|requires)\b", line) is not None
+        or "Exception" in line)
+
+
+def unexpected_invalid_start_errors(log):
+    return list(dict.fromkeys(
+        line for line in log.splitlines()
+        if ("Exception" in line or " FATAL " in line or apv_error(line))
+        and not expected_optional_tuning_warning(line)
+        and not expected_invalid_start_exception(line)))
+
+
+def apv_diagnostics(log):
+    frame_pattern = r"RAW APV frame: sourceTimestamp=(\d+) frames=(\d+) bytes=(\d+)"
+    encoder_pattern = (r"RAW APV timing: sourceTimestamp=(\d+)"
+                       r"(?: input=(?:rgb10|p210))? uploadAndSetupWallNs=(\d+)"
+                       r" colorAndSubmitWallNs=(\d+) codecDrainWallNs=(\d+)")
+    writer_pattern = frame_pattern + r" queueWaitWallNs=(\d+) metadataWaitWallNs=(\d+)"
+    reader_pattern = r"RAW APV readers: rawMaxImages=(\d+) previewMaxImages=(\d+)"
+    retirement_pattern = (r"RAW APV retired: frames=(\d+) bytes=(\d+) cancelledAtRetirement=(\d+)"
+                          r" notReadyDrops=(\d+) queueFullDrops=(\d+) failedDrops=(\d+)"
+                          r"; audio=FLAC-sidecar")
+    cancelled_pattern = (r"RAW APV frame cancelled: sourceTimestamp=(\d+)"
+                         r"; reason=retirement; not encoded")
+    frames = re.findall(frame_pattern, log)
+    encoder = re.findall(encoder_pattern + r"$", log, re.M)
+    input_modes = re.findall(
+        r"RAW APV timing: sourceTimestamp=(\d+) input=(rgb10|p210) uploadAndSetupWallNs=\d+"
+        r" colorAndSubmitWallNs=\d+ codecDrainWallNs=\d+$", log, re.M)
+    writer = re.findall(writer_pattern + r"$", log, re.M)
+    readers = re.findall(reader_pattern + r"$", log, re.M)
+    retirements = re.findall(retirement_pattern + r"$", log, re.M)
+    cancelled = re.findall(cancelled_pattern + r"$", log, re.M)
+    cancelled_sources = [int(value) for value in cancelled]
+    sources = [int(row[0]) for row in frames]
+    sizes = [int(row[2]) for row in frames]
+    frame_order = (
+        bool(frames) and all(value > 0 for value in sources + sizes)
+        and [int(row[1]) for row in frames] == list(range(1, len(frames) + 1))
+        and all(left < right for left, right in zip(sources, sources[1:]))
+        and all(left < right for left, right in zip(sizes, sizes[1:])))
+    timing_complete = (
+        frame_order and len(writer) == log.count("RAW APV frame:")
+        and len(encoder) == log.count("RAW APV timing:")
+        and [row[0] for row in encoder] == [row[0] for row in frames]
+        and [row[:3] for row in writer] == frames)
+    retirement_complete = (
+        frame_order and len(retirements) == log.count("RAW APV retired:") == 1
+        and tuple(map(int, retirements[0][:2])) == (len(frames), sizes[-1])
+        and int(retirements[0][2]) == len(cancelled) == log.count("RAW APV frame cancelled:")
+        and len(set(cancelled_sources)) == len(cancelled_sources)
+        and not set(cancelled_sources).intersection(sources)
+        and all(value > 0 for value in cancelled_sources)
+        and int(retirements[0][5]) == 0)
+    problems = []
+    if not frame_order:
+        problems.append("Encoded source timestamps, frame ordinals or byte totals are absent or inconsistent")
+    if not timing_complete:
+        problems.append("Per-frame writer/encoder wall records are absent, malformed, duplicated or mismatched")
+    if not retirement_complete:
+        problems.append("Retirement/drop/cancellation records are absent, malformed, duplicated or inconsistent")
+    phase_values = {
+        "queueWaitWallNs": [int(row[3]) for row in writer],
+        "metadataWaitWallNs": [int(row[4]) for row in writer],
+        "uploadAndSetupWallNs": [int(row[1]) for row in encoder],
+        "colorAndSubmitWallNs": [int(row[2]) for row in encoder],
+        "codecDrainWallNs": [int(row[3]) for row in encoder],
+    }
+    phase_summary = {
+        name: {"count": len(values), "totalNs": sum(values),
+               "minimumNs": min(values), "maximumNs": max(values),
+               "meanNs": sum(values) / len(values)}
+        for name, values in phase_values.items() if timing_complete
+    }
+    return {
+        "encodedFrames": frames,
+        "encoderWallTimings": encoder,
+        "encoderInputModes": input_modes,
+        "encoderInputModeVerified": (
+            bool(frames) and [row[0] for row in input_modes] == [row[0] for row in frames]
+            and all(row[1] == INPUT for row in input_modes)),
+        "writerWallTimings": [(row[0], row[3], row[4]) for row in writer],
+        "performanceDiagnosticsComplete": timing_complete and retirement_complete,
+        "performanceDiagnosticProblems": problems,
+        "apvReaderCapacities": readers,
+        "apvReaderCapacityVerified": (
+            bool(readers) and len(readers) == log.count("RAW APV readers:")
+            and all(row == ("3", "3") for row in readers)),
+        "apvRetirementCounters": [
+            dict(zip(("frames", "bytes", "cancelledAtRetirement", "notReadyDrops",
+                      "queueFullDrops", "failedDrops"), map(int, row))) for row in retirements],
+        "apvAdmissionDropDiagnosticsComplete": retirement_complete,
+        "phaseWallTimeSummaryNs": phase_summary,
+        "sourceTimelineFps": ((len(sources) - 1) * 1_000_000_000 / (sources[-1] - sources[0])
+                              if frame_order and len(sources) > 1 else None),
+        "gpuExecutionTimesQualified": False,
+        "fixed30ThroughputQualified": False,
+        "additional128MiBAllocationQualified": False,
+    }
+
+
+def sustained_diagnostics(diagnostics):
+    sources = [int(row[0]) for row in diagnostics["encodedFrames"]]
+    ordered = len(sources) >= 2 and all(left < right for left, right in zip(sources, sources[1:]))
+    gaps = [right - left for left, right in zip(sources, sources[1:])] if ordered else []
+    span = sources[-1] - sources[0] if ordered else 0
+    counts = {}
+    for gap in gaps:
+        counts[str(gap)] = counts.get(str(gap), 0) + 1
+    retirements = diagnostics["apvRetirementCounters"]
+    drops = (retirements[0] if len(retirements) == 1 else None)
+    return {
+        "encodedSourceSpanNs": span,
+        "minimum60SecondEncodedSpanObserved": ordered and span >= 60_000_000_000,
+        "sourceGapCountsNs": counts,
+        "minimumSourceGapNs": min(gaps) if gaps else None,
+        "maximumSourceGapNs": max(gaps) if gaps else None,
+        "gapsExceedingNominal30FpsPeriod": sum(gap * 30 > 1_000_000_000 for gap in gaps),
+        "queueAndFailedDropsAbsent": bool(
+            diagnostics["performanceDiagnosticsComplete"] and drops
+            and drops["queueFullDrops"] == drops["failedDrops"] == 0),
+        "gpuExecutionTimesQualified": False,
+        "fixed30ThroughputQualified": False,
+        "causalSpeedupQualified": False,
+        "additional128MiBAllocationQualified": False,
+    }
+
+
+def writer_retirement_proven(log, mode, required_invalid_rejections=1):
+    retired = re.findall(
+        r"RAW APV retired: frames=([1-9]\d*) bytes=([1-9]\d*) cancelledAtRetirement=\d+"
+        r"(?: notReadyDrops=\d+ queueFullDrops=\d+ failedDrops=\d+)?; audio=FLAC-sidecar$",
+        log, re.M)
+    if mode != "invalid":
+        return len(retired) == log.count("RAW APV retired:") == 1
+    return (
+        not retired and "RAW APV retired:" not in log
+        and "RAW APV frame:" not in log
+        and "RAW APV timing:" not in log
+        and "RAW APV frame cancelled:" not in log
+        and required_invalid_rejections > 0
+        and sum(expected_invalid_start_exception(line) for line in log.splitlines())
+        >= required_invalid_rejections
+        and not unexpected_invalid_start_errors(log))
+
+
+try:
+    installed = json.loads((OUT / ("camera-27235-" + REVISION + "-install.json")).read_bytes())
+    assert installed["identityAfter"]["version"] == 27235 and installed["signerUnchanged"]
+    assert text("shell", "getprop", "ro.serialno").strip() == "3B164H00N0900000"
+    assert released(), "Camera or audio already active"
+    actual_install = json.loads(subprocess.check_output(
+        [sys.executable, str(OUT / "inspect-camera.py"), PACKAGE, "--signer-only"],
+        timeout=remaining(45)))
+    assert actual_install["installed_apk_sha256"] == installed["installedSha256"]
+    record["installedApkSha256"] = installed["installedSha256"]
+    record["revision"] = REVISION
+    calls = re.findall(r"mCallState=(\d+)", text("shell", "dumpsys", "telephony.registry"))
+    assert calls and set(calls) == {"0"}
+    process_snapshot = processes()
+    assert not camera_processes(process_snapshot), "Camera-family process may still own a writer"
+    assert not any(word in process_snapshot for word in ("CodecCapabilitiesProbe", "screenrecord"))
+    assert re.search(r"^Thermal Status: 0$", text("shell", "dumpsys", "thermalservice"), re.M)
+    available = int(re.search(r"^MemAvailable:\s+(\d+)",
+                             text("shell", "cat", "/proc/meminfo"), re.M)[1])
+    assert available >= 4 * 1024**2
+    before_outputs = outputs()
+    manifest_path = pathlib.Path("@CODE_ROOT@/copilot-preserved/PhotonCamera") / (
+        "device-data-27235-p21003-handback" if SUSTAINED
+        else "device-data-27235-p21002-handback" if REVISION == "p21003"
+        else "device-data-27235-p21001-handback" if REVISION == "p21002"
+        else "device-data-27235-fd01-handback" if REVISION == "p21001"
+        else "device-data-27235-clock02-handback" if REVISION == "fd01"
+        else "device-data-27235-clock01-failednormal-handback" if REVISION == "clock02"
+        else "device-data-27235-postprofile01" if REVISION == "clock01"
+        else "device-data-27235-preinstall") / "manifest.json"
+    if REVISION in {"clock01", "clock02", "fd01", "p21001", "p21002", "p21003"}:
+        assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == (
+            "4a9209dcb6c61e2ed691e025d6e95f1f104bc6d538b57d5c8cf0262ba8f92253" if SUSTAINED else
+            "ca4dac385e36d057a4fd1ce0efb2bee13a05d71c465d8e5d8f8e9cad00bb01db" if REVISION == "p21003" else
+            "84f37163221c681f4e3bc0609dd3a3ac329570a749ac56408b87587559a4ef89" if REVISION == "p21002" else
+            "a146170b01926f43b9b2d582fa1c53425de152debb19ebd7e336c5773d98d0e8" if REVISION == "p21001" else
+            "bd11c924002b5c31aabe837854820d249f3fa89af743293313c5335826c2198e" if REVISION == "fd01" else
+            "b0806c5b71745d2489e02af91010c4d53010b0bc63c9a502925cd846640b826d" if REVISION == "clock02"
+            else "4bcbbba2e46ab52a7b68ed804794b23eba822165773d8ee3584457f1ff37d469")
+    manifest = json.loads(manifest_path.read_bytes())
+    for row in manifest["records"]:
+        if row["scope"] == "private" and row["path"].startswith("shared_prefs/"):
+            data = pathlib.Path(row["preserved_object"]).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == row["sha256"]
+            assert private_read(row["path"]) == data
+            originals[row["path"]] = data
+    assert len(originals) == 7
+    main = "shared_prefs/" + PACKAGE + "_preferences.xml"
+    patched = originals[main]
+    substitutions = {
+        b'<string name="pref_rawvideo_container_key">mcraw</string>':
+            b'<string name="pref_rawvideo_container_key">apv720</string>',
+        b'<string name="pref_camera_mode_key">5</string>':
+            b'<string name="pref_camera_mode_key">1</string>'}
+    if MODE == "invalid":
+        substitutions[b'<string name="pref_fps_preview_key">2</string>'] = (
+            b'<string name="pref_fps_preview_key">0</string>')
+    for old, new in substitutions.items():
+        assert patched.count(old) == 1
+        patched = patched.replace(old, new, 1)
+    assert b'<string name="pref_rawvideo_downscale_4x_key">0</string>' in patched
+    if P210_REVISION:
+        assert b'name="pref_rawvideo_apv_p210_input_key"' not in patched
+        assert patched.count(b"</map>") == 1
+        value = b"1" if INPUT == "p210" else b"0"
+        patched = patched.replace(
+            b"</map>", b'    <string name="pref_rawvideo_apv_p210_input_key">' + value
+            + b"</string>\n</map>", 1)
+    record.update(admission={"calls": calls, "cameraAudioReleased": True,
+                             "thermal0": True, "availableKiB": available},
+                  originalPreferenceHashes={path: hashlib.sha256(data).hexdigest()
+                                           for path, data in originals.items()},
+                  testPreferenceSha256=hashlib.sha256(patched).hexdigest())
+    save(".pending.json")
+    text("shell", "am", "force-stop", PACKAGE)
+    assert PACKAGE not in processes()
+    modified = True
+    private_write(main, patched)
+    began = text("shell", "date '+%m-%d %H:%M:%S.000'").strip()
+    assert re.fullmatch(r"\d\d-\d\d \d\d:\d\d:\d\d\.000", began)
+    text("shell", "input", "keyevent", "224")
+    text("shell", "wm", "dismiss-keyguard")
+    launched = True
+    record["launch"] = text(
+        "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+        "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000",
+        "-n", PACKAGE + "/.ui.SplashActivity")
+    assert "Status: ok" in record["launch"]
+    pid = text("shell", "pidof", PACKAGE).strip()
+    assert pid.isdigit()
+
+    def logs(observation_deadline=None):
+        if SUSTAINED:
+            timeout = remaining(30)
+            if observation_deadline is not None:
+                left = observation_deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("Sustained capture observation deadline")
+                timeout = min(timeout, left)
+            value = capped_output(
+                ADB + ["shell", "logcat -d -v threadtime -T " + shlex.quote(began) + " --pid=" + pid],
+                timeout, 8 * 1024**2, record.setdefault("sustainedLogClients", []))
+            decoded = value.decode("utf-8", "replace")
+            remaining(1)
+            if observation_deadline is not None and time.monotonic() >= observation_deadline:
+                raise TimeoutError("Sustained log result returned after capture observation deadline")
+            return decoded
+        return text("shell", "logcat -d -v threadtime -T " + shlex.quote(began) + " --pid=" + pid)
+
+    nodes = ui("initial")
+    record["initialText"] = [node.get("text") for node in nodes if node.get("text")]
+    assert any("input" in line and "30 fps" in line for line in record["initialText"]) or MODE == "invalid"
+    shutters = [node for node in nodes if node.get("resource-id") == PACKAGE + ":id/shutter_button"
+                and node.get("clickable") == "true" and node.get("enabled") == "true"]
+    assert len(shutters) == 1
+    bounds = [int(value) for value in re.findall(r"\d+", shutters[0]["bounds"])]
+    x, y = str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2)
+    record["shutterCoordinates"] = [x, y]
+    record["memoryBeforeCapture"] = text("shell", "dumpsys", "meminfo", PACKAGE)
+    capture_start_attempts += 1
+    text("shell", "input", "tap", x, y)
+    capture_end = time.monotonic() + (75 if SUSTAINED else 5 if MODE == "invalid" else 10)
+    frame_rows = []
+    log = ""
+    while time.monotonic() < capture_end:
+        log = logs(capture_end) if SUSTAINED else logs()
+        frame_rows = re.findall(r"RAW APV frame: sourceTimestamp=(\d+) frames=(\d+) bytes=(\d+)", log)
+        span_ready = (len(frame_rows) >= 2
+                      and int(frame_rows[-1][0]) - int(frame_rows[0][0]) >= 60_000_000_000)
+        if SUSTAINED:
+            remaining(1)
+            if time.monotonic() >= capture_end:
+                raise TimeoutError("Sustained capture observation deadline before span admission")
+        if ((span_ready if SUSTAINED else len(frame_rows) >= (45 if MODE == "normal" else 3))
+                or "RAW APV calibrated frame encode failed" in log
+                or "RAW APV encoder could not be opened" in log
+                or "RAW APV requires fixed30fps" in log):
+            break
+        if SUSTAINED:
+            left = capture_end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("Sustained capture observation deadline before next read")
+            time.sleep(min(1, left, remaining(1)))
+        else:
+            time.sleep(.25)
+    else:
+        if SUSTAINED:
+            raise TimeoutError("Sustained capture observation budget exhausted")
+    record["liveFrames"] = frame_rows
+    with (OUT / (STEM + "-live.log")).open("x") as stream:
+        stream.write(log)
+    record["liveLogSha256"] = hashlib.sha256(log.encode()).hexdigest()
+    record["memoryDuringOrImmediatelyAfterCapture"] = text("shell", "dumpsys", "meminfo", PACKAGE)
+    if MODE == "invalid" and "RAW APV requires fixed30fps and unbinned RAW input" in log:
+        rejection = "RAW APV requires fixed30fps and unbinned RAW input"
+        initial_rejections = log.count(rejection)
+        rejected = ui("after-invalid-start")
+        idle_shutter = [node for node in rejected if node.get("resource-id") == PACKAGE + ":id/shutter_button"]
+        assert len(idle_shutter) == 1 and idle_shutter[0].get("content-desc") == "Record video"
+        capture_start_attempts += 1
+        text("shell", "input", "tap", x, y)
+        time.sleep(1)
+        log = logs()
+        with (OUT / (STEM + "-repeated-invalid-start.log")).open("x") as stream:
+            stream.write(log)
+        record["repeatedInvalidStartRejectedInSameProcess"] = (
+            log.count(rejection) > initial_rejections
+            and "Previous RAW recording has not retired" not in log
+            and text("shell", "pidof", PACKAGE).strip() == pid)
+        assert record["repeatedInvalidStartRejectedInSameProcess"]
+        repeated = ui("after-repeated-invalid-start")
+        repeated_shutter = [node for node in repeated
+                            if node.get("resource-id") == PACKAGE + ":id/shutter_button"]
+        assert len(repeated_shutter) == 1 and repeated_shutter[0].get("content-desc") == "Record video"
+        record["repeatedInvalidStartIdleUi"] = True
+    if frame_rows and MODE in {"normal", "sustained"} and not any(
+            failure in log for failure in ("RAW APV calibrated frame encode failed",
+                                          "RAW APV encoder could not be opened")):
+        text("shell", "input", "tap", x, y)
+        time.sleep(2)
+        after = ui("after-normal-stop")
+        idle_shutter = [node for node in after if node.get("resource-id") == PACKAGE + ":id/shutter_button"]
+        record["normalStopUi"] = idle_shutter
+        assert len(idle_shutter) == 1 and idle_shutter[0].get("content-desc") == "Record video"
+        record["normalStop"] = True
+    else:
+        text("shell", "input", "keyevent", "3")
+        time.sleep(2)
+        record["normalStop"] = False
+    log = logs()
+    with (OUT / (STEM + ".log")).open("x") as stream:
+        stream.write(log)
+    record["newApvOutputs"] = sorted(outputs() - before_outputs)
+    record.update(apv_diagnostics(log))
+    if SUSTAINED:
+        record["sustainedDiagnostics"] = sustained_diagnostics(record)
+    if REVISION in {"clock01", "clock02", "fd01", "p21001", "p21002", "p21003"} and MODE != "invalid":
+        assert len(record["newApvOutputs"]) == 1
+        clock_path = str(pathlib.PurePosixPath(record["newApvOutputs"][0]).with_name("RAW_AV_SYNC.json"))
+        raw_clock = adb("shell", "-T", "cat", clock_path)
+        assert 0 < len(raw_clock) < 65536
+        clock = json.loads(raw_clock)
+        audio = clock["audio"]
+        assert clock["schema"] == "photon-raw-av-clock-v1"
+        assert clock["videoFile"] == "RAW_APV.mp4" and clock["audioFile"] == "RAW_MIC.flac"
+        assert clock["encodedVideoFrames"] == len(record["encodedFrames"]) > 0
+        assert clock["firstEncodedVideoPtsUs"] == 0
+        assert clock["firstEncodedCameraTimestampNs"] == int(record["encodedFrames"][0][0])
+        assert clock["cameraClockComparableToBootTime"] == (clock["cameraTimestampSource"] == 1)
+        assert clock["audioVideoSynchronizationQualified"] is False
+        assert audio["timebase"] == "CLOCK_BOOTTIME" and audio["sampleRate"] == 48000
+        assert audio["channels"] in (1, 2) and audio["pcmFramesWritten"] > 0
+        assert audio["clockPollingEnabled"] is True and audio["clockPolls"] > 0
+        assert 0 <= audio["unavailableClockPolls"] <= audio["clockPolls"]
+        assert audio["recordingFailed"] is False and audio["fileSampleZeroMappingVerified"] is False
+        if audio["hardwareClockAnchorsAvailable"]:
+            assert 0 <= audio["firstHardwareFramePosition"] <= audio["lastHardwareFramePosition"]
+            assert 0 < audio["firstHardwareBootTimeNs"] <= audio["lastHardwareBootTimeNs"]
+            assert (0 < audio["pcmFramesWrittenAtFirstObservation"]
+                    <= audio["pcmFramesWrittenAtLastObservation"] <= audio["pcmFramesWritten"])
+        else:
+            assert audio["unavailableClockPolls"] == audio["clockPolls"]
+        assert clock["sharedBootTimeClockAvailable"] == (
+            clock["cameraClockComparableToBootTime"] and audio["hardwareClockAnchorsAvailable"])
+        record.update(clockMetadata=clock, clockMetadataPath=clock_path,
+                      clockMetadataSha256=hashlib.sha256(raw_clock).hexdigest(),
+                      clockMetadataStructureAndActualCameraOriginVerified=True)
+    record["explicitApvErrors"] = [line for line in log.splitlines() if apv_error(line)]
+    record["expectedOptionalTuningWarnings"] = [
+        line for line in log.splitlines() if expected_optional_tuning_warning(line)]
+    record["runtimeExceptionLines"] = [
+        line for line in log.splitlines()
+        if ("Exception" in line or " FATAL " in line) and not expected_optional_tuning_warning(line)]
+    record["applicationFlowPassed"] = (
+        bool(record["encodedFrames"]) and len(record["newApvOutputs"]) == 1
+        and not record["explicitApvErrors"] and not record["runtimeExceptionLines"]
+        and (not P210_REVISION or record["encoderInputModeVerified"])
+        and (REVISION not in {"lifecycle02", "candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"} or (
+            record["performanceDiagnosticsComplete"] and record["apvReaderCapacityVerified"]))
+        and (MODE not in {"normal", "sustained"} or record.get("normalStop") is True)
+        and (not SUSTAINED or record["sustainedDiagnostics"]["minimum60SecondEncodedSpanObserved"]))
+    if MODE == "invalid":
+        record["unexpectedInvalidStartErrors"] = unexpected_invalid_start_errors(log)
+        record["expectedInvalidStartRejected"] = (
+            not record["encodedFrames"] and not record["newApvOutputs"]
+            and not record["unexpectedInvalidStartErrors"]
+            and record.get("repeatedInvalidStartRejectedInSameProcess") is True
+            and record.get("repeatedInvalidStartIdleUi") is True
+            and (REVISION not in {"lifecycle02", "candidate01", "clock01", "clock02", "fd01", "p21001", "p21002", "p21003"} or record["apvReaderCapacityVerified"])
+            and any("RAW APV requires fixed30fps and unbinned RAW input" in line
+                    for line in record["runtimeExceptionLines"]))
+except BaseException as failure:
+    record["failure"] = {"type": type(failure).__name__, "message": str(failure)}
+    error = failure
+finally:
+    try:
+        if launched:
+            text("shell", "input", "keyevent", "3")
+            until = time.monotonic() + 10
+            while not released() and time.monotonic() < until:
+                time.sleep(.25)
+            record["finalCameraAudioReleased"] = released()
+            assert record["finalCameraAudioReleased"], "Do not interrupt an unretired writer or restore preferences"
+        if modified:
+            assert released()
+            if capture_start_attempts:
+                record["writerRetirementProvenBeforePreferenceRestoration"] = (
+                    writer_retirement_proven(logs(), MODE, capture_start_attempts)
+                    and (MODE != "invalid" or capture_start_attempts == 1
+                         or record.get("repeatedInvalidStartRejectedInSameProcess") is True))
+                assert record["writerRetirementProvenBeforePreferenceRestoration"], (
+                    "Writer retirement is ambiguous; do not force-stop or restore preferences")
+                if REVISION in {"fd01", "p21001", "p21002", "p21003"}:
+                    descriptors = text("shell", "run-as " + PACKAGE + " ls -l /proc/" + pid + "/fd")
+                    with (OUT / (STEM + "-retired-live-descriptors.log")).open("x") as stream:
+                        stream.write(descriptors)
+                    record["liveRecordingDescriptorsBeforeForceStop"] = [
+                        line for line in descriptors.splitlines()
+                        if any(name in line for name in (
+                            "RAW_MIC.flac", "RAW_APV.mp4", "RAW_AV_SYNC.json", "GYROFLOW.gcsv"))]
+                    assert not record["liveRecordingDescriptorsBeforeForceStop"], (
+                        "A retired recording descriptor remains open before force-stop")
+                    record["liveRecordingDescriptorsClosedBeforeForceStop"] = True
+            text("shell", "am", "force-stop", PACKAGE)
+            assert PACKAGE not in processes()
+            for path, data in originals.items():
+                if private_read(path) != data:
+                    private_write(path, data)
+            record["allSevenOriginalPreferenceHashesRestored"] = all(
+                private_read(path) == data for path, data in originals.items())
+            assert record["allSevenOriginalPreferenceHashesRestored"]
+        if launched:
+            text("shell", "input", "keyevent", "223")
+        record["elapsedSeconds"] = time.monotonic() - START
+        record["finalThermal"] = re.findall(
+            r"^Thermal Status:.*$", text("shell", "dumpsys", "thermalservice"), re.M)
+        if SUSTAINED:
+            assert record["finalThermal"] == ["Thermal Status: 0"], (
+                "Sustained capture ended outside thermal status0")
+    except BaseException as failure:
+        record["retirementOrRestorationFailure"] = {
+            "type": type(failure).__name__, "message": str(failure)}
+        if error is None:
+            error = failure
+    save(".json")
+summary = {key: value for key, value in record.items()
+           if key not in {"memoryBeforeCapture", "memoryDuringOrImmediatelyAfterCapture", "originalPreferenceHashes",
+                          "liveFrames", "encodedFrames"}}
+summary["encodedFrameCount"] = len(record.get("encodedFrames", []))
+print(json.dumps(summary, indent=2))
+if error is not None:
+    raise error
+assert (record.get("expectedInvalidStartRejected") if MODE == "invalid" else record.get("applicationFlowPassed")), (
+    "Actual APV camera flow did not qualify; inspect retained evidence")

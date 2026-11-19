@@ -1,0 +1,60 @@
+import ast
+import hashlib
+import pathlib
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source = (OUT / "prepare-camera-inspection-helper.py").read_bytes()
+assert hashlib.sha256(source).hexdigest() == "f9774cc79b570c2e54f340768436acecc777a04012aa43d7723ad895734c6e73"
+preserved260 = {
+    "apv-helper-controller-260.json": "46a7e27b64fb6a903c75b6ef328f65380df6ad53678a9ad3119518676cbf9844",
+    "camera-inspector260-source-proof.json": "489b35b1f81cff2028f79fafc82d0c3e47643ab341c8c79c4d252f3a80dd5056",
+    "prepare-camera-inspection-helper.py": "f9774cc79b570c2e54f340768436acecc777a04012aa43d7723ad895734c6e73",
+    "camera-inspection-core.py": "dd631c4af5f909e693b2d1a32f4f1402b395f560ef9a23e96ef3432680b99fc3",
+    "test-camera-inspection-core-source.py": "b25d2e3f62ded3657d396d3687186137e3825e8880fd4c9787baabb5450d0d91",
+    "test-camera-inspection-positive-helper-source.py":
+        "c185d55b41c27c17d5eb5bff0c4c0c157b117480a1e0348ec9288e395e3ceaad",
+}
+
+
+class InventoryAuthor(ast.NodeTransformer):
+    def visit_Constant(self, node):
+        names = {
+            "apv-helper-controller-260.json": "apv-helper-controller-261.json",
+            "camera-inspector260-source-proof.json": "camera-inspector261-source-proof.json",
+            "camera-inspector260": "camera-inspector261",
+            "photon-apv-compile-ca36eff3-80.service": "photon-apv-compile-ca36eff3-81.service",
+            "apv-helper-compile-80": "apv-helper-compile-81",
+            "prepare-camera-inspection-helper.py": "prepare-camera-inspection-inventory.py",
+            "camera-inspection-core.py": "camera-inspection-core-inventory.py",
+            "test-camera-inspection-core-source.py": "test-camera-inspection-inventory-source.py",
+            "test-camera-inspection-positive-helper-source.py":
+                "test-camera-inspection-positive-inventory-source.py",
+            "Exact stage80 signer.txt/badging.txt and declared inspector260/unit80 host evidence only.":
+                "Exact stage81 signer.txt/badging.txt and declared inspector261/unit81 host evidence only.",
+            "<inspection260-full-driver-source-only>": "<inspection261-full-driver-source-only>",
+            "<source-only-inspection260-preparation>": "<source-only-inspection261-preparation>",
+        }
+        if isinstance(node.value, str):
+            node.value = names.get(node.value, node.value)
+        return node
+
+    def visit_Assign(self, node):
+        node = self.generic_visit(node)
+        if any(isinstance(target, ast.Name) and target.id == "preserved" for target in node.targets):
+            assert isinstance(node.value, ast.Dict)
+            for name, digest in preserved260.items():
+                node.value.keys.append(ast.Constant(name))
+                node.value.values.append(ast.Constant(digest))
+        return node
+
+
+tree = ast.fix_missing_locations(InventoryAuthor().visit(ast.parse(source)))
+namespace = {"__file__": str(pathlib.Path(__file__)), "__name__": "__inspection261_author_definitions_only__"}
+exec(compile(tree, "<preserved260-author-with-declared261-inventory-contract-inputs>", "exec"), namespace)
+build_driver_source = namespace["build_driver_source"]
+main = namespace["main"]
+
+
+if __name__ == "__main__":
+    main()

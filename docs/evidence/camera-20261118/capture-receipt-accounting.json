@@ -1,0 +1,13 @@
+{
+  "scope": "FINITE_COMPANION_CAPTURE_RECEIPTS_FROM_COMPLETED_713_MEDIA_AUDIT",
+  "manifest": "/home/blin/PhotonCamera-user-data/consolidation-20261118-unique-media/capture-receipts-manifest.json",
+  "manifestSha256": "8519a3bf37676c73c3c7d5ae8d3ad518116a6f404ef1c85af79524dfb5643d15",
+  "recordCount": 448,
+  "logicalBytes": 1212373,
+  "createdObjects": 433,
+  "newCopiedBytes": 0,
+  "allOriginalAndSurvivingHashesVerified": true,
+  "noOriginalReceiptRewrittenOrAcceptanceChanged": true,
+  "whyRequired": "Retained forensic/census code uses original capture metadata; a media content hash alone does not retain host recording receipt/timestamps.",
+  "limits": "Not every historical log, per-stage receipt, screenshot interpretation or source-freeze tuple is required or certified redundant by this selection."
+}

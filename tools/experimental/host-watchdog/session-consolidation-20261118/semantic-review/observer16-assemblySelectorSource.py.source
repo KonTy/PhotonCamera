@@ -1,0 +1,29 @@
+def select_exact_retained_runner(events, expected):
+    messages = [event for event in events if event.get('id') == expected['eventId']]
+    if len(messages) != 1:
+        raise ValueError('selected-event-missing-or-duplicate')
+    event = messages[0]
+    if event.get('type') != expected['eventType']:
+        raise ValueError('selected-event-type-mismatch')
+    requests = [request for request in event.get('data', {}).get('toolRequests', [])
+                if request.get('toolCallId') == expected['toolCallId']]
+    if len(requests) != 1:
+        raise ValueError('selected-request-missing-or-duplicate')
+    request = requests[0]
+    if request.get('name') != expected['toolName'] or request.get('type') != expected['toolType']:
+        raise ValueError('selected-tool-identity-mismatch')
+    arguments = request.get('arguments')
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError as error:
+            raise ValueError('selected-arguments-malformed') from error
+    if not isinstance(arguments, dict) or not isinstance(arguments.get('command'), str):
+        raise ValueError('selected-command-missing-or-malformed')
+    command = arguments['command']
+    if hashlib.sha256(command.encode()).hexdigest() != expected['commandSha256']:
+        raise ValueError('selected-command-source-hash-mismatch')
+    prefix, suffix = "python3 - <<'PY'\n", '\nPY'
+    if not command.startswith(prefix) or not command.endswith(suffix):
+        raise ValueError('selected-command-envelope-mismatch')
+    return command[len(prefix):-len(suffix)]

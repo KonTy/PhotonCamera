@@ -1,0 +1,126 @@
+import ast
+import hashlib
+import json
+import pathlib
+import sys
+import tempfile
+
+
+OUT = pathlib.Path(__file__).resolve().parent
+source_path = OUT / "prepare-camera-hlg-census.py"
+source = source_path.read_bytes()
+tree = ast.parse(source)
+stop = next(index for index, node in enumerate(tree.body)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "artifact" for target in node.targets))
+prefix = [node for node in tree.body[:stop]
+          if not (isinstance(node, ast.Assign)
+                  and any(isinstance(target, ast.Name) and target.id == "OUT" for target in node.targets))]
+code = compile(ast.Module(body=prefix, type_ignores=[]), "<actual-census-author-compile-evidence-guards-only>", "exec")
+results = []
+original_argv = sys.argv
+try:
+    with tempfile.TemporaryDirectory(prefix="census-author-source-gates-", dir=OUT) as temporary:
+        root = pathlib.Path(temporary)
+        for case in ("valid-shape-only", "failed-compile", "failed-preservation", "strict-cli-nonzero",
+                     "strict-not-true", "compiled-digest-mismatch", "artifact-digest-mismatch"):
+            artifact = {"frozenInputs": {"plan": {"completeCompile": {"output": "compiled.json"}}}}
+            artifact_bytes = json.dumps(artifact).encode()
+            compiled = {"regressionExecutionQualified": False, "functionalAcceptanceQualified": False}
+            compiled_bytes = json.dumps(compiled).encode()
+            owner = {
+                "artifactSha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                "candidateCompleteCompileQualified": case != "failed-compile",
+                "preservationAndRetirementVerified": case != "failed-preservation",
+                "successfulCompileEvidence": {
+                    "actualStrictCLIExit": 1 if case == "strict-cli-nonzero" else 0,
+                    "strictTRUE": case != "strict-not-true",
+                    "compiledOutputSha256": hashlib.sha256(compiled_bytes).hexdigest(),
+                },
+            }
+            if case == "compiled-digest-mismatch":
+                owner["successfulCompileEvidence"]["compiledOutputSha256"] = "0" * 64
+            if case == "artifact-digest-mismatch":
+                owner["artifactSha256"] = "0" * 64
+            values = (
+                ("compile-artifact", "artifact.json", artifact_bytes),
+                ("compiled-output", "compiled.json", compiled_bytes),
+                ("compile-owner", "owner.json", json.dumps(owner).encode()),
+            )
+            sys.argv = [str(source_path)]
+            for flag, name, data in values:
+                path = root / name
+                path.write_bytes(data)
+                sys.argv += ["--" + flag, str(path), "--" + flag + "-sha256",
+                             hashlib.sha256(data).hexdigest()]
+            error = None
+            try:
+                exec(code, {"OUT": root, "__file__": str(source_path)})
+            except AssertionError as failure:
+                error = type(failure).__name__
+            expected = case == "valid-shape-only"
+            assert (error is None) == expected, (case, error)
+            results.append({"case": case, "passed": True, "expectedPrefixAdmission": expected,
+                            "actualCensusPreparationOrRuntime": False})
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in ("sha", "bind_compiled_sources")]
+        assert len(functions) == 2
+        guards = {"ROOT": root, "pathlib": pathlib, "hashlib": hashlib}
+        exec(compile(ast.Module(body=functions, type_ignores=[]),
+                     "<actual-compiled-source-bookend-guards-only>", "exec"), guards)
+        paths = ("README.md", "docs/CAMERA_HANDOFF.md", "docs/CAMERA_BACKLOG.md", "app/Controller.java")
+        for name in paths:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"compiled source")
+        old = hashlib.sha256(b"compiled source").hexdigest()
+        for case in ("unchanged-bookends", "documentation-only-update", "changed-java-denied",
+                     "new-dirty-path-denied", "duplicate-compiled-pin-denied",
+                     "conflicting-current-binding-denied"):
+            for name in paths:
+                (root / name).write_bytes(b"compiled source")
+            model = {"sourceFreeze": {str(root / name): old for name in paths},
+                     "dirtySourceBookends": {name: old for name in paths}}
+            if case == "documentation-only-update":
+                for name in paths[:3]:
+                    (root / name).write_bytes(b"current accepted documentation")
+            if case == "changed-java-denied":
+                (root / paths[-1]).write_bytes(b"uncompiled Java")
+            if case == "duplicate-compiled-pin-denied":
+                model["sourceFreeze"][paths[-1]] = "0" * 64
+            dirty = {name: guards["sha"](root / name) for name in paths}
+            if case == "new-dirty-path-denied":
+                dirty["new.java"] = old
+            bindings = ({str(root / paths[0]): "0" * 64}
+                        if case == "conflicting-current-binding-denied" else {})
+            error, changed = None, None
+            try:
+                changed = guards["bind_compiled_sources"](model, dirty, bindings)
+            except AssertionError as failure:
+                error = type(failure).__name__
+            expected = case in ("unchanged-bookends", "documentation-only-update")
+            assert (error is None) == expected, (case, error)
+            if expected:
+                assert len(changed) == (3 if case == "documentation-only-update" else 0)
+                assert all(bindings[str(root / name)] == digest for name, digest in dirty.items())
+            results.append({"case": case, "passed": True, "expectedBookendAdmission": expected,
+                            "actualCensusPreparationOrRuntime": False})
+finally:
+    sys.argv = original_argv
+report = {
+    "sourceOnly": True,
+    "sourceSha256": hashlib.sha256(source).hexdigest(),
+    "fixtureSha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+    "actualAuthorPrefixOnly": True,
+    "stopsBeforeBaselineRehashOrProposalWriting": True,
+    "censusMainSdkPhoneSocketUnitBuildDecoderInvocations": 0,
+    "positiveShapeIsNotActualCompilationOrIndependentAcceptance": True,
+    "checks": results,
+}
+target = OUT / "camera-hlg-census-author-gates-source-fixtures03.json"
+with target.open("x") as stream:
+    json.dump(report, stream, indent=2)
+    stream.write("\n")
+print(json.dumps({"checks": len(results), "passed": True,
+                  "reportSha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+                  "actualCensusPreparationOrRuntime": False}))
