@@ -42,6 +42,15 @@ if (unsignedVerification) {
         throw new GradleException('cameraUnsignedVerification rejects injected signing configuration')
     }
 }
+// Release signing: properties file from PHOTON_SIGNING_PROPERTIES, else the local key store.
+// Falls back to the in-repo key/PcamLeak.jks when the file is absent (upstream and CI builds).
+def signingPropsFile = new File(System.getenv('PHOTON_SIGNING_PROPERTIES') ?:
+        '/mnt/development/keys/photoncamera/signing.properties')
+Properties signingProps = new Properties()
+if (!unsignedVerification && signingPropsFile.isFile()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+    logger.lifecycle("PhotonCamera signing: ${signingPropsFile}")
+}
 android {
     ndkVersion '27.0.12077973'
     signingConfigs {
@@ -51,6 +60,12 @@ android {
                 storePassword 'photoncamera'
                 keyPassword 'photoncamera'
                 keyAlias 'key0'
+            }
+            release {
+                storeFile signingProps['storeFile'] ? file(signingProps['storeFile']) : file('../key/PcamLeak.jks')
+                storePassword signingProps['storePassword'] ?: 'photoncamera'
+                keyPassword signingProps['keyPassword'] ?: 'photoncamera'
+                keyAlias signingProps['keyAlias'] ?: 'key0'
             }
         }
     }
@@ -129,7 +144,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             jniDebuggable = false
             zipAlignEnabled = true
-            if (!unsignedVerification) signingConfig signingConfigs.debug
+            if (!unsignedVerification) signingConfig signingConfigs.release
         }
         debug {
             minifyEnabled false

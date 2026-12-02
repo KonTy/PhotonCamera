@@ -1337,6 +1337,16 @@ produced no NightStack report; it does not qualify handheld Night stacking.
 <img src="https://i.imgur.com/na2Tvx6.png" alt="PhotonCamera">
 </p>
 
+## Release signing
+
+`app/build.gradle` signs release builds with the properties file named by the
+`PHOTON_SIGNING_PROPERTIES` environment variable, defaulting to
+`/mnt/development/keys/photoncamera/signing.properties` (keys `storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`). The key store layout is described in
+`/mnt/development/keys/README.md`. If the file is absent, the build falls back to
+the in-repo `key/PcamLeak.jks`, so upstream and CI builds still work. Both
+produce the same signer (cert SHA-256 `255cb09e…3ff3956`).
+
 ## Libraries used by Photon Camera
 
 * [Glide](https://github.com/bumptech/glide)
