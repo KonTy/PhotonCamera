@@ -5,9 +5,12 @@ import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Looper;
+import android.view.DragEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
@@ -17,7 +20,9 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.SavedCameraMode;
 import com.particlesdevs.photoncamera.settings.SavedCameraModeStore;
 import android.widget.EditText;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
 import org.junit.Before;
@@ -28,6 +33,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.DragEventBuilder;
 import org.robolectric.shadows.ShadowDialog;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -92,8 +98,47 @@ public class MoreModesScreenTest {
         return grid().findViewWithTag(QuickModeOrder.idFor(mode));
     }
 
-    private TextView pin(CameraMode mode) {
-        return (TextView) ((ViewGroup) tile(mode)).getChildAt(1);
+    private CameraModeGrid bar() {
+        return dialog.findViewById(R.id.saved_mode_bar);
+    }
+
+    private CameraModeGrid pool() {
+        return dialog.findViewById(R.id.saved_mode_available);
+    }
+
+    private void edit() {
+        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
+    }
+
+    private View add(String id) {
+        return pool().findViewWithTag("add:" + id);
+    }
+
+    private View remove(String id) {
+        return bar().findViewWithTag("remove:" + id);
+    }
+
+    private static String id(CameraMode mode) {
+        return QuickModeOrder.idFor(mode);
+    }
+
+    private static DragEvent drop(CameraModeGrid.Entry entry, CameraModeGrid.Role source) {
+        return DragEventBuilder.newBuilder().setAction(DragEvent.ACTION_DROP)
+                .setLocalState(new CameraModeGrid.Drag(entry, source)).build();
+    }
+
+    private boolean perform(View tile, @StringRes int label) {
+        String text = activity.get().getString(label);
+        for (AccessibilityNodeInfo.AccessibilityAction action
+                : tile.createAccessibilityNodeInfo().getActionList()) {
+            if (text.contentEquals(String.valueOf(action.getLabel())))
+                return tile.performAccessibilityAction(action.getId(), null);
+        }
+        return false;
+    }
+
+    private String quick() {
+        return preferences.getString("quick", null);
     }
 
     @Test public void normalSelectionUsesTheCanonicalAdmissionAndRetiresTheClosedTile() {
@@ -108,23 +153,57 @@ public class MoreModesScreenTest {
         verify(owner, never()).customizeQuickModes(any());
     }
 
-    @Test public void editPinAndUnpinPersistWithoutDeletingTheAvailableMode() {
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        assertFalse(pin(CameraMode.PHOTO).isEnabled());
-        assertFalse(pin(CameraMode.PHOTO).performClick());
-        pin(CameraMode.NIGHT).performClick();
-        assertEquals("v2:built-in:photo,built-in:video,built-in:night", preferences.getString("quick", null));
-        pin(CameraMode.NIGHT).performClick();
-        assertEquals("v2:built-in:photo,built-in:video", preferences.getString("quick", null));
-        assertNotNull(tile(CameraMode.NIGHT));
+    @Test public void editorBoxHoldsQuickModesAndBadgesAddOrRemoveThem() {
+        edit();
+        assertEquals(View.GONE, grid().getVisibility());
+        assertEquals(List.of(id(CameraMode.PHOTO), id(CameraMode.VIDEO)), tags(bar()));
+        assertNull(remove(id(CameraMode.PHOTO)));
+        assertNull(remove(id(CameraMode.VIDEO)));
+        assertNull(pool().findViewWithTag(id(CameraMode.PHOTO)));
+        assertTrue(add(id(CameraMode.NIGHT)).performClick());
+        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
+        assertEquals(id(CameraMode.NIGHT), bar().getChildAt(2).getTag());
+        assertNull(pool().findViewWithTag(id(CameraMode.NIGHT)));
+        assertTrue(remove(id(CameraMode.NIGHT)).performClick());
+        assertEquals("v2:built-in:photo,built-in:video", quick());
+        assertNotNull(pool().findViewWithTag(id(CameraMode.NIGHT)));
         screen.close();
         shadowOf(Looper.getMainLooper()).idle();
         open();
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        assertEquals("+", pin(CameraMode.NIGHT).getText().toString());
-        pin(CameraMode.NIGHT).performClick();
-        assertEquals("v2:built-in:photo,built-in:video,built-in:night", preferences.getString("quick", null));
+        edit();
+        assertEquals("+", ((TextView) add(id(CameraMode.NIGHT))).getText().toString());
+        assertTrue(pool().findViewWithTag(id(CameraMode.NIGHT)).performClick());
+        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
         verify(owner, never()).selectCaptureMode(anyString());
+    }
+
+    @Test public void draggingBetweenBoxAndAvailablePersistsAndKeepsRequiredModes() {
+        edit();
+        CameraModeGrid.Entry night = new CameraModeGrid.Entry(id(CameraMode.NIGHT), "Night",
+                false, false, true, true);
+        CameraModeGrid.Entry photo = new CameraModeGrid.Entry(id(CameraMode.PHOTO), "Photo",
+                true, true, true, true);
+        assertTrue(bar().drag(drop(night, CameraModeGrid.Role.AVAILABLE)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
+        assertFalse(pool().drag(drop(photo, CameraModeGrid.Role.BAR)));
+        assertTrue(pool().drag(drop(night, CameraModeGrid.Role.BAR)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("v2:built-in:photo,built-in:video", quick());
+    }
+
+    @Test public void accessibilityMovesReorderTheBoxWithoutDragging() {
+        edit();
+        add(id(CameraMode.NIGHT)).performClick();
+        View night = bar().findViewWithTag(id(CameraMode.NIGHT));
+        assertFalse(perform(night, R.string.mode_later));
+        assertTrue(perform(night, R.string.mode_earlier));
+        assertEquals("v2:built-in:photo,built-in:night,built-in:video", quick());
+        assertFalse(perform(night, R.string.mode_earlier));
+        assertEquals(id(CameraMode.NIGHT), bar().getChildAt(1).getTag());
+        assertTrue(perform(bar().getChildAt(1), R.string.mode_earlier));
+        assertEquals("v2:built-in:night,built-in:photo,built-in:video", quick());
+        assertFalse(perform(bar().getChildAt(0), R.string.mode_earlier));
     }
 
     @Test public void captureOwnershipIsRecheckedAndDismissedPinCannotMutatePreferences() {
@@ -132,8 +211,8 @@ public class MoreModesScreenTest {
         tile(CameraMode.NIGHT).performClick();
         verify(owner, never()).selectCaptureMode(anyString());
         allowed.set(true);
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        View retired = pin(CameraMode.NIGHT);
+        edit();
+        View retired = add(id(CameraMode.NIGHT));
         allowed.set(false);
         retired.performClick();
         assertEquals("v1:PHOTO,VIDEO", preferences.getString("quick", null));
@@ -202,12 +281,20 @@ public class MoreModesScreenTest {
         screen.rebuild();
         String id = "saved:" + snapshot.id();
         assertNotNull(grid().findViewWithTag(id));
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        ((ViewGroup) grid().findViewWithTag(id)).getChildAt(1).performClick();
+        edit();
+        add(id).performClick();
         assertTrue(store.find(snapshot.id()).pinned());
-        ((ViewGroup) grid().findViewWithTag(id)).getChildAt(1).performClick();
+        assertEquals(id, bar().getChildAt(2).getTag());
+        assertFalse(perform(bar().getChildAt(2), R.string.mode_earlier));
+        remove(id).performClick();
         assertFalse(store.find(snapshot.id()).pinned());
         assertEquals(snapshot, store.find(snapshot.id()));
+        assertTrue(bar().drag(drop(new CameraModeGrid.Entry(id, "Tripod", false, false),
+                CameraModeGrid.Role.AVAILABLE)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(store.find(snapshot.id()).pinned());
+        assertEquals("v1:PHOTO,VIDEO", quick());
+        remove(id).performClick();
         dialog.findViewById(R.id.saved_mode_edit_action).performClick();
         grid().findViewWithTag(id).performClick();
         verify(owner).selectSavedMode(snapshot.id());
@@ -235,10 +322,11 @@ public class MoreModesScreenTest {
         assertTrue(slow.getContentDescription().toString().contains(reason));
         assertFalse(slow.performClick());
         verify(owner, never()).selectCaptureMode(CaptureModeIds.SLOW_MOTION);
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        View pin = ((ViewGroup) grid().findViewWithTag(CaptureModeIds.SLOW_MOTION)).getChildAt(1);
-        assertFalse(pin.isEnabled());
-        assertFalse(pin.performClick());
+        edit();
+        View unavailable = pool().findViewWithTag(CaptureModeIds.SLOW_MOTION);
+        assertNull(add(CaptureModeIds.SLOW_MOTION));
+        assertFalse(unavailable.performClick());
+        assertFalse(unavailable.isLongClickable());
         verify(owner, never()).customizeQuickModes(any());
     }
 
@@ -250,25 +338,32 @@ public class MoreModesScreenTest {
         assertTrue(tile.getContentDescription().toString().contains(reason));
         assertFalse(tile.performClick());
         verify(owner, never()).selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE);
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
-        View pin = ((ViewGroup) grid().findViewWithTag(CaptureModeIds.NIGHT_TIMELAPSE)).getChildAt(1);
-        assertFalse(pin.isEnabled());
-        assertFalse(pin.performClick());
+        edit();
+        View unavailable = pool().findViewWithTag(CaptureModeIds.NIGHT_TIMELAPSE);
+        assertNull(add(CaptureModeIds.NIGHT_TIMELAPSE));
+        assertFalse(unavailable.performClick());
+        assertFalse(unavailable.isLongClickable());
         verify(owner, never()).customizeQuickModes(any());
     }
 
-    @Test public void capturePinsMoveAndRetiredMoveButtonsCannotChangeTheNewOrder() {
-        dialog.findViewById(R.id.saved_mode_edit_action).performClick();
+    @Test public void addedCaptureModesMoveAndRetiredTilesCannotChangeTheNewOrder() {
+        edit();
         for (String id : new String[]{CaptureModeIds.TIMELAPSE, CaptureModeIds.NIGHT_TIMELAPSE,
                 CaptureModeIds.HYPERLAPSE, CaptureModeIds.SUPER_STEADY, CaptureModeIds.SLOW_MOTION,
                 CaptureModeIds.SCREEN_OFF_RECORDING}) {
-            ((ViewGroup) grid().findViewWithTag(id)).getChildAt(1).performClick();
-            View left = grid().findViewWithTag("move-left:" + id);
-            assertTrue(left.performClick());
-            assertFalse(left.performClick());
+            add(id).performClick();
+            View tile = bar().findViewWithTag(id);
+            assertTrue(perform(tile, R.string.mode_earlier));
+            assertFalse(perform(tile, R.string.mode_earlier));
             assertEquals(1, owner.quickModes().displayIndex(id));
-            ((ViewGroup) grid().findViewWithTag(id)).getChildAt(1).performClick();
+            remove(id).performClick();
             assertEquals(2, owner.quickModes().ids().size());
         }
+    }
+
+    private static List<Object> tags(ViewGroup grid) {
+        List<Object> tags = new ArrayList<>();
+        for (int index = 0; index < grid.getChildCount(); index++) tags.add(grid.getChildAt(index).getTag());
+        return tags;
     }
 }

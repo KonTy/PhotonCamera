@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="saved_mode_grid" type="id" />
+    <item name="saved_mode_bar" type="id" />
+    <item name="saved_mode_available" type="id" />
     <item name="saved_mode_edit_action" type="id" />
     <item name="saved_mode_add_current_action" type="id" />
     <string name="saved_mode_pin">Pin %1$s to mode strip</string>
@@ -14,8 +16,6 @@
     <string name="saved_mode_name">Mode name</string>
     <string name="saved_mode_error">Unable to save or recall this camera mode</string>
     <string name="saved_mode_restore_error">Cannot restore saved mode: %1$s</string>
-    <string name="saved_mode_move_left">Move %1$s left</string>
-    <string name="saved_mode_move_right">Move %1$s right</string>
     <string name="capture_mode_timelapse">Timelapse</string>
     <string name="capture_mode_night_timelapse">Night-sky timelapse</string>
     <string name="capture_mode_slow_motion">Slow motion</string>

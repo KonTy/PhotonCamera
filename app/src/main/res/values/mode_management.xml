@@ -4,6 +4,7 @@
     <string name="mode_more">More</string>
     <string name="mode_more_title">More modes</string>
     <string name="mode_quick_access">Quick mode bar</string>
+    <string name="mode_edit_hint">Hold and drag to rearrange. Tap − to remove a mode or + to add one.</string>
     <string name="mode_available">Available modes / drop here to remove</string>
     <string name="mode_management_help">Tap a mode to select it. Hold and drag modes into the quick bar or onto another quick mode to reorder. Drop optional quick modes in Available modes to remove them. Photo and Video always stay. Buttons below each mode work without dragging. Listed modes do not guarantee camera support.</string>
     <string name="mode_quick_end">Drop here to add at end</string>
@@ -19,7 +20,7 @@
     <string name="mode_management_invalid">Saved quick mode layout is invalid. A temporary layout is shown; edit it to save a valid layout.</string>
     <string name="mode_management_updated">Quick mode bar updated</string>
     <string name="mode_management_fixed_error">Photo and Video always stay in the quick bar.</string>
-    <string name="mode_management_drag_error">Could not start dragging. Use the Add, Remove or Move buttons instead.</string>
+    <string name="mode_management_drag_error">Could not start dragging. Use the + and − badges, or the accessibility actions to move modes.</string>
     <string name="mode_management_save_error">Could not save the quick mode layout. The displayed layout is unchanged.</string>
     <string name="mode_management_done">Done</string>
 </resources>
