@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission tools:node="removeAll" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        tools:node="remove" />
+    <permission tools:node="removeAll" />
+    <uses-feature tools:node="removeAll" />
+
+    <application
+        android:name=".recovery.RecoveryApplication"
+        tools:replace="android:name">
+        <activity tools:node="removeAll" />
+        <activity-alias tools:node="removeAll" />
+        <receiver tools:node="removeAll" />
+        <provider tools:node="removeAll" />
+        <service tools:node="removeAll" />
+        <meta-data tools:node="removeAll" />
+        <uses-library tools:node="removeAll" />
+        <service
+            android:name=".recovery.ExternalFilesRecoveryService"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="One-shot shell-only export of this package's external-files directory after old-signer debug qualification." />
+        </service>
+    </application>
+</manifest>
