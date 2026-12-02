@@ -117,6 +117,14 @@ public class Swipe {
             }
         });
         scaleDetector = new ScaleGestureDetector(cameraFragment.getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            private float requestedZoom;
+
+            @Override
+            public boolean onScaleBegin(ScaleGestureDetector detector) {
+                requestedZoom = captureController.getZoomRatio();
+                return !manualModeConsole.isPanelVisible() && !CaptureController.isProcessing;
+            }
+
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
                 // Ignore pinch while a burst/processing is active or the manual
@@ -124,13 +132,10 @@ public class Swipe {
                 if (manualModeConsole.isPanelVisible() || CaptureController.isProcessing) {
                     return true;
                 }
-                float current = captureController.getZoomRatio();
-                float newZoom = current * detector.getScaleFactor();
-                // The crop is always centered (the HAL's CONTROL_ZOOM_RATIO, and
-                // therefore the preview, zooms to sensor center), so pass the
-                // centered focal point to keep the saved JPEG/RAW matching the
-                // viewfinder exactly.
-                captureController.setZoom(newZoom, 0.5f, 0.5f);
+                // Accumulate unsnapped intent so slow pinches can leave a lens detent.
+                requestedZoom = Math.max(captureController.getMinZoom(),
+                        Math.min(captureController.getMaxZoom(), requestedZoom * detector.getScaleFactor()));
+                captureController.setZoom(requestedZoom, 0.5f, 0.5f);
                 cameraFragmentViewModel.setZoomRatio(captureController.getZoomRatio());
                 cameraFragmentViewModel.setZoomOffNative(
                         !captureController.isZoomOnNative(captureController.getZoomRatio()));

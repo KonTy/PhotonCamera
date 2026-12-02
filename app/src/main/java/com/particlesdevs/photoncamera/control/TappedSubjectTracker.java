@@ -93,6 +93,29 @@ public final class TappedSubjectTracker {
         return true;
     }
 
+    /**
+     * Select only a sole valid face. Multiple faces are deliberately left
+     * unclaimed so auto-acquisition cannot infer which person the user meant.
+     */
+    public boolean selectAutomatic(List<Face> faces, boolean full, long frame, long timestamp) {
+        if (frame < 0 || timestamp <= 0 || faces == null || faces.size() > MAX_FACES) return false;
+        Face selected = null;
+        for (Face face : faces) {
+            if (face == null || !face.valid()) continue;
+            if (selected != null) return false;
+            selected = face;
+        }
+        if (selected == null || ambiguous(faces, selected) || (full && selected.id < 0)) return false;
+        reset();
+        this.full = full;
+        target = selected;
+        lastFrame = frame;
+        lastTimestamp = timestamp;
+        eyeSide = eyeValid(selected.leftEye) ? 0 : eyeValid(selected.rightEye) ? 1 : 0;
+        chooseRegion();
+        return true;
+    }
+
     public boolean update(long generation, List<Face> faces, long frame, long timestamp) {
         if (generation != this.generation || !active() || frame <= lastFrame
                 || timestamp <= lastTimestamp) return false;
@@ -151,7 +174,7 @@ public final class TappedSubjectTracker {
     private void chooseRegion() {
         int[] eye = eyeSide == 0 ? target.leftEye : target.rightEye;
         // Do not switch to the other eye automatically when the chosen eye is occluded.
-        if (targetPolicy == SubjectFocusPolicy.Target.EYE && full && eyeValid(eye)) {
+        if (targetPolicy.usesEye() && full && eyeValid(eye)) {
             int half = Math.max(2, Math.min(target.bounds.right - target.bounds.left,
                     target.bounds.bottom - target.bounds.top) / 10);
             region = new Box(Math.max(target.bounds.left, eye[0] - half),

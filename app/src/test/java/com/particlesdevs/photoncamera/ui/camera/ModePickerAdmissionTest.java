@@ -2,6 +2,7 @@ package com.particlesdevs.photoncamera.ui.camera;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -9,14 +10,17 @@ import android.view.VelocityTracker;
 import android.widget.OverScroller;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.customview.widget.ExploreByTouchHelper;
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CaptureModeIds;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.control.Vibration;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.settings.SettingsManager;
 import com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker;
 import com.particlesdevs.photoncamera.util.Log;
 import java.lang.reflect.Field;
@@ -82,6 +86,7 @@ public class ModePickerAdmissionTest {
     private MockedStatic<PreferenceKeys> preferences;
     private MockedStatic<VelocityTracker> trackers;
     private MockedStatic<Log> logging;
+    private MockedStatic<android.util.Size> sizes;
     private MockedConstruction<CameraManager2> managers;
     private final AtomicInteger saved = new AtomicInteger(5), scroll = new AtomicInteger();
     private final AtomicReference<CameraMode> rendered = new AtomicReference<>(CameraMode.VIDEO);
@@ -90,10 +95,15 @@ public class ModePickerAdmissionTest {
     private FrameworkPicker picker;
     private ClockScroller fling, adjust;
     private CaptureController capture;
+    private CameraFragment fragment;
     private CameraUIViewImpl view;
     private CameraUIController controller;
     private Settings settings;
     private Object attempt;
+    private Object recipePreferenceSingleton;
+    private boolean recipePreferencesInitialized;
+
+    protected String resourceString(int resource) { return "resource-" + resource; }
 
     @Before public void setup() throws Exception {
         logging = mockStatic(Log.class);
@@ -107,11 +117,12 @@ public class ModePickerAdmissionTest {
             receipts.add(call.getArgument(1)); return null;
         });
         app = mockStatic(PhotonCamera.class);
-        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call -> "resource-" + call.getArgument(0));
+        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call -> resourceString(call.getArgument(0)));
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
         settings = mock(Settings.class);
         settings.selectedMode = CameraMode.VIDEO;
         app.when(PhotonCamera::getSettings).thenReturn(settings);
+        initialisePreferenceKeyValues();
         preferences = mockStatic(PreferenceKeys.class);
         preferences.when(PreferenceKeys::getCameraModeOrdinal).thenAnswer(call -> saved.get());
         preferences.when(() -> PreferenceKeys.setCameraModeOrdinal(anyInt())).thenAnswer(call -> {
@@ -124,10 +135,12 @@ public class ModePickerAdmissionTest {
                 when(manager.getCameraIdList()).thenReturn(new String[0]));
         capture = spy(new CaptureController(mock(Activity.class), mock(ExecutorService.class),
                 mock(CameraEventsListener.class)));
+        doNothing().when(capture).requireSuperSteadyCaptureMode();
         doAnswer(call -> { settings.selectedMode = CameraMode.valueOf(saved.get()); return null; })
                 .when(capture).restartCamera();
         attempt = mock(Class.forName(CaptureController.class.getName() + "$VideoAttempt"));
-        CameraFragment fragment = mock(CameraFragment.class);
+        fragment = mock(CameraFragment.class);
+        when(fragment.getString(anyInt())).thenAnswer(call -> resourceString(call.getArgument(0)));
         fragment.captureController = capture;
         controller = new CameraUIController(fragment);
         picker = createPicker();
@@ -153,7 +166,7 @@ public class ModePickerAdmissionTest {
         set(view, CameraUIViewImpl.class, "mLastVideoMode", CameraMode.VIDEO);
         when(fragment.getCameraUIView()).thenReturn(view);
         set(view, CameraUIViewImpl.class, "mQuickModes",
-                QuickModeOrder.load("v1:UNLIMITED,RAWVIDEO,MOTION,PHOTO,NIGHT,VIDEO", CameraMode.VIDEO));
+                QuickModeOrder.load("v1:PHOTO,VIDEO", CameraMode.VIDEO));
         doAnswer(call -> {
             set(picker, HorizontalPicker.class, "values", call.getArgument(0));
             return null;
@@ -166,8 +179,24 @@ public class ModePickerAdmissionTest {
         receipts.clear();
     }
 
+    private static void initialisePreferenceKeyValues() throws Exception {
+        Field value = PreferenceKeys.Key.class.getDeclaredField("mValue");
+        value.setAccessible(true);
+        for (PreferenceKeys.Key key : PreferenceKeys.Key.values()) {
+            if (key.mValue == null) value.set(key, "preference-" + key.ordinal());
+        }
+    }
+
     @After public void close() {
+        if (recipePreferencesInitialized) {
+            try {
+                set(null, PreferenceKeys.class, "preferenceKeys", recipePreferenceSingleton);
+            } catch (Exception error) {
+                throw new AssertionError(error);
+            }
+        }
         if (managers != null) managers.close();
+        if (sizes != null) sizes.close();
         if (trackers != null) trackers.close();
         if (preferences != null) preferences.close();
         if (app != null) app.close();
@@ -176,6 +205,201 @@ public class ModePickerAdmissionTest {
 
     protected FrameworkPicker createPicker() {
         return mock(FrameworkPicker.class, CALLS_REAL_METHODS);
+    }
+
+    @Test public void permanentVideoTileDoesNotReplayLastRawFamilyMode() throws Exception {
+        saved.set(CameraMode.RAWVIDEO.ordinal());
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        set(view, CameraUIViewImpl.class, "mLastVideoMode", CameraMode.RAWVIDEO);
+        set(view, CameraUIViewImpl.class, "mQuickModes", QuickModeOrder.load(
+                "v2:built-in:rawvideo,built-in:photo,built-in:video",
+                CameraMode.RAWVIDEO));
+        set(view, CameraUIViewImpl.class, "mDisplayedQuickModes", List.of(
+                QuickModeOrder.idFor(CameraMode.RAWVIDEO),
+                CaptureModeIds.PHOTO,
+                CaptureModeIds.VIDEO));
+
+        view.selectQuickMode(2);
+
+        assertEquals(CameraMode.VIDEO.ordinal(), saved.get());
+        assertEquals(CameraMode.VIDEO, settings.selectedMode);
+        assertEquals(CameraMode.VIDEO, rendered.get());
+    }
+
+    @Test public void permanentPhotoTileDoesNotReplayLastNightFamilyMode() throws Exception {
+        saved.set(CameraMode.NIGHT.ordinal());
+        settings.selectedMode = CameraMode.NIGHT;
+        set(view, CameraUIViewImpl.class, "mLastPhotoMode", CameraMode.NIGHT);
+        set(view, CameraUIViewImpl.class, "mQuickModes", QuickModeOrder.load(
+                "v2:built-in:rawvideo,built-in:photo,built-in:video",
+                CameraMode.NIGHT));
+        set(view, CameraUIViewImpl.class, "mDisplayedQuickModes", List.of(
+                QuickModeOrder.idFor(CameraMode.RAWVIDEO),
+                CaptureModeIds.PHOTO,
+                CaptureModeIds.VIDEO));
+
+        view.selectQuickMode(1);
+
+        assertEquals(CameraMode.PHOTO.ordinal(), saved.get());
+        assertEquals(CameraMode.PHOTO, settings.selectedMode);
+        assertEquals(CameraMode.PHOTO, rendered.get());
+    }
+
+    protected SharedPreferences recipePreferences(String name) {
+        java.util.Map<String, Object> values = new java.util.HashMap<>();
+        java.util.Map<String, Object> staged = new java.util.HashMap<>();
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        SharedPreferences.Editor editor = mock(SharedPreferences.Editor.class, RETURNS_SELF);
+        when(prefs.getAll()).thenAnswer(call -> new java.util.HashMap<>(values));
+        when(prefs.contains(anyString())).thenAnswer(call -> values.containsKey(call.getArgument(0)));
+        when(prefs.getString(anyString(), nullable(String.class))).thenAnswer(call ->
+                values.getOrDefault(call.getArgument(0), call.getArgument(1)));
+        when(prefs.edit()).thenReturn(editor);
+        doAnswer(call -> { staged.put(call.getArgument(0), call.getArgument(1)); return editor; })
+                .when(editor).putString(anyString(), nullable(String.class));
+        doAnswer(call -> { staged.put(call.getArgument(0), call.getArgument(1)); return editor; })
+                .when(editor).putBoolean(anyString(), anyBoolean());
+        doAnswer(call -> { staged.put(call.getArgument(0), null); return editor; })
+                .when(editor).remove(anyString());
+        Runnable commit = () -> {
+            staged.forEach((key, value) -> { if (value == null) values.remove(key); else values.put(key, value); });
+            staged.clear();
+        };
+        when(editor.commit()).thenAnswer(call -> { commit.run(); return true; });
+        doAnswer(call -> { commit.run(); return null; }).when(editor).apply();
+        return prefs;
+    }
+
+    protected void configureSizeParsing() {
+        sizes = mockStatic(android.util.Size.class);
+        sizes.when(() -> android.util.Size.parseSize(anyString())).thenAnswer(call -> {
+            String[] dimensions = ((String) call.getArgument(0)).split("x");
+            android.util.Size value = mock(android.util.Size.class);
+            when(value.getWidth()).thenReturn(Integer.parseInt(dimensions[0]));
+            when(value.getHeight()).thenReturn(Integer.parseInt(dimensions[1]));
+            return value;
+        });
+    }
+
+    private com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.SlowMotionCapability
+            slowMotionCapability(String dimensions) {
+        android.util.Size size = mock(android.util.Size.class);
+        when(size.toString()).thenReturn(dimensions);
+        var route = new com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.HighSpeedRange(
+                size, 240, 240);
+        return new com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.SlowMotionCapability(
+                true, route, java.util.List.of(route), "CHS recorder", "silent 30 fps", "Available");
+    }
+
+    private com.particlesdevs.photoncamera.capture.NightSkyTimelapseCapability nightSkyCapability() {
+        var spec = com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec.nightSky(
+                4, 45_000, 1920, 1080, 30, 10_000_000, true);
+        var plan = new com.particlesdevs.photoncamera.capture.NightSkyTimelapsePlan(
+                spec, 1000, 30_000_000_000L, 100, 3200, 0,
+                1_000_000_000L, 400, 24, 0.2);
+        return new com.particlesdevs.photoncamera.capture.NightSkyTimelapseCapability(
+                true, plan, 4, 45_000, 1000, 30_000_000_000L, 100, 3200,
+                "FIXED_MANUAL_FOCUS", "Available");
+    }
+
+    protected SharedPreferences configureCaptureRecipes() throws Exception {
+        configureSizeParsing();
+        doReturn(slowMotionCapability("1920x1080")).when(capture).slowMotionCapability();
+        doReturn(nightSkyCapability()).when(capture).nightSkyTimelapseCapability();
+        SharedPreferences prefs = recipePreferences("capture-recipe");
+        SharedPreferences journal = recipePreferences("capture-recipe-journal");
+        prefs.edit().putString(PreferenceKeys.Key.KEY_VIDEO_RESOLUTION.mValue, "2560x1440")
+                .putString(PreferenceKeys.Key.KEY_VIDEO_LAB.mValue, "1")
+                .putString(PreferenceKeys.Key.KEY_VIDEO_HEVC.mValue, "1")
+                .putString(PreferenceKeys.Key.KEY_VIDEO_LAB_FPS.mValue, "60")
+                .putString(PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE.mValue, "80")
+                .putString(PreferenceKeys.Key.KEY_VIDEO_LAB_COLOR.mValue, "sdr10")
+                .putString(PreferenceKeys.Key.KEY_INTERVAL_CAPTURE_COUNT.mValue, "1")
+                .commit();
+        Field singleton = PreferenceKeys.class.getDeclaredField("preferenceKeys");
+        singleton.setAccessible(true);
+        recipePreferenceSingleton = singleton.get(null);
+        recipePreferencesInitialized = true;
+        SettingsManager manager = mock(SettingsManager.class);
+        when(manager.getDefaultPreferences()).thenReturn(prefs);
+        when(manager.getString(anyString(), any(PreferenceKeys.Key.class), nullable(String.class)))
+                .thenAnswer(call -> prefs.getString(((PreferenceKeys.Key) call.getArgument(1)).mValue,
+                        call.getArgument(2)));
+        when(manager.getBoolean(anyString(), any(PreferenceKeys.Key.class), anyBoolean()))
+                .thenAnswer(call -> "1".equals(prefs.getString(
+                        ((PreferenceKeys.Key) call.getArgument(1)).mValue, "0")));
+        when(manager.getBoolean(anyString(), any(PreferenceKeys.Key.class)))
+                .thenAnswer(call -> "1".equals(prefs.getString(
+                        ((PreferenceKeys.Key) call.getArgument(1)).mValue, "0")));
+        when(manager.getInteger(anyString(), any(PreferenceKeys.Key.class))).thenAnswer(call ->
+                Integer.parseInt(prefs.getString(((PreferenceKeys.Key) call.getArgument(1)).mValue, "0")));
+        doAnswer(call -> {
+            prefs.edit().putString(((PreferenceKeys.Key) call.getArgument(1)).mValue,
+                    (boolean) call.getArgument(2) ? "1" : "0").commit();
+            return null;
+        }).when(manager).set(anyString(), any(PreferenceKeys.Key.class), anyBoolean());
+        preferences.when(() -> PreferenceKeys.initialise(manager)).thenCallRealMethod();
+        PreferenceKeys.initialise(manager);
+        preferences.when(PreferenceKeys::isTimelapseMovie).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isAstrophotographyEnabled).thenCallRealMethod();
+        preferences.when(() -> PreferenceKeys.setTimelapseMovie(anyBoolean())).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isHyperlapse).thenCallRealMethod();
+        preferences.when(() -> PreferenceKeys.setHyperlapse(anyBoolean())).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getHyperlapseSpeed).thenCallRealMethod();
+        prefs.edit().putString(PreferenceKeys.Key.KEY_HYPERLAPSE_SPEED.mValue, "8").commit();
+        preferences.when(PreferenceKeys::isSuperSteady).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getSuperSteadyPreset).thenCallRealMethod();
+        prefs.edit().putString(
+                PreferenceKeys.Key.KEY_SUPER_STEADY_PRESET.mValue,
+                com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec.HIKE_RUN_PRESET)
+                .commit();
+        preferences.when(PreferenceKeys::getIntervalCaptureCount).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getIntervalCapturePeriodMillis).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoLab).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoLabSlowMotion).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoLabRegularSlowMotion).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoScreenOffRecording).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoResolution).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isEisPhotoOn).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoLabFps).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoLabBitrate).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoLabColor).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoLabPresetValue).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoSdrSessionType).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoHdrSessionType).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoHevc).thenCallRealMethod();
+        preferences.when(PreferenceKeys::isVideoLabRecordOnlyHdr).thenCallRealMethod();
+        preferences.when(() -> PreferenceKeys.applyVideoLabPreset(anyString())).thenCallRealMethod();
+        set(view, CameraUIViewImpl.class, "mCaptureModeOverrides", new CaptureModeOverrides(prefs, journal));
+        doReturn(true).when(capture).canEditCaptureConfiguration();
+        return prefs;
+    }
+
+    @Test public void captureRecallEventsAreForwardedToTheLiveModeUi() throws Exception {
+        Class<?> type = Class.forName(
+                CameraFragment.class.getName() + "$CameraEventsListenerImpl");
+        java.lang.reflect.Constructor<?> constructor =
+                type.getDeclaredConstructor(CameraFragment.class);
+        constructor.setAccessible(true);
+        CameraEventsListener events = (CameraEventsListener) constructor.newInstance(fragment);
+
+        events.onPreviewSessionReady();
+        events.onSavedModeRecallCancelled(41L, "preview failed");
+
+        verify(view).onPreviewSessionReady();
+        verify(view).onSavedModeRecallCancelled(41L, "preview failed");
+    }
+
+    @Test public void savedModeRecallReportsTheUnrestorableSettingToTheUser() {
+        app.when(() -> PhotonCamera.getStringStatic(R.string.saved_mode_restore_error))
+                .thenReturn("Cannot restore: %1$s");
+
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                view, "reportSavedModeRestoreError",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                        String.class, "Output (HEVC / H.265)"));
+
+        app.verify(() -> PhotonCamera.showToast("Cannot restore: Output (HEVC / H.265)"));
     }
 
     @Test public void rawAndUnlimitedShutterCannotPaintRecordingAfterRejectedStart() {
@@ -283,6 +507,22 @@ public class ModePickerAdmissionTest {
         flush();
         assertEquals(3, saved.get());
         assertEquals(CameraMode.PHOTO, rendered.get());
+        verify(capture, times(1)).restartCamera();
+        assertOne("PREFERENCE_COMMIT");
+    }
+
+    @Test public void reorderedPinnedModeUsesItsIdentityAndKeepsMoreAtTheEnd() throws Exception {
+        set(view, CameraUIViewImpl.class, "mQuickModes",
+                QuickModeOrder.load("v1:VIDEO,NIGHT,PHOTO", CameraMode.VIDEO));
+        set(picker, HorizontalPicker.class, "values",
+                new CharSequence[]{"Video", "Night", "Photo", "More"});
+        assertTrue(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
+        flush();
+        assertEquals(CameraMode.PHOTO.ordinal(), saved.get());
+        assertEquals(2, picker.getSelectedItem());
+        assertEquals(4, picker.getValues().length);
+        assertEquals(resourceString(com.particlesdevs.photoncamera.R.string.saved_mode_more),
+                picker.getValues()[3]);
         verify(capture, times(1)).restartCamera();
         assertOne("PREFERENCE_COMMIT");
     }
@@ -486,17 +726,52 @@ public class ModePickerAdmissionTest {
         assertEquals(4, saved.get());
         assertEquals(CameraMode.NIGHT, settings.selectedMode);
         assertEquals(CameraMode.NIGHT, rendered.get());
-        assertEquals(0, picker.getSelectedItem());
+        assertEquals(2, picker.getSelectedItem());
         verify(capture, times(1)).restartCamera();
         assertTrue(receipts.stream().anyMatch(line -> line.startsWith("MODE_PICKER stale")));
     }
 
-    @Test public void thirdTopLevelModeIsNotExposedOrDispatched() throws Exception {
+    @Test public void hiddenBuiltinSelectionUsesFinalMoreAfterNamedShortcuts() throws Exception {
+        com.particlesdevs.photoncamera.settings.SavedCameraMode mode = savedShortcut(true);
+        com.particlesdevs.photoncamera.settings.SavedCameraModeStore store =
+                mock(com.particlesdevs.photoncamera.settings.SavedCameraModeStore.class);
+        when(store.list()).thenReturn(java.util.Collections.singletonList(mode));
+        set(view, CameraUIViewImpl.class, "mSavedModes", store);
+        customizedPicker("v1:PHOTO,VIDEO");
+        assertTrue(view.selectMoreMode(CameraMode.NIGHT));
+        flush();
+        assertEquals(CameraMode.NIGHT, rendered.get());
+        assertEquals(3, picker.getSelectedItem());
+        assertEquals(4, picker.getValues().length);
+    }
+
+    @Test public void activeUnpinnedNamedModeSelectsMoreInsteadOfItsBuiltinFamily() throws Exception {
+        com.particlesdevs.photoncamera.settings.SavedCameraMode mode = savedShortcut(false);
+        com.particlesdevs.photoncamera.settings.SavedCameraModeStore store =
+                mock(com.particlesdevs.photoncamera.settings.SavedCameraModeStore.class);
+        when(store.list()).thenReturn(java.util.Collections.singletonList(mode));
+        set(view, CameraUIViewImpl.class, "mSavedModes", store);
+        set(view, CameraUIViewImpl.class, "mSelectedSavedMode", mode.id());
+        customizedPicker("v1:PHOTO,VIDEO");
+        assertEquals(2, picker.getSelectedItem());
+        assertEquals("saved:" + mode.id(), view.activeModeIdentity());
+        verify(capture, never()).restartCamera();
+    }
+
+    private com.particlesdevs.photoncamera.settings.SavedCameraMode savedShortcut(boolean pinned) {
+        return new com.particlesdevs.photoncamera.settings.SavedCameraMode(
+                java.util.UUID.randomUUID().toString(), "Named video", CameraMode.VIDEO, "2", 1,
+                new com.particlesdevs.photoncamera.settings.SavedCameraMode.Manual(0, 0, 0, -1, 0),
+                java.util.Collections.emptyMap(), pinned);
+    }
+
+    @Test public void permanentMoreOpensManagerWithoutChangingTheCaptureBackend() throws Exception {
         customizedPicker("v1:PHOTO,VIDEO");
         try (MockedConstruction<MoreModesScreen> screens = mockConstruction(MoreModesScreen.class)) {
-            assertFalse(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
+            assertTrue(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
             flush();
-            assertEquals(0, screens.constructed().size());
+            assertEquals(1, screens.constructed().size());
+            verify(screens.constructed().get(0)).show();
             assertEquals(5, saved.get());
             assertEquals(CameraMode.VIDEO, settings.selectedMode);
             assertEquals(1, picker.getSelectedItem());
@@ -536,6 +811,288 @@ public class ModePickerAdmissionTest {
         verify(capture, never()).restartCamera();
     }
 
+    @Test public void captureIdentitiesReachTheExistingPathsAndRestoreNormalSettings() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        CaptureModeOverrides overrides =
+                org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+        java.util.Map<String, ?> normal = prefs.getAll();
+        for (String id : new String[]{CaptureModeIds.TIMELAPSE, CaptureModeIds.NIGHT_TIMELAPSE,
+                CaptureModeIds.HYPERLAPSE, CaptureModeIds.SUPER_STEADY, CaptureModeIds.SLOW_MOTION,
+                CaptureModeIds.SCREEN_OFF_RECORDING}) {
+            assertTrue(id, view.selectCaptureMode(id));
+            assertTrue(overrides.pending());
+            assertEquals(CaptureModeIds.baseMode(id), rendered.get());
+            assertEquals(id, view.activeModeIdentity());
+            if (id.equals(CaptureModeIds.TIMELAPSE) || id.equals(CaptureModeIds.NIGHT_TIMELAPSE)) {
+                assertTrue(PreferenceKeys.isTimelapseMovie());
+                assertEquals(id.equals(CaptureModeIds.NIGHT_TIMELAPSE) ? 4 : 2,
+                        PreferenceKeys.getIntervalCaptureCount());
+                if (id.equals(CaptureModeIds.NIGHT_TIMELAPSE)) {
+                    assertTrue(PreferenceKeys.isAstrophotographyEnabled());
+                    assertEquals(45_000, PreferenceKeys.getIntervalCapturePeriodMillis());
+                }
+                assertEquals(id.equals(CaptureModeIds.TIMELAPSE)
+                        ? com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec.Variant.NORMAL
+                        : com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec.Variant.NIGHT_SKY,
+                        CameraUIController.timelapseSpec(rendered.get()).variant());
+            } else if (id.equals(CaptureModeIds.SLOW_MOTION)) {
+                assertEquals("1920x1080|240|15|sdr8|true|slow",
+                        PreferenceKeys.getVideoLabPresetValue());
+                assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
+            } else if (id.equals(CaptureModeIds.HYPERLAPSE)) {
+                assertTrue(PreferenceKeys.isHyperlapse());
+                assertEquals(8, PreferenceKeys.getHyperlapseSpeed());
+                assertTrue(PreferenceKeys.isEisPhotoOn());
+            } else if (id.equals(CaptureModeIds.SUPER_STEADY)) {
+                assertTrue(PreferenceKeys.isSuperSteady());
+                assertEquals(
+                        com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec
+                                .HIKE_RUN_PRESET,
+                        PreferenceKeys.getSuperSteadyPreset());
+                assertFalse(PreferenceKeys.isEisPhotoOn());
+                assertFalse(PreferenceKeys.isVideoOisOn());
+            } else {
+                assertTrue(capture.isScreenOffRecordingRequested());
+            }
+            assertTrue(view.selectCaptureMode(CaptureModeIds.VIDEO));
+            assertFalse(overrides.pending());
+            assertEquals(CaptureModeIds.VIDEO, view.activeModeIdentity());
+            assertEquals(normal, prefs.getAll());
+            assertFalse(capture.isScreenOffRecordingRequested());
+        }
+        assertEquals(normal, prefs.getAll());
+    }
+
+    @Test public void slowMotionUsesTheSelected720pPresetAndRestoresNormalVideo() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        doReturn(slowMotionCapability("1280x720")).when(capture).slowMotionCapability();
+        assertNull(view.captureModeUnavailableReason(CaptureModeIds.SLOW_MOTION));
+        assertTrue(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
+        assertEquals("1280x720|240|15|sdr8|true|slow", PreferenceKeys.getVideoLabPresetValue());
+        assertTrue(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
+        assertTrue(view.selectCaptureMode(CaptureModeIds.VIDEO));
+        assertEquals(normal, prefs.getAll());
+    }
+
+    @Test public void unsupportedSlowMotionReportsTheRouteReasonWithoutStagingPreferences() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        String reason = "No exact AVC encoder for the selected physical route";
+        var unsupported =
+                new com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.SlowMotionCapability(
+                        false, null, java.util.List.of(), "CHS recorder", "silent 30 fps", reason);
+        doReturn(unsupported).when(capture).slowMotionCapability();
+        assertEquals(reason, view.captureModeUnavailableReason(CaptureModeIds.SLOW_MOTION));
+        assertFalse(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
+        assertEquals(normal, prefs.getAll());
+        CaptureModeOverrides overrides =
+                org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+        assertFalse(overrides.pending());
+        assertEquals(CaptureModeIds.VIDEO, view.activeModeIdentity());
+        verify(capture, never()).restartCamera();
+        verify(view).modeManagementError(reason,
+                com.particlesdevs.photoncamera.R.string.capture_mode_apply_failed);
+    }
+
+    @Test public void pinnedSlowMotionDisappearsOnUnsupportedRouteWithoutLosingItsPin() throws Exception {
+        configureCaptureRecipes();
+        var named = savedShortcut(true);
+        var store = mock(com.particlesdevs.photoncamera.settings.SavedCameraModeStore.class);
+        when(store.list()).thenReturn(java.util.List.of(named));
+        set(view, CameraUIViewImpl.class, "mSavedModes", store);
+        doReturn(true).when(view).selectSavedMode(named.id());
+        String order = "v2:built-in:photo,camera-slow-motion,built-in:video,built-in:night";
+        customizedPicker(order);
+        assertEquals(6, picker.getValues().length);
+        assertEquals(2, picker.getSelectedItem());
+        var unsupported =
+                new com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.SlowMotionCapability(
+                        false, null, java.util.List.of(), "CHS recorder", "silent 30 fps",
+                        "Selected route has no fixed 240 fps");
+        doReturn(unsupported).when(capture).slowMotionCapability();
+        view.onPreviewSessionReady();
+        assertEquals(5, picker.getValues().length);
+        assertEquals(1, picker.getSelectedItem());
+        assertEquals(order, view.quickModes().save());
+        assertTrue(view.quickModes().ids().contains(CaptureModeIds.SLOW_MOTION));
+        assertEquals(named.name(), picker.getValues()[3]);
+        view.selectQuickMode(3);
+        verify(view).selectSavedMode(named.id());
+        assertTrue(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
+        flush();
+        assertEquals(CameraMode.NIGHT, rendered.get());
+        assertEquals(2, picker.getSelectedItem());
+
+        doReturn(slowMotionCapability("1280x720")).when(capture).slowMotionCapability();
+        view.onPreviewSessionReady();
+        assertEquals(6, picker.getValues().length);
+        assertEquals(3, picker.getSelectedItem());
+        assertEquals(order, view.quickModes().save());
+        assertTrue(virtual(1, AccessibilityNodeInfoCompat.ACTION_CLICK));
+        flush();
+        assertEquals(CaptureModeIds.SLOW_MOTION, view.activeModeIdentity());
+        assertEquals(1, picker.getSelectedItem());
+        assertEquals("1280x720|240|15|sdr8|true|slow", PreferenceKeys.getVideoLabPresetValue());
+        doReturn(unsupported).when(capture).slowMotionCapability();
+        view.onPreviewSessionReady();
+        assertEquals(4, picker.getSelectedItem());
+        assertEquals(order, view.quickModes().save());
+    }
+
+    @Test public void unavailableNightSkyKeepsItsPinButRejectsAstroAndReportsTheReason() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        String order = "v2:built-in:photo,built-in:video,camera-night-sky-timelapse,built-in:night";
+        customizedPicker(order);
+        String reason = "Night-sky timelapse requires fixed manual focus";
+        var unavailable = new com.particlesdevs.photoncamera.capture.NightSkyTimelapseCapability(
+                false, null, 0, 0, 0, 0, 0, 0, "AUTO", reason);
+        doReturn(unavailable).when(capture).nightSkyTimelapseCapability();
+        view.onPreviewSessionReady();
+        assertEquals(4, picker.getValues().length);
+        assertEquals(order, view.quickModes().save());
+        assertEquals(reason, view.captureModeUnavailableReason(CaptureModeIds.NIGHT_TIMELAPSE));
+        assertFalse(view.selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE));
+        assertEquals(normal, prefs.getAll());
+        assertFalse(PreferenceKeys.isAstrophotographyEnabled());
+        verify(view).modeManagementError(reason,
+                com.particlesdevs.photoncamera.R.string.capture_mode_apply_failed);
+        doReturn(nightSkyCapability()).when(capture).nightSkyTimelapseCapability();
+        view.onPreviewSessionReady();
+        assertEquals(5, picker.getValues().length);
+        assertEquals(order, view.quickModes().save());
+    }
+
+    @Test public void nightSkyRecoveryAndRejectedRebindPreserveAstroAndCadence() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        prefs.edit().putString(PreferenceKeys.Key.KEY_ASTROPHOTOGRAPHY.mValue, "1")
+                .putString(PreferenceKeys.Key.KEY_INTERVAL_CAPTURE_PERIOD.mValue, "73")
+                .putString(PreferenceKeys.Key.KEY_INTERVAL_CAPTURE_COUNT.mValue, "7").commit();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        assertTrue(view.selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE));
+        assertEquals("45", prefs.getString(PreferenceKeys.Key.KEY_INTERVAL_CAPTURE_PERIOD.mValue, null));
+        assertEquals(45_000, PreferenceKeys.getIntervalCapturePeriodMillis());
+        assertEquals(4, PreferenceKeys.getIntervalCaptureCount());
+        CaptureModeOverrides overrides =
+                org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+        SharedPreferences storage = org.robolectric.util.ReflectionHelpers.getField(overrides, "storage");
+        new CaptureModeOverrides(prefs, storage).recover();
+        assertEquals(normal, prefs.getAll());
+        view.setCameraUIEventsListener(mock(CameraUIEventsListener.class));
+        assertFalse(view.selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE));
+        assertEquals(normal, prefs.getAll());
+        assertFalse(overrides.pending());
+    }
+
+    @Test public void invalidNightSkyIntervalRecommendationsAreRejectedWithoutMutation() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        var available = nightSkyCapability();
+        for (long interval : new long[]{0, 45_001, 301_000}) {
+            var invalid = new com.particlesdevs.photoncamera.capture.NightSkyTimelapseCapability(
+                    true, available.plan(), 4, interval, available.minimumExposureNs(),
+                    available.maximumExposureNs(), available.minimumIso(), available.maximumIso(),
+                    available.focusOwner(), "Available");
+            doReturn(invalid).when(capture).nightSkyTimelapseCapability();
+            assertFalse(view.selectCaptureMode(CaptureModeIds.NIGHT_TIMELAPSE));
+            assertEquals(normal, prefs.getAll());
+        }
+        CaptureModeOverrides overrides =
+                org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+        assertFalse(overrides.pending());
+        verify(capture, never()).restartCamera();
+    }
+
+    @Test public void superSteadyOverrideRestoresEveryTouchedVideoPreference() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        CaptureModeOverrides overrides =
+                org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+
+        overrides.stage(CaptureModeIds.SUPER_STEADY);
+        overrides.finish(CaptureModeIds.SUPER_STEADY);
+        assertTrue(PreferenceKeys.isSuperSteady());
+        assertTrue(overrides.pending());
+        overrides.stage(CaptureModeIds.VIDEO);
+        overrides.finish(CaptureModeIds.VIDEO);
+
+        assertEquals(normal, prefs.getAll());
+        assertFalse(overrides.pending());
+    }
+
+    @Test public void panoramaSelectionLeavesUserOutputPreferencesUntouched() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        prefs.edit()
+                .putString(PreferenceKeys.Key.KEY_SAVE_RAW.mValue, "2")
+                .putString(PreferenceKeys.Key.KEY_SAVE_HEIC.mValue, "1")
+                .commit();
+        java.util.Map<String, ?> normal = prefs.getAll();
+
+        boolean nativeSupported =
+                com.particlesdevs.photoncamera.processing.PanoramaStitcher.nativeSupported();
+        assertEquals(nativeSupported, view.selectCaptureMode(CaptureModeIds.PANORAMA));
+        if (nativeSupported) {
+            assertEquals(CameraMode.PANORAMA, rendered.get());
+            assertEquals(CaptureModeIds.PANORAMA, view.activeModeIdentity());
+        }
+        assertEquals(normal, prefs.getAll());
+    }
+
+    @Test public void ownedCaptureAndRejectedRouteCannotRetainRecipeWrites() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        own(true);
+        assertFalse(view.selectCaptureMode(CaptureModeIds.SCREEN_OFF_RECORDING));
+        assertEquals(normal, prefs.getAll());
+        set(capture, CaptureController.class, "mVideoAttempt", null);
+        CameraUIEventsListener denied = mock(CameraUIEventsListener.class);
+        view.setCameraUIEventsListener(denied);
+        assertFalse(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
+        assertEquals(normal, prefs.getAll());
+        assertEquals(CaptureModeIds.VIDEO, view.activeModeIdentity());
+        assertFalse(capture.isScreenOffRecordingRequested());
+    }
+
+    @Test public void postedCaptureSelectionCannotUndoANewerIdentity() throws Exception {
+        configureCaptureRecipes();
+        customizedPicker("v2:built-in:photo,built-in:video,camera-timelapse,camera-screen-off-recording");
+        assertTrue(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
+        assertTrue(view.selectCaptureMode(CaptureModeIds.SCREEN_OFF_RECORDING));
+        flush();
+        assertEquals(CaptureModeIds.SCREEN_OFF_RECORDING, view.activeModeIdentity());
+        assertEquals(3, picker.getSelectedItem());
+        assertFalse(PreferenceKeys.isTimelapseMovie());
+    }
+
+    @Test public void interruptedRecipeJournalRecoversTheExactNormalConfiguration() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        java.util.Map<String, ?> normal = prefs.getAll();
+        assertTrue(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
+        CaptureModeOverrides previous = org.robolectric.util.ReflectionHelpers.getField(view, "mCaptureModeOverrides");
+        SharedPreferences storage = org.robolectric.util.ReflectionHelpers.getField(previous, "storage");
+        assertTrue(storage.contains(CaptureModeOverrides.JOURNAL));
+
+        new CaptureModeOverrides(prefs, storage).recover();
+
+        assertEquals(normal, prefs.getAll());
+        assertFalse(storage.contains(CaptureModeOverrides.JOURNAL));
+    }
+
+    @Test public void oversizedBaselineIsRejectedBeforeAnyRecipeCanReplaceIt() throws Exception {
+        SharedPreferences prefs = configureCaptureRecipes();
+        char[] oversized = new char[17000];
+        java.util.Arrays.fill(oversized, 'x');
+        prefs.edit().putString(PreferenceKeys.Key.KEY_VIDEO_RESOLUTION.mValue, new String(oversized)).commit();
+        java.util.Map<String, ?> original = prefs.getAll();
+
+        assertFalse(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
+
+        assertEquals(original, prefs.getAll());
+        assertFalse(PreferenceKeys.isVideoLabSlowMotion());
+    }
+
     @Test public void synchronousCustomizationCancelsPendingSelectionWithoutChangingBackend() throws Exception {
         customizedPicker("v1:PHOTO,VIDEO,NIGHT");
         AtomicReference<String> quick = new AtomicReference<>("v1:PHOTO,VIDEO,NIGHT");
@@ -546,9 +1103,9 @@ public class ModePickerAdmissionTest {
         assertTrue(virtual(0, AccessibilityNodeInfoCompat.ACTION_CLICK));
         assertTrue(view.customizeQuickModes(view.quickModes().move(CameraMode.VIDEO, -1)));
         flush();
-        assertEquals("v1:VIDEO,PHOTO,NIGHT", quick.get());
+        assertEquals("v2:built-in:video,built-in:photo,built-in:night", quick.get());
         assertEquals(5, saved.get());
-        assertEquals(1, picker.getSelectedItem());
+        assertEquals(0, picker.getSelectedItem());
         verify(capture, never()).restartCamera();
         assertTrue(receipts.stream().anyMatch(line -> line.startsWith("MODE_PICKER stale")));
     }

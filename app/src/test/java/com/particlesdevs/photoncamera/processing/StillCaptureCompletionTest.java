@@ -68,6 +68,20 @@ public class StillCaptureCompletionTest {
         assertEquals(java.util.Collections.singletonList(true), results);
     }
 
+    @Test public void privateIntermediateStillIsRetainedWithoutPublishingIt() {
+        ProcessingEventsListener listener = mock(ProcessingEventsListener.class);
+        List<Boolean> results = new ArrayList<>();
+        StillCaptureCompletion completion = new StillCaptureCompletion(
+                listener, false, "jpg", false, results::add);
+        completion.notifyImageSavedStatus(true, Paths.get("panorama-frame.jpg"));
+
+        assertEquals(Paths.get("panorama-frame.jpg"), completion.savedStillOutput());
+        completion.finish(true);
+
+        assertEquals(java.util.Collections.singletonList(true), results);
+        verify(listener, never()).notifyImageSavedStatus(anyBoolean(), any());
+    }
+
     @Test public void jpegFallbackCannotSatisfyARequestedHeicOutput() {
         List<Boolean> results = new ArrayList<>();
         StillCaptureCompletion completion = new StillCaptureCompletion(
@@ -84,5 +98,20 @@ public class StillCaptureCompletionTest {
         assertThrows(IllegalArgumentException.class, () -> new StillCaptureCompletion(listener, false, "jpg", null));
         assertThrows(IllegalArgumentException.class, () -> new StillCaptureCompletion(listener, false, null, value -> {}));
         assertThrows(IllegalArgumentException.class, () -> new StillCaptureCompletion(listener, true, "png", value -> {}));
+    }
+
+    @Test public void renderedStillOutputExcludesRawAndRejectsMultipleRenderedOutputs() {
+        StillCaptureCompletion completion = new StillCaptureCompletion(
+                mock(ProcessingEventsListener.class), true, "jpg", saved -> {});
+        completion.notifyImageSavedStatus(true, Paths.get("image.dng"));
+        completion.notifyImageSavedStatus(true, Paths.get("image.jpg"));
+        assertEquals(Paths.get("image.jpg"), completion.savedStillOutput());
+
+        StillCaptureCompletion ambiguous = new StillCaptureCompletion(
+                mock(ProcessingEventsListener.class), true, "jpg", saved -> {});
+        ambiguous.notifyImageSavedStatus(true, Paths.get("image.dng"));
+        ambiguous.notifyImageSavedStatus(true, Paths.get("one.jpg"));
+        ambiguous.notifyImageSavedStatus(true, Paths.get("two.heic"));
+        assertThrows(IllegalStateException.class, ambiguous::savedStillOutput);
     }
 }

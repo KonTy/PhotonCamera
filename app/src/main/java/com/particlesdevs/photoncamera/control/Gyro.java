@@ -33,6 +33,10 @@ public class Gyro {
     // ---- Gyroscope recording state ----
     // ~8 min at 400 Hz gyro; excess samples are silently dropped
     private static final int MAX_REC_SAMPLES = 200_000;
+    private static final int MAX_SUPER_STEADY_GYRO_SAMPLES = 300_000;
+    private static final int MAX_SUPER_STEADY_ROTATION_SAMPLES = 75_000;
+    private static final long SUPER_STEADY_GYRO_INTERVAL_NS = 5_000_000L;
+    private static final long SUPER_STEADY_ROTATION_INTERVAL_NS = 20_000_000L;
     private volatile boolean isVideoRecording = false;
     private volatile long videoFirstFrameTs = Long.MIN_VALUE;
     private long videoStartWallTimeMs;
@@ -47,6 +51,7 @@ public class Gyro {
     private volatile float latestAx, latestAy, latestAz;
     private volatile float latestMx, latestMy, latestMz;
     private volatile boolean recHasMag;
+    private volatile SuperSteadyMotionCapture superSteadyMotionCapture;
 
     private final SensorEventListener mVideoRecordingListener = new SensorEventListener() {
         @Override
@@ -114,15 +119,38 @@ public class Gyro {
     private final Queue<Float> mYawHistory = new LinkedList<>();
     private final Queue<Float> mPitchHistory = new LinkedList<>();
     private final Queue<Float> mRollHistory = new LinkedList<>();
-    private float mYawSum = 0f;
+    private final Object orientationHistoryLock = new Object();
     private float mPitchSum = 0f;
     private float mRollSum = 0f;
+    private volatile OrientationSnapshot orientationSnapshot =
+            OrientationSnapshot.empty();
+
+    public static final class OrientationSnapshot {
+        public final long timestampNs;
+        public final float yawDeg;
+        public final float pitchDeg;
+        public final float rollDeg;
+
+        OrientationSnapshot(
+                long timestampNs, float yawDeg, float pitchDeg, float rollDeg) {
+            this.timestampNs = timestampNs;
+            this.yawDeg = yawDeg;
+            this.pitchDeg = pitchDeg;
+            this.rollDeg = rollDeg;
+        }
+
+        private static OrientationSnapshot empty() {
+            return new OrientationSnapshot(0L, 0f, 0f, 0f);
+        }
+    }
 
     private final SensorEventListener mRotationVectorListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
             if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
-                System.arraycopy(event.values, 0, mRotationVector, 0, event.values.length);
+                System.arraycopy(event.values, 0, mRotationVector, 0,
+                        Math.min(event.values.length, mRotationVector.length));
+                mRotationTimestampNs = event.timestamp;
                 updateOrientationHistory();
             }
         }
@@ -133,6 +161,11 @@ public class Gyro {
         @Override
         public void onSensorChanged(SensorEvent sensorEvent) {
             mAngles = sensorEvent.values;
+            SuperSteadyMotionCapture steady = superSteadyMotionCapture;
+            if (steady != null && sensorEvent.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+                steady.addGyro(sensorEvent.timestamp,
+                        sensorEvent.values[0], sensorEvent.values[1], sensorEvent.values[2]);
+            }
             float anglex = 0.0f,angley = 0.0f,anglez = 0.0f;
             if(prevStamp != 0) {
                 anglex = mAngles[0]*(sensorEvent.timestamp-prevStamp)*NS2S;
@@ -190,12 +223,14 @@ public class Gyro {
         if (mRotationVectorSensor != null) {
             mSensorManager.registerListener(mRotationVectorListener, mRotationVectorSensor, SensorManager.SENSOR_DELAY_FASTEST);
         }
-        mYawHistory.clear();
-        mPitchHistory.clear();
-        mRollHistory.clear();
-        mYawSum = 0f;
-        mPitchSum = 0f;
-        mRollSum = 0f;
+        synchronized (orientationHistoryLock) {
+            mYawHistory.clear();
+            mPitchHistory.clear();
+            mRollHistory.clear();
+            mPitchSum = 0f;
+            mRollSum = 0f;
+            orientationSnapshot = OrientationSnapshot.empty();
+        }
     }
 
     public void unregister() {
@@ -385,26 +420,38 @@ public class Gyro {
         float currentYaw = (float) Math.toDegrees(orientationAngles[0]);
         float currentPitch = (float) Math.toDegrees(orientationAngles[1]);
         float currentRoll = (float) Math.toDegrees(orientationAngles[2]);
-
-        // Update Yaw history
-        mYawHistory.add(currentYaw);
-        mYawSum += currentYaw;
-        if (mYawHistory.size() > MOVING_AVERAGE_SIZE) {
-            mYawSum -= mYawHistory.poll();
+        SuperSteadyMotionCapture steady = superSteadyMotionCapture;
+        if (steady != null) {
+            steady.addRotation(mRotationTimestampNs,
+                    Math.toRadians(currentYaw),
+                    Math.toRadians(currentPitch),
+                    Math.toRadians(currentRoll));
         }
 
-        // Update Pitch history
-        mPitchHistory.add(currentPitch);
-        mPitchSum += currentPitch;
-        if (mPitchHistory.size() > MOVING_AVERAGE_SIZE) {
-            mPitchSum -= mPitchHistory.poll();
-        }
+        synchronized (orientationHistoryLock) {
+            mYawHistory.add(currentYaw);
+            if (mYawHistory.size() > MOVING_AVERAGE_SIZE) {
+                mYawHistory.poll();
+            }
 
-        // Update Roll history
-        mRollHistory.add(currentRoll);
-        mRollSum += currentRoll;
-        if (mRollHistory.size() > MOVING_AVERAGE_SIZE) {
-            mRollSum -= mRollHistory.poll();
+            mPitchHistory.add(currentPitch);
+            mPitchSum += currentPitch;
+            if (mPitchHistory.size() > MOVING_AVERAGE_SIZE) {
+                mPitchSum -= mPitchHistory.poll();
+            }
+
+            mRollHistory.add(currentRoll);
+            mRollSum += currentRoll;
+            if (mRollHistory.size() > MOVING_AVERAGE_SIZE) {
+                mRollSum -= mRollHistory.poll();
+            }
+            orientationSnapshot = new OrientationSnapshot(
+                    mRotationTimestampNs,
+                    circularMeanYaw(mYawHistory),
+                    mPitchHistory.isEmpty() ? 0f
+                            : mPitchSum / mPitchHistory.size(),
+                    mRollHistory.isEmpty() ? 0f
+                            : mRollSum / mRollHistory.size());
         }
     }
 
@@ -412,24 +459,77 @@ public class Gyro {
      * @return The damped Yaw angle (azimuth/compass) in DEGREES.
      */
     public float getYaw() {
-        if (mYawHistory.isEmpty()) return 0f;
-        return mYawSum / mYawHistory.size();
+        return orientationSnapshot.yawDeg;
+    }
+
+    static float circularMeanYaw(Iterable<Float> yawDegrees) {
+        double sine = 0d;
+        double cosine = 0d;
+        int count = 0;
+        for (Float value : yawDegrees) {
+            if (value == null || !Float.isFinite(value)) continue;
+            double radians = Math.toRadians(value);
+            sine += Math.sin(radians);
+            cosine += Math.cos(radians);
+            count++;
+        }
+        return count == 0 ? 0f : (float) Math.toDegrees(Math.atan2(sine, cosine));
     }
 
     /**
      * @return The damped Pitch angle (sky/ground tilt) in DEGREES.
      */
     public float getPitch() {
-        if (mPitchHistory.isEmpty()) return 0f;
-        return mPitchSum / mPitchHistory.size();
+        return orientationSnapshot.pitchDeg;
     }
 
     /**
      * @return The damped Roll angle (steering wheel motion) in DEGREES.
      */
     public float getRoll() {
-        if (mRollHistory.isEmpty()) return 0f;
-        return mRollSum / mRollHistory.size();
+        return orientationSnapshot.rollDeg;
+    }
+
+    public OrientationSnapshot getOrientationSnapshot() {
+        return orientationSnapshot;
+    }
+
+    private volatile long mRotationTimestampNs;
+
+    public long getRotationTimestampNs() {
+        return orientationSnapshot.timestampNs;
+    }
+
+    public void startSuperSteadyMotionCapture(
+            String sensorAxisMapId, String timestampDomain) {
+        if (sensorAxisMapId == null || sensorAxisMapId.trim().isEmpty())
+            throw new IllegalArgumentException("Super Steady sensor axis map is required");
+        if (timestampDomain == null || timestampDomain.trim().isEmpty())
+            throw new IllegalArgumentException("Super Steady timestamp domain is required");
+        if (mGyroSensor == null || mRotationVectorSensor == null)
+            throw new IllegalStateException("Super Steady requires gyroscope and rotation-vector sensors");
+        synchronized (this) {
+            if (superSteadyMotionCapture != null)
+                throw new IllegalStateException("A Super Steady motion capture already owns the sensors");
+            superSteadyMotionCapture =
+                    new SuperSteadyMotionCapture(sensorAxisMapId, timestampDomain);
+        }
+    }
+
+    public SuperSteadyMotionData stopSuperSteadyMotionCapture() {
+        SuperSteadyMotionCapture capture;
+        synchronized (this) {
+            capture = superSteadyMotionCapture;
+            superSteadyMotionCapture = null;
+        }
+        return capture == null ? null : capture.snapshot();
+    }
+
+    public float getAngularSpeedDps() {
+        float[] values = mAngles;
+        if (values == null || values.length < 3) return 0f;
+        return (float) Math.toDegrees(Math.sqrt(
+                values[0] * values[0] + values[1] * values[1] + values[2] * values[2]));
     }
 
     // -------------------------------------------------------------------------
@@ -501,6 +601,116 @@ public class Gyro {
             this.timestampsNs = timestampsNs;
             this.x = x; this.y = y; this.z = z;
             this.count = count;
+        }
+    }
+
+    public static final class SuperSteadyMotionData {
+        public final String timestampDomain;
+        public final String sensorAxisMapId;
+        public final long[] gyroTimestampsNs;
+        public final float[] gyroX;
+        public final float[] gyroY;
+        public final float[] gyroZ;
+        public final int gyroCount;
+        public final long[] rotationTimestampsNs;
+        public final double[] yawRad;
+        public final double[] pitchRad;
+        public final double[] rollRad;
+        public final int rotationCount;
+        public final boolean overflowed;
+
+        SuperSteadyMotionData(
+                String timestampDomain,
+                String sensorAxisMapId,
+                long[] gyroTimestampsNs,
+                float[] gyroX,
+                float[] gyroY,
+                float[] gyroZ,
+                int gyroCount,
+                long[] rotationTimestampsNs,
+                double[] yawRad,
+                double[] pitchRad,
+                double[] rollRad,
+                int rotationCount,
+                boolean overflowed) {
+            this.timestampDomain = timestampDomain;
+            this.sensorAxisMapId = sensorAxisMapId;
+            this.gyroTimestampsNs = gyroTimestampsNs;
+            this.gyroX = gyroX;
+            this.gyroY = gyroY;
+            this.gyroZ = gyroZ;
+            this.gyroCount = gyroCount;
+            this.rotationTimestampsNs = rotationTimestampsNs;
+            this.yawRad = yawRad;
+            this.pitchRad = pitchRad;
+            this.rollRad = rollRad;
+            this.rotationCount = rotationCount;
+            this.overflowed = overflowed;
+        }
+    }
+
+    private static final class SuperSteadyMotionCapture {
+        final String timestampDomain;
+        final String sensorAxisMapId;
+        final long[] gyroTimestampsNs = new long[MAX_SUPER_STEADY_GYRO_SAMPLES];
+        final float[] gyroX = new float[MAX_SUPER_STEADY_GYRO_SAMPLES];
+        final float[] gyroY = new float[MAX_SUPER_STEADY_GYRO_SAMPLES];
+        final float[] gyroZ = new float[MAX_SUPER_STEADY_GYRO_SAMPLES];
+        final long[] rotationTimestampsNs = new long[MAX_SUPER_STEADY_ROTATION_SAMPLES];
+        final double[] yawRad = new double[MAX_SUPER_STEADY_ROTATION_SAMPLES];
+        final double[] pitchRad = new double[MAX_SUPER_STEADY_ROTATION_SAMPLES];
+        final double[] rollRad = new double[MAX_SUPER_STEADY_ROTATION_SAMPLES];
+        int gyroCount;
+        int rotationCount;
+        boolean overflowed;
+        boolean closed;
+
+        SuperSteadyMotionCapture(String sensorAxisMapId, String timestampDomain) {
+            this.timestampDomain = timestampDomain;
+            this.sensorAxisMapId = sensorAxisMapId;
+        }
+
+        synchronized void addGyro(long timestampNs, float x, float y, float z) {
+            if (closed) return;
+            if (gyroCount > 0
+                    && timestampNs - gyroTimestampsNs[gyroCount - 1]
+                    < SUPER_STEADY_GYRO_INTERVAL_NS) return;
+            if (gyroCount >= gyroTimestampsNs.length) {
+                overflowed = true;
+                return;
+            }
+            int index = gyroCount++;
+            gyroTimestampsNs[index] = timestampNs;
+            gyroX[index] = x;
+            gyroY[index] = y;
+            gyroZ[index] = z;
+        }
+
+        synchronized void addRotation(
+                long timestampNs, double yaw, double pitch, double roll) {
+            if (closed) return;
+            if (rotationCount > 0
+                    && timestampNs - rotationTimestampsNs[rotationCount - 1]
+                    < SUPER_STEADY_ROTATION_INTERVAL_NS) return;
+            if (rotationCount >= rotationTimestampsNs.length) {
+                overflowed = true;
+                return;
+            }
+            int index = rotationCount++;
+            rotationTimestampsNs[index] = timestampNs;
+            yawRad[index] = yaw;
+            pitchRad[index] = pitch;
+            rollRad[index] = roll;
+        }
+
+        synchronized SuperSteadyMotionData snapshot() {
+            closed = true;
+            return new SuperSteadyMotionData(
+                    timestampDomain,
+                    sensorAxisMapId,
+                    gyroTimestampsNs, gyroX, gyroY, gyroZ, gyroCount,
+                    rotationTimestampsNs, yawRad, pitchRad, rollRad,
+                    rotationCount, overflowed);
         }
     }
 

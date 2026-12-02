@@ -2,12 +2,16 @@ package com.particlesdevs.photoncamera.control;
 
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.MeteringRectangle;
 import android.view.View;
 
 import com.particlesdevs.photoncamera.capture.CaptureController;
 
 import org.junit.Test;
 import org.mockito.InOrder;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.lang.reflect.Method;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -97,6 +101,34 @@ public class TouchFocusTest {
         assertNull(TouchFocus.mapTapToCrop(500, 1000, VIEW_W, VIEW_H, 0, 0, 0, CROP_H, 90, 90, false));
     }
 
+    @Test public void hardwareFocusTargetsViewfinderCenterWithoutTogglingExistingFocus() {
+        CaptureController controller = mock(CaptureController.class);
+        when(controller.getPreviewRequestLock()).thenReturn(new Object());
+        View viewfinder = mock(View.class);
+        when(viewfinder.getWidth()).thenReturn(VIEW_W);
+        when(viewfinder.getHeight()).thenReturn(VIEW_H);
+        TouchFocus touch = spy(new TouchFocus(
+                controller, mock(View.class), null, viewfinder));
+
+        assertTrue(touch.processHardwareFocus());
+
+        verify(touch).processTouchToFocus(
+                VIEW_W / 2.0f, VIEW_H / 2.0f, viewfinder,
+                VIEW_W / 2.0f, VIEW_H / 2.0f, false);
+    }
+
+    @Test public void hardwareFocusRefusesUnmeasuredViewfinder() {
+        CaptureController controller = mock(CaptureController.class);
+        when(controller.getPreviewRequestLock()).thenReturn(new Object());
+        TouchFocus touch = spy(new TouchFocus(
+                controller, mock(View.class), null, mock(View.class)));
+
+        assertFalse(touch.processHardwareFocus());
+
+        verify(touch, never()).processTouchToFocus(
+                anyFloat(), anyFloat(), any(), anyFloat(), anyFloat(), anyBoolean());
+    }
+
     // ------------------------------------------------------------------ watcher semantics (TOUCH_FOCUS_CORRECTED.md)
 
     private static boolean contains(int[] set, int value) {
@@ -159,6 +191,58 @@ public class TouchFocusTest {
         int inactive = android.hardware.camera2.CameraMetadata.CONTROL_AF_STATE_INACTIVE;
         assertFalse(watcher.onFrame(inactive, false)); // stale frame: same state, no ack
         assertTrue(watcher.onFrame(inactive, true));   // region-live frame: ack
+    }
+
+    @Test public void missingTagFallbackRejectsRegionsFromAnotherTap() {
+        MeteringRectangle expected = rectangle(100, 100, 100, 100);
+        assertTrue(TouchFocus.regionsIdentifyTap(
+                new MeteringRectangle[]{rectangle(120, 120, 60, 60)}, null, expected));
+        assertTrue(TouchFocus.regionsIdentifyTap(
+                null, new MeteringRectangle[]{rectangle(150, 150, 100, 100)}, expected));
+        assertFalse(TouchFocus.regionsIdentifyTap(
+                new MeteringRectangle[]{rectangle(300, 300, 100, 100)}, null, expected));
+        assertFalse(TouchFocus.regionsIdentifyTap(
+                new MeteringRectangle[]{rectangle(200, 100, 100, 100)}, null, expected));
+        assertTrue(TouchFocus.regionsIdentifyTap(null, null, null));
+        assertFalse(TouchFocus.regionsIdentifyTap(
+                new MeteringRectangle[]{rectangle(100, 100, 100, 100)}, null, null));
+    }
+
+    private static MeteringRectangle rectangle(int x, int y, int width, int height) {
+        MeteringRectangle region = mock(MeteringRectangle.class);
+        when(region.getX()).thenReturn(x);
+        when(region.getY()).thenReturn(y);
+        when(region.getWidth()).thenReturn(width);
+        when(region.getHeight()).thenReturn(height);
+        return region;
+    }
+
+    @Test public void actualRegionAdmissionRequiresOwnedTagOrOverlappingFallback() throws Exception {
+        CaptureController controller = mock(CaptureController.class);
+        when(controller.getPreviewRequestLock()).thenReturn(new Object());
+        TouchFocus touch = new TouchFocus(controller, mock(View.class), null, mock(View.class));
+        ReflectionHelpers.setField(touch, "seqIdTag", 7);
+        ReflectionHelpers.setField(touch, "armedRegionsTag",
+                new MeteringRectangle[]{rectangle(100, 100, 100, 100)});
+        CaptureRequest request = mock(CaptureRequest.class);
+        Method admission = TouchFocus.class.getDeclaredMethod(
+                "isRegionLiveIn", CaptureRequest.class);
+        admission.setAccessible(true);
+
+        when(request.getTag()).thenReturn(null);
+        MeteringRectangle stale = rectangle(300, 300, 100, 100);
+        when(request.get(CaptureRequest.CONTROL_AF_REGIONS)).thenReturn(
+                new MeteringRectangle[]{stale});
+        assertFalse((boolean) admission.invoke(touch, request));
+        MeteringRectangle normalized = rectangle(150, 150, 100, 100);
+        when(request.get(CaptureRequest.CONTROL_AF_REGIONS)).thenReturn(
+                new MeteringRectangle[]{normalized});
+        assertTrue((boolean) admission.invoke(touch, request));
+        when(request.getTag()).thenReturn(7);
+        when(request.get(CaptureRequest.CONTROL_AF_REGIONS)).thenReturn(null);
+        assertTrue((boolean) admission.invoke(touch, request));
+        when(request.getTag()).thenReturn(8);
+        assertFalse((boolean) admission.invoke(touch, request));
     }
 
     @Test
@@ -240,6 +324,29 @@ public class TouchFocusTest {
         touch.clearFocusOwnership();
         assertFalse(touch.isTouchFocus);
         verifyNoInteractions(controller);
+    }
+
+    @Test
+    public void rawlessRecoveryRejectsTapBeforeGeometryOrSubjectSelection() throws Exception {
+        CaptureController controller = mock(CaptureController.class);
+        when(controller.getPreviewRequestLock()).thenReturn(new Object());
+        when(controller.isRawlessProviderRecovery()).thenReturn(true);
+        View focusCircle = mock(View.class);
+        View frame = mock(View.class);
+        TouchFocus touch = new TouchFocus(controller, focusCircle, null, frame);
+        touch.isTouchFocus = true;
+        clearInvocations(controller, focusCircle, frame);
+
+        Method method = TouchFocus.class.getDeclaredMethod(
+                "processAdmittedTouchToFocus", float.class, float.class,
+                View.class, float.class, float.class);
+        method.setAccessible(true);
+        method.invoke(touch, 10f, 20f, frame, 10f, 20f);
+
+        assertFalse(touch.isTouchFocus);
+        verify(controller).isRawlessProviderRecovery();
+        verifyNoMoreInteractions(controller);
+        verifyNoInteractions(focusCircle, frame);
     }
 
     @Test

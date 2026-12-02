@@ -27,6 +27,7 @@ import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.Camera2ApiAutoFix;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CameraManager2;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
@@ -54,6 +55,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -148,6 +150,7 @@ public class WarmPreviewAspectTest {
         ReflectionHelpers.setField(controller, "cameraEventsListener", events);
         ReflectionHelpers.setField(controller, "zoomController", mock(ZoomController.class));
         ReflectionHelpers.setField(controller, "mCameraManager", mock(CameraManager.class));
+        ReflectionHelpers.setField(controller, "mCameraManager2", mock(CameraManager2.class));
         ReflectionHelpers.setField(controller, "startupRequests", new CameraRequestTiming());
         ReflectionHelpers.setField(controller, "mRepeatingSequenceIds", new HashMap<>());
         characteristics = mock(CameraCharacteristics.class);
@@ -205,6 +208,21 @@ public class WarmPreviewAspectTest {
         }
     }
 
+    @Test public void camera3WarmOpenPublishesItsFirstOwnedResultAndTextureFrame() throws Exception {
+        Map<String, CameraCharacteristics> characteristicsById =
+                ReflectionHelpers.getField(controller, "mCameraCharacteristicsMap");
+        characteristicsById.put("3", characteristics);
+        settings.mCameraID = "3";
+        controller.beginPreviewModeChange();
+
+        warmOpen(CameraMode.PHOTO, 8, "3");
+        assertEquals(1, ui.size());
+        ui.remove(0).run();
+        publishFit(1920);
+        assertEquals("3", settings.mCameraID);
+        assertCurrentImageCanDraw(8);
+    }
+
     @Test public void queuedWarmAspectCannotPublishAfterReplacementOrPauseButNextOpenCan() throws Exception {
         controller.beginPreviewModeChange();
         warmOpen(CameraMode.PHOTO, 8);
@@ -241,13 +259,18 @@ public class WarmPreviewAspectTest {
     }
 
     private void warmOpen(CameraMode mode, int owner) throws Exception {
+        warmOpen(mode, owner, "0");
+    }
+
+    private void warmOpen(CameraMode mode, int owner, String cameraId) throws Exception {
         settings.selectedMode = mode;
+        settings.mCameraID = cameraId;
         CameraFragment.mSelectedMode = mode;
         token.set(owner);
         ReflectionHelpers.setField(controller, "mCameraOpenCloseLock", new Semaphore(1));
         Method open = CaptureController.class.getDeclaredMethod("openCameraDevice", int.class, String.class, boolean.class);
         open.setAccessible(true);
-        open.invoke(controller, owner, "0", false);
+        open.invoke(controller, owner, cameraId, false);
     }
 
     private void assertCurrentImageCanDraw(int owner) throws Exception {

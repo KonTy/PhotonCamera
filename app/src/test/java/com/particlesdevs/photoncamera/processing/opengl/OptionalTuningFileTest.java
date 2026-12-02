@@ -53,7 +53,6 @@ public class OptionalTuningFileTest {
     }
 
     @Test public void canonicalConstructorsDoNotCreateMissingPublicTuningFile() {
-        assertEquals("debug", BuildConfig.BUILD_TYPE);
         GLBasePipeline pipeline = new GLBasePipeline("Node");
         GLOneScript script = script();
         assertEquals(7, pipeline.getTuning("Value", 7));

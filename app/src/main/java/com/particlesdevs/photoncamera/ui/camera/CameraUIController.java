@@ -3,6 +3,7 @@ package com.particlesdevs.photoncamera.ui.camera;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.CountDownTimer;
+import android.util.Size;
 
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.util.Log;
@@ -15,8 +16,10 @@ import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
+import com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.control.CountdownTimer;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.SettingType;
 import com.particlesdevs.photoncamera.ui.camera.model.TopBarSettingsData;
@@ -43,10 +46,32 @@ final class CameraUIController implements CameraUIEventsListener,
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View view) {
+        if (view.getId() == R.id.shutter_button
+                && cameraFragment.captureController != null
+                && cameraFragment.captureController.hasPanoramaCapture()) {
+            if (cameraFragment.captureController.isPanoramaCaptureActive()) {
+                cameraFragment.captureController.finishPanoramaCapture();
+            } else {
+                cameraFragment.showSnackBar(cameraFragment.getString(R.string.quick_busy));
+            }
+            return;
+        }
+        if (view.getId() == R.id.shutter_button
+                && cameraFragment.captureController != null
+                && cameraFragment.captureController.hasHyperlapseRender()) {
+            cameraFragment.captureController.cancelHyperlapseRender();
+            return;
+        }
+        if (view.getId() == R.id.shutter_button
+                && cameraFragment.captureController != null
+                && cameraFragment.captureController.hasSuperSteadyRender()) {
+            cameraFragment.captureController.cancelSuperSteadyRender();
+            return;
+        }
         if (cameraFragment.captureController != null && cameraFragment.captureController.hasIntervalCapture()) {
             if (view.getId() == R.id.shutter_button
                     && cameraFragment.captureController.isIntervalCaptureActive()) {
-                cameraFragment.captureController.stopIntervalCapture();
+                stopIntervalCapture();
             } else cameraFragment.showSnackBar(cameraFragment.getString(R.string.interval_capture_busy));
             return;
         }
@@ -63,6 +88,20 @@ final class CameraUIController implements CameraUIEventsListener,
                     case NIGHT:
                         if (view.isHovered()) resetTimer();
                         else startTimer();
+                        break;
+                    case PANORAMA:
+                        try {
+                            boolean accepted = cameraFragment.captureController.startPanoramaCapture();
+                            view.setActivated(!accepted);
+                            setShutterRecording(accepted);
+                        } catch (IllegalArgumentException | IllegalStateException error) {
+                            Log.e(TAG, "Panorama could not start", error);
+                            cameraFragment.showSnackBar(error.getMessage() == null
+                                    ? cameraFragment.getString(R.string.quick_busy)
+                                    : error.getMessage());
+                            view.setActivated(true);
+                            setShutterRecording(false);
+                        }
                         break;
                     case UNLIMITED:
                     case RAWVIDEO:
@@ -108,6 +147,11 @@ final class CameraUIController implements CameraUIEventsListener,
                 break;
 
             case R.id.eis_toggle_button:
+                if (PreferenceKeys.isHyperlapse()) {
+                    cameraFragment.showSnackBar(
+                            cameraFragment.getString(R.string.hyperlapse_eis_required));
+                    return;
+                }
                 PreferenceKeys.setEisPhoto(!PreferenceKeys.isEisPhotoOn());
                 cameraFragment.showSnackBar(cameraFragment.getString(R.string.eis_toggle_text) + ':' + onOff(PreferenceKeys.isEisPhotoOn()));
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
@@ -118,7 +162,8 @@ final class CameraUIController implements CameraUIEventsListener,
 
             case R.id.fps_toggle_button:
                 if (rejectVideoLabFpsChange()) return;
-                PreferenceKeys.setFpsMode((PreferenceKeys.getFpsMode() + 1) % 4);
+                PreferenceKeys.setFpsMode(PreferenceKeys.getFpsMode() >= 3
+                        ? 0 : PreferenceKeys.getFpsMode() + 1);
                 cameraFragment.captureController.applyFpsRange();
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
                         .setFpsModeState(PreferenceKeys.getFpsMode());
@@ -209,7 +254,10 @@ final class CameraUIController implements CameraUIEventsListener,
 
     @Override
     public boolean onCameraModeChanged(CameraMode cameraMode) {
-        if (cameraFragment.captureController.hasIntervalCapture()) {
+        if (cameraFragment.captureController.hasPanoramaCapture()
+                || cameraFragment.captureController.hasHyperlapseRender()
+                || cameraFragment.captureController.hasSuperSteadyRender()
+                || cameraFragment.captureController.hasIntervalCapture()) {
             cameraFragment.showSnackBar(cameraFragment.getString(R.string.interval_capture_busy));
             return false;
         }
@@ -227,6 +275,7 @@ final class CameraUIController implements CameraUIEventsListener,
             case NIGHT:
             case UNLIMITED:
             case RAWVIDEO:
+            case PANORAMA:
             default:
                 break;
             case VIDEO:
@@ -250,7 +299,15 @@ final class CameraUIController implements CameraUIEventsListener,
     @Override
     public void onPause() {
         this.resetTimer();
-        if (cameraFragment.captureController != null) cameraFragment.captureController.stopIntervalCapture();
+        if (cameraFragment.captureController != null) {
+            if (cameraFragment.captureController.hasPanoramaCapture())
+                cameraFragment.captureController.cancelPanoramaCapture();
+            if (cameraFragment.captureController.hasHyperlapseRender())
+                cameraFragment.captureController.cancelHyperlapseRender();
+            if (cameraFragment.captureController.hasSuperSteadyRender())
+                cameraFragment.captureController.cancelSuperSteadyRender();
+            stopIntervalCapture();
+        }
     }
 
     private void restartCamera() {
@@ -276,8 +333,12 @@ final class CameraUIController implements CameraUIEventsListener,
         try {
             if ((mode == CameraMode.PHOTO || mode == CameraMode.NIGHT)
                     && PreferenceKeys.getIntervalCaptureCount() != 1) {
-                cameraFragment.captureController.startIntervalCapture(PreferenceKeys.getIntervalCaptureCount(),
-                        PreferenceKeys.getIntervalCapturePeriodMillis());
+                if (PreferenceKeys.isTimelapseMovie())
+                    cameraFragment.captureController.startTimelapseCapture(timelapseSpec(mode));
+                else
+                    cameraFragment.captureController.startIntervalCapture(
+                            PreferenceKeys.getIntervalCaptureCount(),
+                            PreferenceKeys.getIntervalCapturePeriodMillis());
                 return;
             }
         } catch (IllegalArgumentException | IllegalStateException | ArithmeticException | ClassCastException error) {
@@ -287,6 +348,39 @@ final class CameraUIController implements CameraUIEventsListener,
             return;
         }
         cameraFragment.captureController.takePicture();
+    }
+
+    static TimelapseCaptureSpec timelapseSpec(CameraMode mode) {
+        if (mode != CameraMode.PHOTO && mode != CameraMode.NIGHT)
+            throw new IllegalStateException("Timelapse requires Photo or Night");
+        Size output = Size.parseSize(PreferenceKeys.getVideoResolution());
+        int fps = PreferenceKeys.isVideoLab()
+                ? Integer.parseInt(PreferenceKeys.getVideoLabFps())
+                : VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode());
+        if (fps == 0) fps = 30;
+        int bitrateMbps = PreferenceKeys.isVideoLab()
+                ? Integer.parseInt(PreferenceKeys.getVideoLabBitrate())
+                : PreferenceKeys.getVideoBitrateMbps();
+        int bitrate = Math.multiplyExact(bitrateMbps, 1_000_000);
+        int count = PreferenceKeys.getIntervalCaptureCount();
+        long interval = PreferenceKeys.getIntervalCapturePeriodMillis();
+        return mode == CameraMode.NIGHT
+                ? TimelapseCaptureSpec.nightSky(count, interval, output.getWidth(),
+                output.getHeight(), fps, bitrate, PreferenceKeys.isVideoHevc())
+                : TimelapseCaptureSpec.normal(count, interval, output.getWidth(),
+                output.getHeight(), fps, bitrate, PreferenceKeys.isVideoHevc());
+    }
+
+    private void stopIntervalCapture() {
+        CaptureController camera = cameraFragment.captureController;
+        if (camera == null) return;
+        if (camera.hasPanoramaCapture()) {
+            camera.cancelPanoramaCapture();
+            return;
+        }
+        var timelapse = camera.getTimelapseCaptureState();
+        if (timelapse != null && timelapse.active()) camera.stopTimelapseCapture();
+        else camera.stopIntervalCapture();
     }
 
     @Override
@@ -333,6 +427,11 @@ final class CameraUIController implements CameraUIEventsListener,
                         cameraFragment.cameraFragmentBinding.layoutTopbar.countdownTimerButton.setTimerIconState((Integer) value);
                         break;
                     case EIS:
+                        if (PreferenceKeys.isHyperlapse()) {
+                            cameraFragment.showSnackBar(
+                                    cameraFragment.getString(R.string.hyperlapse_eis_required));
+                            break;
+                        }
                         PreferenceKeys.setEisPhoto(value.equals(1));
                         if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
                             cameraFragment.captureController.applyVideoStabilization();

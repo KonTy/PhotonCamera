@@ -76,6 +76,25 @@ public class VideoOutputAdmissionTest {
                         null, 7680, 4320, 30, 80_000_000, 128_000, 2, 48_000));
     }
 
+    @Test public void silentVideoStillRequiresExactReportedPlaybackFormat() {
+        PersistableBundle metrics = mock(PersistableBundle.class);
+        String[] keys = {MediaRecorder.MetricsConstants.WIDTH, MediaRecorder.MetricsConstants.HEIGHT,
+                MediaRecorder.MetricsConstants.FRAMERATE, MediaRecorder.MetricsConstants.VIDEO_BITRATE};
+        int[] values = {1280, 720, 30, 15_000_000};
+        for (int i = 0; i < keys.length; i++) {
+            when(metrics.containsKey(keys[i])).thenReturn(true);
+            when(metrics.getInt(keys[i])).thenReturn(values[i]);
+        }
+        VideoCodecSupport.requirePreparedVideoMetrics(metrics, 1280, 720, 30, 15_000_000);
+        when(metrics.getInt(MediaRecorder.MetricsConstants.FRAMERATE)).thenReturn(240);
+        assertThrows(IllegalArgumentException.class, () ->
+                VideoCodecSupport.requirePreparedVideoMetrics(metrics, 1280, 720, 30, 15_000_000));
+        when(metrics.getInt(MediaRecorder.MetricsConstants.FRAMERATE)).thenReturn(30);
+        when(metrics.containsKey(MediaRecorder.MetricsConstants.FRAMERATE)).thenReturn(false);
+        assertThrows(IllegalArgumentException.class, () ->
+                VideoCodecSupport.requirePreparedVideoMetrics(metrics, 1280, 720, 30, 15_000_000));
+    }
+
     private void checkMetrics(int changed, boolean missing) {
         PersistableBundle metrics = mock(PersistableBundle.class);
         String[] keys = {MediaRecorder.MetricsConstants.WIDTH, MediaRecorder.MetricsConstants.HEIGHT,

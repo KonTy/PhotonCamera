@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.concurrent.locks.LockSupport;
+import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
 
 public class DefaultSaver extends SaverImplementation {
     private static final String TAG = "DefaultSaver";
@@ -25,6 +26,7 @@ public class DefaultSaver extends SaverImplementation {
     private CameraMode continuousMode;
     private boolean continuousEnded;
     String intervalOutputName;
+    Path intervalOutputDirectory;
 
     void prepareContinuous(CameraMode mode) {
         if (continuousMode != null) throw new IllegalStateException("Continuous saver already assigned");
@@ -71,10 +73,16 @@ public class DefaultSaver extends SaverImplementation {
             bufferLock = false;
             return;
         }*/
-        Path dngFile = intervalOutputName == null ? ImagePath.newDNGFilePath()
-                : ImagePath.getImageFilePath(intervalOutputName, "dng");
-        Path imageFile = intervalOutputName == null ? ImagePath.newImageFilePath()
-                : ImagePath.getImageFilePath(intervalOutputName, "");
+        boolean external = hasExternalStillOutput();
+        Path dngFile = external ? null : intervalOutputName == null ? ImagePath.newDNGFilePath()
+                : intervalOutputDirectory == null
+                ? ImagePath.getImageFilePath(intervalOutputName, "dng")
+                : ImagePath.getImageFilePath(intervalOutputDirectory, intervalOutputName, "dng");
+        Path imageFile = external ? stillOutputBasePath()
+                : intervalOutputName == null ? ImagePath.newImageFilePath()
+                : intervalOutputDirectory == null
+                ? ImagePath.getImageFilePath(intervalOutputName, "")
+                : ImagePath.getImageFilePath(intervalOutputDirectory, intervalOutputName, "");
         //Remove broken images
             /*for(int i =0; i<IMAGE_BUFFER.size();i++){
                 try{
@@ -86,11 +94,16 @@ public class DefaultSaver extends SaverImplementation {
                     e.printStackTrace();
                 }
             }*/
-        hdrxProcessor.configure(
-                PhotonCamera.getSettings().alignAlgorithm,
-                PhotonCamera.getSettings().rawSaver,
-                PhotonCamera.getSettings().selectedMode
-        );
+        int configuredSaveMode = forcedStillSaveMode == null
+                ? external ? ImageFormatConfig.SAVE_JPEG : PhotonCamera.getSettings().rawSaver
+                : forcedStillSaveMode;
+        if (forcedStillSaveMode == null) {
+            hdrxProcessor.configure(PhotonCamera.getSettings().alignAlgorithm,
+                    configuredSaveMode, PhotonCamera.getSettings().selectedMode);
+        } else {
+            hdrxProcessor.configureResolved(PhotonCamera.getSettings().alignAlgorithm,
+                    configuredSaveMode, PhotonCamera.getSettings().selectedMode);
+        }
         ArrayList<ImageFrame> slicedBuffer = new ArrayList<>();
         ArrayList<ImageFrame> imagebuffer = new ArrayList<>();
         for(int i =0; i<frameCount;i++){

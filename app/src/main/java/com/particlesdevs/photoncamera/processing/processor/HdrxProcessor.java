@@ -17,6 +17,7 @@ import com.particlesdevs.photoncamera.control.GyroBurst;
 import com.particlesdevs.photoncamera.processing.ImageFrame;
 import com.particlesdevs.photoncamera.processing.ImageFrameDeblur;
 import com.particlesdevs.photoncamera.processing.ImageSaver;
+import com.particlesdevs.photoncamera.processing.NightStackResult;
 import com.particlesdevs.photoncamera.processing.ProcessingEventsListener;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
 import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
@@ -46,6 +47,7 @@ public class HdrxProcessor extends ProcessorBase {
     /* config */
     private int alignAlgorithm;
     private int saveRAW;
+    private boolean resolvedSaveMode;
     private CameraMode cameraMode;
     private ArrayList<GyroBurst> BurstShakiness;
 
@@ -65,7 +67,13 @@ public class HdrxProcessor extends ProcessorBase {
     public void configure(int alignAlgorithm, int saveRAW, CameraMode cameraMode) {
         this.alignAlgorithm = alignAlgorithm;
         this.saveRAW = saveRAW;
+        this.resolvedSaveMode = false;
         this.cameraMode = cameraMode;
+    }
+
+    public void configureResolved(int alignAlgorithm, int saveMode, CameraMode cameraMode) {
+        configure(alignAlgorithm, saveMode, cameraMode);
+        this.resolvedSaveMode = true;
     }
 
     public void start(Path dngFile, Path imageFile,
@@ -482,9 +490,15 @@ public class HdrxProcessor extends ProcessorBase {
                     + " original=" + commonCrop.original + " retained=" + roi
                     + " geometry=" + processingParameters.registrationCrop;
             Log.i("NightStack", processingParameters.nightStackReport);
+            processingEventsListener.onProcessingChanged(new NightStackResult(
+                    contributors > 1, contributors,
+                    esd4d == null ? java.util.List.of(reference.timestamp)
+                            : esd4d.admittedTimestamps));
         }
         Log.d(TAG, "HDRX Alignment elapsed:" + (System.currentTimeMillis() - startTime) + " ms");
-        int saveMode = ImageFormatConfig.resolve(saveRAW, PhotonCamera.getSettings().isHeicSave());
+        int saveMode = resolvedSaveMode
+                ? ImageFormatConfig.normalize(saveRAW)
+                : ImageFormatConfig.resolve(saveRAW, PhotonCamera.getSettings().isHeicSave());
         boolean useHeic = ImageFormatConfig.usesHeic(saveMode);
         if (useHeic && !HeicSupport.isHeicEncodeSupported()) {
             Log.e(TAG, "HEIC save mode on unsupported device; JPEG fallback");

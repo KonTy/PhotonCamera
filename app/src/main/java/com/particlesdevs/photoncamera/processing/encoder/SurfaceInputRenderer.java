@@ -5,6 +5,8 @@ import android.opengl.EGLExt;
 import android.opengl.GLES30;
 import android.view.Surface;
 
+import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseCropTransform;
+
 import java.nio.ByteBuffer;
 
 /**
@@ -34,9 +36,16 @@ final class SurfaceInputRenderer {
                     + "precision highp float;\n"
                     + "in vec2 vTex;\n"
                     + "uniform sampler2D uTex;\n"
+                    + "uniform vec2 uImageSize;\n"
+                    + "uniform mat2 uInverse;\n"
+                    + "uniform vec2 uCorrection;\n"
+                    + "uniform float uCropScale;\n"
                     + "out vec4 oColor;\n"
                     + "void main() {\n"
-                    + "  oColor = texture(uTex, vTex);\n"
+                    + "  vec2 outputCentered = (vTex - 0.5) * uImageSize * uCropScale;\n"
+                    + "  vec2 sourceCentered = uInverse * (outputCentered - uCorrection);\n"
+                    + "  vec2 sourceUv = sourceCentered / uImageSize + 0.5;\n"
+                    + "  oColor = texture(uTex, clamp(sourceUv, 0.0, 1.0));\n"
                     + "}\n";
 
     /** Shared process-wide display: EGL init/terminate is expensive. */
@@ -48,8 +57,12 @@ final class SurfaceInputRenderer {
     private int program = 0;
     private int texture = 0;
     private int textureUniform = -1;
+    private int imageSizeUniform = -1;
+    private int inverseUniform = -1;
+    private int correctionUniform = -1;
+    private int cropUniform = -1;
 
-    private static synchronized android.opengl.EGLDisplay sharedDisplay() {
+    static synchronized android.opengl.EGLDisplay sharedDisplay() {
         if (sDisplay == EGL14.EGL_NO_DISPLAY) {
             android.opengl.EGLDisplay d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
             if (d == null || d == EGL14.EGL_NO_DISPLAY) {
@@ -106,6 +119,10 @@ final class SurfaceInputRenderer {
         }
         program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER);
         textureUniform = GLES30.glGetUniformLocation(program, "uTex");
+        imageSizeUniform = GLES30.glGetUniformLocation(program, "uImageSize");
+        inverseUniform = GLES30.glGetUniformLocation(program, "uInverse");
+        correctionUniform = GLES30.glGetUniformLocation(program, "uCorrection");
+        cropUniform = GLES30.glGetUniformLocation(program, "uCropScale");
         int[] textures = new int[1];
         GLES30.glGenTextures(1, textures, 0);
         texture = textures[0];
@@ -118,6 +135,14 @@ final class SurfaceInputRenderer {
 
     /** Renders one 8-bit frame from a tightly packed RGBA buffer. */
     void renderRgba(ByteBuffer rgba, int width, int height, long presentationTimeNs) {
+        renderRgba(rgba, width, height, presentationTimeNs, null);
+    }
+
+    /** Renders one frame with a crop-safe inverse affine stabilization map. */
+    void renderRgba(ByteBuffer rgba, int width, int height, long presentationTimeNs,
+                    HyperlapseCropTransform crop) {
+        if (crop != null && (crop.width() != width || crop.height() != height))
+            throw new IllegalArgumentException("Hyperlapse crop dimensions do not match the frame");
         rgba.position(0);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
@@ -127,6 +152,20 @@ final class SurfaceInputRenderer {
         GLES30.glViewport(0, 0, width, height);
         GLES30.glUseProgram(program);
         GLES30.glUniform1i(textureUniform, 0);
+        GLES30.glUniform2f(imageSizeUniform, width, height);
+        if (crop == null) {
+            GLES30.glUniformMatrix2fv(inverseUniform, 1, false,
+                    new float[]{1, 0, 0, 1}, 0);
+            GLES30.glUniform2f(correctionUniform, 0, 0);
+            GLES30.glUniform1f(cropUniform, 1);
+        } else {
+            float[] rowMajor = crop.inverseMatrix();
+            GLES30.glUniformMatrix2fv(inverseUniform, 1, false,
+                    new float[]{rowMajor[0], rowMajor[2], rowMajor[1], rowMajor[3]}, 0);
+            GLES30.glUniform2f(correctionUniform,
+                    crop.translationX(), crop.translationY());
+            GLES30.glUniform1f(cropUniform, crop.cropScale());
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         EGLExt.eglPresentationTimeANDROID(display, surface, presentationTimeNs);
         if (!EGL14.eglSwapBuffers(display, surface)) {

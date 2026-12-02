@@ -137,6 +137,10 @@ public class PhotonCamera extends Application {
         return sPhotonCamera.mCaptureController;
     }
 
+    public static CaptureController getCaptureControllerIfAvailable() {
+        return sPhotonCamera == null ? null : sPhotonCamera.mCaptureController;
+    }
+
     public static void setCaptureController(CaptureController captureController) {
         sPhotonCamera.mCaptureController = captureController;
     }

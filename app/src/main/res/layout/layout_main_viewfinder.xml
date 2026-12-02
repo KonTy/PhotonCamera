@@ -97,6 +97,25 @@
                 app:layout_constraintTop_toTopOf="parent" />
 
             <TextView
+                android:id="@+id/panorama_guide"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp"
+                android:background="@color/cam_panel_scrim"
+                android:gravity="center"
+                android:importantForAccessibility="yes"
+                android:maxWidth="320dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:textColor="@color/cam_on_surface"
+                android:textSize="15sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                tools:text="Panorama 2/16: keep moving" />
+
+            <TextView
                 android:id="@+id/capture_configuration_hud"
                 android:layout_width="0dp"
                 android:layout_height="40dp"
@@ -108,6 +127,19 @@
                 android:maxLines="2"
                 android:importantForAccessibility="yes"
                 app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/capture_auto_button"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/capture_auto_button"
+                android:layout_width="48dp"
+                android:layout_height="40dp"
+                android:padding="0dp"
+                android:minWidth="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/quick_auto"
+                android:contentDescription="@string/quick_auto_reset"
                 app:layout_constraintEnd_toStartOf="@id/capture_fn_button"
                 app:layout_constraintTop_toTopOf="parent" />
 

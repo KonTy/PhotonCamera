@@ -5,6 +5,9 @@
     <string name="pref_photo_resolution_key" translatable="false">pref_photo_resolution_key</string>
     <string name="quick_controls">Quick capture controls</string>
     <string name="quick_fn" translatable="false">Fn</string>
+    <string name="quick_auto" translatable="false">A</string>
+    <string name="quick_auto_reset">Reset focus, exposure, ISO, compensation and white balance to Auto</string>
+    <string name="quick_auto_active">Auto controls active</string>
     <string name="quick_close">Close quick controls</string>
     <string name="quick_pipeline">Capture</string>
     <string name="quick_pipeline_desc">Capture pipeline</string>
@@ -23,12 +26,27 @@
     <string name="quick_metering">Metering</string>
     <string name="quick_stabilization">Stabilization</string>
     <string name="quick_bitrate">Bit rate</string>
+    <string name="quick_super_steady_preset">Super Steady preset</string>
+    <string name="super_steady_hike_run">Hike / run: 4K to 1080p30</string>
+    <string name="super_steady_preset_detail">Captures an exact 4K30 Camera2 stream, then fuses calibrated gyro, rotation and optical flow for a 1x 1080p30 result with a bounded dynamic crop and a 15-minute source limit. The identity source is retained. 8K-source output remains unavailable until an exact physical 8K producer is independently verified.</string>
+    <string name="quick_timelapse_movie">Movie output</string>
+    <string name="quick_timelapse_stills">Still sequence</string>
+    <string name="quick_timelapse_movie_on">Timelapse movie</string>
+    <string name="quick_timelapse_detail">Render the owned interval sequence into one timed movie using the configured video resolution, frame rate, codec and bitrate. Night uses the existing multi-exposure source.</string>
+    <string name="quick_screen_off_recording">Screen-off recording</string>
+    <string name="quick_screen_off_recording_off">Viewfinder video</string>
+    <string name="quick_screen_off_recording_on">Record without preview</string>
+    <string name="quick_screen_off_recording_detail">Uses no preview or RAW surface while recording. The visible notification owns Stop until the recorder closes; microphone permission and foreground type are used only when this recording includes audio.</string>
     <string name="quick_bracket">Bracket</string>
     <string name="quick_native">Native / automatic</string>
     <string name="quick_auto_area">Automatic area</string>
     <string name="quick_legacy_area">Existing area policy</string>
     <string name="quick_center_area">Center</string>
+    <string name="quick_spot_area">Small center zone</string>
+    <string name="quick_wide_area">Wide center zone</string>
     <string name="quick_multi_area">Three regions</string>
+    <string name="quick_focus_detail">AF-S acquires and holds focus. AF-C photo continuously adjusts focus; AF-C video favors smooth transitions. The camera controls actual lens speed. Selecting a focus mode exits manual focus.</string>
+    <string name="quick_af_area_detail" formatted="false">Small, center and wide zones cover 10%, 20% and 50% of each visible sensor-crop dimension. Three regions requires lens support. Zones guide AF, not exposure or white balance; selecting a zone retains manual focus. Tap the preview for an individual focus point, or enable Subject AF and tap a face to track it.</string>
     <string name="quick_settings_requested">Configured values, not measured output. Recording validates the complete camera/encoder configuration at the shutter.</string>
     <string name="quick_unavailable">Unavailable on this lens or capture backend</string>
     <string name="quick_busy">Capture configuration is unavailable while opening, switching, recording, saving, or paused.</string>

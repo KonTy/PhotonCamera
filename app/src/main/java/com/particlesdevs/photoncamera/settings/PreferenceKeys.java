@@ -12,6 +12,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -44,6 +46,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_SHOW_ROUND_EDGE.mValue);
         COMMON_KEYS.add(Key.KEY_CAMERA_SOUNDS.mValue);
         COMMON_KEYS.add(Key.KEY_NIGHT_RETAINED_AREA.mValue);
+        COMMON_KEYS.add(Key.KEY_ASTROPHOTOGRAPHY.mValue);
         COMMON_KEYS.add(Key.KEY_VIEWFINDER_BACKGROUND.mValue);
         COMMON_KEYS.add(Key.KEY_AF_MODE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_AF_MODE.mValue);
@@ -52,6 +55,11 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_SUBJECT_FOCUS_RESPONSE.mValue);
         COMMON_KEYS.add(Key.KEY_INTERVAL_CAPTURE_COUNT.mValue);
         COMMON_KEYS.add(Key.KEY_INTERVAL_CAPTURE_PERIOD.mValue);
+        COMMON_KEYS.add(Key.KEY_TIMELAPSE_MOVIE.mValue);
+        COMMON_KEYS.add(Key.KEY_HYPERLAPSE.mValue);
+        COMMON_KEYS.add(Key.KEY_HYPERLAPSE_SPEED.mValue);
+        COMMON_KEYS.add(Key.KEY_SUPER_STEADY.mValue);
+        COMMON_KEYS.add(Key.KEY_SUPER_STEADY_PRESET.mValue);
         COMMON_KEYS.add(Key.KEY_FOCUS_PEAK.mValue);
         COMMON_KEYS.add(Key.KEY_AE_MODE.mValue);
         COMMON_KEYS.add(Key.CAMERA_MODE.mValue);
@@ -69,11 +77,15 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_LAB_FPS.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LAB_COLOR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.mValue);
+        COMMON_KEYS.add(Key.KEY_HIDE_8K_PREVIEW_WARNING.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HEVC.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_TRANSFER.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_COLOR_RANGE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_OIS.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_USE_LOGICAL_ID.mValue);
@@ -98,6 +110,7 @@ public class PreferenceKeys {
         SettingsManager settingsManager = preferenceKeys.settingsManager;
         Resources resources = context.getResources();
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_TAPPED_SUBJECT_FOCUS, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_ASTROPHOTOGRAPHY, false);
 
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HDRX, resources.getBoolean(R.bool.pref_hdrx_mode_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_NIGHT_RETAINED_AREA,
@@ -122,11 +135,21 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, "sdr8");
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HEVC, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_TRANSFER, resources.getString(R.string.video_hdr_transfer_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_COLOR_RANGE, resources.getString(R.string.video_color_range_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, resources.getBoolean(R.bool.pref_video_ois_default));
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED,
+                resources.getString(R.string.pref_hyperlapse_speed_default));
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_SUPER_STEADY, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_SUPER_STEADY_PRESET,
+                SuperSteadyCaptureSpec.HIKE_RUN_PRESET);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SDR_SESSION_TYPE, resources.getString(R.string.video_session_type_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_USE_LOGICAL_ID, false);
@@ -589,6 +612,11 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_TAPPED_SUBJECT_FOCUS, false);
     }
 
+    public static boolean isAstrophotographyEnabled() {
+        return preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_ASTROPHOTOGRAPHY, false);
+    }
+
     public static com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target getSubjectFocusTarget() {
         return com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target.valueOf(
                 preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_SUBJECT_FOCUS_TARGET, "EYE"));
@@ -611,6 +639,69 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_PERIOD, "30"));
         if (seconds < 1 || seconds > 300) throw new IllegalArgumentException("Invalid interval capture period");
         return seconds * 1000L;
+    }
+
+    public static boolean isTimelapseMovie() {
+        return preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_TIMELAPSE_MOVIE, false);
+    }
+
+    public static void setTimelapseMovie(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_TIMELAPSE_MOVIE, value);
+    }
+
+    public static boolean isHyperlapse() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, false);
+    }
+
+    public static void setHyperlapse(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, value);
+    }
+
+    public static int getHyperlapseSpeed() {
+        String value = preferenceKeys.settingsManager.getString(
+                SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED, "8");
+        int speed;
+        try {
+            speed = Integer.parseInt(value);
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException("Invalid hyperlapse speed", error);
+        }
+        if (!HyperlapseCaptureSpec.supportsSpeed(speed))
+            throw new IllegalArgumentException("Invalid hyperlapse speed: " + speed);
+        return speed;
+    }
+
+    public static void setHyperlapseSpeed(int speed) {
+        if (!HyperlapseCaptureSpec.supportsSpeed(speed))
+            throw new IllegalArgumentException("Invalid hyperlapse speed: " + speed);
+        preferenceKeys.settingsManager.set(
+                SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED, Integer.toString(speed));
+    }
+
+    public static boolean isSuperSteady() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_SUPER_STEADY, false);
+    }
+
+    public static void setSuperSteady(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_SUPER_STEADY, value);
+    }
+
+    public static String getSuperSteadyPreset() {
+        String value = preferenceKeys.settingsManager.getString(
+                SCOPE_GLOBAL, Key.KEY_SUPER_STEADY_PRESET,
+                SuperSteadyCaptureSpec.HIKE_RUN_PRESET);
+        if (!SuperSteadyCaptureSpec.supportsPreset(value))
+            throw new IllegalArgumentException("Invalid Super Steady preset: " + value);
+        return value;
+    }
+
+    public static void setSuperSteadyPreset(String value) {
+        if (!SuperSteadyCaptureSpec.supportsPreset(value))
+            throw new IllegalArgumentException("Invalid Super Steady preset: " + value);
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_SUPER_STEADY_PRESET, value);
     }
 
     public static int getAeMode() {
@@ -693,27 +784,49 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, false);
     }
 
+    public static boolean isVideoLabSlowMotion() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, false);
+    }
+
+    public static boolean isVideoLabRegularSlowMotion() {
+        return isVideoLabSlowMotion() && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, false);
+    }
+
+    public static boolean isEightKPreviewWarningHidden() {
+        return preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
+    }
+
+    public static void setEightKPreviewWarningHidden(boolean hidden) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, hidden);
+    }
+
     public static void applyVideoLabPreset(String value) {
         com.particlesdevs.photoncamera.processing.encoder.VideoLab.Preset preset =
                 com.particlesdevs.photoncamera.processing.encoder.VideoLab.requirePreset(value);
         preferenceKeys.settingsManager.getDefaultPreferences().edit()
                 .putString(Key.KEY_VIDEO_LAB.mValue, "1")
-                .putString(Key.KEY_VIDEO_HEVC.mValue, "1")
+                .putString(Key.KEY_VIDEO_HEVC.mValue, preset.slowMotion ? "0" : "1")
                 .putString(Key.KEY_VIDEO_RESOLUTION.mValue, preset.resolution)
                 .putString(Key.KEY_VIDEO_LAB_FPS.mValue, preset.fps)
                 .putString(Key.KEY_VIDEO_LAB_BITRATE.mValue, preset.mbps)
                 .putString(Key.KEY_VIDEO_LAB_COLOR.mValue, preset.color)
                 .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, preset.recordOnlyHdr ? "1" : "0")
+                .putString(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue, preset.slowMotion ? "1" : "0")
+                .putString(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.mValue,
+                        preset.regularSlowMotion ? "1" : "0")
                 .putString(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue, "0")
                 .putString(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue, "0")
                 .apply();
     }
 
     public static String getVideoLabPresetValue() {
-        if (!isVideoLab() || !isVideoHevc() || !"0".equals(getVideoSdrSessionType())
+        if (!isVideoLab() || isVideoHevc() == isVideoLabSlowMotion() || !"0".equals(getVideoSdrSessionType())
                 || !"0".equals(getVideoHdrSessionType())) return "custom";
         return getVideoResolution() + "|" + getVideoLabFps() + "|" + getVideoLabBitrate()
-                + "|" + getVideoLabColor() + "|" + isVideoLabRecordOnlyHdr();
+                + "|" + getVideoLabColor() + "|" + isVideoLabRecordOnlyHdr()
+                + (isVideoLabRegularSlowMotion() ? "|slow_regular" : isVideoLabSlowMotion() ? "|slow" : "");
     }
 
     public static void setVideoBitrateMbps(int mbps) {
@@ -764,6 +877,15 @@ public class PreferenceKeys {
 
     public static void setVideoOisOn(boolean value) {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, value);
+    }
+
+    public static boolean isVideoScreenOffRecording() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
+    }
+
+    public static void setVideoScreenOffRecording(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, value);
     }
 
     public static String getVideoHdrSessionType() {
@@ -842,14 +964,21 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_RAWVIDEO_DOWNSCALE_4X);
     }
 
+    public static boolean isRawVideoApvP210Input() {
+        return preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_RAWVIDEO_APV_P210_INPUT, false);
+    }
+
     /** Raw video container selector values. */
     public static final String CONTAINER_DNG = "dng";
     public static final String CONTAINER_ZIP = "zip";
     public static final String CONTAINER_MCRAW = "mcraw";
+    public static final String CONTAINER_APV = "apv720";
 
     public static String getRawVideoContainer() {
         String value = preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_RAWVIDEO_CONTAINER, CONTAINER_ZIP);
-        if (CONTAINER_MCRAW.equals(value) || CONTAINER_ZIP.equals(value) || CONTAINER_DNG.equals(value)) {
+        if (CONTAINER_MCRAW.equals(value) || CONTAINER_ZIP.equals(value)
+                || CONTAINER_DNG.equals(value) || CONTAINER_APV.equals(value)) {
             return value;
         }
         return CONTAINER_ZIP;
@@ -889,6 +1018,7 @@ public class PreferenceKeys {
         KEY_SHADOWS_SEEKBAR(R.string.pref_shadows_seekbar_key),
         KEY_FRAME_COUNT(R.string.pref_frame_count_key),
         KEY_NIGHT_RETAINED_AREA(R.string.pref_night_retained_area_key),
+        KEY_ASTROPHOTOGRAPHY(R.string.pref_astrophotography_key),
         KEY_CONTRAST_SEEKBAR(R.string.pref_contrast_seekbar_key),
         KEY_SHARPNESS_SEEKBAR(R.string.pref_sharpness_seekbar_key),
         KEY_EXPOCOMPENSATE_SEEKBAR(R.string.pref_expocompensation_seekbar_key),
@@ -912,6 +1042,11 @@ public class PreferenceKeys {
         KEY_SUBJECT_FOCUS_RESPONSE(R.string.pref_subject_focus_response_key),
         KEY_INTERVAL_CAPTURE_COUNT(R.string.pref_interval_capture_count_key),
         KEY_INTERVAL_CAPTURE_PERIOD(R.string.pref_interval_capture_period_key),
+        KEY_TIMELAPSE_MOVIE(R.string.pref_timelapse_movie_key),
+        KEY_HYPERLAPSE(R.string.pref_hyperlapse_key),
+        KEY_HYPERLAPSE_SPEED(R.string.pref_hyperlapse_speed_key),
+        KEY_SUPER_STEADY(R.string.pref_super_steady_key),
+        KEY_SUPER_STEADY_PRESET(R.string.pref_super_steady_preset_key),
         KEY_AE_MODE(R.string.pref_ae_mode_key),
         KEY_AE_METERING_STD(R.string.pref_ae_metering_std_key),
         KEY_BRACKETING_MODE(R.string.pref_bracketing_key),
@@ -927,11 +1062,15 @@ public class PreferenceKeys {
         KEY_VIDEO_LAB_FPS(R.string.pref_video_lab_fps_key),
         KEY_VIDEO_LAB_COLOR(R.string.pref_video_lab_color_key),
         KEY_VIDEO_LAB_RECORD_ONLY_HDR(R.string.pref_video_lab_record_only_hdr_key),
+        KEY_HIDE_8K_PREVIEW_WARNING(R.string.pref_hide_8k_preview_warning_key),
+        KEY_VIDEO_LAB_SLOW_MOTION(R.string.pref_video_lab_slow_motion_key),
+        KEY_VIDEO_LAB_REGULAR_SLOW_MOTION(R.string.pref_video_lab_regular_slow_motion_key),
         KEY_VIDEO_HEVC(R.string.pref_video_hevc_key),
         KEY_VIDEO_HDR(R.string.pref_video_hdr_key),
         KEY_VIDEO_HDR_TRANSFER(R.string.pref_video_hdr_transfer_key),
         KEY_VIDEO_COLOR_RANGE(R.string.pref_video_color_range_key),
         KEY_VIDEO_OIS(R.string.pref_video_ois_key),
+        KEY_VIDEO_SCREEN_OFF(R.string.pref_video_screen_off_key),
         KEY_VIDEO_HDR_SESSION_TYPE(R.string.pref_video_hdr_session_type_key),
         KEY_VIDEO_SDR_SESSION_TYPE(R.string.pref_video_sdr_session_type_key),
         KEY_VIDEO_USE_LOGICAL_ID(R.string.pref_video_use_logical_id_key),
@@ -943,6 +1082,7 @@ public class PreferenceKeys {
         KEY_RAWVIDEO_DOWNSCALE_4X(R.string.pref_rawvideo_downscale_4x_key),
         KEY_RAWVIDEO_WRITE_ZIP(R.string.pref_rawvideo_write_zip_key),
         KEY_RAWVIDEO_CONTAINER(R.string.pref_rawvideo_container_key),
+        KEY_RAWVIDEO_APV_P210_INPUT(R.string.pref_rawvideo_apv_p210_input_key),
         KEY_RAWVIDEO_CROP_169(R.string.pref_rawvideo_crop_169_key),
         KEY_SHOW_AF_DATA(R.string.pref_show_afdata_key),
         KEY_SHOW_HORIZON(R.string.pref_horizon),

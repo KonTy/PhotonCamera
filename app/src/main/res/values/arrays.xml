@@ -6,6 +6,7 @@
         <item>50 fps requested</item>
         <item>60 fps requested</item>
         <item>90 fps requested</item>
+        <item>100 fps requested</item>
         <item>120 fps requested</item>
         <item>240 fps requested</item>
         <item>500 fps requested</item>
@@ -17,6 +18,7 @@
         <item>50</item>
         <item>60</item>
         <item>90</item>
+        <item>100</item>
         <item>120</item>
         <item>240</item>
         <item>500</item>
@@ -37,7 +39,12 @@
     </string-array>
     <string-array name="video_lab_preset_entries">
         <item>Custom / independently selected fields</item>
+        <item>Slow-motion trial: 720p240 / AVC / silent 30fps playback</item>
+        <item>Slow-motion trial: 1080p240 / AVC / silent 30fps playback</item>
         <item>Trial: 4K30 / 50M / SDR8</item>
+        <item>Trial: 4K60 / 100M / SDR8</item>
+        <item>Trial: 4K100 / 100M / SDR8</item>
+        <item>Trial: 4K120 / 100M / SDR8</item>
         <item>Trial: 4K60 / 100M / Main10 SDR (input precision unknown)</item>
         <item>Trial: 4K30 / 50M / HLG10 + preview</item>
         <item>Trial: 4K30 / 50M / HDR10 PQ + preview</item>
@@ -49,10 +56,19 @@
         <item>Trial: 8K30 / 50M / HLG10 recorder-only (preview freezes)</item>
         <item>Trial: 8K30 / 50M / HDR10 PQ recorder-only (preview freezes)</item>
         <item>FPS probe: 8K500 requested / 50M / SDR8</item>
+        <item>Slow-motion recorder-only trial: 720p240 / AVC / silent 30fps playback (preview freezes)</item>
+        <item>Slow-motion recorder-only trial: 1080p240 / AVC / silent 30fps playback (preview freezes)</item>
+        <item>Slow-motion regular-session recorder-only trial: 720p240 / AVC / silent 30fps playback (preview freezes)</item>
+        <item>Slow-motion regular-session recorder-only trial: 1080p240 / AVC / silent 30fps playback (preview freezes)</item>
     </string-array>
     <string-array name="video_lab_preset_values">
         <item>custom</item>
+        <item>1280x720|240|15|sdr8|false|slow</item>
+        <item>1920x1080|240|15|sdr8|false|slow</item>
         <item>3840x2160|30|50|sdr8|false</item>
+        <item>3840x2160|60|100|sdr8|false</item>
+        <item>3840x2160|100|100|sdr8|false</item>
+        <item>3840x2160|120|100|sdr8|false</item>
         <item>3840x2160|60|100|sdr10|false</item>
         <item>3840x2160|30|50|hlg10|false</item>
         <item>3840x2160|30|50|hdr10|false</item>
@@ -64,6 +80,10 @@
         <item>7680x4320|30|50|hlg10|true</item>
         <item>7680x4320|30|50|hdr10|true</item>
         <item>7680x4320|500|50|sdr8|false</item>
+        <item>1280x720|240|15|sdr8|true|slow</item>
+        <item>1920x1080|240|15|sdr8|true|slow</item>
+        <item>1280x720|240|15|sdr8|true|slow_regular</item>
+        <item>1920x1080|240|15|sdr8|true|slow_regular</item>
     </string-array>
     <string-array name="video_lab_color_entries">
         <item>8-bit SDR encoder / STANDARD input</item>

@@ -183,7 +183,11 @@ final class SubjectAutoFocus {
                 result.get(CaptureResult.CONTROL_AF_STATE), result.get(CaptureResult.CONTROL_AF_MODE));
         if (frames.size() == 8) frames.removeFirst();
         frames.addLast(frame);
-        if (!active()) return false;
+        if (!active()) {
+            return targetPolicy.automatic()
+                    && acquireAutomatic(request, frame, mapping, received,
+                    streamWidth, streamHeight);
+        }
         if (previous == null || !crop.same(previous.crop) || selectedMapping == null
                 || !selectedMapping.sameGeometry(mapping))
             return cancel(Status.MAPPING_UNKNOWN, true);
@@ -198,6 +202,41 @@ final class SubjectAutoFocus {
         status = trackingStatus();
         if (received - lastWrite < response.intervalNs) return false;
         return writeRegion(received);
+    }
+
+    private boolean acquireAutomatic(CaptureRequest request, Frame frame,
+                                     SubjectFrameMapping mapping, long now,
+                                     int streamWidth, int streamHeight) {
+        if (mapping == null || !mapping.valid() || mapping.timestamp != frame.timestamp
+                || streamWidth <= 0 || streamHeight <= 0) return false;
+        Rect currentCrop = builder.get(CaptureRequest.SCALER_CROP_REGION);
+        if (currentCrop == null || !frame.crop.same(box(currentCrop))) return false;
+        Integer mode = builder.get(CaptureRequest.CONTROL_AF_MODE);
+        Integer trigger = builder.get(CaptureRequest.CONTROL_AF_TRIGGER);
+        if (mode == null || mode != continuousMode || trigger == null
+                || trigger != CaptureRequest.CONTROL_AF_TRIGGER_IDLE
+                || frame.afMode == null || !frame.afMode.equals(mode)
+                || frame.afState == null
+                || frame.afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN
+                || frame.afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
+                || frame.afState == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
+                || !Integer.valueOf(detectionMode).equals(
+                        builder.get(CaptureRequest.STATISTICS_FACE_DETECT_MODE))) {
+            return false;
+        }
+        if (!tracker.selectAutomatic(frame.faces,
+                detectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_FULL,
+                frame.number, frame.timestamp)) return false;
+        savedAfMode = mode;
+        MeteringRectangle[] regions = builder.get(CaptureRequest.CONTROL_AF_REGIONS);
+        savedAfRegions = regions == null ? null : regions.clone();
+        epoch++;
+        frames.clear();
+        frames.add(new Frame(epoch, frame.number, frame.timestamp, frame.received, frame.crop,
+                frame.faces, frame.afState, frame.afMode));
+        selectedMapping = mapping;
+        lastReceived = now;
+        return writeRegion(now);
     }
 
     boolean select(SubjectFrameMapping mapping, double surfaceX, double surfaceY, long now,
@@ -314,7 +353,7 @@ final class SubjectAutoFocus {
 
     private Status trackingStatus() {
         return tracker.state() == TappedSubjectTracker.State.EYE ? Status.EYE
-                : targetPolicy == SubjectFocusPolicy.Target.FACE ? Status.FACE_SELECTED : Status.FACE;
+                : !targetPolicy.usesEye() ? Status.FACE_SELECTED : Status.FACE;
     }
 
     static TappedSubjectTracker.Box qualifiedCrop(CameraCharacteristics c, CaptureRequest request,

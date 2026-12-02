@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.view.Surface;
 import android.view.View;
 
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
 import com.particlesdevs.photoncamera.api.CameraMode;
@@ -214,6 +215,15 @@ public class SubjectFocusControllerTest {
         });
         assertTrue(ran.get());
         verify(builder).set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);
+    }
+
+    @Test public void rawlessProviderRecoveryRejectsOtherwiseQualifiedSubjectWrite() throws Exception {
+        publish();
+        assertTrue(admitted());
+        set(controller,"safePreviewWithoutRaw",true);
+        assertFalse(admitted());
+        assertWriteRejected();
+        assertEquals(R.string.quick_busy,controller.getSubjectFocusUnavailableReason());
     }
 
     @Test public void subjectControlsRejectUnadmittedAndRecordingOwnersWithoutMutation() throws Exception {

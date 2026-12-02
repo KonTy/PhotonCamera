@@ -30,7 +30,11 @@ public final class VideoLab {
         public final int bitrate;
         public final int profile;
         public final String color;
+        public final boolean recordOnly;
         public final boolean recordOnlyHdr;
+        public final boolean slowMotion;
+        public final boolean regularSlowMotion;
+        public final int playbackFps;
 
         public Request(String resolution, String fps, String mbps, String color, boolean hevc) {
             this(resolution, fps, mbps, color, hevc, false);
@@ -38,7 +42,23 @@ public final class VideoLab {
 
         public Request(String resolution, String fps, String mbps, String color, boolean hevc,
                        boolean recordOnlyHdr) {
-            if (!hevc) throw new IllegalArgumentException("Video Lab requires explicitly selected HEVC");
+            this(resolution, fps, mbps, color, hevc, recordOnlyHdr, false);
+        }
+
+        public Request(String resolution, String fps, String mbps, String color, boolean hevc,
+                       boolean recordOnlyHdr, boolean slowMotion) {
+            this(resolution, fps, mbps, color, hevc, recordOnlyHdr, slowMotion, false);
+        }
+
+        public Request(String resolution, String fps, String mbps, String color, boolean hevc,
+                       boolean recordOnlyHdr, boolean slowMotion, boolean regularSlowMotion) {
+            if (regularSlowMotion && (!slowMotion || !recordOnlyHdr)) {
+                throw new IllegalArgumentException(
+                        "Regular-session slow-motion trial requires explicit encoder-only slow motion");
+            }
+            if (!hevc && !slowMotion) {
+                throw new IllegalArgumentException("Video Lab requires explicitly selected HEVC");
+            }
             switch (resolution) {
                 case VideoCodecSupport.EIGHT_K_OUTPUT:
                 case VideoCodecSupport.FORCED_EIGHT_K_OUTPUT: size = new Size(7680, 4320); break;
@@ -57,21 +77,37 @@ public final class VideoLab {
             }
             bitrate = Math.multiplyExact(rate, 1_000_000);
             this.color = color;
-            switch (color) {
+            this.slowMotion = slowMotion;
+            this.regularSlowMotion = regularSlowMotion;
+            playbackFps = slowMotion ? 30 : this.fps;
+            if (slowMotion) {
+                if (hevc || !"sdr8".equals(color) || this.fps != 240
+                        || (!"1280x720".equals(resolution) && !"1920x1080".equals(resolution))) {
+                    throw new IllegalArgumentException(
+                            "Slow-motion trial requires AVC SDR8, 720p/1080p240, silent 30fps playback");
+                }
+                profile = MediaCodecInfo.CodecProfileLevel.AVCProfileHigh;
+            } else switch (color) {
                 case "sdr8": profile = MediaCodecInfo.CodecProfileLevel.HEVCProfileMain; break;
                 case "sdr10":
                 case "hlg10":
                 case "hdr10": profile = MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10; break;
                 default: throw new IllegalArgumentException("Invalid Video Lab color request");
             }
-            this.recordOnlyHdr = recordOnlyHdr;
-            if (recordOnlyHdr && !hdr()) {
+            // The persisted recorder-only flag predates slow-motion support.
+            this.recordOnly = recordOnlyHdr;
+            this.recordOnlyHdr = recordOnlyHdr && hdr();
+            if (recordOnlyHdr && !hdr() && !slowMotion) {
                 throw new IllegalArgumentException("Record-only HDR trial requires HLG10 or HDR10");
             }
         }
 
         public boolean hdr() {
             return "hlg10".equals(color) || "hdr10".equals(color);
+        }
+
+        String mime() {
+            return slowMotion ? MediaFormat.MIMETYPE_VIDEO_AVC : MediaFormat.MIMETYPE_VIDEO_HEVC;
         }
 
         @RequiresApi(33)
@@ -84,29 +120,39 @@ public final class VideoLab {
 
     public static final class Preset {
         public final String resolution, fps, mbps, color;
-        public final boolean recordOnlyHdr;
+        public final boolean recordOnlyHdr, slowMotion, regularSlowMotion;
 
-        private Preset(String resolution, String fps, String mbps, String color, boolean recordOnlyHdr) {
+        private Preset(String resolution, String fps, String mbps, String color,
+                       boolean recordOnlyHdr, boolean slowMotion, boolean regularSlowMotion) {
             this.resolution = resolution;
             this.fps = fps;
             this.mbps = mbps;
             this.color = color;
             this.recordOnlyHdr = recordOnlyHdr;
+            this.slowMotion = slowMotion;
+            this.regularSlowMotion = regularSlowMotion;
         }
 
         public String value() {
-            return resolution + "|" + fps + "|" + mbps + "|" + color + "|" + recordOnlyHdr;
+            return resolution + "|" + fps + "|" + mbps + "|" + color + "|" + recordOnlyHdr
+                    + (regularSlowMotion ? "|slow_regular" : slowMotion ? "|slow" : "");
         }
     }
 
     public static Preset requirePreset(String value) {
         String[] parts = value.split("\\|", -1);
-        if (parts.length != 5 || (!"true".equals(parts[4]) && !"false".equals(parts[4]))) {
+        if ((parts.length != 5 && parts.length != 6)
+                || (!"true".equals(parts[4]) && !"false".equals(parts[4]))
+                || (parts.length == 6 && !"slow".equals(parts[5]) && !"slow_regular".equals(parts[5]))) {
             throw new IllegalArgumentException("Invalid Video Lab preset");
         }
         boolean recordOnly = Boolean.parseBoolean(parts[4]);
-        new Request(parts[0], parts[1], parts[2], parts[3], true, recordOnly);
-        return new Preset(parts[0], parts[1], parts[2], parts[3], recordOnly);
+        boolean slowMotion = parts.length == 6;
+        boolean regularSlowMotion = slowMotion && "slow_regular".equals(parts[5]);
+        new Request(parts[0], parts[1], parts[2], parts[3], !slowMotion, recordOnly, slowMotion,
+                regularSlowMotion);
+        return new Preset(parts[0], parts[1], parts[2], parts[3], recordOnly, slowMotion,
+                regularSlowMotion);
     }
 
     public static final class Candidate {
@@ -132,7 +178,7 @@ public final class VideoLab {
         for (MediaCodecInfo info : infos) {
             if (!info.isEncoder() || !info.isHardwareAccelerated()) continue;
             for (String type : info.getSupportedTypes()) {
-                if (!MediaFormat.MIMETYPE_VIDEO_HEVC.equalsIgnoreCase(type)) continue;
+                if (!r.mime().equalsIgnoreCase(type)) continue;
                 MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
                 boolean surface = false;
                 for (int c : caps.colorFormats) {
@@ -157,7 +203,7 @@ public final class VideoLab {
                 if (!surface || !profile || caps.getVideoCapabilities() == null) continue;
                 MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
                 MediaFormat format = MediaFormat.createVideoFormat(
-                        MediaFormat.MIMETYPE_VIDEO_HEVC, r.size.getWidth(), r.size.getHeight());
+                        r.mime(), r.size.getWidth(), r.size.getHeight());
                 format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                         MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
                 format.setInteger(MediaFormat.KEY_PROFILE, r.profile);
@@ -180,17 +226,27 @@ public final class VideoLab {
                 Log.w("VideoLab", "EXPERIMENTAL_VIDEO_LAB candidate=" + info.getName()
                         + ";requested=" + r.size + "@" + r.fps + "/" + r.bitrate
                         + ";color=" + r.color + ";profile=" + r.profile + ";level=" + level
+                        + ";mime=" + r.mime() + ";playback_fps=" + r.playbackFps
+                        + ";silent=" + r.slowMotion
                         + ";advertised: " + report
                         + ";fps_is_probe=true;override=size/rate/bitrate/level;actual_encoder=UNKNOWN"
                         + ";native_sensor_input=UNKNOWN;decoded_output=UNVERIFIED");
                 return new Candidate(info.getName(), level, report);
             }
         }
-        throw new IllegalArgumentException("Video Lab requires a regular hardware HEVC Surface encoder"
-                + " advertising the requested Main/Main10 profile");
+        throw new IllegalArgumentException("Video Lab requires a hardware " + r.mime()
+                + " Surface encoder advertising the requested profile");
     }
 
     private static int requireLevel(Request r) {
+        if (r.slowMotion) {
+            int level = r.size.getHeight() == 720 ? MediaCodecInfo.CodecProfileLevel.AVCLevel51
+                    : MediaCodecInfo.CodecProfileLevel.AVCLevel52;
+            if (!levelAdmits(r, level, false)) {
+                throw new IllegalArgumentException("Slow-motion AVC format exceeds level limits");
+            }
+            return level;
+        }
         int[] levels = {MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel5,
                 MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel51,
                 MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel52,
@@ -227,7 +283,7 @@ public final class VideoLab {
     private static boolean levelAdmits(Request r, int level, boolean requireFps) {
         MediaCodecInfo.CodecCapabilities caps =
                 MediaCodecInfo.CodecCapabilities.createFromProfileLevel(
-                        MediaFormat.MIMETYPE_VIDEO_HEVC, r.profile, level);
+                        r.mime(), r.profile, level);
         MediaCodecInfo.VideoCapabilities video = caps == null ? null : caps.getVideoCapabilities();
         return video != null && video.isSizeSupported(r.size.getWidth(), r.size.getHeight())
                 && (!requireFps || video.areSizeAndRateSupported(
@@ -255,12 +311,12 @@ public final class VideoLab {
     }
 
     public static List<Surface> recordingOutputs(Request request, Surface preview, Surface recorder) {
-        return request.recordOnlyHdr ? Collections.singletonList(recorder) : Arrays.asList(preview, recorder);
+        return request.recordOnly ? Collections.singletonList(recorder) : Arrays.asList(preview, recorder);
     }
 
     public static void addRecordingTargets(Request request, CaptureRequest.Builder builder,
                                            Surface preview, Surface recorder) {
-        if (!request.recordOnlyHdr) builder.addTarget(preview);
+        if (!request.recordOnly) builder.addTarget(preview);
         builder.addTarget(recorder);
     }
 }

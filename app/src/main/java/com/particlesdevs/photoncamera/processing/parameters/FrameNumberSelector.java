@@ -8,6 +8,11 @@ public class FrameNumberSelector {
     public static int frameCount;
     public static int throwCount;
     public static int getFrames() {
+        if (PhotonCamera.getSettings().selectedMode == CameraMode.PANORAMA) {
+            frameCount = 1;
+            throwCount = 0;
+            return frameCount;
+        }
         double lightcycle = (Math.exp(1.3595 + 1.0020 * PhotonCamera.getCaptureController().mPreviewIso/IsoExpoSelector.getISOAnalog())) / 9;
         double target = (Math.exp(1.3595 + 1.0020 * PhotonCamera.getCaptureController().mPreviewIso/IsoExpoSelector.getISOAnalog())) / 14;
         int frames = PhotonCamera.getSettings().frameCount;

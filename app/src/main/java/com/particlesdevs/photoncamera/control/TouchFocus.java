@@ -39,7 +39,9 @@ import com.particlesdevs.photoncamera.util.Log;
  *       never written on tap;</li>
  *   <li>regions ride on every request: the repeating preview request and each
  *       one-shot trigger request;</li>
- *   <li>AF trigger sequence: CANCEL one-shot with the new regions → repeating
+ *   <li>Continuous-video taps release any prior lock with CANCEL, then keep the
+ *       new regions on the IDLE repeating stream without a locking START;</li>
+ *   <li>Still AF trigger sequence: CANCEL one-shot with the new regions → repeating
  *       update (trigger IDLE) so the regions are live in the preview → wait for the
  *       cancel <em>acknowledgment</em> (AF_STATE in a per-mode membership set) →
  *       [continuous modes only, divergence: wait for a complete passive scan cycle
@@ -298,12 +300,38 @@ public class TouchFocus {
     }
 
     public void processTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY) {
+        processTouchToFocus(fx, fy, source, sourceX, sourceY, true);
+    }
+
+    public boolean processHardwareFocus() {
+        if (viewfinderFrame == null) return false;
+        int width = viewfinderFrame.getWidth();
+        int height = viewfinderFrame.getHeight();
+        if (width <= 0 || height <= 0) return false;
+        float centerX = width / 2.0f;
+        float centerY = height / 2.0f;
+        processTouchToFocus(centerX, centerY, viewfinderFrame, centerX, centerY, false);
+        return true;
+    }
+
+    void processTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY,
+                             boolean toggleExistingFocus) {
         DiagnosticWriteScope.submit(Runnable::run,
-                () -> processAdmittedTouchToFocus(fx, fy, source, sourceX, sourceY));
+                () -> processAdmittedTouchToFocus(
+                        fx, fy, source, sourceX, sourceY, toggleExistingFocus));
     }
 
     private void processAdmittedTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY) {
+        processAdmittedTouchToFocus(fx, fy, source, sourceX, sourceY, true);
+    }
+
+    private void processAdmittedTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY,
+                                             boolean toggleExistingFocus) {
         if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.tap")) return;
+        if (captureController.isRawlessProviderRecovery()) {
+            clearFocusOwnership();
+            return;
+        }
         View circleParent = focusCircleView.getParent() instanceof View ? (View) focusCircleView.getParent() : null;
         float circleX = fx, circleY = fy;
         if (source != null && circleParent != null) {
@@ -313,7 +341,9 @@ public class TouchFocus {
             circleX = sourceX + origin[0] - parentOrigin[0];
             circleY = sourceY + origin[1] - parentOrigin[1];
         }
-        if (isTapInsideFocusCircle(subjectFocusOwned ? circleX : fx, subjectFocusOwned ? circleY : fy)) {
+        if (toggleExistingFocus
+                && isTapInsideFocusCircle(subjectFocusOwned ? circleX : fx,
+                subjectFocusOwned ? circleY : fy)) {
             // Tapping the visible focus circle cancels the touch focus and restores
             // full-frame 3A. The circle itself must stay non-clickable so taps and
             // long-presses pass through to the viewfinder gesture handler.
@@ -433,7 +463,7 @@ public class TouchFocus {
     private int currentGravityRotation() {
         try {
             Display display = viewfinderFrame.getDisplay();
-            if (display != null) return display.getRotation() * 90 + 90;
+            if (display != null) return Gravity.rotationForDisplay(display.getRotation());
         } catch (Exception ignored) {
         }
         Gravity gravity = PhotonCamera.getGravity();
@@ -584,6 +614,13 @@ public class TouchFocus {
             builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
             captureController.rebuildPreviewBuilder();
 
+            if (videoMode && isContinuousAf(afMode)) {
+                // START locks continuous AF until another CANCEL. Video taps must
+                // keep tracking the new region, not freeze focus after acquiring it.
+                seqBuilder = null;
+                return;
+            }
+
             // 3. Wait for the cancel acknowledgment — the CANCEL was processed and the
             //    region-bearing repeating request has produced a frame. Normally 1-2
             //    frames on the INACTIVE that follows a CANCEL; not a convergence wait.
@@ -663,6 +700,10 @@ public class TouchFocus {
      */
     public void onCaptureResult(CaptureResult result) {
         if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.result")) return;
+        if (captureController.isRawlessProviderRecovery()) {
+            clearFocusOwnership();
+            return;
+        }
         Integer afState = result.get(CaptureResult.CONTROL_AF_STATE);
         synchronized (seqLock) {
             if (seqState == SEQ_IDLE) return;
@@ -769,10 +810,10 @@ public class TouchFocus {
      * True when the frame was produced by a request of the current tap. Primary
      * gate is submission identity (spec rev2): every request built after the tap
      * starts carries the tap's sequence tag, so comparison is exact on every HAL.
-     * Fallback (tag missing): lenient region readback — a present region array
-     * counts as ours even when the HAL normalized the rect; an absent one matches
-     * only taps that wrote no regions. Gated-out frames consume deadline frames
-     * and nothing else.
+     * Fallback (tag missing): a returned region must overlap the owned tap after
+     * HAL normalization; an absent region matches only taps that wrote none.
+     * Unrelated stale regions cannot acknowledge the sequence. Gated-out frames
+     * consume deadline frames and nothing else.
      */
     private boolean isRegionLiveIn(@Nullable CaptureRequest request) {
         if (request == null) return false;
@@ -780,8 +821,36 @@ public class TouchFocus {
         if (tag != null) return tag.equals(seqIdTag);
         MeteringRectangle[] af = request.get(CaptureRequest.CONTROL_AF_REGIONS);
         MeteringRectangle[] ae = request.get(CaptureRequest.CONTROL_AE_REGIONS);
-        if (af == null && ae == null) return armedRegionsTag == null;
-        return true;
+        MeteringRectangle expected = armedRegionsTag == null || armedRegionsTag.length == 0
+                ? null : armedRegionsTag[0];
+        return regionsIdentifyTap(af, ae, expected);
+    }
+
+    static boolean regionsIdentifyTap(@Nullable MeteringRectangle[] af,
+                                      @Nullable MeteringRectangle[] ae,
+                                      @Nullable MeteringRectangle expected) {
+        if (expected == null) return af == null && ae == null;
+        return overlapsAny(af, expected) || overlapsAny(ae, expected);
+    }
+
+    private static boolean overlapsAny(@Nullable MeteringRectangle[] regions,
+                                       MeteringRectangle expected) {
+        if (regions == null) return false;
+        for (MeteringRectangle region : regions) {
+            if (region == null || region.getWidth() <= 0 || region.getHeight() <= 0) continue;
+            long intersectionLeft = Math.max(region.getX(), expected.getX());
+            long intersectionTop = Math.max(region.getY(), expected.getY());
+            long intersectionRight = Math.min(
+                    (long) region.getX() + region.getWidth(),
+                    (long) expected.getX() + expected.getWidth());
+            long intersectionBottom = Math.min(
+                    (long) region.getY() + region.getHeight(),
+                    (long) expected.getY() + expected.getHeight());
+            if (intersectionLeft < intersectionRight && intersectionTop < intersectionBottom) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void abortSequenceLocked() {

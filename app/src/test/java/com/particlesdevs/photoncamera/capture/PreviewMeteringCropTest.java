@@ -2,11 +2,25 @@ package com.particlesdevs.photoncamera.capture;
 
 import android.app.Application;
 import android.graphics.Rect;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.MeteringRectangle;
+import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.control.TouchFocus;
+import com.particlesdevs.photoncamera.manual.ParamController;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import org.mockito.MockedStatic;
+import org.robolectric.util.ReflectionHelpers;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import java.util.Arrays;
+import java.util.HashMap;
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = Application.class)
@@ -32,5 +46,76 @@ public class PreviewMeteringCropTest {
         assertNull(CaptureController.centeredPreviewCrop(null, 1920, 1080));
         assertNull(CaptureController.centeredPreviewCrop(new Rect(), 1920, 1080));
         assertNull(CaptureController.centeredPreviewCrop(new Rect(0, 0, 100, 100), 0, 1080));
+    }
+
+    @Test public void selectableZonesStayCenteredInsideTheActualZoomCrop() {
+        Rect crop = new Rect(100, 200, 1100, 1000);
+        for (String policy : new String[]{"spot", "center", "wide"}) {
+            int divisor = policy.equals("spot") ? 10 : policy.equals("wide") ? 2 : 5;
+            MeteringRectangle[] regions = CaptureController.focusRegions(policy, crop, 1);
+            assertEquals(1, regions.length);
+            Rect region = regions[0].getRect();
+            assertEquals(crop.centerX(), region.centerX());
+            assertEquals(crop.centerY(), region.centerY());
+            assertEquals(crop.width() / divisor, region.width());
+            assertEquals(crop.height() / divisor, region.height());
+            assertTrue(crop.contains(region));
+        }
+        assertEquals(new Rect(100, 200, 1100, 1000), crop);
+    }
+
+    @Test public void unsupportedZonesCannotManufactureLensRegionSupport() {
+        for (String policy : new String[]{"spot", "center", "wide", "regions", "unknown"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> CaptureController.focusRegions(policy, new Rect(0, 0, 100, 100), 0));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> CaptureController.focusRegions("regions", new Rect(0, 0, 100, 100), 1));
+        for (String policy : new String[]{"spot", "wide"}) {
+            assertEquals(new Rect(100, 200, 101, 201),
+                    CaptureController.focusRegions(policy, new Rect(100, 200, 101, 201), 1)[0].getRect());
+        }
+    }
+
+    @Test
+    @Config(shadows = SubjectFocusPolicyTest.BuilderShadow.class)
+    public void actualZoneApplicationRetainsManualFocusAndNeverWritesExposureOrWhiteBalance() {
+        CameraCharacteristics previous = CaptureController.mCameraCharacteristics;
+        CameraCharacteristics characteristics = mock(CameraCharacteristics.class);
+        CaptureController.mCameraCharacteristics = characteristics;
+        try (MockedStatic<PhotonCamera> app = mockStatic(PhotonCamera.class)) {
+            app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(
+                    call -> RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
+            try (MockedStatic<PreferenceKeys> preferences = mockStatic(PreferenceKeys.class)) {
+                CaptureController controller = mock(CaptureController.class, CALLS_REAL_METHODS);
+                ReflectionHelpers.setField(controller, "mVideoLock", new Object());
+                ParamController manual = mock(ParamController.class);
+                manual.FOCUS = 0;
+                ReflectionHelpers.setField(controller, "paramController", manual);
+                controller.mTouchFocus = mock(TouchFocus.class);
+                controller.mPreviewRequestBuilder = Shadow.newInstanceOf(CaptureRequest.Builder.class);
+                SubjectFocusPolicyTest.BuilderShadow builder = Shadow.extract(controller.mPreviewRequestBuilder);
+                builder.values = new HashMap<>();
+                builder.values.put(CaptureRequest.SCALER_CROP_REGION.getName(), new Rect(100, 200, 1100, 1000));
+                when(characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF)).thenReturn(1);
+                doReturn(true).when(controller).canEditCaptureConfiguration();
+                doNothing().when(controller).clearSubjectFocusOwnership();
+                doNothing().when(controller).rebuildPreviewBuilder();
+                for (String policy : new String[]{"spot", "wide"}) {
+                    preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn(policy);
+                    controller.applyFocusConfiguration(false);
+                    MeteringRectangle[] actual = controller.mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS);
+                    assertArrayEquals(CaptureController.focusRegions(policy, new Rect(100, 200, 1100, 1000), 1), actual);
+                    assertEquals(0, manual.FOCUS, 0);
+                }
+                verifyNoInteractions(manual);
+                verify(controller.mTouchFocus, times(2)).clearFocusOwnership();
+                assertEquals(Arrays.asList(CaptureRequest.CONTROL_AF_REGIONS.getName(),
+                        CaptureRequest.CONTROL_AF_REGIONS.getName()), builder.writes);
+                verify(controller, times(2)).rebuildPreviewBuilder();
+            }
+        } finally {
+            CaptureController.mCameraCharacteristics = previous;
+        }
     }
 }

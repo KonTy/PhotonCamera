@@ -88,6 +88,8 @@ android {
                 providers.gradleProperty('cameraShutterGeometryCache').getOrElse('false')
         buildConfigField 'boolean', 'CAMERA_INITIAL_VIDEO_REQUEST_BATCH',
                 providers.gradleProperty('cameraInitialVideoRequestBatch').getOrElse('false')
+        buildConfigField 'boolean', 'CAMERA_PROVIDER_PROBE',
+                providers.gradleProperty('cameraProviderProbe').getOrElse('false')
         compileSdk 36
         applicationId 'com.particlesdevs.photoncamera'
         minSdkVersion 26
@@ -173,10 +175,14 @@ android {
     }
     sourceSets {
         main.assets.srcDir "$buildDir/generated/opencv-license-assets"
+        androidTest.java.srcDir rootProject.file('tools/diagnostics')
     }
     testOptions {
         unitTests.returnDefaultValues = true
         unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = "1g"
+        }
     }
 }
 

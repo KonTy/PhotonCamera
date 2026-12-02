@@ -3,16 +3,25 @@ package com.particlesdevs.photoncamera.capture;
 import android.app.Activity;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CaptureFailure;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.TotalCaptureResult;
 import android.media.MediaRecorder;
 import android.os.Handler;
 
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.app.ScreenOffRecordingGuard;
+import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.SensorConfigInjector;
+import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
+import com.particlesdevs.photoncamera.processing.ImagePath;
+import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview;
 
 import org.junit.After;
@@ -46,6 +55,10 @@ public class VideoRecordingOwnershipTest {
     private File output;
     private Object attempt;
     private Class<?> attemptType;
+    private CaptureRequest.Builder cadenceBuilder;
+    private Object cadenceRequestTag;
+    private ExecutorService executor;
+    private Activity activity;
 
     @Before public void setUp() throws Exception {
         app = mockStatic(PhotonCamera.class);
@@ -56,11 +69,12 @@ public class VideoRecordingOwnershipTest {
         app.when(PhotonCamera::getSettings).thenReturn(settings);
         managers = mockConstruction(CameraManager2.class, (manager, context) ->
                 when(manager.getCameraIdList()).thenReturn(new String[0]));
-        Activity activity = mock(Activity.class);
+        activity = mock(Activity.class);
         doAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; })
                 .when(activity).runOnUiThread(any());
         events = mock(CameraEventsListener.class);
-        controller = new CaptureController(activity, mock(ExecutorService.class), events);
+        executor = mock(ExecutorService.class);
+        controller = new CaptureController(activity, executor, events);
         device = mock(CameraDevice.class);
         session = mock(CameraCaptureSession.class);
         recorder = mock(MediaRecorder.class);
@@ -84,6 +98,121 @@ public class VideoRecordingOwnershipTest {
         app.close();
     }
 
+    @Test public void finalizedHyperlapseOwnsOneRenderJobWithoutPublishingTheSource()
+            throws Exception {
+        Object input = get(attempt, "input");
+        HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(
+                8, 30, 1920, 1080, 30_000_000, true);
+        set(input, "hyperlapse", true);
+        set(input, "hyperlapseSpec", spec);
+        set(attempt, "started", true);
+        java.nio.file.Path source = java.nio.file.Files.createTempFile(
+                "hyperlapse-source-", ".mp4");
+        java.nio.file.Path rendered = source.resolveSibling("hyperlapse-final.mp4");
+        File original = source.toFile();
+        set(attempt, "output", original);
+        when(activity.getCacheDir()).thenReturn(original.getParentFile());
+        try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class)) {
+            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+
+            controller.VideoEnd();
+
+            assertTrue(controller.hasHyperlapseRender());
+            verify(events).onProcessingStarted("Rendering hyperlapse");
+            verify(events, never()).onRequestTriggerMediaScanner(any());
+            verify(executor).submit(any(Runnable.class));
+            controller.cancelHyperlapseRender();
+            assertTrue(java.nio.file.Files.exists(source));
+        } finally {
+            java.nio.file.Files.deleteIfExists(rendered);
+            java.nio.file.Files.deleteIfExists(source);
+        }
+    }
+
+    @Test public void completedHyperlapsePublishesOutputAndRetainsOriginalSource()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "hyperlapse", true);
+        set(input, "hyperlapseSpec", new HyperlapseCaptureSpec(
+                4, 30, 1920, 1080, 30_000_000, true));
+        set(attempt, "started", true);
+        java.nio.file.Path source = java.nio.file.Files.createTempFile(
+                "hyperlapse-success-source-", ".mp4");
+        java.nio.file.Path rendered = source.resolveSibling("hyperlapse-success.mp4");
+        set(attempt, "output", source.toFile());
+        when(activity.getCacheDir()).thenReturn(source.toFile().getParentFile());
+        org.mockito.ArgumentCaptor<Runnable> submitted =
+                org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class);
+             MockedStatic<HyperlapseMoviePipeline> pipeline =
+                     mockStatic(HyperlapseMoviePipeline.class)) {
+            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+            pipeline.when(() -> HyperlapseMoviePipeline.encode(
+                            eq(source), eq(rendered), any(), any(), any(), any(),
+                            anyList(), any()))
+                    .thenAnswer(call -> {
+                        java.nio.file.Files.createFile(rendered);
+                        return rendered;
+                    });
+
+            controller.VideoEnd();
+            verify(executor).submit(submitted.capture());
+            submitted.getValue().run();
+
+            assertFalse(controller.hasHyperlapseRender());
+            assertTrue(java.nio.file.Files.exists(source));
+            assertTrue(java.nio.file.Files.exists(rendered));
+            verify(events, times(2)).onRequestTriggerMediaScanner(any());
+            verify(events).onProcessingFinished("Hyperlapse saved; original retained");
+        } finally {
+            java.nio.file.Files.deleteIfExists(rendered);
+            java.nio.file.Files.deleteIfExists(source);
+        }
+    }
+
+    @Test public void cancellationAfterEncoderReturnWinsThePublicationRace()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "hyperlapse", true);
+        set(input, "hyperlapseSpec", new HyperlapseCaptureSpec(
+                4, 30, 1920, 1080, 30_000_000, true));
+        set(attempt, "started", true);
+        java.nio.file.Path source = java.nio.file.Files.createTempFile(
+                "hyperlapse-race-source-", ".mp4");
+        java.nio.file.Path rendered = source.resolveSibling("hyperlapse-race.mp4");
+        set(attempt, "output", source.toFile());
+        when(activity.getCacheDir()).thenReturn(source.toFile().getParentFile());
+        org.mockito.ArgumentCaptor<Runnable> submitted =
+                org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class);
+             MockedStatic<HyperlapseMoviePipeline> pipeline =
+                     mockStatic(HyperlapseMoviePipeline.class)) {
+            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+            pipeline.when(() -> HyperlapseMoviePipeline.encode(
+                            eq(source), eq(rendered), any(), any(), any(), any(),
+                            anyList(), any()))
+                    .thenAnswer(call -> {
+                        java.nio.file.Files.createFile(rendered);
+                        controller.cancelHyperlapseRender();
+                        return rendered;
+                    });
+
+            controller.VideoEnd();
+            verify(executor).submit(submitted.capture());
+            submitted.getValue().run();
+
+            assertFalse(controller.hasHyperlapseRender());
+            assertTrue(java.nio.file.Files.exists(source));
+            assertFalse(java.nio.file.Files.exists(rendered));
+            verify(events).onProcessingFinished(
+                    "Hyperlapse cancelled; original video saved");
+            verify(events, times(1)).onRequestTriggerMediaScanner(any());
+        } finally {
+            java.nio.file.Files.deleteIfExists(rendered);
+            java.nio.file.Files.deleteIfExists(source);
+        }
+    }
+
     @Test public void displayRotationKeepsOwnedEncodedAttemptAndDoesNotRewriteRecorderOrientation() throws Exception {
         set(controller, "isCameraResumed", true);
         Activity activity = (Activity) get(controller, "activity");
@@ -102,7 +231,580 @@ public class VideoRecordingOwnershipTest {
             assertTrue(controller.mIsRecordingVideo);
             assertEquals(90, controller.cameraRotation);
         }
+
         verifyNoInteractions(device, session, recorder, output);
+    }
+
+    @Test public void actualCompletedCallbackUsesOwnedCadenceBeforeUnrelatedPreviewProcessing() throws Exception {
+        VideoCaptureCadence cadence = spy(prepareCadence());
+        set(attempt, "cadence", cadence);
+        set(attempt, "started", true);
+        RuntimeException boundary = new IllegalStateException("test boundary after actual cadence callback");
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw boundary;
+        }).when(cadence).completed(anyBoolean(), anyBoolean(), anyBoolean(), anyInt(),
+                anyLong(), nullable(Long.class), nullable(Long.class));
+        CaptureRequest request = recorderRequest();
+        TotalCaptureResult result = mock(TotalCaptureResult.class);
+        when(result.getFrameNumber()).thenReturn(10L);
+        when(result.getSequenceId()).thenReturn(7);
+        assertSame(boundary, assertThrows(RuntimeException.class,
+                () -> recordingCallback().onCaptureCompleted(session, request, result)));
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_frames=1"));
+        assertTrue(report.contains("non_repeating_active_frames=0"));
+        assertTrue(DiagnosticWriteScope.isOrdinaryIdle());
+    }
+
+    @Test public void previewPauseNoticeUsesStartedOwnedInputNotMutablePreferences() throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "eightK", true);
+        set(input, "lab", true);
+        set(input, "labRequest", new VideoLab.Request(
+                "7680x4320", "30", "50", "hlg10", true, true));
+        assertFalse(controller.isRecorderOnlyEightKRecording());
+        set(attempt, "started", true);
+        assertTrue(controller.isRecorderOnlyEightKRecording());
+        set(attempt, "closing", true);
+        assertFalse(controller.isRecorderOnlyEightKRecording());
+        set(attempt, "closing", false);
+        set(input, "labRequest", new VideoLab.Request(
+                "7680x4320", "30", "50", "hlg10", true, false));
+        assertFalse(controller.isRecorderOnlyEightKRecording());
+        set(input, "labRequest", new VideoLab.Request(
+                "7680x4320", "30", "50", "hdr10", true, true));
+        ((AtomicInteger) get(controller, "mVideoGeneration")).incrementAndGet();
+        assertFalse(controller.isRecorderOnlyEightKRecording());
+    }
+
+    @Test public void screenOffRecorderLeaseRetainsSessionAndResumesWithoutReopen() throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "screenOffRecordOnly", true);
+        set(attempt, "started", true);
+        set(controller, "isCameraResumed", true);
+        int openToken = ((AtomicInteger) get(controller, "openToken")).get();
+
+        assertTrue(controller.pauseForScreenOffRecording());
+        assertTrue(controller.isRecorderOnlyScreenOffRecording());
+        assertFalse((Boolean) get(controller, "cameraDisplayActive"));
+
+        controller.resumeCamera();
+        assertTrue((Boolean) get(controller, "cameraDisplayActive"));
+        assertTrue((Boolean) get(controller, "isCameraResumed"));
+        assertEquals(openToken, ((AtomicInteger) get(controller, "openToken")).get());
+        assertFalse(((java.util.concurrent.atomic.AtomicBoolean)
+                get(controller, "mCameraOpening")).get());
+    }
+
+    @Test public void screenOffRecorderWaitsForForegroundPromotionAcknowledgement()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "screenOffRecordOnly", true);
+        set(input, "bitrateMbps", 20);
+        set(input, "audioKbps", 128);
+        set(attempt, "prepared", true);
+        Handler ticker = mock(Handler.class);
+        when(ticker.post(any(Runnable.class))).thenReturn(true);
+        set(controller, "mVideoRecTickHandler", ticker);
+        java.util.concurrent.atomic.AtomicReference<Runnable> promoted =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        try (MockedStatic<ScreenOffRecordingLease> lease =
+                     mockStatic(ScreenOffRecordingLease.class)) {
+            lease.when(() -> ScreenOffRecordingLease.start(
+                    eq(activity), anyBoolean(), anyLong(), any(), any()))
+                    .thenAnswer(call -> {
+                        promoted.set(call.getArgument(3));
+                        return true;
+                    });
+            lease.when(ScreenOffRecordingLease::isActive).thenReturn(true);
+
+            invoke("startVideoRecorder", new Class<?>[]{attemptType}, attempt);
+            verify(recorder, never()).start();
+            assertNotNull(promoted.get());
+
+            promoted.get().run();
+            verify(recorder).start();
+            assertTrue((Boolean) get(attempt, "started"));
+        }
+    }
+
+    @Test public void screenOffGuardrailFailureStopsAndNeverPublishes() throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "screenOffRecordOnly", true);
+        set(input, "bitrateMbps", 20);
+        set(input, "audioKbps", 128);
+        set(attempt, "started", true);
+        set(attempt, "output", null);
+        try (MockedStatic<ScreenOffRecordingLease> lease =
+                     mockStatic(ScreenOffRecordingLease.class)) {
+            lease.when(() -> ScreenOffRecordingLease.runningAdmission(
+                            same(activity), anyBoolean(), anyLong(), anyLong()))
+                    .thenReturn(ScreenOffRecordingGuard.Admission.reject(
+                            "thermal limit"));
+
+            invoke("tickVideoRec", new Class<?>[0]);
+
+            verify(recorder).stop();
+            verify(recorder).release();
+            verify(events, never()).onRequestTriggerMediaScanner(any());
+            verify(events, never()).onVideoRecordingTick(
+                    anyLong(), anyLong(), anyLong());
+        }
+    }
+
+    @Test public void failedScreenOffStopDeletesPrivateTemporaryWithoutPublication()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "screenOffRecordOnly", true);
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("screen-off-private-", ".mp4");
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "screen-off-published.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+        doThrow(new IllegalStateException("stop failed")).when(recorder).stop();
+
+        try (MockedStatic<ScreenOffRecordingLease> lease =
+                     mockStatic(ScreenOffRecordingLease.class)) {
+            controller.VideoEnd();
+            assertFalse(java.nio.file.Files.exists(temporary));
+            assertFalse(java.nio.file.Files.exists(destination));
+            assertNull(get(controller, "mVideoAttempt"));
+            verify(events, never()).onRequestTriggerMediaScanner(any());
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary);
+            java.nio.file.Files.deleteIfExists(destination);
+        }
+    }
+
+    @Test public void successfulScreenOffStopPublishesOneCompleteOwnedFile() throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "screenOffRecordOnly", true);
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("screen-off-owned-", ".mp4");
+        java.nio.file.Files.write(temporary, "finalized".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "screen-off-final.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+
+        try (MockedStatic<ScreenOffRecordingLease> lease =
+                     mockStatic(ScreenOffRecordingLease.class)) {
+            controller.VideoEnd();
+            assertFalse(java.nio.file.Files.exists(temporary));
+            assertEquals("finalized", new String(
+                    java.nio.file.Files.readAllBytes(destination),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            verify(events).onRequestTriggerMediaScanner(
+                    android.net.Uri.fromFile(destination.toFile()));
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary);
+            java.nio.file.Files.deleteIfExists(destination);
+        }
+    }
+
+    @Test public void successfulSlowMotionPublishesOneFileWithOwnedTimingMetadata()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "lab", true);
+        set(input, "screenOffRecordOnly", false);
+        set(input, "labRequest", new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                "1920x1080", "240", "15", "sdr8", false, true, true));
+        set(input, "highSpeedFps", new android.util.Range<>(240, 240));
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("slow-motion-private-", ".mp4");
+        java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate(12)
+                .putInt(12)
+                .put("ftyp".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                .put("isom".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        java.nio.file.Files.write(temporary, header.array());
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "slow-motion-final.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+
+        controller.VideoEnd();
+
+        assertFalse(java.nio.file.Files.exists(temporary));
+        assertTrue(java.nio.file.Files.exists(destination));
+        var metadata = SlowMotionMp4Metadata.read(destination);
+        assertEquals(240, metadata.get("captureFpsRequested").getAsInt());
+        assertEquals(30, metadata.get("playbackFps").getAsInt());
+        assertEquals("CAMERA2_CONSTRAINED_HIGH_SPEED",
+                metadata.get("captureSessionOwner").getAsString());
+        verify(events).onRequestTriggerMediaScanner(
+                android.net.Uri.fromFile(destination.toFile()));
+        java.nio.file.Files.deleteIfExists(destination);
+    }
+
+    @Test public void failedSlowMotionStopDeletesPrivateTemporaryBeforePublication()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "lab", true);
+        set(input, "screenOffRecordOnly", false);
+        set(input, "labRequest", new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                "1280x720", "240", "15", "sdr8", false, true, true));
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("slow-motion-failed-", ".mp4");
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "slow-motion-failed-final.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+        doThrow(new IllegalStateException("stop failed")).when(recorder).stop();
+
+        controller.VideoEnd();
+
+        assertFalse(java.nio.file.Files.exists(temporary));
+        assertFalse(java.nio.file.Files.exists(destination));
+        verify(events, never()).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void slowMotionMetadataFailureCannotPublishAnUnqualifiedContainer()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "lab", true);
+        set(input, "screenOffRecordOnly", false);
+        set(input, "labRequest", new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                "1920x1080", "240", "15", "sdr8", false, true, true));
+        set(input, "highSpeedFps", new android.util.Range<>(240, 240));
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("slow-motion-unqualified-", ".mp4");
+        java.nio.file.Files.write(
+                temporary, "not-an-mp4".getBytes(
+                        java.nio.charset.StandardCharsets.US_ASCII));
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "slow-motion-unqualified-final.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+
+        controller.VideoEnd();
+
+        assertFalse(java.nio.file.Files.exists(temporary));
+        assertFalse(java.nio.file.Files.exists(destination));
+        verify(events, never()).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void slowMotionStorageOrThermalGuardFailureDeletesPrivateOutput()
+            throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "lab", true);
+        set(input, "screenOffRecordOnly", false);
+        set(input, "labRequest", new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                "1920x1080", "240", "15", "sdr8", false, true, true));
+        set(input, "highSpeedFps", new android.util.Range<>(240, 240));
+        set(attempt, "started", true);
+        java.nio.file.Path temporary =
+                java.nio.file.Files.createTempFile("slow-motion-guard-", ".mp4");
+        java.nio.file.Path destination = temporary.resolveSibling(
+                "slow-motion-guard-final.mp4");
+        set(attempt, "output", temporary.toFile());
+        set(attempt, "publicationDestination", destination);
+        try (MockedStatic<ScreenOffRecordingGuard> guard =
+                     mockStatic(ScreenOffRecordingGuard.class)) {
+            guard.when(() -> ScreenOffRecordingGuard.evaluate(
+                            anyLong(), anyInt(), anyLong()))
+                    .thenReturn(ScreenOffRecordingGuard.Admission.reject(
+                            "storage reserve"));
+
+            invoke("tickVideoRec", new Class<?>[0]);
+
+            verify(recorder).stop();
+            verify(recorder).release();
+            assertFalse(java.nio.file.Files.exists(temporary));
+            assertFalse(java.nio.file.Files.exists(destination));
+            verify(events, never()).onRequestTriggerMediaScanner(any());
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary);
+            java.nio.file.Files.deleteIfExists(destination);
+        }
+    }
+
+    @Test public void actualFailureBufferLossAndAbortCallbacksKeepRecorderSurfaceOwnership() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest request = recorderRequest();
+        CameraCaptureSession.CaptureCallback callback = recordingCallback();
+        callback.onCaptureFailed(session, request, mock(CaptureFailure.class));
+        callback.onCaptureBufferLost(session, request, mock(android.view.Surface.class), 10);
+        callback.onCaptureBufferLost(session, request,
+                (android.view.Surface) get(attempt, "recorderSurface"), 11);
+        callback.onCaptureSequenceAborted(session, 6);
+        callback.onCaptureSequenceAborted(session, 7);
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=1"));
+        assertTrue(report.contains("active_buffer_losses=1"));
+        assertTrue(report.contains("active_repeating_aborts=1"));
+    }
+
+    @Test public void ordinaryVideoReportsActualRecorderFailuresAndLossesToo() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(get(attempt, "input"), "lab", false);
+        set(get(attempt, "input"), "fpsMode", 7);
+        set(attempt, "started", true);
+        CaptureRequest request = recorderRequest();
+        recordingCallback().onCaptureFailed(session, request, mock(CaptureFailure.class));
+        recordingCallback().onCaptureBufferLost(session, request,
+                (android.view.Surface) get(attempt, "recorderSurface"), 11);
+        recordingCallback().onCaptureSequenceAborted(session, 7);
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=1"));
+        assertTrue(report.contains("active_buffer_losses=1"));
+        assertTrue(report.contains("active_repeating_aborts=1"));
+        verify(cadenceBuilder, never()).setTag(any());
+    }
+
+    @Test public void foreignSessionRequestAndEpochCannotEnterCadenceLedger() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest request = recorderRequest();
+        CameraCaptureSession foreign = mock(CameraCaptureSession.class);
+        when(foreign.getDevice()).thenReturn(device);
+        recordingCallback().onCaptureFailed(foreign, request, mock(CaptureFailure.class));
+        CaptureRequest previewOnly = mock(CaptureRequest.class);
+        recordingCallback().onCaptureFailed(session, previewOnly, mock(CaptureFailure.class));
+        ((AtomicInteger) get(controller, "mVideoGeneration")).incrementAndGet();
+        recordingCallback().onCaptureFailed(session, request, mock(CaptureFailure.class));
+        assertTrue(cadence.finish(false).contains("active_capture_failures=0 other_capture_failures=0"));
+    }
+
+    @Test public void cadenceTerminalSummaryWaitsForActualOwnedCloseAndIsEmittedOnce() throws Exception {
+        prepareCadence();
+        set(attempt, "started", true);
+        List<String> summaries = new ArrayList<>();
+        try (MockedStatic<android.util.Log> logs = mockStatic(android.util.Log.class)) {
+            logs.when(() -> android.util.Log.w(anyString(), anyString())).thenAnswer(call -> {
+                String message = call.getArgument(1);
+                if (message.startsWith("VIDEO_LAB_CADENCE ")) summaries.add(message);
+                return 0;
+            });
+            controller.VideoEnd();
+            assertTrue(summaries.isEmpty());
+            invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class},
+                    attempt, session);
+            invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class},
+                    attempt, session);
+        }
+        assertEquals(1, summaries.size());
+        assertTrue(summaries.get(0).contains("recorder_finalized=true"));
+        assertTrue(summaries.get(0).contains("encoded_delivery=UNVERIFIED"));
+        verify(recorder, times(1)).stop();
+        verify(recorder, times(1)).release();
+        verify(output, never()).delete();
+    }
+
+    @Test public void tenPercentCadenceWarningIsAdvisoryAfterSuccessfulOwnedStop() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        for (int i = 0; i < 28; i++)
+            cadence.completed(true, false, true, 30, i, 1 + 1_000_000_000L * i / 27, 33_333_333L);
+        set(attempt, "started", true);
+        controller.VideoEnd();
+        app.verify(() -> PhotonCamera.showToast(R.string.video_frame_cadence_warning), never());
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_frame_cadence_warning), times(1));
+        assertTrue((Boolean) get(attempt, "successful"));
+        verify(recorder).stop();
+        verify(recorder).release();
+        verify(output, never()).delete();
+        verify(events).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void smallCadenceLossKeepsRecordingWithoutWarning() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        for (int i = 0; i < 30; i++)
+            cadence.completed(true, false, true, 30, i, 1 + 1_000_000_000L * i / 29, 33_333_333L);
+        set(attempt, "started", true);
+        controller.VideoEnd();
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_frame_cadence_warning), never());
+        assertTrue((Boolean) get(attempt, "successful"));
+        verify(output, never()).delete();
+        verify(events).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void recorderBufferLossWarnsDespiteFullResultCadenceAndKeepsOutput() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        for (int i = 0; i < 31; i++)
+            cadence.completed(true, false, true, 30, i,
+                    1 + 1_000_000_000L * i / 30, 33_333_333L);
+        set(attempt, "started", true);
+        CaptureRequest request = recorderRequest();
+        for (int i = 5; i < 9; i++)
+            recordingCallback().onCaptureBufferLost(session, request,
+                    (android.view.Surface) get(attempt, "recorderSurface"), i);
+        controller.VideoEnd();
+        app.verify(() -> PhotonCamera.showToast(R.string.video_frame_cadence_warning), never());
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class}, attempt, session);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_frame_cadence_warning), times(1));
+        assertTrue((Boolean) get(attempt, "successful"));
+        verify(recorder).stop();
+        verify(recorder).release();
+        verify(output, never()).delete();
+        verify(events).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void failedLabStopIsExplicitInCadenceAndPreservesPartialMedia() throws Exception {
+        prepareCadence();
+        set(attempt, "started", true);
+        doThrow(new IllegalStateException("test finalization failure")).when(recorder).stop();
+        List<String> summaries = new ArrayList<>();
+        try (MockedStatic<android.util.Log> logs = mockStatic(android.util.Log.class)) {
+            logs.when(() -> android.util.Log.w(anyString(), anyString())).thenAnswer(call -> {
+                String message = call.getArgument(1);
+                if (message.startsWith("VIDEO_LAB_CADENCE ")) summaries.add(message);
+                return 0;
+            });
+            controller.VideoEnd();
+            invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class},
+                    attempt, session);
+        }
+        assertEquals(1, summaries.size());
+        assertTrue(summaries.get(0).contains("recorder_finalized=false"));
+        verify(recorder).release();
+        verify(output, never()).delete();
+        verify(events, never()).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void ordinaryFailureAndBufferCallbacksDoNotInspectRecorderRequests() throws Exception {
+        CaptureRequest request = mock(CaptureRequest.class);
+        CameraCaptureSession.CaptureCallback callback = recordingCallback();
+        callback.onCaptureFailed(session, request, mock(CaptureFailure.class));
+        callback.onCaptureBufferLost(session, request, mock(android.view.Surface.class), 10);
+        callback.onCaptureSequenceAborted(session, 7);
+        verifyNoInteractions(request);
+        assertTrue(((VideoCaptureCadence) get(attempt, "cadence")).finish(false)
+                .contains("active_capture_failures=0 other_capture_failures=0"));
+    }
+
+    @Test public void sharedLabRecorderProofFollowsBothActualTargetsWithoutChangingTags() throws Exception {
+        prepareCadence();
+        CaptureRequest request = recorderRequest();
+        org.mockito.InOrder order = inOrder(cadenceBuilder);
+        order.verify(cadenceBuilder).addTarget((android.view.Surface) get(controller, "surface"));
+        order.verify(cadenceBuilder).addTarget((android.view.Surface) get(attempt, "recorderSurface"));
+        order.verify(cadenceBuilder).build();
+        verify(cadenceBuilder, never()).setTag(any());
+        assertSame(attempt, invoke("videoCadenceAttemptLocked",
+                new Class<?>[]{CameraCaptureSession.class, CaptureRequest.class}, session, request));
+    }
+
+    @Test public void recordOnlyLabProvesRecorderWithoutAddingPreview() throws Exception {
+        prepareCadence();
+        set(get(attempt, "input"), "labRequest",
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        "7680x4320", "30", "50", "hlg10", true, true));
+        CaptureRequest request = recorderRequest();
+        verify(cadenceBuilder, never()).addTarget((android.view.Surface) get(controller, "surface"));
+        verify(cadenceBuilder).addTarget((android.view.Surface) get(attempt, "recorderSurface"));
+        assertSame(attempt, invoke("videoCadenceAttemptLocked",
+                new Class<?>[]{CameraCaptureSession.class, CaptureRequest.class}, session, request));
+    }
+
+    @Test public void encoderOnlySlowMotionPublishesOnlyOwnedRecorderProof() throws Exception {
+        prepareCadence();
+        set(get(attempt, "input"), "labRequest",
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        "1280x720", "240", "15", "sdr8", false, true, true));
+        CaptureRequest request = recorderRequest();
+        verify(cadenceBuilder, never()).addTarget((android.view.Surface) get(controller, "surface"));
+        verify(cadenceBuilder).addTarget((android.view.Surface) get(attempt, "recorderSurface"));
+        verify(cadenceBuilder, never()).setTag(any());
+        assertSame(attempt, invoke("videoCadenceAttemptLocked",
+                new Class<?>[]{CameraCaptureSession.class, CaptureRequest.class}, session, request));
+    }
+
+    @Test public void failedRecorderTargetAdditionCannotPublishOwnershipProof() throws Exception {
+        prepareCadence();
+        prepareRecorderBuilder();
+        IllegalArgumentException failure = new IllegalArgumentException("test recorder target failure");
+        doThrow(failure).when(cadenceBuilder).addTarget(
+                (android.view.Surface) get(attempt, "recorderSurface"));
+        java.lang.reflect.InvocationTargetException thrown = assertThrows(
+                java.lang.reflect.InvocationTargetException.class,
+                () -> invoke("addVideoLabRecordingTargetsLocked", new Class<?>[]{attemptType}, attempt));
+        assertSame(failure, thrown.getCause());
+        CaptureRequest request = (CaptureRequest) invoke("buildVideoCadenceRequest",
+                new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+        assertNull(invoke("videoCadenceAttemptLocked",
+                new Class<?>[]{CameraCaptureSession.class, CaptureRequest.class}, session, request));
+    }
+
+    @Test public void removedRecorderRejectsFutureBuildsButKeepsBuiltDrainRequestOwned() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest draining = recorderRequest();
+        invoke("removePreviewTarget", new Class<?>[]{android.view.Surface.class},
+                get(attempt, "recorderSurface"));
+        CaptureRequest previewOnly = (CaptureRequest) invoke("buildVideoCadenceRequest",
+                new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+        set(attempt, "closing", true);
+        recordingCallback().onCaptureFailed(session, previewOnly, mock(CaptureFailure.class));
+        recordingCallback().onCaptureFailed(session, draining, mock(CaptureFailure.class));
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=0 other_capture_failures=1"));
+        assertTrue(report.contains("callbacks_without_recorder_target_proof=1"));
+    }
+
+    @Test public void replacedRecorderSurfaceRejectsPreviouslyProvenRequest() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest request = recorderRequest();
+        set(attempt, "recorderSurface", mock(android.view.Surface.class));
+        recordingCallback().onCaptureFailed(session, request, mock(CaptureFailure.class));
+        assertTrue(cadence.finish(false).contains("active_capture_failures=0 other_capture_failures=0"));
+    }
+
+    @Test public void autofocusTagsRemainIndependentOfRecorderTargetProof() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        recorderRequest();
+        cadenceBuilder.setTag(42);
+        CaptureRequest request = (CaptureRequest) invoke("buildVideoCadenceRequest",
+                new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+        assertEquals(42, request.getTag());
+        recordingCallback().onCaptureFailed(session, request, mock(CaptureFailure.class));
+        assertTrue(cadence.finish(false).contains("active_capture_failures=1"));
+    }
+
+    @Test public void boundedRequestHistoryReportsUnprovenEvictedCallbacks() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest oldest = recorderRequest();
+        CaptureRequest latest = oldest;
+        for (int i = 0; i < 8; i++) {
+            latest = (CaptureRequest) invoke("buildVideoCadenceRequest",
+                    new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+        }
+        assertEquals(8, ((CaptureRequest[]) get(attempt, "cadenceRequests")).length);
+        recordingCallback().onCaptureFailed(session, oldest, mock(CaptureFailure.class));
+        recordingCallback().onCaptureFailed(session, latest, mock(CaptureFailure.class));
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=1"));
+        assertTrue(report.contains("callbacks_without_recorder_target_proof=1"));
+    }
+
+    @Test public void submittedRepeatingProofSurvivesOneShotHistoryEviction() throws Exception {
+        VideoCaptureCadence cadence = prepareCadence();
+        set(attempt, "started", true);
+        CaptureRequest repeating = recorderRequest();
+        set(controller, "mCaptureSession", session);
+        set(controller, "mPreviewInputRequest", repeating);
+        invoke("submitVideoRepeatingLocked", new Class<?>[0]);
+        for (int i = 0; i < 8; i++) {
+            invoke("buildVideoCadenceRequest", new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+        }
+        recordingCallback().onCaptureFailed(session, repeating, mock(CaptureFailure.class));
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=1"));
+        assertTrue(report.contains("callbacks_without_recorder_target_proof=0"));
     }
 
     @Test public void noEstablishedSessionNeedsNoInventedCloseAcknowledgement() throws Exception {
@@ -158,6 +860,89 @@ public class VideoRecordingOwnershipTest {
         verify(recorder).release();
         verify(output, never()).delete();
         verify(events, times(1)).onVideoRecordingStopped();
+    }
+
+    @Test public void actualDeviceErrorNotifiesOnceAndPreservesFailedOutputUntilOwnedClose() throws Exception {
+        prepareDeviceFailure();
+        CameraDevice.StateCallback callback = deviceCallback(0);
+        callback.onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        callback.onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        assertFalse(controller.mIsRecordingVideo);
+        assertFalse((Boolean) get(attempt, "successful"));
+        verify(session, times(1)).close();
+        verify(recorder, never()).stop();
+        verify(recorder, never()).release();
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped), times(1));
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class},
+                attempt, session);
+        verify(recorder).stop();
+        verify(recorder).release();
+        verify(output, never()).delete();
+        verify(events, never()).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void actualDisconnectNotifiesAndDoesNotPromotePartialVideo() throws Exception {
+        prepareDeviceFailure();
+        deviceCallback(0).onDisconnected(device);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped));
+        assertFalse((Boolean) get(attempt, "successful"));
+        invoke("onVideoSessionClosed", new Class<?>[]{attemptType, CameraCaptureSession.class},
+                attempt, session);
+        verify(recorder).stop();
+        verify(recorder).release();
+        verify(output, never()).delete();
+        verify(events, never()).onRequestTriggerMediaScanner(any());
+    }
+
+    @Test public void foreignDeviceFailureCannotStopOrNotifyCurrentVideo() throws Exception {
+        prepareDeviceFailure();
+        CameraDevice foreign = mock(CameraDevice.class);
+        deviceCallback(0).onError(foreign, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        deviceCallback(0).onDisconnected(foreign);
+        assertSame(attempt, get(controller, "mVideoAttempt"));
+        assertTrue(controller.mIsRecordingVideo);
+        verifyNoInteractions(session, recorder, output);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped), never());
+    }
+
+    @Test public void staleDeviceEpochCannotStopOrNotifyCurrentVideo() throws Exception {
+        prepareDeviceFailure();
+        deviceCallback(-1).onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        deviceCallback(-1).onDisconnected(device);
+        assertTrue(controller.mIsRecordingVideo);
+        verifyNoInteractions(session, recorder, output);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped), never());
+    }
+
+    @Test public void alreadyStoppingVideoDoesNotReportDeviceFailureAgain() throws Exception {
+        prepareDeviceFailure();
+        controller.VideoEnd();
+        deviceCallback(0).onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped), never());
+        verify(session, times(1)).close();
+        verify(recorder, never()).release();
+    }
+
+    @Test public void idlePreviewErrorDoesNotClaimVideoRecordingFailed() throws Exception {
+        prepareDeviceFailure();
+        set(controller, "mVideoAttempt", null);
+        controller.mIsRecordingVideo = false;
+        deviceCallback(0).onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        app.verify(() -> PhotonCamera.showToast(R.string.video_camera_stopped), never());
+        verifyNoInteractions(session, recorder, output);
+    }
+
+    private void prepareDeviceFailure() throws Exception {
+        set(controller, "isCameraResumed", true);
+        set(controller, "mMainHandler", mock(Handler.class));
+        set(attempt, "session", session);
+        set(attempt, "started", true);
+    }
+
+    private CameraDevice.StateCallback deviceCallback(int token) throws Exception {
+        Method factory = CaptureController.class.getDeclaredMethod("makeStateCallback", int.class);
+        factory.setAccessible(true);
+        return (CameraDevice.StateCallback) factory.invoke(controller, token);
     }
 
     @Test public void pendingConfigureRetainsResourcesUntilARealDeviceClose() throws Exception {
@@ -405,6 +1190,50 @@ public class VideoRecordingOwnershipTest {
         assertTrue(controller.allowCameraChange("0-2"));
         verifyNoInteractions(recorder);
         preferences.verify(() -> PreferenceKeys.setCameraID(anyString()), never());
+    }
+
+    private VideoCaptureCadence prepareCadence() throws Exception {
+        Object input = get(attempt, "input");
+        set(input, "lab", true);
+        com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request request =
+                mock(com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request.class);
+        set(request, "fps", 30);
+        set(input, "labRequest", request);
+        set(attempt, "session", session);
+        set(attempt, "recorderSurface", mock(android.view.Surface.class));
+        when(session.getDevice()).thenReturn(device);
+        @SuppressWarnings("unchecked")
+        java.util.Map<CameraCaptureSession, Integer> sequences =
+                (java.util.Map<CameraCaptureSession, Integer>) get(controller, "mRepeatingSequenceIds");
+        sequences.put(session, 7);
+        return (VideoCaptureCadence) get(attempt, "cadence");
+    }
+
+    private void prepareRecorderBuilder() throws Exception {
+        cadenceRequestTag = null;
+        cadenceBuilder = mock(CaptureRequest.Builder.class);
+        set(controller, "mPreviewRequestBuilder", cadenceBuilder);
+        set(controller, "surface", mock(android.view.Surface.class));
+        doAnswer(call -> {
+            cadenceRequestTag = call.getArgument(0);
+            return null;
+        }).when(cadenceBuilder).setTag(any());
+        when(cadenceBuilder.build()).thenAnswer(call -> {
+            CaptureRequest request = mock(CaptureRequest.class);
+            when(request.getTag()).thenReturn(cadenceRequestTag);
+            return request;
+        });
+    }
+
+    private CaptureRequest recorderRequest() throws Exception {
+        prepareRecorderBuilder();
+        invoke("addVideoLabRecordingTargetsLocked", new Class<?>[]{attemptType}, attempt);
+        return (CaptureRequest) invoke("buildVideoCadenceRequest",
+                new Class<?>[]{CaptureRequest.Builder.class}, cadenceBuilder);
+    }
+
+    private CameraCaptureSession.CaptureCallback recordingCallback() throws Exception {
+        return (CameraCaptureSession.CaptureCallback) get(controller, "mCaptureCallback");
     }
 
     private Object invoke(String name, Class<?>[] types, Object... args) throws Exception {

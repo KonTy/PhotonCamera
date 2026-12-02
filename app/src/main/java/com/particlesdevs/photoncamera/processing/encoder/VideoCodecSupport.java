@@ -182,6 +182,17 @@ public final class VideoCodecSupport {
                 MediaRecorder.MetricsConstants.AUDIO_BITRATE, MediaRecorder.MetricsConstants.AUDIO_CHANNELS,
                 MediaRecorder.MetricsConstants.AUDIO_SAMPLERATE};
         int[] requested = {width, height, fps, videoBps, audioBps, channels, sampleRate};
+        requirePreparedMetrics(metrics, keys, requested);
+    }
+
+    public static void requirePreparedVideoMetrics(PersistableBundle metrics,
+            int width, int height, int fps, int videoBps) {
+        requirePreparedMetrics(metrics, new String[]{MediaRecorder.MetricsConstants.WIDTH,
+                MediaRecorder.MetricsConstants.HEIGHT, MediaRecorder.MetricsConstants.FRAMERATE,
+                MediaRecorder.MetricsConstants.VIDEO_BITRATE}, new int[]{width, height, fps, videoBps});
+    }
+
+    private static void requirePreparedMetrics(PersistableBundle metrics, String[] keys, int[] requested) {
         StringBuilder report = new StringBuilder("Recorder configuration (not decoded output):");
         for (String key : keys) {
             report.append(' ').append(key).append('=');

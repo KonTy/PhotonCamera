@@ -6,6 +6,7 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.core.graphics.Insets;
@@ -14,16 +15,21 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.databinding.CameraFragmentBinding;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.settings.TunableInjector;
 import com.particlesdevs.photoncamera.ui.camera.model.CameraFragmentModel;
+import com.particlesdevs.photoncamera.ui.widget.MorphShapeDrawable;
+import com.particlesdevs.photoncamera.ui.widget.RecordButtonDrawable;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
@@ -39,12 +45,14 @@ public class LandscapeCameraLayoutTest {
     private MockedStatic<PreferenceKeys> preferences;
     private CameraFragmentBinding binding;
     private CameraFragmentModel model;
+    private Settings settings;
 
     @Before public void inflateActualCameraLayout() {
         app = mockStatic(PhotonCamera.class);
         app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(
                 call -> RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
-        app.when(PhotonCamera::getSettings).thenReturn(mock(Settings.class));
+        settings = mock(Settings.class);
+        app.when(PhotonCamera::getSettings).thenReturn(settings);
         preferences = mockStatic(PreferenceKeys.class);
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Photon_BaseApp);
         binding = CameraFragmentBinding.inflate(LayoutInflater.from(context));
@@ -109,6 +117,129 @@ public class LandscapeCameraLayoutTest {
         preferences.verify(() -> PreferenceKeys.setCameraModeOrdinal(anyInt()), never());
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
         preferences.verify(() -> PreferenceKeys.setVideoResolution(anyString()), never());
+    }
+
+    @Test public void externalPortraitBindingCannotOverwriteRetainedLandscapeGeometry() {
+        model.setViewfinderAspectRatio("9:16");
+        model.setDummyAspectRatio("9:16");
+        layout(3168, 1440);
+        Rect viewfinder = bounds(R.id.layout_viewfinder);
+        Rect frame = bounds(R.id.viewfinder_frame);
+
+        Configuration portrait = new Configuration(
+                binding.getRoot().getResources().getConfiguration());
+        portrait.orientation = Configuration.ORIENTATION_PORTRAIT;
+        binding.getRoot().getResources().updateConfiguration(portrait, null);
+        com.particlesdevs.photoncamera.ui.camera.binding.CustomBinding
+                .setAspectRatio(binding.layoutViewfinder.getRoot(), "9:16");
+        Configuration landscape = new Configuration(portrait);
+        landscape.orientation = Configuration.ORIENTATION_LANDSCAPE;
+        binding.getRoot().getResources().updateConfiguration(landscape, null);
+        layout(3168, 1440);
+
+        assertEquals(viewfinder, bounds(R.id.layout_viewfinder));
+        assertEquals(frame, bounds(R.id.viewfinder_frame));
+    }
+
+    @Test public void realModeToggleCannotOverwriteRetainedLandscapeGeometryDuringTransientPortrait() {
+        settings.aspect169 = true;
+        settings.selectedMode = CameraMode.PHOTO;
+        preferences.when(PreferenceKeys::getCameraModeOrdinal)
+                .thenReturn(CameraMode.PHOTO.ordinal());
+        CameraFragment fragment = mock(CameraFragment.class);
+        fragment.cameraFragmentBinding = binding;
+        fragment.displayAspectRatio = 2f;
+        when(fragment.requireContext()).thenReturn(binding.getRoot().getContext());
+        when(fragment.getString(anyInt())).thenAnswer(call ->
+                binding.getRoot().getContext().getString(call.getArgument(0)));
+        binding.getRoot().getContext()
+                .getSharedPreferences("saved_camera_modes", Context.MODE_PRIVATE)
+                .edit().clear().commit();
+        View auto = binding.getRoot().findViewById(R.id.capture_auto_button);
+        View quickControls = binding.getRoot().findViewById(R.id.capture_quick_controls);
+        ((ViewGroup) auto.getParent()).removeView(auto);
+        ((ViewGroup) quickControls.getParent()).removeView(quickControls);
+
+        try (MockedStatic<TunableInjector> ignoredInjector = mockStatic(TunableInjector.class);
+             MockedStatic<MorphShapeDrawable> morphs = mockStatic(MorphShapeDrawable.class);
+             MockedConstruction<RecordButtonDrawable> ignoredRecords =
+                     mockConstruction(RecordButtonDrawable.class)) {
+            morphs.when(() -> MorphShapeDrawable.shutter(binding.getRoot().getContext()))
+                    .thenReturn(mock(MorphShapeDrawable.class));
+            CameraUIViewImpl ui = new CameraUIViewImpl(fragment);
+            binding.invalidateAll();
+            binding.executePendingBindings();
+            layout(3168, 1440);
+            Rect viewfinder = bounds(R.id.layout_viewfinder);
+            Rect frame = bounds(R.id.viewfinder_frame);
+            Rect container = bounds(R.id.camera_container);
+            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams viewfinderParams =
+                    (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                            binding.layoutViewfinder.getRoot().getLayoutParams();
+            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams frameParams =
+                    (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                            binding.getRoot().findViewById(R.id.viewfinder_frame).getLayoutParams();
+            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams containerParams =
+                    (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                            binding.cameraContainer.getLayoutParams();
+            String viewfinderRatio = viewfinderParams.dimensionRatio;
+            String frameRatio = frameParams.dimensionRatio;
+            int containerTopToTop = containerParams.topToTop;
+            int containerTopToBottom = containerParams.topToBottom;
+
+            Configuration transientPortrait = new Configuration(
+                    binding.getRoot().getResources().getConfiguration());
+            transientPortrait.orientation = Configuration.ORIENTATION_PORTRAIT;
+            binding.getRoot().getResources().updateConfiguration(transientPortrait, null);
+            ui.initModeState(CameraMode.VIDEO);
+            binding.invalidateAll();
+            binding.executePendingBindings();
+            assertRetainedConstraints(viewfinderRatio, frameRatio,
+                    containerTopToTop, containerTopToBottom);
+            ui.initModeState(CameraMode.PHOTO);
+            binding.invalidateAll();
+            binding.executePendingBindings();
+            assertRetainedConstraints(viewfinderRatio, frameRatio,
+                    containerTopToTop, containerTopToBottom);
+            assertEquals(viewfinder, bounds(R.id.layout_viewfinder));
+            assertEquals(frame, bounds(R.id.viewfinder_frame));
+            assertEquals(container, bounds(R.id.camera_container));
+
+            Configuration landscape = new Configuration(transientPortrait);
+            landscape.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            binding.getRoot().getResources().updateConfiguration(landscape, null);
+            layout(3168, 1440);
+
+            assertEquals(viewfinder, bounds(R.id.layout_viewfinder));
+            assertEquals(frame, bounds(R.id.viewfinder_frame));
+            assertEquals(container, bounds(R.id.camera_container));
+
+            layout(360, 800);
+            assertFalse(binding.textureHolder.isLandscapeLayout());
+            assertEquals("9:16",
+                    ((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                            binding.layoutViewfinder.getRoot().getLayoutParams()).dimensionRatio);
+            assertEquals(360, bounds(R.id.layout_viewfinder).width());
+            assertEquals(640, bounds(R.id.layout_viewfinder).height());
+            ui.destroy();
+        }
+    }
+
+    private void assertRetainedConstraints(String viewfinderRatio, String frameRatio,
+                                           int containerTopToTop, int containerTopToBottom) {
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams viewfinder =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                        binding.layoutViewfinder.getRoot().getLayoutParams();
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams frame =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                        binding.getRoot().findViewById(R.id.viewfinder_frame).getLayoutParams();
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams container =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
+                        binding.cameraContainer.getLayoutParams();
+        assertEquals(viewfinderRatio, viewfinder.dimensionRatio);
+        assertEquals(frameRatio, frame.dimensionRatio);
+        assertEquals(containerTopToTop, container.topToTop);
+        assertEquals(containerTopToBottom, container.topToBottom);
     }
 
     @Test public void boundedFnScrollsBelowHeaderAndClosingRemovesItsHitSurface() {

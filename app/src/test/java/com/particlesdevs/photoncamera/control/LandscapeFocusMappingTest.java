@@ -6,11 +6,12 @@ import static org.junit.Assert.*;
 public class LandscapeFocusMappingTest {
     @Test public void existingCaptureOrientationAgreesWithHandheldDisplayPosesBeforeBeingPinned() {
         Gravity gravity = new Gravity(org.mockito.Mockito.mock(android.hardware.SensorManager.class));
-        float[][] poses = {{0, 9.81f, 0}, {9.81f, 0, 0}, {-9.81f, 0, 0}};
-        int[] displays = {0, 1, 3};
+        float[][] poses = {{0, 9.81f, 0}, {9.81f, 0, 0}, {0, -9.81f, 0}, {-9.81f, 0, 0}};
+        int[] displays = {0, 1, 2, 3};
         for (int sensor : new int[]{90, 270}) {
             for (int index = 0; index < poses.length; index++) {
                 gravity.mGravity = poses[index];
+                assertEquals(gravity.getRotation(), Gravity.rotationForDisplay(displays[index]));
                 assertEquals((sensor - displays[index] * 90 + 360) % 360, gravity.getCameraRotation(sensor));
             }
         }
@@ -21,7 +22,7 @@ public class LandscapeFocusMappingTest {
         for (int sensor : new int[]{90, 270}) {
             for (int display = 0; display < 4; display++) {
                 for (boolean front : new boolean[]{false, true}) {
-                    int rotation = (sensor + 90 - display * 90 + 360) % 360;
+                    int rotation = (sensor + 90 + display * 90) % 360;
                     int width = display % 2 == 0 ? 300 : 400;
                     int height = display % 2 == 0 ? 400 : 300;
                     SubjectFrameMapping mapping = new SubjectFrameMapping(10, 20, width, height,
@@ -33,7 +34,7 @@ public class LandscapeFocusMappingTest {
                                     new TappedSubjectTracker.Box(100, 200, 4100, 3200), 4000, 3000);
                             assertNotNull(sensorPoint);
                             int[] touch = TouchFocus.mapTapToCrop(u * width, v * height, width, height,
-                                    100, 200, 4000, 3000, sensor, display * 90 + 90, front);
+                                    100, 200, 4000, 3000, sensor, Gravity.rotationForDisplay(display), front);
                             assertNotNull(touch);
                             assertEquals(sensorPoint[0], touch[0] + touch[2] / 2.0, 1);
                             assertEquals(sensorPoint[1], touch[1] + touch[2] / 2.0, 1);

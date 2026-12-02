@@ -136,6 +136,10 @@ public class SubjectFocusPolicyTest {
     }
 
     private boolean observe(long frame, long timestamp, int left) {
+        return observe(frame,timestamp,left,2);
+    }
+
+    private boolean observe(long frame, long timestamp, int left, int afState) {
         CaptureResult result = Shadow.newInstanceOf(CaptureResult.class);
         ResultShadow rs = Shadow.extract(result);
         rs.request = request; rs.number = frame; rs.values.putAll(values);
@@ -143,7 +147,7 @@ public class SubjectFocusPolicyTest {
         Face face = Shadow.newInstanceOf(Face.class);
         ((FaceShadow)Shadow.extract(face)).left = left;
         rs.values.put(CaptureResult.STATISTICS_FACES.getName(),new Face[]{face});
-        rs.values.put(CaptureResult.CONTROL_AF_STATE.getName(),2);
+        rs.values.put(CaptureResult.CONTROL_AF_STATE.getName(),afState);
         return focus.observe(request,result,timestamp,true,400,400,mapping);
     }
 
@@ -212,6 +216,39 @@ public class SubjectFocusPolicyTest {
                 focus.setPolicy(SubjectFocusPolicy.Target.EYE,null));
         assertTrue(focus.active());
         assertEquals(epoch,focus.epoch());
+        assertTrue(writes().isEmpty());
+    }
+
+    @Test public void automaticPolicyAcquiresOnlyThroughQualifiedContinuousFrame() {
+        start(SubjectFocusPolicy.Response.NORMAL);
+        focus.cancel(SubjectAutoFocus.Status.READY,true);
+        assertFalse(focus.setPolicy(SubjectFocusPolicy.Target.AUTO_FACE,
+                SubjectFocusPolicy.Response.NORMAL));
+        values.put(CaptureRequest.CONTROL_AF_MODE.getName(),4);
+        values.put(CaptureRequest.CONTROL_AF_TRIGGER.getName(),0);
+        ReflectionHelpers.setField(focus,"lastFrame",0L);
+        ReflectionHelpers.setField(focus,"lastTimestamp",0L);
+        writes().clear();
+
+        assertTrue(observe(1,START,100,CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED));
+        assertTrue(focus.active());
+        assertEquals(SubjectAutoFocus.Status.FACE_SELECTED,focus.status());
+        assertEquals(4,values.get(CaptureRequest.CONTROL_AF_MODE.getName()));
+        assertEquals(List.of(CaptureRequest.CONTROL_AF_REGIONS.getName()),writes());
+    }
+
+    @Test public void automaticPolicyDoesNotAcquireWhileContinuousFocusIsScanning() {
+        start(SubjectFocusPolicy.Response.NORMAL);
+        focus.cancel(SubjectAutoFocus.Status.READY,true);
+        focus.setPolicy(SubjectFocusPolicy.Target.AUTO_FACE,SubjectFocusPolicy.Response.NORMAL);
+        values.put(CaptureRequest.CONTROL_AF_MODE.getName(),4);
+        values.put(CaptureRequest.CONTROL_AF_TRIGGER.getName(),0);
+        ReflectionHelpers.setField(focus,"lastFrame",0L);
+        ReflectionHelpers.setField(focus,"lastTimestamp",0L);
+        writes().clear();
+
+        assertFalse(observe(1,START,100,CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN));
+        assertFalse(focus.active());
         assertTrue(writes().isEmpty());
     }
 

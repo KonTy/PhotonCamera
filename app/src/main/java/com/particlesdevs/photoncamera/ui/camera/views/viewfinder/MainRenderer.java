@@ -48,6 +48,13 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private long startupFrameRun;
     private long latchedFrameRun;
     private long latchedImageTimestamp;
+    private final float[] latchedSurfaceTransform = {
+            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
+    };
+    private final float[] secondarySurfaceTransform = {
+            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
+    };
+    private final float[] drawnSurfaceTransform = new float[16];
     private long imageChangeGeneration;
     private boolean awaitingImageChange;
     private int imageChangeWidth, imageChangeHeight;
@@ -56,6 +63,10 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private final long[] admittedImageTimestamps = new long[16];
     private int admittedImageCount;
     private int admittedImageNext;
+    private boolean imageChangeDiagnosticEmitted;
+    private boolean sharpDrawDiagnosticEmitted;
+    private int postChangeTextureFrames;
+    private long currentImageAdmissionGeneration;
     private volatile boolean mMirrorPreview;
 
     /**
@@ -181,8 +192,16 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             setSharpRect(LivePreviewPresentation.fit(viewport, mSharpH, mSharpW));
         }
         sidewaysDisplay = sideways;
-        setOrientation((sensorOrientation + 90 - rotation * 90 + 360) % 360);
+        setOrientation(previewRotationForDisplay(sensorOrientation, rotation));
         mView.requestRender();
+    }
+
+    static int previewRotationForDisplay(int sensorOrientation, int rotation) {
+        // ROTATION_90 needs the inverse display correction for the retained
+        // SurfaceTexture transform; the other display states remain unchanged.
+        int correction = 90 + rotation * 90;
+        if (rotation == android.view.Surface.ROTATION_90) correction -= 180;
+        return (sensorOrientation + correction) % 360;
     }
 
     public synchronized long beginImageChange(int width, int height) {
@@ -191,6 +210,10 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         imageChangeWidth = width;
         imageChangeHeight = height;
         admittedImageCount = admittedImageNext = 0;
+        imageChangeDiagnosticEmitted = false;
+        sharpDrawDiagnosticEmitted = false;
+        postChangeTextureFrames = 0;
+        currentImageAdmissionGeneration = 0L;
         subjectFrameMapping = null;
         mView.requestRender();
         return imageChangeGeneration;
@@ -205,6 +228,20 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         admittedImageTimestamps[admittedImageNext] = timestamp;
         admittedImageNext = (admittedImageNext + 1) % admittedImageTimestamps.length;
         admittedImageCount = Math.min(admittedImageCount + 1, admittedImageTimestamps.length);
+        mView.requestRender();
+    }
+
+    public synchronized void admitCurrentImage(long generation) {
+        if (!isImageChangePending(generation)) return;
+        if (postChangeTextureFrames > 0) {
+            awaitingImageChange = false;
+            currentImageAdmissionGeneration = 0L;
+            Log.d("MainRenderer", "Owned preview buffer admitted generation="
+                    + generation + " acquiredFrames=" + postChangeTextureFrames
+                    + " textureTimestamp=" + latchedImageTimestamp);
+        } else {
+            currentImageAdmissionGeneration = generation;
+        }
         mView.requestRender();
     }
 
@@ -290,6 +327,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private float mRoundCornerRadiusPx = 40f;
 
     private int mSharpProgram;
+    private int uSharpTexture;
     private int mBlurOesProgram;
     private int mBlur2dProgram;
     private int mPanelBlurProgram;
@@ -412,18 +450,30 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         }
     }
 
-    public void onDrawFrame(GL10 unused) {
-        LiveSubmission submission = drawFrameLocked();
-        // The controller takes its own lock; never call it under the renderer lock.
-        if (submission != null) {
-            LivePreviewPresentation.Selection selection = submission.selection;
-            mView.livePreviewDrawn(selection.generation, selection.timestamp,
-                    selection.committed, selection.fresh, selection.revision,
-                    selection.sequence, selection.resultNs, submission.drawNs);
+    private static final class DrawSubmission {
+        final Runnable firstFrame;
+        final LiveSubmission live;
+
+        DrawSubmission(Runnable firstFrame, LiveSubmission live) {
+            this.firstFrame = firstFrame;
+            this.live = live;
         }
     }
 
-    private synchronized LiveSubmission drawFrameLocked() {
+    public void onDrawFrame(GL10 unused) {
+        DrawSubmission submission = drawFrameLocked();
+        if (submission == null) return;
+        if (submission.firstFrame != null) submission.firstFrame.run();
+        // The controller takes its own lock; never call it under the renderer lock.
+        if (submission.live != null) {
+            LivePreviewPresentation.Selection selection = submission.live.selection;
+            mView.livePreviewDrawn(selection.generation, selection.timestamp,
+                    selection.committed, selection.fresh, selection.revision,
+                    selection.sequence, selection.resultNs, submission.live.drawNs);
+        }
+    }
+
+    private synchronized DrawSubmission drawFrameLocked() {
         if (!mGLInit)
             return null;
         // Always start from the window framebuffer: a skipped pass must never
@@ -441,6 +491,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         }
 
         long acquiredRun = 0;
+        boolean acquiredTextureThisDraw = false;
         int sharpLeft, sharpWidth, sharpBottom, sharpHeight;
         boolean imageReady;
         long drawnImageGeneration;
@@ -452,7 +503,10 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                 mSTexture.updateTexImage();
                 mUpdateST = false;
                 latchedImageTimestamp = mSTexture.getTimestamp();
+                mSTexture.getTransformMatrix(latchedSurfaceTransform);
                 latchedFrameRun = startupFrameRun;
+                acquiredTextureThisDraw = true;
+                if (awaitingImageChange) postChangeTextureFrames++;
                 if (BuildConfig.CAMERA_STARTUP_TIMING) {
                     acquiredRun = startupFrameRun;
                     mView.getStartupTiming().mark(acquiredRun, CameraStartupTiming.TEXTURE_ACQUIRED);
@@ -463,6 +517,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                 secondaryTexture.updateTexImage();
                 secondaryUpdate = false;
                 livePresentation.latch(1, secondaryTexture.getTimestamp());
+                secondaryTexture.getTransformMatrix(secondarySurfaceTransform);
             }
             // Snapshot fit and presentation eligibility together: a UI relayout
             // cannot combine an old image decision with the new aspect.
@@ -495,12 +550,32 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                         break;
                     }
                 }
+                if (awaitingImageChange && !imageChangeDiagnosticEmitted) {
+                    int latest = (admittedImageNext + admittedImageTimestamps.length - 1)
+                            % admittedImageTimestamps.length;
+                    Log.w("MainRenderer", "Preview texture handoff waiting generation="
+                            + imageChangeGeneration + " textureTimestamp=" + selectedTimestamp
+                            + " resultCount=" + admittedImageCount
+                            + " latestResultTimestamp="
+                            + (admittedImageCount == 0
+                            ? 0L : admittedImageTimestamps[latest]));
+                    imageChangeDiagnosticEmitted = true;
+                }
+                if (awaitingImageChange && acquiredTextureThisDraw
+                        && currentImageAdmissionGeneration == imageChangeGeneration) {
+                    awaitingImageChange = false;
+                    currentImageAdmissionGeneration = 0L;
+                    acquiredRun = latchedFrameRun;
+                }
             }
             imageReady = !awaitingImageChange;
             drawnImageGeneration = imageChangeGeneration;
             int drawnFeed = liveSelection == null ? 0 : liveSelection.feed;
             drawnTexture = drawnFeed == 1 ? secondaryTexture : mSTexture;
             drawnTextureName = hTex[drawnFeed];
+            System.arraycopy(drawnFeed == 1
+                            ? secondarySurfaceTransform : latchedSurfaceTransform,
+                    0, drawnSurfaceTransform, 0, 16);
         }
         if (!imageReady) {
             blackPreviewDraws++;
@@ -556,6 +631,8 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         synchronized (mTexRotateMatrix) { System.arraycopy(mTexRotateMatrix, 0, drawnRotation, 0, 16); }
         boolean drawnMirror = mMirrorPreview;
         GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, drawnRotation, 0);
+        GLES20.glUniformMatrix4fv(uSurfaceTransform, 1, false, drawnSurfaceTransform, 0);
+        GLES20.glUniform1i(uSharpTexture, 0);
         GLES20.glUniform1i(enablePeak, getPeakEnabled());
         GLES20.glUniform1i(mirror, mirrorAxis(drawnMirror));
         GLES20.glUniform2f(resolution, sharpWidth, sharpHeight);
@@ -566,6 +643,15 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, drawnTextureName);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        if (!sharpDrawDiagnosticEmitted) {
+            sharpDrawDiagnosticEmitted = true;
+            logSharpDrawSample(drawnTexture.getTimestamp(), drawnTextureName,
+                    sharpLeft, sharpBottom,
+                    sharpWidth, sharpHeight);
+        }
+        long firstFrameTimestamp = drawnTexture.getTimestamp();
+        Runnable firstFrame = firstFrameTimestamp > 0L
+                ? mView.firstPreviewFrameNotification(firstFrameTimestamp) : null;
         long sharpDrawNs = android.os.SystemClock.elapsedRealtimeNanos();
         if (liveSelection != null && mSharpProgram != 0) {
             synchronized (this) { livePresentation.presented(liveSelection); }
@@ -593,8 +679,53 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         if (BuildConfig.CAMERA_STARTUP_TIMING && mSharpProgram != 0 && acquiredRun != 0) {
             mView.getStartupTiming().mark(acquiredRun, CameraStartupTiming.SHARP_DRAW_SUBMITTED);
         }
-        return liveSelection != null && mSharpProgram != 0
+        LiveSubmission live = liveSelection != null && mSharpProgram != 0
                 ? new LiveSubmission(liveSelection, sharpDrawNs) : null;
+        return firstFrame != null || live != null ? new DrawSubmission(firstFrame, live) : null;
+    }
+
+    private void logSharpDrawSample(long timestamp, int textureName,
+                                    int left, int bottom, int width, int height) {
+        if (mSharpProgram == 0 || width <= 0 || height <= 0) {
+            Log.w("MainRenderer", "Preview sharp draw unavailable program="
+                    + mSharpProgram + " generation=" + imageChangeGeneration
+                    + " viewport=" + width + "x" + height);
+            return;
+        }
+        int sampleWidth = Math.min(32, width);
+        int sampleHeight = Math.min(32, height);
+        int sampleX = Math.max(0, Math.min(left + (width - sampleWidth) / 2,
+                Math.max(0, mViewW - sampleWidth)));
+        int sampleY = Math.max(0, Math.min(bottom + (height - sampleHeight) / 2,
+                Math.max(0, mViewH - sampleHeight)));
+        ByteBuffer pixels = ByteBuffer.allocateDirect(sampleWidth * sampleHeight * 4);
+        GLES20.glReadPixels(sampleX, sampleY, sampleWidth, sampleHeight,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels);
+        int min = 255;
+        int max = 0;
+        long sum = 0L;
+        long sumSquares = 0L;
+        int samples = sampleWidth * sampleHeight;
+        for (int index = 0; index < samples; index++) {
+            int value = ((pixels.get() & 0xff) + (pixels.get() & 0xff)
+                    + (pixels.get() & 0xff)) / 3;
+            pixels.get();
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+            sum += value;
+            sumSquares += (long) value * value;
+        }
+        double mean = (double) sum / samples;
+        double variance = Math.max(0d, (double) sumSquares / samples - mean * mean);
+        Log.d("MainRenderer", "Preview sharp draw generation=" + imageChangeGeneration
+                + " timestamp=" + timestamp + " program=" + mSharpProgram
+                + " texture=" + textureName + " samplerUnit=0"
+                + " samplerLocation=" + uSharpTexture
+                + " transformLocation=" + uSurfaceTransform
+                + " glError=" + GLES20.glGetError()
+                + " viewport=" + width + "x" + height + " luma="
+                + min + "-" + max + " mean=" + mean + " variance=" + variance
+                + " surfaceTransform=" + Arrays.toString(drawnSurfaceTransform));
     }
 
     /**
@@ -762,6 +893,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     }
 
     private int uTexRotateMatrix;
+    private int uSurfaceTransform;
     private int vPosition;
     private int vTexCoord;
     private int enablePeak;
@@ -824,6 +956,9 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                 GLES20.glUseProgram(mSharpProgram);
                 uTexRotateMatrix = GLES20.glGetUniformLocation(mSharpProgram, "uTexRotateMatrix");
                 GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, mTexRotateMatrix, 0);
+                uSurfaceTransform = GLES20.glGetUniformLocation(mSharpProgram, "uSurfaceTransform");
+                uSharpTexture = GLES20.glGetUniformLocation(mSharpProgram, "sTexture");
+                GLES20.glUniform1i(uSharpTexture, 0);
                 vPosition = GLES20.glGetAttribLocation(mSharpProgram, "vPosition");
                 vTexCoord = GLES20.glGetAttribLocation(mSharpProgram, "vTexCoord");
                 enablePeak = GLES20.glGetUniformLocation(mSharpProgram, "enablePeak");

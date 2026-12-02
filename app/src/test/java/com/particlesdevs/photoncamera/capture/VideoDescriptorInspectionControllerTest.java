@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
 import android.media.MediaRecorder;
 import android.os.Build;
+import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
 import com.particlesdevs.photoncamera.api.CameraMode;
@@ -117,9 +118,21 @@ public class VideoDescriptorInspectionControllerTest {
     }
 
     private String inspect() {
+        org.junit.Assume.assumeTrue("Descriptor diagnostics require the manualPhoto host variant",
+                BuildConfig.DEBUG && "manualPhoto".equals(BuildConfig.BUILD_TYPE));
         StringWriter text = new StringWriter();
         controller.dumpLogQualification(new PrintWriter(text), "inspect-descriptor");
         return text.toString();
+    }
+
+    @Test public void ordinaryBuildRejectsInspectionBeforeAnyDescriptorAccess() {
+        org.junit.Assume.assumeFalse(BuildConfig.DEBUG && "manualPhoto".equals(BuildConfig.BUILD_TYPE));
+        StringWriter text = new StringWriter();
+        controller.dumpLogQualification(new PrintWriter(text), "inspect-descriptor");
+        assertEquals("UNKNOWN: diagnostic requires DEBUG/manualPhoto\n", text.toString());
+        verifyNoInteractions(cameraManager);
+        descriptors.verify(() -> VideoLogQualification.inspectReturnedKey(any()), never());
+        verify(saved, never()).edit();
     }
 
     @Test public void passQueriesOnceWithoutPublishingOrCreatingNativeProducers() throws Exception {

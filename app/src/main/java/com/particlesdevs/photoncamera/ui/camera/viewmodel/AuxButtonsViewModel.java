@@ -21,9 +21,11 @@
 package com.particlesdevs.photoncamera.ui.camera.viewmodel;
 
 import android.hardware.camera2.CameraCharacteristics;
+import android.os.Build;
 
 import androidx.lifecycle.ViewModel;
 
+import com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard;
 import com.particlesdevs.photoncamera.ui.camera.CameraFragment;
 import com.particlesdevs.photoncamera.ui.camera.data.CameraLensData;
 import com.particlesdevs.photoncamera.ui.camera.model.AuxButtonsModel;
@@ -58,6 +60,8 @@ public class AuxButtonsViewModel extends ViewModel {
         List<CameraLensData> backCameras = new ArrayList<>();
         if (cameraLensDataMap != null) {
             cameraLensDataMap.forEach((id, cameraLensData) -> {
+                if (CameraProviderRouteGuard.hasKnownProviderFailure(
+                        Build.FINGERPRINT, cameraLensData.getCameraId())) return;
                 if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_BACK)
                     backCameras.add(cameraLensData);
                 else if (cameraLensData.getFacing() == CameraCharacteristics.LENS_FACING_FRONT)
@@ -80,6 +84,8 @@ public class AuxButtonsViewModel extends ViewModel {
         List<CameraLensData> backCameras = new ArrayList<>();
         if (members != null) {
             for (CameraLensData member : members) {
+                if (CameraProviderRouteGuard.hasKnownProviderFailure(
+                        Build.FINGERPRINT, member.getCameraId())) continue;
                 if (member.getFacing() == CameraCharacteristics.LENS_FACING_BACK)
                     backCameras.add(member);
                 else if (member.getFacing() == CameraCharacteristics.LENS_FACING_FRONT)
@@ -91,6 +97,30 @@ public class AuxButtonsViewModel extends ViewModel {
         auxButtonsModel.setBackCameras(backCameras);
         auxButtonsModel.setFrontCameras(frontCameras);
         initialized = true;
+    }
+
+    static List<String> availableRearIds(
+            String fingerprint, List<CameraLensData> lenses) {
+        List<String> ids = new ArrayList<>();
+        if (lenses == null) return ids;
+        for (CameraLensData lens : lenses) {
+            if (lens != null
+                    && lens.getFacing() == CameraCharacteristics.LENS_FACING_BACK
+                    && !CameraProviderRouteGuard.hasKnownProviderFailure(
+                    fingerprint, lens.getCameraId())) {
+                ids.add(lens.getCameraId());
+            }
+        }
+        ids.sort((left, right) -> {
+            double leftZoom = 0d;
+            double rightZoom = 0d;
+            for (CameraLensData lens : lenses) {
+                if (left.equals(lens.getCameraId())) leftZoom = lens.getZoomFactor();
+                if (right.equals(lens.getCameraId())) rightZoom = lens.getZoomFactor();
+            }
+            return Double.compare(leftZoom, rightZoom);
+        });
+        return ids;
     }
 
     public void setAuxButtonListener(AuxButtonsLayout.AuxButtonListener auxButtonListener) {

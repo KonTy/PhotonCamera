@@ -78,6 +78,7 @@ public class QuickModePreferenceTest {
             }
         }
         assertEquals(Integer.toString(CameraMode.PHOTO.ordinal()), value);
-        assertEquals(6, CameraMode.values().length);
+        assertEquals(7, CameraMode.values().length);
+        assertEquals(6, CameraMode.PANORAMA.ordinal());
     }
 }

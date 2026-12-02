@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -8,10 +9,13 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import com.particlesdevs.photoncamera.util.Log;
 import android.view.KeyEvent;
@@ -26,7 +30,9 @@ import androidx.preference.PreferenceManager;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.BuildConfig;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
 import com.particlesdevs.photoncamera.app.base.BaseActivity;
 import com.particlesdevs.photoncamera.ui.SplashActivity;
 import com.particlesdevs.photoncamera.settings.MigrationManager;
@@ -40,7 +46,17 @@ import com.particlesdevs.photoncamera.util.SimpleStorageHelper;
 import com.particlesdevs.photoncamera.util.SystemBarsHelper;
 import com.particlesdevs.photoncamera.util.log.FragmentLifeCycleMonitor;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static android.os.Build.VERSION.SDK_INT;
 
@@ -49,10 +65,14 @@ public class CameraActivity extends BaseActivity {
 
     private static final int CODE_REQUEST_PERMISSIONS = 1;
     private static final int CODE_REQUEST_MEDIA = 2;
+    private static final int CODE_REQUEST_AUDIO = 3;
+    private static final int EXTERNAL_THUMBNAIL_MAX_DIMENSION = 320;
     private static final String[] PERMISSIONS = {
             Manifest.permission.CAMERA,
-            Manifest.permission.RECORD_AUDIO,
             Manifest.permission.INTERNET
+    };
+    private static final String[] AUDIO_PERMISSIONS = {
+            Manifest.permission.RECORD_AUDIO
     };
     /** Legacy storage for Android 10 and below */
     private static final String[] PERMISSIONS2 = {
@@ -70,11 +90,15 @@ public class CameraActivity extends BaseActivity {
     };
     private static int requestCount;
     private ActivityResultLauncher<RequestStorageAccessContract.Options> storageAccessLauncher;
+    private AlertDialog screenOffRecordingConsent;
 
     private boolean rationaleShownCamera = false;
+    private boolean rationaleShownAudio = false;
     private boolean rationaleShownStorage = false;
     private boolean rationaleShownMedia = false;
     private boolean rationaleShownDcim = false;
+    private final AtomicBoolean externalCaptureCompleting = new AtomicBoolean();
+    private Path externalCaptureWorkDirectory;
 
     /**
      * True while running as a lockscreen ("secure camera") session: launched via
@@ -154,6 +178,7 @@ public class CameraActivity extends BaseActivity {
         PreferenceManager.setDefaultValues(this, R.xml.preferences, MigrationManager.readAgain);
         PreferenceKeys.setDefaults(this);
         PhotonCamera.getSettings().loadCache();
+        applyExternalCaptureMode();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_SETTINGS_READY);
 
@@ -206,9 +231,174 @@ public class CameraActivity extends BaseActivity {
             return;
         }
         setIntent(intent);
+        if (isExternalImageCaptureRequest(intent)) {
+            cleanupExternalCaptureWork();
+            externalCaptureCompleting.set(false);
+            applyExternalCaptureMode();
+            Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+            if (fragment instanceof CameraFragment) {
+                ((CameraFragment) fragment).onExternalImageCaptureRequested();
+            }
+        }
         boolean nowSecure = SecureCameraHelper.isSecureSession(this);
         if (nowSecure != secureSession) {
             setSecureSession(nowSecure);
+        }
+    }
+
+    static boolean isExternalImageCaptureRequest(Intent intent) {
+        if (intent == null) return false;
+        String action = intent.getAction();
+        return MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
+                || SecureCameraHelper.ACTION_IMAGE_CAPTURE_SECURE.equals(action);
+    }
+
+    public boolean isExternalImageCaptureRequest() {
+        return isExternalImageCaptureRequest(getIntent());
+    }
+
+    private void applyExternalCaptureMode() {
+        if (isExternalImageCaptureRequest()) {
+            PhotonCamera.getSettings().selectedMode = CameraMode.PHOTO;
+        }
+    }
+
+    public Path beginExternalStillCapture() {
+        if (!isExternalImageCaptureRequest()) return null;
+        cleanupExternalCaptureWork();
+        Path directory = new File(getCacheDir(), "external-capture-" + UUID.randomUUID())
+                .toPath();
+        try {
+            Files.createDirectories(directory);
+            synchronized (this) {
+                externalCaptureWorkDirectory = directory;
+            }
+            externalCaptureCompleting.set(false);
+            return directory.resolve("capture");
+        } catch (IOException error) {
+            Log.e("CameraActivity", "External capture workspace unavailable", error);
+            onStillImageSaveFailed(null);
+            return null;
+        }
+    }
+
+    void onStillImageSaved(Path savedFilePath) {
+        if (isFinishing() || isDestroyed()) {
+            cleanupExternalCaptureWork();
+            return;
+        }
+        if (!isExternalImageCaptureRequest(getIntent()) || savedFilePath == null
+                || savedFilePath.getFileName() == null) return;
+        String name = savedFilePath.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!name.endsWith(".jpg") && !name.endsWith(".jpeg") && !name.endsWith(".heic")) return;
+        if (!externalCaptureCompleting.compareAndSet(false, true)) return;
+        try {
+            Intent result = externalCaptureResult(savedFilePath);
+            finishExternalCapture(Activity.RESULT_OK, result);
+        } catch (IOException | IllegalStateException error) {
+            Log.e("CameraActivity", "External capture completion failed", error);
+            finishExternalCapture(Activity.RESULT_CANCELED, null);
+        }
+    }
+
+    void onStillImageSaveFailed(Path savedFilePath) {
+        if (!isExternalImageCaptureRequest(getIntent())) return;
+        if (savedFilePath != null && savedFilePath.getFileName() != null) {
+            String name = savedFilePath.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!name.endsWith(".jpg") && !name.endsWith(".jpeg") && !name.endsWith(".heic")) return;
+        }
+        if (externalCaptureCompleting.compareAndSet(false, true)) {
+            finishExternalCapture(Activity.RESULT_CANCELED, null);
+        }
+    }
+
+    public void cancelExternalStillCapture() {
+        onStillImageSaveFailed(null);
+    }
+
+    private Intent externalCaptureResult(Path savedFilePath) throws IOException {
+        Intent request = getIntent();
+        Uri output = request == null ? null
+                : request.getParcelableExtra(MediaStore.EXTRA_OUTPUT);
+        Intent result = new Intent();
+        if (output != null) {
+            copyExternalCapture(savedFilePath, output);
+            if (request.getType() != null) result.setDataAndType(output, request.getType());
+            else result.setData(output);
+            return result;
+        }
+        Bitmap thumbnail = decodeExternalThumbnail(savedFilePath);
+        result.putExtra("data", thumbnail);
+        return result;
+    }
+
+    private void copyExternalCapture(Path source, Uri destination) throws IOException {
+        if (!Files.isRegularFile(source) || Files.size(source) <= 0)
+            throw new IOException("Captured JPEG is missing or empty");
+        if (Uri.fromFile(source.toFile()).equals(destination)) return;
+        try (InputStream input = Files.newInputStream(source);
+             OutputStream output = openExternalOutput(destination)) {
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            output.flush();
+        }
+    }
+
+    private OutputStream openExternalOutput(Uri destination) throws IOException {
+        if ("file".equalsIgnoreCase(destination.getScheme())) {
+            File file = new File(destination.getPath());
+            File parent = file.getParentFile();
+            if (parent != null) Files.createDirectories(parent.toPath());
+            return Files.newOutputStream(file.toPath());
+        }
+        OutputStream output = getContentResolver().openOutputStream(destination, "w");
+        if (output == null) throw new IOException("Caller output URI is not writable");
+        return output;
+    }
+
+    private Bitmap decodeExternalThumbnail(Path source) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(source.toString(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+            throw new IOException("Captured JPEG cannot be decoded");
+        BitmapFactory.Options decode = new BitmapFactory.Options();
+        decode.inSampleSize = 1;
+        while (bounds.outWidth / decode.inSampleSize > EXTERNAL_THUMBNAIL_MAX_DIMENSION
+                || bounds.outHeight / decode.inSampleSize > EXTERNAL_THUMBNAIL_MAX_DIMENSION) {
+            decode.inSampleSize <<= 1;
+        }
+        Bitmap thumbnail = BitmapFactory.decodeFile(source.toString(), decode);
+        if (thumbnail == null) throw new IOException("Captured JPEG thumbnail is unavailable");
+        return thumbnail;
+    }
+
+    private void finishExternalCapture(int resultCode, Intent result) {
+        cleanupExternalCaptureWork();
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            setResult(resultCode, result);
+            finish();
+        });
+    }
+
+    private void cleanupExternalCaptureWork() {
+        Path directory;
+        synchronized (this) {
+            directory = externalCaptureWorkDirectory;
+            externalCaptureWorkDirectory = null;
+        }
+        if (directory == null) return;
+        try {
+            if (Files.exists(directory)) {
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
+                    for (Path file : files) Files.deleteIfExists(file);
+                }
+                Files.deleteIfExists(directory);
+            }
+        } catch (IOException error) {
+            Log.e("CameraActivity", "External capture workspace cleanup failed", error);
         }
     }
 
@@ -221,7 +411,8 @@ public class CameraActivity extends BaseActivity {
     }
 
     private void requestPermission() {
-        // Step 1: Camera, microphone, internet
+        // Step 1: Camera and internet. Microphone is requested only when audio
+        // recording is first initiated.
         if (Arrays.stream(PERMISSIONS).anyMatch(p -> checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED)) {
             if (!rationaleShownCamera) {
                 rationaleShownCamera = true;
@@ -298,6 +489,49 @@ public class CameraActivity extends BaseActivity {
         } else {
             requestPermissions(PERMISSIONS_MEDIA_30, CODE_REQUEST_MEDIA);
         }
+    }
+
+    public boolean requestVideoAudioPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) return true;
+        Runnable request = () ->
+                requestPermissions(AUDIO_PERMISSIONS, CODE_REQUEST_AUDIO);
+        if (!rationaleShownAudio) {
+            rationaleShownAudio = true;
+            showRationale(
+                    getString(R.string.perm_rationale_audio_title),
+                    getString(R.string.perm_rationale_audio_message),
+                    request);
+        } else {
+            request.run();
+        }
+        return false;
+    }
+
+    public boolean requestScreenOffRecordingConsent(boolean withAudio, Runnable proceed) {
+        if (isFinishing() || isDestroyed() || proceed == null) return false;
+        if (screenOffRecordingConsent != null && screenOffRecordingConsent.isShowing())
+            return false;
+        screenOffRecordingConsent = new AlertDialog.Builder(this)
+                .setTitle(R.string.screen_off_recording_consent_title)
+                .setMessage(withAudio
+                        ? R.string.screen_off_recording_consent_audio
+                        : R.string.screen_off_recording_consent_silent)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) ->
+                        ScreenOffRecordingLease.cancelVisibleConsent(this))
+                .setPositiveButton(
+                        R.string.screen_off_recording_consent_start,
+                        (dialog, which) -> {
+                            if (ScreenOffRecordingLease.grantVisibleConsent(
+                                    this, withAudio)) {
+                                proceed.run();
+                            }
+                        })
+                .create();
+        screenOffRecordingConsent.setOnDismissListener(dialog ->
+                screenOffRecordingConsent = null);
+        screenOffRecordingConsent.show();
+        return true;
     }
 
     private void showRationale(String title, String message, Runnable onProceed) {
@@ -395,6 +629,13 @@ public class CameraActivity extends BaseActivity {
                 if (requestCount > 15) System.exit(0);
             }
             requestPermission();
+        } else if (requestCode == CODE_REQUEST_AUDIO) {
+            if (anyDenied && !shouldShowRequestPermissionRationale(
+                    Manifest.permission.RECORD_AUDIO)) {
+                android.widget.Toast.makeText(
+                        this, R.string.perm_rationale_audio_settings,
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
         } else if (requestCode == CODE_REQUEST_MEDIA) {
             if (anyDenied) {
                 requestCount++;
@@ -438,6 +679,12 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        ScreenOffRecordingLease.cancelVisibleConsent(this);
+        if (screenOffRecordingConsent != null) {
+            screenOffRecordingConsent.dismiss();
+            screenOffRecordingConsent = null;
+        }
+        cleanupExternalCaptureWork();
         if (unlockReceiver != null) {
             try {
                 unregisterReceiver(unlockReceiver);
@@ -451,6 +698,10 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,
+                this::performCameraHardwareFocus)) {
+            return true;
+        }
         int action = event.getAction();
         int keyCode = event.getKeyCode();
         switch (keyCode) {
@@ -464,6 +715,35 @@ public class CameraActivity extends BaseActivity {
                 return true;
             default:
                 return super.dispatchKeyEvent(event);
+        }
+    }
+
+    static boolean dispatchCameraHardwareKey(KeyEvent event, Runnable shutter, Runnable focus) {
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_CAMERA:
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    shutter.run();
+                }
+                return true;
+            case KeyEvent.KEYCODE_FOCUS:
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    focus.run();
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void performCameraHardwareShutter() {
+        View view = findViewById(R.id.shutter_button);
+        if (view != null && view.isClickable()) view.performClick();
+    }
+
+    private void performCameraHardwareFocus() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (fragment instanceof CameraFragment) {
+            ((CameraFragment) fragment).processHardwareFocus();
         }
     }
 

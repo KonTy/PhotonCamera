@@ -17,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.Surface;
 import com.particlesdevs.photoncamera.api.Camera2ApiAutoFix;
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CaptureModeIds;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.control.TouchFocus;
@@ -54,8 +55,51 @@ import static org.mockito.Mockito.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = Application.class, shadows = LiveModePickerAdmissionTest.BuilderShadow.class)
 public class LiveModePickerAdmissionTest extends ModePickerAdmissionTest {
+    @Override protected String resourceString(int resource) {
+        return RuntimeEnvironment.getApplication().getString(resource);
+    }
+
     @Override protected FrameworkPicker createPicker() {
         return spy(new FrameworkPicker(RuntimeEnvironment.getApplication()));
+    }
+
+    @Override protected SharedPreferences recipePreferences(String name) {
+        return RuntimeEnvironment.getApplication().getSharedPreferences(
+                name + java.util.UUID.randomUUID(), android.content.Context.MODE_PRIVATE);
+    }
+
+    @Override protected void configureSizeParsing() {
+        // Robolectric runs the real Android size parser.
+    }
+
+    @Test public void realShutterDispatchesBothMovieVariantsToTheOwnedTimelapseBackend() throws Exception {
+        configureCaptureRecipes();
+        CaptureController capture = ReflectionHelpers.getField(this, "capture");
+        CameraUIViewImpl ui = ReflectionHelpers.getField(this, "view");
+        CameraUIController controller = ReflectionHelpers.getField(this, "controller");
+        CameraFragment fragment = ReflectionHelpers.getField(this, "fragment");
+        android.app.Application context = RuntimeEnvironment.getApplication();
+        when(fragment.findViewById(com.particlesdevs.photoncamera.R.id.frameTimer))
+                .thenReturn(new android.widget.TextView(context));
+        doNothing().when(capture).startTimelapseCapture(any());
+        android.widget.ImageButton shutter = new android.widget.ImageButton(context);
+        shutter.setId(com.particlesdevs.photoncamera.R.id.shutter_button);
+
+        for (String id : new String[]{CaptureModeIds.TIMELAPSE, CaptureModeIds.NIGHT_TIMELAPSE}) {
+            assertTrue(ui.selectCaptureMode(id));
+            controller.onClick(shutter);
+        }
+
+        var specs = org.mockito.ArgumentCaptor.forClass(
+                com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec.class);
+        verify(capture, times(2)).startTimelapseCapture(specs.capture());
+        assertFalse(specs.getAllValues().get(0).nightSky());
+        assertTrue(specs.getAllValues().get(1).nightSky());
+        assertEquals(4, specs.getAllValues().get(1).frameCount());
+        assertEquals(45_000, specs.getAllValues().get(1).intervalMillis());
+        assertTrue(PreferenceKeys.isAstrophotographyEnabled());
+        verify(capture, never()).takePicture();
+        verify(capture, never()).startIntervalCapture(anyInt(), anyLong());
     }
     private MockedStatic<Camera2ApiAutoFix> apiFix;
     private MockedStatic<VendorTagUtils> vendor;
@@ -569,6 +613,9 @@ public class LiveModePickerAdmissionTest extends ModePickerAdmissionTest {
         when(preview.isLivePreviewChangePending()).thenReturn(false);
         long[] observed = ReflectionHelpers.getField(camera, "mLiveResultTimes");
         draw(42, 107, revision, 17, observed[7], observed[7] + 1);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue("Accepted draw callbacks must drain",
+                com.particlesdevs.photoncamera.capture.DiagnosticWriteScope.isOrdinaryIdle());
         assertTrue((boolean) ReflectionHelpers.getField(camera, "mLiveModeCommitted"));
         java.util.List<org.robolectric.shadows.ShadowLog.LogItem> logs =
                 org.robolectric.shadows.ShadowLog.getLogsForTag("PhotonSwitch");

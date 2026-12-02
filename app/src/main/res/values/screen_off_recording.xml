@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_off_recording_channel">Screen-off recording</string>
+    <string name="screen_off_recording_title">PhotonCamera is recording</string>
+    <string name="screen_off_recording_text">Open PhotonCamera to return to the viewfinder, or stop this recording.</string>
+    <string name="screen_off_recording_stop">Stop recording</string>
+    <string name="screen_off_recording_consent_title">Record with the screen off?</string>
+    <string name="screen_off_recording_consent_audio">PhotonCamera will use the camera and microphone while the screen is off. A persistent notification will keep Stop recording available until the file is finalized.</string>
+    <string name="screen_off_recording_consent_silent">PhotonCamera will use the camera while the screen is off. A persistent notification will keep Stop recording available until the file is finalized.</string>
+    <string name="screen_off_recording_consent_start">Start recording</string>
+</resources>

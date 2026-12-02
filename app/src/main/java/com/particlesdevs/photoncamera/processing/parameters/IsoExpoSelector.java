@@ -74,6 +74,12 @@ public class IsoExpoSelector {
         lastSelectedExposure = pair.exposure;
     }
     public static ExpoPair GenerateExpoPair(int step, CaptureController captureController) {
+        return GenerateExpoPair(step, captureController,
+                PreferenceKeys.isAstrophotographyEnabled());
+    }
+
+    static ExpoPair GenerateExpoPair(int step, CaptureController captureController,
+                                     boolean astrophotographyEnabled) {
         ExpoPair pair = new ExpoPair(captureController.mPreviewExposureTime, getEXPLOW(), getEXPHIGH(),
                 captureController.mPreviewIso, getISOLOW(), getISOHIGH(),getISOAnalog());
         double compensation = Math.pow(2.0,PhotonCamera.getSettings().exposureCompensation);
@@ -117,8 +123,15 @@ public class IsoExpoSelector {
         // MOTION/RAWVIDEO already returned above, so framerate-sensitive capture is
         // never affected. Tripod overrides mode when active since it removes the
         // handshake concern that motivates the (shorter) handheld ceilings below.
+        boolean astro = useTripod
+                && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && astrophotographyEnabled;
         long capStart, capEnd;
-        if (useTripod) {
+        if (astro) {
+            capEnd = AstroExposurePolicy.trailSafeExposureNs(
+                    getEffectiveFocalLengthMm(), getEXPHIGH());
+            capStart = AstroExposurePolicy.trailRampStartNs(capEnd, TRIPOD_CAP_START);
+        } else if (useTripod) {
             capStart = TRIPOD_CAP_START;
             capEnd = TRIPOD_CAP_END;
         } else if (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
@@ -132,7 +145,7 @@ public class IsoExpoSelector {
             capEnd = PHOTO_HANDHELD_CAP_END;
         }
 
-        double dynamicFactor = getDynamicScalingFactor();
+        double dynamicFactor = astro ? 1.0 : getDynamicScalingFactor();
         // Stability may shorten Night exposures, but it must never extend the
         // advertised handheld ceiling. Previously the generic 2.5x upper bound
         // could turn NIGHT_HANDHELD_CAP_END (1/3s) into ~0.83s.
@@ -246,9 +259,10 @@ public class IsoExpoSelector {
         // Preserve requested exposure energy by raising ISO where possible.
         // Explicit manual shutter remains an intentional override, as does
         // tripod mode (which uses the separate tripod exposure policy).
-        if (!useTripod
+        if ((!useTripod
                 && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
-                && currentManExp == 0) {
+                && currentManExp == 0)
+                || (astro && currentManExp == 0)) {
             pair.capExposurePreservingEnergy(capEnd);
         }
 
@@ -315,8 +329,7 @@ public class IsoExpoSelector {
         return range != null ? range.getLower() : (ExposureIndex.sec / 1000);
     }
 
-    private static double getDynamicScalingFactor() {
-        // 1. Focal Length Scaling
+    public static double getEffectiveFocalLengthMm() {
         double focalLength35mm = 24.0;
         CameraCharacteristics characteristics = CaptureController.mCameraCharacteristics;
         if (characteristics != null) {
@@ -344,6 +357,11 @@ public class IsoExpoSelector {
             }
         }
         double effectiveFocalLength = focalLength35mm * zoom;
+        return effectiveFocalLength;
+    }
+
+    private static double getDynamicScalingFactor() {
+        double effectiveFocalLength = getEffectiveFocalLengthMm();
         // Reciprocal rule baseline (24mm wide). Longer focal length -> smaller factor -> faster shutter.
         double focalFactor = 24.0 / Math.max(effectiveFocalLength, 10.0);
 

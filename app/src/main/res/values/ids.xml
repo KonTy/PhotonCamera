@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="eight_k_preview_warning_hide" type="id"/>
     <item name="manualimpl" type="id"/>
     <item name="manual_palette" type="id"/>
     <item name="hdrx_off_button" type="id"/>

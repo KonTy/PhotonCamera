@@ -5,6 +5,7 @@ import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.capture.CaptureEventsListener;
+import com.particlesdevs.photoncamera.capture.PanoramaCaptureSession;
 import com.particlesdevs.photoncamera.processing.ProcessingEventsListener;
 
 import java.io.File;
@@ -44,6 +45,12 @@ public abstract class CameraEventsListener implements CaptureEventsListener, Pro
     /** Fired when MediaRecorder video capture stops. */
     public void onVideoRecordingStopped() {}
 
+    /** A stable preview session is ready after the latest route/session generation. */
+    public void onPreviewSessionReady() {}
+
+    /** A pending saved-mode recall retired before validated completion. */
+    public void onSavedModeRecallCancelled(long ticket, String reason) {}
+
     /** A continuous RAW/unlimited attempt failed before its saver started. */
     public void onContinuousCaptureStartFailed(String message) {
         onProcessingError(message);
@@ -59,4 +66,7 @@ public abstract class CameraEventsListener implements CaptureEventsListener, Pro
     public void onFpsModeCorrected() {}
 
     public void onIntervalCaptureChanged() {}
+
+    /** Current guided-sweep state; {@code null} means the sweep has retired. */
+    public void onPanoramaGuide(PanoramaCaptureSession.Guide guide) {}
 }

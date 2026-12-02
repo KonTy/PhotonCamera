@@ -13,7 +13,8 @@ public enum CameraMode {
     MOTION(R.string.mode_motion),
     PHOTO(R.string.mode_photo),
     NIGHT(R.string.mode_night),
-    VIDEO(R.string.mode_video);
+    VIDEO(R.string.mode_video),
+    PANORAMA(R.string.mode_panorama);
 
     int stringId;
 

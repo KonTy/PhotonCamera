@@ -53,10 +53,13 @@ public class ImageSaver {
     private boolean continuousPrepared;
     private boolean stillAborted, stillProcessing;
     private String intervalOutputName;
+    private Path intervalOutputDirectory;
+    private Integer forcedStillSaveMode;
     private final HashSet<Long> intervalTimestamps = new HashSet<>();
     private final HashSet<Long> intervalDelivered = new HashSet<>();
     private final HashMap<Long, Image> intervalImages = new HashMap<>();
     private java.util.function.Consumer<RuntimeException> continuousFailure;
+    private Path externalStillBasePath;
 
     public synchronized void setNightPolicy(NightStackPolicy policy) {
         if (nightPolicy != null) throw new IllegalStateException("Night policy already assigned");
@@ -72,6 +75,28 @@ public class ImageSaver {
     public synchronized void prepareIntervalCapture() {
         if (intervalOutputName != null) throw new IllegalStateException("Interval output already assigned");
         intervalOutputName = ImagePath.generateNewFileName("IMG") + "_I" + java.util.UUID.randomUUID();
+        intervalOutputDirectory = null;
+    }
+
+    public synchronized void prepareIntervalCapture(Path outputBase) {
+        if (intervalOutputName != null) throw new IllegalStateException("Interval output already assigned");
+        if (outputBase == null || outputBase.getFileName() == null || outputBase.getParent() == null)
+            throw new IllegalArgumentException("Interval output base needs a directory and file name");
+        Path normalized = outputBase.toAbsolutePath().normalize();
+        intervalOutputName = normalized.getFileName().toString();
+        intervalOutputDirectory = normalized.getParent();
+    }
+
+    public synchronized void forceRenderedJpegStill() {
+        forcedStillSaveMode = com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig.SAVE_JPEG;
+        implementation.forcedStillSaveMode = forcedStillSaveMode;
+    }
+
+    public synchronized void prepareExternalStill(Path basePath) {
+        if (basePath == null || intervalOutputName != null || continuousPrepared)
+            throw new IllegalStateException("External still destination has a competing owner");
+        externalStillBasePath = basePath;
+        implementation.externalStillBasePath = basePath;
     }
 
     public synchronized void intervalCaptureStarted(long timestamp) {
@@ -336,10 +361,13 @@ public class ImageSaver {
 
     public synchronized void selectImplementation(int format) {
         implementation = selector.getImageSaver(format, implementation);
+        implementation.externalStillBasePath = externalStillBasePath;
+        implementation.forcedStillSaveMode = forcedStillSaveMode;
         if (intervalOutputName != null) {
             if (!(implementation instanceof DefaultSaver))
                 throw new IllegalStateException("Interval RAW saver unavailable");
             ((DefaultSaver) implementation).intervalOutputName = intervalOutputName;
+            ((DefaultSaver) implementation).intervalOutputDirectory = intervalOutputDirectory;
         }
     }
 

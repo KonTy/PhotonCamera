@@ -11,6 +11,7 @@ import android.util.Rational;
 
 import com.particlesdevs.photoncamera.api.*;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.control.Gravity;
 import com.particlesdevs.photoncamera.control.Gyro;
 import com.particlesdevs.photoncamera.control.IntervalCaptureSequence;
@@ -34,6 +35,8 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import static org.junit.Assert.*;
@@ -93,7 +96,8 @@ public class IntervalCaptureCallbackTest {
         settings.rawSaver = 1;
         app.when(PhotonCamera::getSettings).thenReturn(settings);
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
-        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenReturn("Interval unavailable");
+        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call ->
+                "interval-resource-" + call.getArgument(0));
         Gyro gyro = mock(Gyro.class);
         gyro.capturingNumber = 1;
         app.when(PhotonCamera::getGyro).thenReturn(gyro);
@@ -275,6 +279,30 @@ public class IntervalCaptureCallbackTest {
     private void save(ProcessingEventsListener observer) {
         observer.notifyImageSavedStatus(true, Paths.get("synthetic.dng"));
         observer.notifyImageSavedStatus(true, Paths.get("synthetic.jpg"));
+    }
+
+    @Test public void panoramaOneShotUsesTheOwnedStillBurstSubmissionPath() throws Exception {
+        PhotonCamera.getSettings().selectedMode = CameraMode.PANORAMA;
+        PanoramaCaptureSession panorama = new PanoramaCaptureSession(
+                PanoramaCaptureSpec.phoneSweep(70d));
+        Path workspace = Files.createTempDirectory("photon-panorama-callback-");
+        Field workspaces = CaptureController.class.getDeclaredField("panoramaWorkspaces");
+        workspaces.setAccessible(true);
+        ((java.util.Map<PanoramaCaptureSession, Path>) workspaces.get(controller))
+                .put(panorama, workspace);
+        set("panoramaCapture", panorama);
+        sequence.startOneShot(clock.get());
+        assertTrue(sequence.acquireProcess());
+        set("intervalShot", sequence.begin(clock.get()));
+        set("intervalMode", CameraMode.PANORAMA);
+
+        invoke(controller, "captureStillPicture");
+
+        assertNotNull(callback);
+        assertEquals(1, requests.size());
+        verify(session).captureBurst(anyList(), same(callback), same(handler));
+        invoke(controller, "cancelPanoramaCapture");
+        assertFalse(Files.exists(workspace));
     }
 
     @Test public void actualCaptureCallbacksAndRealSaverStopNormallyAfterExactlyTwoSavedShots() throws Exception {
@@ -542,7 +570,8 @@ public class IntervalCaptureCallbackTest {
             workers.remove(0).run();
             assertTrue(sequence.pending());
             assertTrue(IntervalCaptureSequence.processBusy());
-            verify(events).onProcessingError("Interval unavailable");
+            verify(events).onProcessingError(
+                    "interval-resource-" + R.string.interval_capture_input_not_retired);
         } finally {
             doNothing().when(reader).close();
         }

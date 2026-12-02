@@ -2,6 +2,8 @@ package com.particlesdevs.photoncamera.ui.camera;
 
 import android.widget.ImageButton;
 import android.widget.TextView;
+import android.view.View;
+import com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleImpl;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.api.Settings;
@@ -44,9 +46,12 @@ public class ShutterAccessibilityTest {
     private CameraFragment fragment;
     private CaptureController capture;
     private ImageButton shutter;
+    private TextView recordingInfo;
     private HorizontalPicker picker;
     private HorizontalPicker.OnItemSelected selected;
     private CameraUIViewImpl ui;
+    private View autoButton;
+    private ManualModeConsoleImpl console;
 
     @Before public void setup() throws Exception {
         app = mockStatic(PhotonCamera.class);
@@ -78,9 +83,19 @@ public class ShutterAccessibilityTest {
                 .when(capture).restartCamera();
         CameraFragmentBinding binding = mock(CameraFragmentBinding.class, RETURNS_DEEP_STUBS);
         fragment.cameraFragmentBinding = binding;
-        when(binding.getRoot().findViewById(R.id.video_recording_info)).thenReturn(mock(TextView.class));
+        recordingInfo = mock(TextView.class);
+        when(binding.getRoot().findViewById(R.id.video_recording_info)).thenReturn(recordingInfo);
+        when(recordingInfo.post(any())).thenAnswer(call -> { posts.add(call.getArgument(0)); return true; });
         when(binding.getRoot().findViewById(R.id.capture_quick_controls)).thenReturn(null);
         when(binding.getRoot().findViewById(R.id.capture_configuration_hud)).thenReturn(null);
+        console = (ManualModeConsoleImpl) ManualModeConsoleImpl.newInstance();
+        console.getManualParamModel().reset();
+        when(fragment.getManualModeConsole()).thenReturn(console);
+        autoButton = mock(View.class);
+        when(binding.getRoot().findViewById(R.id.capture_auto_button)).thenReturn(autoButton);
+        when(autoButton.post(any())).thenAnswer(call -> { posts.add(call.getArgument(0)); return true; });
+        when(fragment.getString(R.string.quick_auto_active)).thenReturn("Auto controls active");
+        when(fragment.getString(R.string.quick_auto_reset)).thenReturn("Reset to Auto");
         Object topbar = wire(binding, "layoutTopbar");
         wire(topbar, "fpsToggleButton");
         wire(binding, "settingsBar");
@@ -100,12 +115,14 @@ public class ShutterAccessibilityTest {
         doAnswer(call -> { selected = call.getArgument(0); return null; })
                 .when(picker).setOnItemSelectedListener(any());
         ui = new CameraUIViewImpl(fragment);
+        when(fragment.getCameraUIView()).thenReturn(ui);
         ui.setCameraUIEventsListener(new CameraUIController(fragment));
         flush();
         assertEquals("Record video", description.get());
     }
 
     @After public void close() {
+        if (ui != null) ui.destroy();
         if (records != null) records.close();
         if (logging != null) logging.close();
         if (utilities != null) utilities.close();
@@ -124,6 +141,64 @@ public class ShutterAccessibilityTest {
     }
 
     private void flush() { while (!posts.isEmpty()) posts.remove().run(); }
+
+    @Test public void normalRawShutterStopHidesRecordingInfo() {
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        capture.onUnlimited = true;
+        ui.setShutterRecording(true);
+        ui.updateVideoRecordingInfo(2000, 1000, 2000);
+        flush();
+        verify(recordingInfo).setVisibility(View.VISIBLE);
+        clearInvocations(recordingInfo);
+        when(shutter.getId()).thenReturn(R.id.shutter_button);
+
+        new CameraUIController(fragment).onClick(shutter);
+        flush();
+
+        verify(capture).callUnlimitedEnd();
+        verify(recordingInfo).setVisibility(View.GONE);
+        verify(recordingInfo, never()).setVisibility(View.VISIBLE);
+    }
+
+    @Test public void queuedAndLateRawStatsCannotRestoreRecordingBadgeAfterStop() {
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        ui.setShutterRecording(true);
+        flush();
+        clearInvocations(recordingInfo);
+        ui.updateVideoRecordingInfo(1000, 1000, 2000);
+        ui.setShutterRecording(false);
+        ui.updateVideoRecordingInfo(2000, 2000, 2000);
+        flush();
+
+        verify(recordingInfo).setVisibility(View.GONE);
+        verify(recordingInfo, never()).setVisibility(View.VISIBLE);
+        verify(recordingInfo, never()).setText(any(CharSequence.class));
+    }
+
+    @Test public void nextRawRecordingAcceptsFreshStatsButNotPreviousQueuedStats() {
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        ui.setShutterRecording(true);
+        ui.updateVideoRecordingInfo(1000, 1000, 2000);
+        ui.setShutterRecording(false);
+        ui.setShutterRecording(true);
+        ui.updateVideoRecordingInfo(3000, 3000, 4000);
+        flush();
+
+        verify(recordingInfo, times(1)).setText(any(CharSequence.class));
+        verify(recordingInfo, times(1)).setVisibility(View.VISIBLE);
+    }
+
+    @Test public void queuedRecordingStatsCannotCrossModeOrViewRetirement() {
+        ui.updateVideoRecordingInfo(1000, 1000, 2000);
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        ui.setShutterRecording(true);
+        flush();
+        verify(recordingInfo, never()).setText(any(CharSequence.class));
+        ui.updateVideoRecordingInfo(2000, 2000, 3000);
+        ui.destroy();
+        flush();
+        verify(recordingInfo, never()).setText(any(CharSequence.class));
+    }
 
     @Test public void landscapeRecordingCallbackStillPublishesAccessibleStopAndRecordLabels() throws Exception {
         CameraLayout holder = (CameraLayout) wire(fragment.cameraFragmentBinding, "textureHolder");
@@ -146,6 +221,61 @@ public class ShutterAccessibilityTest {
         verify(capture).restartCamera();
         verify(capture, never()).VideoStart();
         verify(capture, never()).takePicture();
+    }
+
+    @Test public void newCameraUiRestoresLastCommittedModeWithoutStartingCapture() {
+        for (CameraMode mode : new CameraMode[]{CameraMode.PHOTO, CameraMode.VIDEO,
+                CameraMode.NIGHT, CameraMode.RAWVIDEO}) {
+            assertTrue(ui.selectMoreMode(mode));
+            flush();
+            assertEquals(mode.ordinal(), saved.get());
+            ui.destroy();
+            clearInvocations(picker);
+            preferences.clearInvocations();
+            ui = new CameraUIViewImpl(fragment);
+            ui.setCameraUIEventsListener(new CameraUIController(fragment));
+            flush();
+            assertEquals(mode.ordinal(), saved.get());
+            verify(picker).setSelectedItem(ui.quickModes().displayIndex(mode));
+            assertEquals(CameraUIViewImpl.videoFamily(mode) ? "Record video" : "Take photo",
+                    description.get());
+            preferences.verify(() -> PreferenceKeys.setCameraModeOrdinal(anyInt()), never());
+        }
+        verify(capture, never()).VideoStart();
+        verify(capture, never()).takePicture();
+    }
+
+    @Test public void autoButtonUsesExistingManualValuesWithoutChangingModeAndUnsubscribesOnDestroy() {
+        console.getManualParamModel().setCurrentISOValue(800);
+        console.getManualParamModel().setCurrentWbValue(4800);
+        flush();
+        verify(autoButton, times(2)).setSelected(false);
+        doAnswer(call -> { console.resetAllValues(); return null; }).when(capture).applyAutoControls();
+        var listener = org.mockito.ArgumentCaptor.forClass(View.OnClickListener.class);
+        verify(autoButton).setOnClickListener(listener.capture());
+        listener.getValue().onClick(autoButton);
+        flush();
+        assertFalse(console.isManualMode());
+        assertEquals(CameraMode.VIDEO.ordinal(), saved.get());
+        verify(autoButton, times(2)).setContentDescription("Reset to Auto");
+        verify(autoButton, atLeastOnce()).setContentDescription("Auto controls active");
+        verify(capture).applyAutoControls();
+        verify(capture, never()).restartCamera();
+        verify(capture, never()).VideoStart();
+        assertEquals(1, console.getManualParamModel().countObservers());
+        ui.destroy();
+        assertEquals(0, console.getManualParamModel().countObservers());
+    }
+
+    @Test public void rejectedAutoButtonKeepsManualValuesAndMode() {
+        console.getManualParamModel().setCurrentISOValue(800);
+        doThrow(new IllegalStateException("RAW recording is draining")).when(capture).applyAutoControls();
+        assertFalse(ui.selectAutoControls());
+        assertEquals(800, console.getManualParamModel().getCurrentISOValue(), 0);
+        assertEquals(CameraMode.VIDEO.ordinal(), saved.get());
+        verify(fragment).showSnackBar(any());
+        verify(capture, never()).restartCamera();
+        verify(capture, never()).VideoStart();
     }
 
     @Test public void allStillModeStatesAndRefreshRestorePhotoLabel() {
@@ -274,17 +404,17 @@ public class ShutterAccessibilityTest {
         preferences.verify(() -> PreferenceKeys.setQuickModes(anyString()), never());
         assertEquals(4, saved.get());
         assertEquals(CameraMode.NIGHT, settings.selectedMode);
-        verify(picker, atLeastOnce()).setSelectedItem(0);
+        verify(picker, atLeastOnce()).setSelectedItem(ui.quickModes().displayIndex(CameraMode.NIGHT));
         verify(picker, atLeastOnce()).setSaveEnabled(false);
         verify(capture, never()).restartCamera();
-        assertFalse(ui.quickModes().modes().contains(CameraMode.MOTION));
+        assertFalse(ui.quickModes().ids().contains(QuickModeOrder.idFor(CameraMode.MOTION)));
     }
 
     @Test public void invalidLayoutIsReportedAndNotSilentlyOverwritten() throws Exception {
         preferences.clearInvocations();
         preferences.when(PreferenceKeys::getQuickModes).thenReturn("v1:PHOTO,VIDEO,MORE");
         reinitializePicker();
-        assertEquals("v1:PHOTO,VIDEO", ui.quickModes().save());
+        assertEquals("v2:built-in:photo,built-in:video", ui.quickModes().save());
         app.verify(() -> PhotonCamera.showToast(R.string.mode_management_invalid));
         preferences.verify(() -> PreferenceKeys.setQuickModes(anyString()), never());
         assertEquals(5, saved.get());

@@ -11,6 +11,20 @@ public class IntervalCaptureSequenceTest {
         assertEquals(0, sequence.begin(0));
     }
 
+    @Test public void oneShotOwnerUsesASeparateExactCountContract() {
+        IntervalCaptureSequence sequence = new IntervalCaptureSequence();
+        sequence.startOneShot(10);
+        assertTrue(sequence.acquireProcess());
+        long ticket = sequence.begin(10);
+        assertTrue(ticket > 0);
+        assertEquals(1, sequence.state().total());
+        assertTrue(sequence.finish(ticket, true, 11));
+        assertFalse(sequence.busy());
+        assertFalse(IntervalCaptureSequence.processBusy());
+        assertEquals(1, sequence.state().completed());
+        assertThrows(IllegalArgumentException.class, () -> sequence.startOneShot(-1));
+    }
+
     @Test public void finiteSequenceWaitsForRetirementAndTheNextSlot() {
         IntervalCaptureSequence sequence = new IntervalCaptureSequence();
         sequence.start(2, 1000, 100);

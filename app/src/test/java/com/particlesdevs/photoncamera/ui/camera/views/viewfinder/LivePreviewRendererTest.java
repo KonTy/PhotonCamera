@@ -25,6 +25,39 @@ import static org.mockito.Mockito.*;
 
 /** Uses the retained real renderer/fit fixture; GLES calls are submission witnesses, not pixels. */
 public class LivePreviewRendererTest extends WarmPreviewAspectTest {
+    @Test public void bothLandscapeDirectionsKeepSensorTopUpright() {
+        MainRenderer renderer = ReflectionHelpers.getField(this, "renderer");
+        float[] retainedOppoSurfaceTransform = {
+                0, -1, 0, 0,
+                -1, 0, 0, 0,
+                0, 0, 1, 0,
+                1, 1, 0, 1,
+        };
+        for (int display : new int[]{
+                android.view.Surface.ROTATION_90,
+                android.view.Surface.ROTATION_270}) {
+            renderer.setDisplayOrientation(90, display);
+            float[] matrix = ReflectionHelpers.getField(renderer, "mTexRotateMatrix");
+            int rotation = com.particlesdevs.photoncamera.control.SubjectFrameMapping
+                    .rotationOf(matrix);
+            assertEquals(90, rotation);
+            assertEquals("Screen top must sample the SurfaceTexture top",
+                    0d, sampledSurfaceV(rotation, retainedOppoSurfaceTransform), 1e-6);
+        }
+    }
+
+    private static double sampledSurfaceV(int rotation, float[] surfaceTransform) {
+        double radians = Math.toRadians(rotation);
+        double cos = Math.cos(radians);
+        double sin = Math.sin(radians);
+        double vertexX = sin;
+        double vertexY = cos;
+        double u = (vertexX + 1) / 2;
+        double v = (1 - vertexY) / 2;
+        return surfaceTransform[1] * u + surfaceTransform[5] * v
+                + surfaceTransform[13];
+    }
+
     @Test public void actualRendererKeepsOldFitThenDrawsOnlyCurrentNonrewindingNativeFeed() {
         MainRenderer renderer = ReflectionHelpers.getField(this, "renderer");
         SurfaceTexture photo = ReflectionHelpers.getField(this, "texture");
@@ -102,7 +135,7 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
             gl.verify(() -> GLES20.glViewport(0, 0, width, height), atLeastOnce());
             gl.verify(() -> GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 11));
             float[] matrix = ReflectionHelpers.getField(renderer, "mTexRotateMatrix");
-            assertEquals((180 - display * 90 + 360) % 360,
+            assertEquals(display == android.view.Surface.ROTATION_0 ? 180 : 90,
                     com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(matrix));
             assertSame(photo, renderer.getmSTexture());
             assertSame(video, renderer.getSecondaryTexture());

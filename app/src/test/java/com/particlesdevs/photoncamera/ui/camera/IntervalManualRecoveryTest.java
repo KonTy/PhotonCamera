@@ -72,6 +72,7 @@ public class IntervalManualRecoveryTest {
     private <T extends AutoCloseable> T own(T mock) { mocks.add(mock); return mock; }
 
     @Before public void setup() throws Exception {
+        assertTrue("Previous fixture must drain accepted callbacks", DiagnosticWriteScope.isOrdinaryIdle());
         previousMetadata = CaptureController.mCameraCharacteristics;
         previousProcessing = CaptureController.isProcessing;
         previousBurst = CaptureController.burst;

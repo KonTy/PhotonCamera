@@ -3,23 +3,30 @@ package com.particlesdevs.photoncamera.ui.camera;
 import android.view.View;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.LogicalCameraResolver;
+import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
+import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 public class VideoLensDispatcherTest {
+    private MockedStatic<PhotonCamera> app;
     private MockedStatic<PreferenceKeys> preferences;
     private MockedStatic<LogicalCameraResolver> logical;
     private CameraFragment fragment;
     private CaptureController capture;
     private CameraUIController controller;
 
-    @Before public void setup() {
+    @Before public void setup() throws Exception {
+        app = mockStatic(PhotonCamera.class);
+        app.when(() -> PhotonCamera.getStringStatic(anyInt()))
+                .thenAnswer(call -> "resource-" + call.getArgument(0));
+        initialisePreferenceKeyValues();
         preferences = mockStatic(PreferenceKeys.class);
         logical = mockStatic(LogicalCameraResolver.class);
         preferences.when(PreferenceKeys::getCameraID).thenReturn("0-2");
@@ -29,9 +36,19 @@ public class VideoLensDispatcherTest {
         controller = new CameraUIController(fragment);
     }
 
+    private static void initialisePreferenceKeyValues() throws Exception {
+        java.lang.reflect.Field value =
+                PreferenceKeys.Key.class.getDeclaredField("mValue");
+        value.setAccessible(true);
+        for (PreferenceKeys.Key key : PreferenceKeys.Key.values()) {
+            if (key.mValue == null) value.set(key, "preference-" + key.ordinal());
+        }
+    }
+
     @After public void close() {
-        logical.close();
-        preferences.close();
+        if (logical != null) logical.close();
+        if (preferences != null) preferences.close();
+        if (app != null) app.close();
     }
 
     @Test public void rejectedAuxSelectionCannotMutateSavedLensOrRestart() {
@@ -73,11 +90,22 @@ public class VideoLensDispatcherTest {
         java.lang.reflect.Field pickerField = CameraUIViewImpl.class.getDeclaredField("mModePicker");
         pickerField.setAccessible(true);
         pickerField.set(view, picker);
-        java.lang.reflect.Method change = CameraUIViewImpl.class.getDeclaredMethod("switchToMode",
-                com.particlesdevs.photoncamera.api.CameraMode.class);
-        change.setAccessible(true);
-        change.invoke(view, com.particlesdevs.photoncamera.api.CameraMode.PHOTO);
-        verify(picker).setSelectedItem(video);
+        java.lang.reflect.Field quickModesField =
+                CameraUIViewImpl.class.getDeclaredField("mQuickModes");
+        quickModesField.setAccessible(true);
+        quickModesField.set(view,
+                QuickModeOrder.load("v1:PHOTO,VIDEO",
+                        com.particlesdevs.photoncamera.api.CameraMode.VIDEO));
+        java.lang.reflect.Field lastPhotoField =
+                CameraUIViewImpl.class.getDeclaredField("mLastPhotoMode");
+        lastPhotoField.setAccessible(true);
+        lastPhotoField.set(view, com.particlesdevs.photoncamera.api.CameraMode.PHOTO);
+        java.lang.reflect.Field lastVideoField =
+                CameraUIViewImpl.class.getDeclaredField("mLastVideoMode");
+        lastVideoField.setAccessible(true);
+        lastVideoField.set(view, com.particlesdevs.photoncamera.api.CameraMode.VIDEO);
+        view.selectQuickMode(0);
+        verify(picker).setSelectedItem(1);
         preferences.verify(() -> PreferenceKeys.setCameraModeOrdinal(anyInt()), never());
         verify(capture, never()).restartCamera();
     }

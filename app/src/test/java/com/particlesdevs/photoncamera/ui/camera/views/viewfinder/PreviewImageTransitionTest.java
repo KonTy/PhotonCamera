@@ -20,6 +20,11 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -32,6 +37,12 @@ public class PreviewImageTransitionTest {
     private MainRenderer renderer;
     private SurfaceTexture texture;
     private GLPreview view;
+    private static final float[] SURFACE_TRANSFORM = {
+            0.5f, 0, 0, 0,
+            0, 0.75f, 0, 0,
+            0, 0, 1, 0,
+            0.25f, 0.125f, 0, 1
+    };
 
     @Before public void initialiseCompiledRendererPath() {
         app = mockStatic(PhotonCamera.class);
@@ -42,14 +53,22 @@ public class PreviewImageTransitionTest {
         when(view.getStartupTiming()).thenReturn(mock(CameraStartupTiming.class));
         renderer = new MainRenderer(view);
         texture = mock(SurfaceTexture.class);
+        doAnswer(call -> {
+            float[] matrix = call.getArgument(0);
+            System.arraycopy(SURFACE_TRANSFORM, 0, matrix, 0, matrix.length);
+            return null;
+        }).when(texture).getTransformMatrix(any(float[].class));
         ReflectionHelpers.setField(renderer, "mSTexture", texture);
         ReflectionHelpers.setField(renderer, "hTex", new int[]{1});
         ReflectionHelpers.setField(renderer, "mGLInit", true);
         for (String field : new String[]{"mSharpProgram", "mBlurOesProgram", "mBlur2dProgram",
                 "mPanelBlurProgram", "mEdgeBlurProgram"}) ReflectionHelpers.setField(renderer, field, 1);
+        ReflectionHelpers.setField(renderer, "uSurfaceTransform", 41);
         ReflectionHelpers.setField(renderer, "mViewW", 1440);
         ReflectionHelpers.setField(renderer, "mViewH", 1920);
         renderer.setSharpRect(new Rect(0, 0, 1440, 1920));
+        when(view.firstPreviewFrameNotification(anyLong())).thenAnswer(call ->
+                (Runnable) () -> view.firstPreviewFrameDrawn(call.getArgument(0)));
     }
 
     @After public void closeStatics() {
@@ -91,6 +110,71 @@ public class PreviewImageTransitionTest {
         }
         gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4));
         gl.verify(() -> GLES20.glViewport(180, 0, 1080, 1920));
+    }
+
+    @Test public void resultAfterTextureSchedulesOneDrawWithTheSameBufferTransform() {
+        long generation = renderer.beginImageChange(9, 16);
+        renderer.setSharpRect(new Rect(180, 0, 1260, 1920));
+        frame(210);
+        renderer.onDrawFrame(null);
+        assertBlackOnly();
+
+        clearInvocations(view);
+        gl.clearInvocations();
+        renderer.admitCurrentImage(generation);
+        verify(view, times(1)).requestRender();
+        renderer.onDrawFrame(null);
+
+        verify(texture, times(1)).getTransformMatrix(any(float[].class));
+        verify(view, times(1)).firstPreviewFrameDrawn(210);
+        gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4), times(1));
+        gl.verify(() -> GLES20.glUniformMatrix4fv(eq(41), eq(1), eq(false),
+                argThat(matrix -> Arrays.equals(matrix, SURFACE_TRANSFORM)), eq(0)),
+                times(1));
+    }
+
+    @Test public void resultBeforeTextureReleasesOnlyItsFirstAcquiredBuffer() {
+        long generation = renderer.beginImageChange(9, 16);
+        renderer.setSharpRect(new Rect(180, 0, 1260, 1920));
+        renderer.admitCurrentImage(generation);
+
+        clearInvocations(view);
+        gl.clearInvocations();
+        frame(211);
+        verify(view, times(1)).requestRender();
+        renderer.onDrawFrame(null);
+
+        verify(texture, times(1)).getTransformMatrix(any(float[].class));
+        verify(view, times(1)).firstPreviewFrameDrawn(211);
+        gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4), times(1));
+        gl.verify(() -> GLES20.glUniformMatrix4fv(eq(41), eq(1), eq(false),
+                argThat(matrix -> Arrays.equals(matrix, SURFACE_TRANSFORM)), eq(0)),
+                times(1));
+    }
+
+    @Test public void currentResultReleasesTheOwnedTextureBufferAfterTimestampMismatch() {
+        long generation = renderer.beginImageChange(9, 16);
+        renderer.setSharpRect(new Rect(180, 0, 1260, 1920));
+        frame(200);
+        renderer.onDrawFrame(null);
+        assertBlackOnly();
+
+        renderer.admitCurrentImage(generation);
+        renderer.onDrawFrame(null);
+
+        assertFalse(renderer.isImageChangePending(generation));
+        gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4));
+    }
+
+    @Test public void currentResultBeforeTextureReleasesTheFirstOwnedBuffer() {
+        long generation = renderer.beginImageChange(9, 16);
+        renderer.setSharpRect(new Rect(180, 0, 1260, 1920));
+        renderer.admitCurrentImage(generation);
+        frame(201);
+        renderer.onDrawFrame(null);
+
+        assertFalse(renderer.isImageChangePending(generation));
+        gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4));
     }
 
     @Test public void sameAspectWideModeChangeNeedsNoNewLayoutCallbackAndResultBeforeBufferWorks() {
@@ -169,6 +253,76 @@ public class PreviewImageTransitionTest {
         renderer.onDrawFrame(null);
         assertFalse(renderer.isImageChangePending(generation));
         gl.verify(() -> GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4));
+    }
+
+    @Test public void firstFrameNotificationCannotHoldRendererWhileControllerLockIsOwned() throws Exception {
+        Object controllerLock = new Object();
+        CountDownLatch callbackEntered = new CountDownLatch(1);
+        CountDownLatch drawingReturned = new CountDownLatch(1);
+        CountDownLatch admissionReturned = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        doAnswer(call -> (Runnable) () -> {
+            callbackEntered.countDown();
+            synchronized (controllerLock) {
+                // Represents CaptureController.observeFirstPreviewFrame().
+            }
+        }).when(view).firstPreviewFrameNotification(anyLong());
+        frame(700);
+        Settings settings = PhotonCamera.getSettings();
+        Thread drawing = new Thread(() -> {
+            try (MockedStatic<GLES20> workerGl = mockStatic(GLES20.class);
+                 MockedStatic<PhotonCamera> workerApp = mockStatic(PhotonCamera.class)) {
+                workerApp.when(PhotonCamera::getSettings).thenReturn(settings);
+                renderer.onDrawFrame(null);
+                drawingReturned.countDown();
+            } catch (Throwable error) {
+                failure.compareAndSet(null, error);
+            }
+        }, "first-frame-draw");
+        Thread admission = new Thread(() -> {
+            try {
+                renderer.admitImageTimestamp(1, 700);
+                admissionReturned.countDown();
+            } catch (Throwable error) {
+                failure.compareAndSet(null, error);
+            }
+        }, "preview-result-admission");
+        try {
+            synchronized (controllerLock) {
+                drawing.start();
+                assertTrue(callbackEntered.await(5, TimeUnit.SECONDS));
+                admission.start();
+                assertTrue("controller-owned admission must not wait on the renderer monitor",
+                        admissionReturned.await(1, TimeUnit.SECONDS));
+            }
+        } finally {
+            drawing.join(5000);
+            admission.join(5000);
+        }
+        assertTrue(drawingReturned.await(1, TimeUnit.SECONDS));
+        assertNull(failure.get());
+    }
+
+    @Test public void replacedFirstFrameListenerCannotBeClearedByAnOldDrawEvent() {
+        GLPreview preview = mock(GLPreview.class, CALLS_REAL_METHODS);
+        GLPreview.FirstPreviewFrameListener oldListener =
+                mock(GLPreview.FirstPreviewFrameListener.class);
+        GLPreview.FirstPreviewFrameListener currentListener =
+                mock(GLPreview.FirstPreviewFrameListener.class);
+        preview.setFirstPreviewFrameListener(oldListener);
+        Runnable oldEvent = preview.firstPreviewFrameNotification(701);
+        preview.setFirstPreviewFrameListener(currentListener);
+
+        assertNotNull(oldEvent);
+        oldEvent.run();
+        verifyNoInteractions(oldListener, currentListener);
+        assertFalse(preview.clearFirstPreviewFrameListener(oldListener));
+
+        Runnable currentEvent = preview.firstPreviewFrameNotification(702);
+        assertNotNull(currentEvent);
+        currentEvent.run();
+        verify(currentListener).onFrame(702);
+        assertTrue(preview.clearFirstPreviewFrameListener(currentListener));
     }
 
     private void frame(long timestamp) {

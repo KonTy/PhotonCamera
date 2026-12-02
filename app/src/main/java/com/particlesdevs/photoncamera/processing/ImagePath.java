@@ -33,11 +33,13 @@ public class ImagePath {
         if (extension.equalsIgnoreCase("dng")) {
             dir = FileManager.sPHOTON_RAW_DIR;
         }
-        if(!extension.isEmpty()) {
-            return Paths.get(dir.getAbsolutePath(), name + '.' + extension);
-        } else {
-            return Paths.get(dir.getAbsolutePath(), name);
-        }
+        return getImageFilePath(dir.toPath(), name, extension);
+    }
+
+    static Path getImageFilePath(Path directory, String name, String extension) {
+        if (directory == null || name == null || extension == null)
+            throw new IllegalArgumentException("Image output parts are required");
+        return directory.resolve(extension.isEmpty() ? name : name + '.' + extension);
     }
 
     public static Path getNewImageFolderPath() {
@@ -48,5 +50,29 @@ public class ImagePath {
     public static Path getNewVideoFolderPath() {
         File dir = FileManager.sPHOTON_RAW_DIR;
         return Paths.get(dir.getAbsolutePath(), generateNewFileName("VID"));
+    }
+
+    public static Path newTimelapseFilePath() {
+        File dir = FileManager.sDCIM_CAMERA;
+        return Paths.get(dir.getAbsolutePath(), generateNewFileName("TIMELAPSE") + ".mp4");
+    }
+
+    public static Path newHyperlapseFilePath() {
+        File dir = FileManager.sDCIM_CAMERA;
+        return Paths.get(dir.getAbsolutePath(),
+                generateNewFileName("HYPERLAPSE") + "_"
+                        + java.util.UUID.randomUUID() + ".mp4");
+    }
+
+    public static Path newSuperSteadyFilePath() {
+        File dir = FileManager.sDCIM_CAMERA;
+        return Paths.get(dir.getAbsolutePath(),
+                generateNewFileName("SUPER_STEADY") + "_"
+                        + java.util.UUID.randomUUID() + ".mp4");
+    }
+
+    public static Path newPanoramaFilePath() {
+        File dir = FileManager.sDCIM_CAMERA;
+        return Paths.get(dir.getAbsolutePath(), generateNewFileName("PANORAMA") + ".jpg");
     }
 }

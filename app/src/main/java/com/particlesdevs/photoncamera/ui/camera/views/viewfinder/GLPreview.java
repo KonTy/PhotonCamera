@@ -14,6 +14,7 @@ import android.util.AttributeSet;
 import android.view.SurfaceHolder;
 import android.view.TextureView;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
+import com.particlesdevs.photoncamera.util.Log;
 
 public class GLPreview extends GLSurfaceView {
     private final com.particlesdevs.photoncamera.util.CameraStartupTiming startupTiming =
@@ -221,10 +222,59 @@ public class GLPreview extends GLSurfaceView {
                     long revision, int sequence, long resultNs, long drawNs);
     }
 
+    public interface FirstPreviewFrameListener {
+        void onFrame(long timestamp);
+    }
+
     private volatile LivePreviewListener livePreviewListener;
+    private volatile FirstPreviewFrameListener firstPreviewFrameListener;
+    private volatile boolean firstSharpDrawCompletionLogged;
+    private long firstPreviewFrameListenerGeneration;
 
     public void setLivePreviewListener(LivePreviewListener listener) {
         livePreviewListener = listener;
+    }
+
+    public synchronized void setFirstPreviewFrameListener(FirstPreviewFrameListener listener) {
+        firstPreviewFrameListener = listener;
+        firstPreviewFrameListenerGeneration++;
+        if (listener != null) firstSharpDrawCompletionLogged = false;
+        Log.d("GLPreview", "First sharp listener installed=" + (listener != null));
+    }
+
+    public synchronized boolean clearFirstPreviewFrameListener(
+            FirstPreviewFrameListener expected) {
+        if (firstPreviewFrameListener != expected) return false;
+        firstPreviewFrameListener = null;
+        firstPreviewFrameListenerGeneration++;
+        return true;
+    }
+
+    Runnable firstPreviewFrameNotification(long timestamp) {
+        FirstPreviewFrameListener listener;
+        long generation;
+        synchronized (this) {
+            listener = firstPreviewFrameListener;
+            generation = firstPreviewFrameListenerGeneration;
+            if (listener == null || timestamp <= 0L) return null;
+        }
+        if (!firstSharpDrawCompletionLogged) {
+            firstSharpDrawCompletionLogged = true;
+            Log.d("GLPreview", "First sharp draw complete timestamp=" + timestamp
+                    + " listenerPresent=" + (listener != null));
+        }
+        return () -> {
+            synchronized (this) {
+                if (firstPreviewFrameListener != listener
+                        || firstPreviewFrameListenerGeneration != generation) return;
+            }
+            listener.onFrame(timestamp);
+        };
+    }
+
+    void firstPreviewFrameDrawn(long timestamp) {
+        Runnable notification = firstPreviewFrameNotification(timestamp);
+        if (notification != null) notification.run();
     }
 
     void livePreviewDrawn(long generation, long timestamp, boolean committed, boolean fresh,
@@ -326,6 +376,10 @@ public class GLPreview extends GLSurfaceView {
 
     public void admitPreviewImageTimestamp(long generation, long timestamp) {
         if (mRenderer != null) mRenderer.admitImageTimestamp(generation, timestamp);
+    }
+
+    public void admitCurrentPreviewImage(long generation) {
+        if (mRenderer != null) mRenderer.admitCurrentImage(generation);
     }
 
     /** Enables/disables the blurred backdrop around the sharp rect. */

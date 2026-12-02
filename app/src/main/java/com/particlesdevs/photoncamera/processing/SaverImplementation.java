@@ -16,6 +16,8 @@ import com.particlesdevs.photoncamera.util.Allocator;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class SaverImplementation {
     public com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
@@ -25,7 +27,9 @@ public class SaverImplementation {
     public static ArrayList<ImageFrame> IMAGE_BUFFER = new ArrayList<>();
     public int frameCount = 0;
     private int imageFormat;
+    Integer forcedStillSaveMode;
     public final ProcessingEventsListener processingEventsListener;
+    Path externalStillBasePath;
 
     public ImageFrame getFrame(Image image){
         try {
@@ -136,6 +140,20 @@ public class SaverImplementation {
     };
     public SaverImplementation(ProcessingEventsListener processingEventsListener){
         this.processingEventsListener = processingEventsListener;
+    }
+
+    protected Path stillOutputBasePath() {
+        return externalStillBasePath != null
+                ? externalStillBasePath : ImagePath.newImageFilePath();
+    }
+
+    protected Path stillJpegOutputPath() {
+        if (externalStillBasePath == null) return ImagePath.newImageFilePath();
+        return Paths.get(externalStillBasePath.toAbsolutePath() + ".jpg");
+    }
+
+    protected boolean hasExternalStillOutput() {
+        return externalStillBasePath != null;
     }
 
     public void addImage(Image image) {

@@ -26,6 +26,15 @@
 -keep class com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel{
     public *;
 }
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.models.** {
+    *;
+}
+-keep class com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobItemInfo {
+    *;
+}
+-keepclassmembers class com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobView {
+    boolean m_IsTouching;
+}
 # The app module references these implementation classes directly (back-press
 # observer, shared M3 motion tokens), so they must survive release shrinking
 # with their original names.

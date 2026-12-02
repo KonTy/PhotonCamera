@@ -69,6 +69,17 @@ public final class IntervalCaptureSequence {
         period = intervalMillis;
     }
 
+    /** Starts one foreground-owned still; recurring sequence validation remains unchanged. */
+    public synchronized void startOneShot(long now) {
+        if (busy()) throw new IllegalStateException("An interval capture is still retiring");
+        if (now < 0) throw new IllegalArgumentException("Invalid interval clock");
+        active = true;
+        completed = 0;
+        total = 1;
+        origin = due = now;
+        period = 0;
+    }
+
     public synchronized long begin(long now) {
         if (!active || pending != 0 || now < due) return 0;
         if (serial == Long.MAX_VALUE) throw new IllegalStateException("Interval capture identity exhausted");

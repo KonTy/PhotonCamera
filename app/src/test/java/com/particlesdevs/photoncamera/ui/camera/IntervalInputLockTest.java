@@ -37,6 +37,8 @@ public class IntervalInputLockTest {
     private final AtomicInteger shutterClicks = new AtomicInteger();
 
     @Before public void setup() {
+        assertTrue("Previous fixture must drain accepted callbacks",
+                com.particlesdevs.photoncamera.capture.DiagnosticWriteScope.isOrdinaryIdle());
         activity = Robolectric.buildActivity(Activity.class).setup().visible();
         root = new CameraLayout(activity.get());
         manual = button(0);
@@ -61,7 +63,9 @@ public class IntervalInputLockTest {
     }
 
     @After public void close() {
-        activity.pause().stop().destroy();
+        if (activity != null) activity.pause().stop().destroy();
+        assertTrue("Fixture must drain accepted callbacks",
+                com.particlesdevs.photoncamera.capture.DiagnosticWriteScope.isOrdinaryIdle());
     }
 
     private void event(int action, float x) {

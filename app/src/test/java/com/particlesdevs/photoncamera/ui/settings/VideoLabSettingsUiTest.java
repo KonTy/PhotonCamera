@@ -84,7 +84,7 @@ public class VideoLabSettingsUiTest {
         fields.put(key(R.string.pref_video_lab_record_only_hdr_key), mock(SwitchPreferenceCompat.class));
         normalBitrate = mock(Preference.class);
         fields.put(key(R.string.pref_video_bitrate_key), normalBitrate);
-        fpsCommon = list("pref_video_lab_fps_common", "24", "30", "50", "60", "90", "120", "240", "500");
+        fpsCommon = list("pref_video_lab_fps_common", "24", "30", "50", "60", "90", "100", "120", "240", "500");
         bitrateCommon = list("pref_video_lab_bitrate_common", "50", "100", "130", "160", "200", "250",
                 "300", "400", "500", "600", "800");
         presets = list("pref_video_lab_preset", "7680x4320|30|50|sdr8|false",

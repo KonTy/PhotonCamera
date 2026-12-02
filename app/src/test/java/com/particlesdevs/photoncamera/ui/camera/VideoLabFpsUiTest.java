@@ -84,7 +84,8 @@ public class VideoLabFpsUiTest {
     @Test public void activeLabTopbarCannotMutateNormalFpsOrPreview() {
         controller.onClick(topbarAction());
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
-        verifyNoInteractions(capture);
+        verify(capture).hasIntervalCapture();
+        verifyNoMoreInteractions(capture);
         verify(fragment).showSnackBar(any());
         assertEquals(3, normalIndex.get());
     }
@@ -103,7 +104,8 @@ public class VideoLabFpsUiTest {
         controller.onClick(topbarAction());
         controller.onChanged(quickAction(1));
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
-        verifyNoInteractions(capture);
+        verify(capture).hasIntervalCapture();
+        verifyNoMoreInteractions(capture);
     }
 
     @Test public void labOffTopbarStillCyclesNormalIndices() {
@@ -145,7 +147,7 @@ public class VideoLabFpsUiTest {
     }
 
     @Test public void customHighFpsBadgeAndBothDispatchGuardsPreserveNormalIndex() throws Exception {
-        for (String requested : new String[]{"90", "120", "240", "500", "1000"}) {
+        for (String requested : new String[]{"90", "100", "120", "240", "500", "1000"}) {
             preferences.when(PreferenceKeys::getVideoLabFps).thenReturn(requested);
             sync(CameraMode.VIDEO);
             verify(fps).setVideoLabFpsState(requested);
@@ -247,7 +249,8 @@ public class VideoLabFpsUiTest {
             order.verify(fps).setFpsModeState(3);
         }
         preferences.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
-        verifyNoInteractions(capture);
+        verify(capture, times(2)).hasIntervalCapture();
+        verifyNoMoreInteractions(capture);
     }
 
     private void sync(CameraMode mode) throws Exception {

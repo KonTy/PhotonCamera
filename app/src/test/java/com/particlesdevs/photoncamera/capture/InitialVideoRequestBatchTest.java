@@ -3,10 +3,13 @@ package com.particlesdevs.photoncamera.capture;
 import android.app.Activity;
 import android.graphics.Rect;
 import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.DynamicRangeProfiles;
+import android.hardware.camera2.params.MeteringRectangle;
 import android.view.Surface;
 
 import com.particlesdevs.photoncamera.BuildConfig;
@@ -78,6 +81,8 @@ public class InitialVideoRequestBatchTest {
         assertNotNull(CONTROL_AF_TRIGGER);
         assertNotEquals(CONTROL_AF_TRIGGER, CONTROL_AWB_MODE);
         app = mockStatic(PhotonCamera.class);
+        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call ->
+                org.robolectric.RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
         preferences = mockStatic(PreferenceKeys.class);
         logical = mockStatic(LogicalCameraResolver.class);
         managers = mockConstruction(CameraManager2.class, (manager, context) ->
@@ -87,6 +92,8 @@ public class InitialVideoRequestBatchTest {
         app.when(PhotonCamera::getSettings).thenReturn(settings);
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
         preferences.when(PreferenceKeys::getAfMode).thenReturn(CONTROL_AF_MODE_AUTO);
+        preferences.when(PreferenceKeys::getVideoAfMode).thenReturn(CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+        preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("legacy");
         preferences.when(PreferenceKeys::getAeMode).thenReturn(CONTROL_AE_MODE_ON);
         events = mock(CameraEventsListener.class);
         controller = new CaptureController(mock(Activity.class), mock(ExecutorService.class), events);
@@ -116,6 +123,7 @@ public class InitialVideoRequestBatchTest {
     }
 
     @After public void tearDown() {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         CaptureController.mCameraCharacteristics = previousCharacteristics;
         CaptureController.burst = false;
         CaptureController.isProcessing = false;
@@ -123,11 +131,14 @@ public class InitialVideoRequestBatchTest {
         logical.close();
         preferences.close();
         app.close();
+        assertTrue("Accepted main callbacks must drain", DiagnosticWriteScope.isOrdinaryIdle());
     }
 
     private CaptureRequest buildSnapshot() {
-        CaptureRequest request = Shadow.newInstanceOf(CaptureRequest.class);
+        CaptureRequest request = spy(Shadow.newInstanceOf(CaptureRequest.class));
         snapshots.put(request, new HashMap<>(values));
+        doAnswer(call -> snapshots.get(request).get(call.getArgument(0)))
+                .when(request).get(any());
         return request;
     }
 
@@ -204,6 +215,72 @@ public class InitialVideoRequestBatchTest {
             repeatTwice(mode == CameraMode.PHOTO ? TOKEN : -1);
             assertEquals(before + 2, repeats.size());
         }
+    }
+
+    @Test public void physicalPhotoAndVideoZoomPreserveSensorCropCoordinates() throws Exception {
+        ZoomController zoom = (ZoomController) get("zoomController");
+        zoom.setLenses(java.util.Collections.singletonList(
+                new ZoomController.LensEntry("2", 1f, 10f)));
+        zoom.setActiveLens("2");
+        zoom.setTargetZoom(2f, 0.25f, 0.75f, false);
+        for (CameraMode mode : new CameraMode[]{CameraMode.PHOTO, CameraMode.VIDEO}) {
+            settings.selectedMode = mode;
+            builder.set(CONTROL_ZOOM_RATIO, 3f);
+            controller.applyZoom(builder);
+            assertEquals(new Rect(0, 1500, 2000, 3000), values.get(SCALER_CROP_REGION));
+            assertEquals(1f, (Float) values.get(CONTROL_ZOOM_RATIO), 0f);
+            assertEquals(2f, controller.getZoomRatio(), 0f);
+        }
+    }
+
+    @Test public void logicalVideoZoomUsesRatioAndIdentityCrop() throws Exception {
+        logical.when(() -> LogicalCameraResolver.isVideoLogicalActive(any())).thenReturn(true);
+        ZoomController zoom = (ZoomController) get("zoomController");
+        zoom.setLenses(java.util.Collections.singletonList(
+                new ZoomController.LensEntry("2", 1f, 10f)));
+        zoom.setActiveLens("2");
+        zoom.setTargetZoom(2f, 0.5f, 0.5f, false);
+        controller.applyZoom(builder);
+        assertEquals(new Rect(0, 0, 4000, 3000), values.get(SCALER_CROP_REGION));
+        assertEquals(2f, (Float) values.get(CONTROL_ZOOM_RATIO), 0f);
+    }
+
+    @Test public void supportedCenteredPhysicalZoomUsesOnlyRatioCoordinates() throws Exception {
+        ShadowCameraCharacteristics metadata = Shadow.extract(characteristics);
+        metadata.set(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE, new android.util.Range<>(1f, 10f));
+        ZoomController zoom = (ZoomController) get("zoomController");
+        zoom.setLenses(java.util.Collections.singletonList(
+                new ZoomController.LensEntry("2", 1f, 10f)));
+        zoom.setActiveLens("2");
+        zoom.setTargetZoom(2f, 0.5f, 0.5f, false);
+        for (CameraMode mode : new CameraMode[]{CameraMode.PHOTO, CameraMode.VIDEO}) {
+            settings.selectedMode = mode;
+            controller.applyZoom(builder);
+            assertEquals(new Rect(0, 0, 4000, 3000), values.get(SCALER_CROP_REGION));
+            assertEquals(2f, (Float) values.get(CONTROL_ZOOM_RATIO), 0f);
+        }
+    }
+
+    @Test public void digitalZoomLimitIsAdvertisedNotArtificiallyRaisedToTwenty() throws Exception {
+        java.lang.reflect.Method maximum = CaptureController.class.getDeclaredMethod(
+                "readMaxDigitalZoom", String.class);
+        maximum.setAccessible(true);
+        for (float supported : new float[]{1f, 4f, 10f, 30f, Float.NaN}) {
+            CameraCharacteristics sensor = ShadowCameraCharacteristics.newCameraCharacteristics();
+            set("mCameraCharacteristicsMap", java.util.Collections.singletonMap("2", sensor));
+            ShadowCameraCharacteristics metadata = Shadow.extract(sensor);
+            metadata.set(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, supported);
+            assertEquals(Float.isNaN(supported) ? 1f : supported,
+                    (Float) maximum.invoke(controller, "2"), 0f);
+        }
+    }
+
+    @Test public void rawCaptureDoesNotInheritPreviewZoomCrop() {
+        values.remove(SCALER_CROP_REGION);
+        values.remove(CONTROL_ZOOM_RATIO);
+        controller.applyZoom(builder, false);
+        assertFalse(values.containsKey(SCALER_CROP_REGION));
+        assertFalse(values.containsKey(CONTROL_ZOOM_RATIO));
     }
 
     @Test public void callbackBeforeSessionDoesNotCarryPendingWorkIntoLaterConfiguration() throws Exception {
@@ -312,7 +389,12 @@ public class InitialVideoRequestBatchTest {
         doAnswer(call -> {
             controller.rebuildPreviewBuilder();
             Thread worker = new Thread(() -> {
-                try { controller.rebuildPreviewBuilder(); }
+                try (MockedStatic<PhotonCamera> workerApp = mockStatic(PhotonCamera.class);
+                     MockedStatic<PreferenceKeys> workerPreferences = mockStatic(PreferenceKeys.class)) {
+                    workerApp.when(PhotonCamera::getSettings).thenReturn(settings);
+                    workerPreferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("legacy");
+                    controller.rebuildPreviewBuilder();
+                }
                 catch (Throwable error) { failure.set(error); }
             });
             worker.start();
@@ -378,11 +460,440 @@ public class InitialVideoRequestBatchTest {
         controller.dispatchCharacteristicsUpdated(characteristics, token);
     }
 
+    @Test public void highSpeedInitializationCarriesExactRateBeforeRepeatingSubmission() throws Exception {
+        when(device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)).thenReturn(builder);
+        for (int fps : new int[]{60, 120, 240}) {
+            android.util.Range<Integer> range = new android.util.Range<>(fps, fps);
+            CaptureRequest params = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "buildHighSpeedSessionParams",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(android.util.Range.class, range));
+            assertEquals(range, params.get(CONTROL_AE_TARGET_FPS_RANGE));
+        }
+        verify(device, times(3)).createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+        assertEquals(1, repeats.size());
+    }
+
+    @Test public void highSpeedInitializationRejectsVariableOrRegularRangesBeforeDeviceAccess() {
+        for (android.util.Range<Integer> range : List.of(
+                new android.util.Range<>(30, 240), new android.util.Range<>(30, 30))) {
+            Throwable failure = assertThrows(RuntimeException.class, () ->
+                    org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                            controller, "buildHighSpeedSessionParams",
+                            org.robolectric.util.ReflectionHelpers.ClassParameter.from(android.util.Range.class, range)));
+            while (failure.getCause() != null) failure = failure.getCause();
+            assertTrue(failure instanceof IllegalArgumentException);
+        }
+        verifyNoInteractions(device);
+    }
+
+    @Test public void explicitSlowMotionInitializesStabilizationBeforeSessionConfiguration() throws Exception {
+        Class<?> inputType = Class.forName(CaptureController.class.getName() + "$VideoInput");
+        Class<?> attemptType = Class.forName(CaptureController.class.getName() + "$VideoAttempt");
+        var constructor = attemptType.getDeclaredConstructor(int.class, int.class,
+                CameraDevice.class, inputType, android.media.MediaRecorder.class);
+        constructor.setAccessible(true);
+        Object input = mock(inputType);
+        org.robolectric.util.ReflectionHelpers.setField(input, "lab", true);
+        org.robolectric.util.ReflectionHelpers.setField(input, "labRequest",
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        "1280x720", "240", "15", "sdr8", false, false, true));
+        set("mVideoAttempt", constructor.newInstance(
+                1, TOKEN, device, input, mock(android.media.MediaRecorder.class)));
+        when(device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)).thenReturn(builder);
+        android.util.Range<Integer> range = new android.util.Range<>(240, 240);
+        for (boolean eis : new boolean[]{false, true}) {
+            for (boolean ois : new boolean[]{false, true}) {
+                preferences.when(PreferenceKeys::isEisPhotoOn).thenReturn(eis);
+                preferences.when(PreferenceKeys::isVideoOisOn).thenReturn(ois);
+                CaptureRequest params = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                        controller, "buildHighSpeedSessionParams",
+                        org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                                android.util.Range.class, range));
+                assertEquals(range, params.get(CONTROL_AE_TARGET_FPS_RANGE));
+                assertEquals(Integer.valueOf(eis ? CONTROL_VIDEO_STABILIZATION_MODE_ON
+                        : CONTROL_VIDEO_STABILIZATION_MODE_OFF),
+                        params.get(CONTROL_VIDEO_STABILIZATION_MODE));
+                assertEquals(Integer.valueOf(ois ? LENS_OPTICAL_STABILIZATION_MODE_ON
+                        : LENS_OPTICAL_STABILIZATION_MODE_OFF),
+                        params.get(LENS_OPTICAL_STABILIZATION_MODE));
+            }
+        }
+    }
+
+    @Test public void regularSlowMotionConfigurationCarriesExactRateAndBothStabilizationControls() throws Exception {
+        Class<?> inputType = Class.forName(CaptureController.class.getName() + "$VideoInput");
+        Class<?> attemptType = Class.forName(CaptureController.class.getName() + "$VideoAttempt");
+        var constructor = attemptType.getDeclaredConstructor(int.class, int.class,
+                CameraDevice.class, inputType, android.media.MediaRecorder.class);
+        constructor.setAccessible(true);
+        Object input = mock(inputType);
+        org.robolectric.util.ReflectionHelpers.setField(input, "lab", true);
+        org.robolectric.util.ReflectionHelpers.setField(input, "labRequest",
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        "1280x720", "240", "15", "sdr8", false, true, true, true));
+        set("mVideoAttempt", constructor.newInstance(
+                1, TOKEN, device, input, mock(android.media.MediaRecorder.class)));
+        set("mCameraDevice", device);
+        controller.mIsRecordingVideo = true;
+        when(device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)).thenReturn(builder);
+        var manager = mock(com.particlesdevs.photoncamera.settings.SettingsManager.class);
+        when(manager.getContext()).thenReturn(org.robolectric.RuntimeEnvironment.getApplication());
+        app.when(PhotonCamera::getSettingsManagerStatic).thenReturn(manager);
+        try (MockedStatic<com.particlesdevs.photoncamera.settings.TunableKeyManager> keys =
+                     mockStatic(com.particlesdevs.photoncamera.settings.TunableKeyManager.class)) {
+            for (boolean eis : new boolean[]{false, true}) {
+                for (boolean ois : new boolean[]{false, true}) {
+                    preferences.when(PreferenceKeys::isEisPhotoOn).thenReturn(eis);
+                    preferences.when(PreferenceKeys::isVideoOisOn).thenReturn(ois);
+                    CaptureRequest params = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                            controller, "buildSessionParams");
+                    assertNotNull(params);
+                    assertEquals(new android.util.Range<>(240, 240), params.get(CONTROL_AE_TARGET_FPS_RANGE));
+                    assertEquals(Integer.valueOf(eis ? CONTROL_VIDEO_STABILIZATION_MODE_ON
+                            : CONTROL_VIDEO_STABILIZATION_MODE_OFF),
+                            params.get(CONTROL_VIDEO_STABILIZATION_MODE));
+                    assertEquals(Integer.valueOf(ois ? LENS_OPTICAL_STABILIZATION_MODE_ON
+                            : LENS_OPTICAL_STABILIZATION_MODE_OFF),
+                            params.get(LENS_OPTICAL_STABILIZATION_MODE));
+                }
+            }
+        }
+    }
+
+    @Test public void ordinaryHighSpeedInitializationKeepsExistingStabilizationPolicy() throws Exception {
+        builder.set(LENS_OPTICAL_STABILIZATION_MODE, LENS_OPTICAL_STABILIZATION_MODE_ON);
+        when(device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)).thenReturn(builder);
+        CaptureRequest params = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                controller, "buildHighSpeedSessionParams",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                        android.util.Range.class, new android.util.Range<>(120, 120)));
+        assertEquals(Integer.valueOf(CONTROL_VIDEO_STABILIZATION_MODE_ON),
+                params.get(CONTROL_VIDEO_STABILIZATION_MODE));
+        assertEquals(Integer.valueOf(LENS_OPTICAL_STABILIZATION_MODE_ON),
+                params.get(LENS_OPTICAL_STABILIZATION_MODE));
+    }
+
+    @Test public void rawlessProviderSessionAndRequestsUseFixedFocusWithoutAfRegions() throws Exception {
+        var manager = mock(com.particlesdevs.photoncamera.settings.SettingsManager.class);
+        when(manager.getContext()).thenReturn(org.robolectric.RuntimeEnvironment.getApplication());
+        app.when(PhotonCamera::getSettingsManagerStatic).thenReturn(manager);
+        settings.fpsMode = 2;
+        set("physicalID", "2");
+        MeteringRectangle region = new MeteringRectangle(100, 100, 200, 200, 100);
+        try (MockedStatic<com.particlesdevs.photoncamera.settings.TunableKeyManager> keys =
+                     mockStatic(com.particlesdevs.photoncamera.settings.TunableKeyManager.class)) {
+            keys.when(() -> com.particlesdevs.photoncamera.settings.TunableKeyManager
+                    .loadKeys(any(), anyString())).thenReturn(List.of());
+            keys.when(() -> com.particlesdevs.photoncamera.settings.TunableKeyManager
+                    .loadVideoKeys(any())).thenReturn(List.of());
+            keys.when(() -> com.particlesdevs.photoncamera.settings.TunableKeyManager
+                    .sessionSubset(anyList())).thenReturn(List.of());
+
+            values.clear();
+            CaptureRequest.Builder normalBuilder = newBuilder();
+            normalBuilder.set(CONTROL_AF_MODE, CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+            normalBuilder.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
+            normalBuilder.set(CONTROL_AF_REGIONS, new MeteringRectangle[]{region});
+            normalBuilder.set(STATISTICS_FACE_DETECT_MODE, STATISTICS_FACE_DETECT_MODE_FULL);
+            when(device.createCaptureRequest(anyInt())).thenReturn(normalBuilder);
+            CaptureRequest normalParams = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "buildSessionParams");
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_CONTINUOUS_VIDEO),
+                    normalParams.get(CONTROL_AF_MODE));
+            assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_START),
+                    normalParams.get(CONTROL_AF_TRIGGER));
+            assertArrayEquals(new MeteringRectangle[]{region},
+                    normalParams.get(CONTROL_AF_REGIONS));
+            assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_FULL),
+                    normalParams.get(STATISTICS_FACE_DETECT_MODE));
+
+            values.clear();
+            CaptureRequest.Builder safeBuilder = newBuilder();
+            safeBuilder.set(CONTROL_AF_MODE, CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+            safeBuilder.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
+            safeBuilder.set(CONTROL_AF_REGIONS, new MeteringRectangle[]{region});
+            safeBuilder.set(STATISTICS_FACE_DETECT_MODE, STATISTICS_FACE_DETECT_MODE_FULL);
+            when(device.createCaptureRequest(anyInt())).thenReturn(safeBuilder);
+            set("safePreviewWithoutRaw", true);
+            CaptureRequest safeParams = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "buildSessionParams");
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_OFF), safeParams.get(CONTROL_AF_MODE));
+            assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_IDLE),
+                    safeParams.get(CONTROL_AF_TRIGGER));
+            assertNull(safeParams.get(CONTROL_AF_REGIONS));
+            assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_OFF),
+                    safeParams.get(STATISTICS_FACE_DETECT_MODE));
+
+            CaptureRequest safeRequest = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "buildVideoCadenceRequest",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                            CaptureRequest.Builder.class, safeBuilder));
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_OFF), safeRequest.get(CONTROL_AF_MODE));
+            assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_IDLE),
+                    safeRequest.get(CONTROL_AF_TRIGGER));
+            assertNull(safeRequest.get(CONTROL_AF_REGIONS));
+            assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_OFF),
+                    safeRequest.get(STATISTICS_FACE_DETECT_MODE));
+
+            set("safePreviewWithoutRaw", false);
+            values.clear();
+            CaptureRequest.Builder unchanged = newBuilder();
+            unchanged.set(CONTROL_AF_MODE, CONTROL_AF_MODE_AUTO);
+            unchanged.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
+            unchanged.set(CONTROL_AF_REGIONS, new MeteringRectangle[]{region});
+            unchanged.set(STATISTICS_FACE_DETECT_MODE, STATISTICS_FACE_DETECT_MODE_FULL);
+            CaptureRequest normalRequest = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "buildVideoCadenceRequest",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                            CaptureRequest.Builder.class, unchanged));
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_AUTO),
+                    normalRequest.get(CONTROL_AF_MODE));
+            assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_START),
+                    normalRequest.get(CONTROL_AF_TRIGGER));
+            assertArrayEquals(new MeteringRectangle[]{region},
+                    normalRequest.get(CONTROL_AF_REGIONS));
+            assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_FULL),
+                    normalRequest.get(STATISTICS_FACE_DETECT_MODE));
+        }
+    }
+
+    @Test public void onlyExplicitSlowMotionLabSelectsHighSpeedSession() throws Exception {
+        Class<?> inputType = Class.forName(CaptureController.class.getName() + "$VideoInput");
+        Class<?> attemptType = Class.forName(CaptureController.class.getName() + "$VideoAttempt");
+        var constructor = attemptType.getDeclaredConstructor(int.class, int.class,
+                CameraDevice.class, inputType, android.media.MediaRecorder.class);
+        constructor.setAccessible(true);
+        controller.mIsRecordingVideo = true;
+        for (boolean slow : new boolean[]{true, false}) {
+            Object input = mock(inputType);
+            org.robolectric.util.ReflectionHelpers.setField(input, "lab", true);
+            org.robolectric.util.ReflectionHelpers.setField(input, "labRequest",
+                    new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                            "1280x720", "240", "15", "sdr8", !slow, false, slow));
+            set("mVideoAttempt", constructor.newInstance(
+                    1, TOKEN, device, input, mock(android.media.MediaRecorder.class)));
+            set("mHighSpeedRecording", slow);
+            int sessionType = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                    controller, "resolveVideoSessionType");
+            assertEquals(slow ? android.hardware.camera2.params.SessionConfiguration.SESSION_HIGH_SPEED
+                    : android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR, sessionType);
+        }
+    }
+
+    @Test public void actualHighSpeedSubmissionBindsOnlyCurrentAndPreviousGeneratedRequests() throws Exception {
+        Class<?> inputType = Class.forName(CaptureController.class.getName() + "$VideoInput");
+        Class<?> attemptType = Class.forName(CaptureController.class.getName() + "$VideoAttempt");
+        Object input = mock(inputType);
+        org.robolectric.util.ReflectionHelpers.setField(input, "fpsMode", 7);
+        org.robolectric.util.ReflectionHelpers.setField(input, "lab", true);
+        org.robolectric.util.ReflectionHelpers.setField(input, "labRequest",
+                new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
+                        "1280x720", "240", "15", "sdr8", false, true, true));
+        var constructor = attemptType.getDeclaredConstructor(int.class, int.class,
+                CameraDevice.class, inputType, android.media.MediaRecorder.class);
+        constructor.setAccessible(true);
+        Object attempt = constructor.newInstance(1, TOKEN, device, input,
+                mock(android.media.MediaRecorder.class));
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "recorderSurface", surface);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "cadenceRecorderTarget", surface);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "cadenceBuilder", builder);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "cadenceRequests", new CaptureRequest[8]);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "started", true);
+        set("mVideoAttempt", attempt);
+        ((AtomicInteger) get("mVideoGeneration")).set(1);
+        controller.mIsRecordingVideo = true;
+        set("mHighSpeedRecording", true);
+        set("mHighSpeedFpsRange", new android.util.Range<>(240, 240));
+        builder.set(CONTROL_AE_TARGET_FPS_RANGE, new android.util.Range<>(240, 240));
+        android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession highSpeed =
+                mock(android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession.class);
+        when(highSpeed.getDevice()).thenReturn(device);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "session", highSpeed);
+        set("mCaptureSession", highSpeed);
+        CaptureRequest original = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                controller, "buildVideoCadenceRequest",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(CaptureRequest.Builder.class, builder));
+        controller.mPreviewInputRequest = original;
+        CaptureRequest first = mock(CaptureRequest.class), second = mock(CaptureRequest.class),
+                third = mock(CaptureRequest.class), foreign = mock(CaptureRequest.class);
+        when(highSpeed.createHighSpeedRequestList(original)).thenReturn(
+                List.of(first), List.of(second), List.of(third));
+        when(highSpeed.setRepeatingBurst(anyList(), any(), any())).thenReturn(7);
+        for (int i = 0; i < 3; i++)
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(controller, "submitVideoRepeatingLocked");
+        org.mockito.ArgumentCaptor<CameraCaptureSession.CaptureCallback> submittedCallbacks =
+                org.mockito.ArgumentCaptor.forClass(CameraCaptureSession.CaptureCallback.class);
+        verify(highSpeed, times(3)).setRepeatingBurst(anyList(), submittedCallbacks.capture(), any());
+        CameraCaptureSession internalSession = mock(CameraCaptureSession.class);
+        when(internalSession.getDevice()).thenReturn(device);
+        var callback = (CameraCaptureSession.CaptureCallback) get("mCaptureCallback");
+        callback.onCaptureFailed(highSpeed, first, mock(android.hardware.camera2.CaptureFailure.class));
+        submittedCallbacks.getAllValues().get(1).onCaptureFailed(
+                internalSession, second, mock(android.hardware.camera2.CaptureFailure.class));
+        submittedCallbacks.getAllValues().get(2).onCaptureFailed(
+                internalSession, third, mock(android.hardware.camera2.CaptureFailure.class));
+        callback.onCaptureFailed(highSpeed, foreign, mock(android.hardware.camera2.CaptureFailure.class));
+        VideoCaptureCadence cadence = org.robolectric.util.ReflectionHelpers.getField(attempt, "cadence");
+        String report = cadence.finish(false);
+        assertTrue(report.contains("active_capture_failures=2"));
+        assertTrue(report.contains("high_speed_batch_list_length=1"));
+        assertTrue(report.contains("high_speed_batch_target_and_recorder_counts=[1:1]"));
+        assertTrue(report.contains(
+                "callback_timestamp_domain=CAMERA2_HIGH_SPEED_RECORDER_ONLY_UNEXPANDED"));
+        assertTrue(report.contains("sensor_acquisition_rate=UNVERIFIED"));
+        doReturn(new android.util.Range<>(30, 30)).when(original).get(CONTROL_AE_TARGET_FPS_RANGE);
+        Throwable failure = assertThrows(RuntimeException.class, () ->
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                        controller, "submitVideoRepeatingLocked"));
+        while (failure.getCause() != null) failure = failure.getCause();
+        assertTrue(failure instanceof IllegalStateException);
+        assertTrue(failure.getMessage().contains("owned fixed frame rate"));
+        verify(highSpeed, times(3)).setRepeatingBurst(anyList(), any(), any());
+        verify(highSpeed, never()).setRepeatingRequest(any(), any(), any());
+    }
+
+    @Test public void actualHighSpeedSubmissionRejectsUnprovenRepeatingRequest() throws Exception {
+        Class<?> inputType = Class.forName(CaptureController.class.getName() + "$VideoInput");
+        Class<?> attemptType = Class.forName(CaptureController.class.getName() + "$VideoAttempt");
+        Object input = mock(inputType);
+        java.lang.reflect.Constructor<?> constructor = attemptType.getDeclaredConstructor(
+                int.class, int.class, CameraDevice.class, inputType, android.media.MediaRecorder.class);
+        constructor.setAccessible(true);
+        Object attempt = constructor.newInstance(
+                1, TOKEN, device, input, mock(android.media.MediaRecorder.class));
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "recorderSurface", surface);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "cadenceRecorderTarget", surface);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "cadenceRequests",
+                new CaptureRequest[8]);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "started", true);
+        set("mVideoAttempt", attempt);
+        ((AtomicInteger) get("mVideoGeneration")).set(1);
+        controller.mIsRecordingVideo = true;
+        set("mHighSpeedRecording", true);
+        set("mHighSpeedFpsRange", new android.util.Range<>(240, 240));
+        CameraConstrainedHighSpeedCaptureSession highSpeed =
+                mock(CameraConstrainedHighSpeedCaptureSession.class);
+        when(highSpeed.getDevice()).thenReturn(device);
+        org.robolectric.util.ReflectionHelpers.setField(attempt, "session", highSpeed);
+        set("mCaptureSession", highSpeed);
+        CaptureRequest unproven = mock(CaptureRequest.class);
+        doReturn(new android.util.Range<>(240, 240)).when(unproven)
+                .get(CONTROL_AE_TARGET_FPS_RANGE);
+        controller.mPreviewInputRequest = unproven;
+
+        assertThrows(IllegalStateException.class, () ->
+                org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                        controller, "submitVideoRepeatingLocked"));
+        verify(highSpeed, never()).createHighSpeedRequestList(any());
+        verify(highSpeed, never()).setRepeatingBurst(anyList(), any(), any());
+    }
+
+    @Test public void normalHdrCannotBorrowCapabilityFromAnotherCamera() throws Exception {
+        CameraCharacteristics opened = mock(CameraCharacteristics.class);
+        CameraCharacteristics foreign = mock(CameraCharacteristics.class);
+        DynamicRangeProfiles profiles = mock(DynamicRangeProfiles.class);
+        when(foreign.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES))
+                .thenReturn(new int[]{CameraCharacteristics
+                        .REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT});
+        when(foreign.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES))
+                .thenReturn(profiles);
+        when(profiles.getSupportedProfiles()).thenReturn(
+                java.util.Collections.singleton(DynamicRangeProfiles.HLG10));
+        cameraCharacteristics().clear();
+        cameraCharacteristics().put("2", opened);
+        cameraCharacteristics().put("front", foreign);
+        set("physicalID", "2");
+        set("logicalID", "2");
+        logical.when(() -> LogicalCameraResolver.isVideoLogicalActive(any())).thenReturn(false);
+        preferences.when(PreferenceKeys::getVideoHdrTransfer).thenReturn("hlg");
+
+        assertEquals(DynamicRangeProfiles.STANDARD,
+                resolveVideoDynamicRangeProfile());
+    }
+
+    @Test public void normalHdrDoesNotUseUnidentifiedCachedCharacteristics() throws Exception {
+        CameraCharacteristics unidentified = mock(CameraCharacteristics.class);
+        DynamicRangeProfiles profiles = mock(DynamicRangeProfiles.class);
+        when(unidentified.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES))
+                .thenReturn(new int[]{CameraCharacteristics
+                        .REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT});
+        when(unidentified.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES))
+                .thenReturn(profiles);
+        when(profiles.getSupportedProfiles()).thenReturn(
+                java.util.Collections.singleton(DynamicRangeProfiles.HLG10));
+        CaptureController.mCameraCharacteristics = unidentified;
+        cameraCharacteristics().clear();
+        set("physicalID", "2");
+        set("logicalID", "2");
+        logical.when(() -> LogicalCameraResolver.isVideoLogicalActive(any())).thenReturn(false);
+        preferences.when(PreferenceKeys::getVideoHdrTransfer).thenReturn("hlg");
+
+        assertEquals(DynamicRangeProfiles.STANDARD,
+                resolveVideoDynamicRangeProfile());
+    }
+
+    @Test public void normalHdrDoesNotSubstituteAnotherTransferProfile() throws Exception {
+        CameraCharacteristics opened = mock(CameraCharacteristics.class);
+        DynamicRangeProfiles profiles = mock(DynamicRangeProfiles.class);
+        when(opened.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES))
+                .thenReturn(new int[]{CameraCharacteristics
+                        .REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT});
+        when(opened.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES))
+                .thenReturn(profiles);
+        when(profiles.getSupportedProfiles()).thenReturn(
+                java.util.Collections.singleton(DynamicRangeProfiles.HLG10));
+        cameraCharacteristics().clear();
+        cameraCharacteristics().put("2", opened);
+        set("physicalID", "2");
+        set("logicalID", "2");
+        logical.when(() -> LogicalCameraResolver.isVideoLogicalActive(any())).thenReturn(false);
+        AtomicReference<String> transfer = new AtomicReference<>("pq");
+        preferences.when(PreferenceKeys::getVideoHdrTransfer).thenAnswer(call -> transfer.get());
+
+        assertEquals(DynamicRangeProfiles.STANDARD,
+                resolveVideoDynamicRangeProfile());
+        transfer.set("hlg");
+        assertEquals(DynamicRangeProfiles.HLG10,
+                resolveVideoDynamicRangeProfile());
+    }
+
+    @Test public void constrainedHighSpeedLeavesOutputStreamUseCasesAtDefault() throws Exception {
+        org.robolectric.shadows.ShadowCameraCharacteristics metadata = Shadow.extract(characteristics);
+        metadata.set(CameraCharacteristics.SCALER_AVAILABLE_STREAM_USE_CASES, new long[]{
+                android.hardware.camera2.CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW});
+        android.hardware.camera2.params.OutputConfiguration output =
+                mock(android.hardware.camera2.params.OutputConfiguration.class);
+        controller.mIsRecordingVideo = true;
+        set("mHighSpeedRecording", true);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(controller, "applyVideoStreamUseCases",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                        android.hardware.camera2.params.OutputConfiguration.class, output),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Surface.class, surface));
+        verifyNoInteractions(output);
+        set("mHighSpeedRecording", false);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(controller, "applyVideoStreamUseCases",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(
+                        android.hardware.camera2.params.OutputConfiguration.class, output),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Surface.class, surface));
+        verify(output).setStreamUseCase(
+                android.hardware.camera2.CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW);
+    }
+
     private boolean qualified() {
         Object accepted = acceptedSequences.get(session);
         return provenance.qualifies(session, controller.mPreviewRequestBuilder,
                 controller.mPreviewInputRequest, TOKEN, accepted instanceof Integer id ? id : null, surface, null,
                 settings.selectedMode == CameraMode.VIDEO);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, CameraCharacteristics> cameraCharacteristics() throws Exception {
+        return (Map<String, CameraCharacteristics>) get("mCameraCharacteristicsMap");
+    }
+
+    private long resolveVideoDynamicRangeProfile() throws Exception {
+        return org.robolectric.util.ReflectionHelpers.callInstanceMethod(
+                controller, "resolveVideoDynamicRangeProfile");
     }
 
     private CaptureRequest.Builder newBuilder() throws Exception {

@@ -28,6 +28,12 @@
                 app:showSeekBarValue="true"
                 app:isFloat="false" />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="@string/pref_astrophotography_key"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/astrophotography_title"
+                android:summary="@string/astrophotography_summary" />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:key="@string/pref_wide169_key"
                 android:defaultValue="@bool/pref_wide169_default"
                 android:layout="@layout/preference_with_margin"
@@ -147,6 +153,12 @@
                     app:stepPerUnit="1"
                     android:icon="@drawable/ic_saturation"
                     />
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_hide_8k_preview_warning_key"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="@string/eight_k_preview_warning_setting"
+                    android:summary="@string/eight_k_preview_warning_setting_summary"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="@string/pref_video_lab_key"
                     android:defaultValue="false"

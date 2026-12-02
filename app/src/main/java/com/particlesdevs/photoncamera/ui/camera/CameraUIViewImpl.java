@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 import android.os.Bundle;
+import android.os.Build;
 import android.widget.TextView;
 
 import com.particlesdevs.photoncamera.app.PhotonCamera;
@@ -8,15 +9,25 @@ import com.particlesdevs.photoncamera.util.Log;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
+import java.util.Observer;
+import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CaptureModeIds;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard;
 import com.particlesdevs.photoncamera.databinding.LayoutBottombuttonsBinding;
 import com.particlesdevs.photoncamera.databinding.LayoutMainTopbarBinding;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.settings.SavedCameraModeCapture;
+import com.particlesdevs.photoncamera.settings.SavedCameraModeStore;
+import com.particlesdevs.photoncamera.settings.SavedCameraMode;
+import com.particlesdevs.photoncamera.settings.SavedCameraModePreferences;
+import com.particlesdevs.photoncamera.settings.SavedCameraModeManualSupport;
+import com.particlesdevs.photoncamera.settings.SavedCameraModeManualRestore;
 import com.particlesdevs.photoncamera.settings.TunableInjector;
 import com.particlesdevs.photoncamera.settings.annotations.Tunable;
 import com.particlesdevs.photoncamera.ui.camera.views.modeswitcher.wefika.horizontalpicker.HorizontalPicker;
@@ -58,10 +69,23 @@ public class CameraUIViewImpl implements CameraUIView {
     private LayoutBottombuttonsBinding bottombuttons;
     private CameraUIEventsListener uiEventsListener;
     private CameraModeState currentState;
-    private long mShutterRecordingGeneration;
+    private volatile long mShutterRecordingGeneration;
+    private volatile boolean mShutterRecording;
     private CameraMode mShutterDescriptionMode;
     private QuickModeOrder mQuickModes;
+    private java.util.List<String> mDisplayedQuickModes;
     private MoreModesScreen mMoreModes;
+    private SavedCameraModeStore mSavedModes;
+    private SavedCameraModePreferences mSavedModePreferences;
+    private CaptureModeOverrides mCaptureModeOverrides;
+    private CaptureModeOverrides.Checkpoint mRecallCaptureModeCheckpoint;
+    private SavedCameraMode mRecallMode;
+    private long mRecallTicket;
+    private boolean mRecallRebinding;
+    private boolean mRecallRouting;
+    private SavedCameraMode mRecallOriginal;
+    private SavedCameraMode mSavedUndo;
+    private String mSelectedSavedMode;
     private boolean mBurstLocked;
     private boolean mDestroyed;
     private CameraMode mLastPhotoMode = CameraMode.PHOTO;
@@ -69,6 +93,9 @@ public class CameraUIViewImpl implements CameraUIView {
     private CameraQuickSettings mQuickSettings;
     private CameraQuickControlsView mQuickControls;
     private TextView mConfigurationHud;
+    private View mAutoButton;
+    private ManualParamModel mAutoParams;
+    private Observer mAutoObserver;
 
     CameraUIViewImpl(CameraFragment cameraFragment) {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
@@ -87,6 +114,28 @@ public class CameraUIViewImpl implements CameraUIView {
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_RECORD_DRAWABLE_READY);
         this.mModePicker = cameraFragment.cameraFragmentBinding.layoutBottombar.modeSwitcher.modePickerView;
         this.mVideoRecordingInfo = cameraFragment.cameraFragmentBinding.getRoot().findViewById(R.id.video_recording_info);
+        android.content.SharedPreferences savedModes = cameraFragment.requireContext()
+                .getSharedPreferences("saved_camera_modes", android.content.Context.MODE_PRIVATE);
+        mSavedModes = new SavedCameraModeStore(savedModes);
+        if (SavedCameraModePreferences.needsRecovery(savedModes)) {
+            mSavedModePreferences = new SavedCameraModePreferences(
+                    PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(), savedModes);
+            if (mSavedModePreferences.recover()) PhotonCamera.getSettings().loadCache();
+        }
+        if (savedModes.contains(CaptureModeOverrides.JOURNAL)) {
+            mCaptureModeOverrides = new CaptureModeOverrides(
+                    PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(), savedModes);
+            CaptureController camera = cameraFragment.captureController;
+            if (camera != null) {
+                synchronized (camera.getPreviewRequestLock()) {
+                    if (!camera.hasOwnedVideoAttempt() && !camera.hasIntervalCapture()) {
+                        mCaptureModeOverrides.recover();
+                        PhotonCamera.getSettings().loadCache();
+                        camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
+                    }
+                }
+            }
+        }
         this.initListeners();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_LISTENERS_READY);
@@ -94,8 +143,18 @@ public class CameraUIViewImpl implements CameraUIView {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_MODE_PICKER_READY);
         this.currentState = new PhotoMotionModeState(); //init mode
-        initModeState(CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()));
+        initModeState(sessionMode());
         View root = cameraFragment.cameraFragmentBinding.getRoot();
+        mAutoButton = root.findViewById(R.id.capture_auto_button);
+        if (mAutoButton != null) {
+            var console = cameraFragment.getManualModeConsole();
+            if (console == null) throw new IllegalStateException("Auto control has no manual console");
+            mAutoParams = console.getManualParamModel();
+            mAutoObserver = (observable, value) -> refreshAutoControl();
+            mAutoParams.addObserver(mAutoObserver);
+            mAutoButton.setOnClickListener(view -> selectAutoControls());
+            refreshAutoControl();
+        }
         mQuickControls = root.findViewById(R.id.capture_quick_controls);
         mConfigurationHud = root.findViewById(R.id.capture_configuration_hud);
         if (mQuickControls != null && mConfigurationHud != null) {
@@ -126,6 +185,9 @@ public class CameraUIViewImpl implements CameraUIView {
             case NIGHT:
                 currentState = new NightModeState();
                 break;
+            case PANORAMA:
+                currentState = new PanoramaModeState();
+                break;
             default:
                 currentState = new PhotoMotionModeState();
                 break;
@@ -133,6 +195,15 @@ public class CameraUIViewImpl implements CameraUIView {
         currentState.reConfigureModeViews(mode);
         syncShutterDescription(mode);
         syncFpsButton(mode);
+    }
+
+    void enterExternalCaptureMode() {
+        if (mDestroyed) return;
+        rememberFamilyMode(CameraMode.PHOTO);
+        initModeState(CameraMode.PHOTO);
+        mModePicker.setEnabled(false);
+        rebuildModePicker();
+        refresh(CaptureController.isProcessing);
     }
 
     private void initListeners() {
@@ -148,44 +219,418 @@ public class CameraUIViewImpl implements CameraUIView {
 
     private void initModeSwitcher() {
         String saved = null;
-        CameraMode selected = CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal());
+        boolean migrate = false;
+        CameraMode selected = sessionMode();
         rememberFamilyMode(selected);
         try {
             saved = PreferenceKeys.getQuickModes();
             mQuickModes = QuickModeOrder.load(saved, selected);
+            migrate = saved != null && saved.startsWith("v1:");
         } catch (IllegalArgumentException | ClassCastException error) {
             Log.e(TAG, "Invalid saved quick modes", error);
             PhotonCamera.showToast(R.string.mode_management_invalid);
             mQuickModes = QuickModeOrder.load(null, selected);
         }
+        if (migrate) storeQuickModes(mQuickModes);
         this.mModePicker.setSaveEnabled(false);
         this.mModePicker.setOverScrollMode(View.OVER_SCROLL_NEVER);
         this.mModePicker.setOnItemSelectedListener(this::selectQuickMode);
+        this.mModePicker.setEnabled(!externalImageCaptureSession());
         rebuildModePicker();
     }
 
     QuickModeOrder quickModes() { return mQuickModes; }
 
+    void saveCurrentMode(String name) {
+        if (!allowModeManagement())
+            throw new IllegalStateException("Capture owns the current camera configuration");
+        var console = cameraFragment.getManualModeConsole();
+        if (console == null)
+            throw new IllegalStateException("Current camera controls are unavailable");
+        var snapshot = SavedCameraModeCapture.capture(name, sessionMode(),
+                cameraFragment.captureController, console.getManualParamModel());
+        if (mSavedModes == null) {
+            mSavedModes = new SavedCameraModeStore(cameraFragment.requireContext()
+                    .getSharedPreferences("saved_camera_modes", android.content.Context.MODE_PRIVATE));
+        }
+        mSavedModes.save(snapshot);
+        PhotonCamera.showToast(R.string.saved_mode_saved);
+    }
+
+    java.util.List<SavedCameraMode> savedModes() {
+        return mSavedModes == null ? java.util.Collections.emptyList() : mSavedModes.list();
+    }
+
+    private java.util.List<SavedCameraMode> pinnedSavedModes() {
+        java.util.List<SavedCameraMode> pinned = new java.util.ArrayList<>();
+        for (SavedCameraMode mode : savedModes()) if (mode.pinned()) pinned.add(mode);
+        return pinned;
+    }
+
+    boolean pinSavedMode(String id, boolean pinned) {
+        if (!allowModeManagement()) return false;
+        try {
+            mSavedModes.pin(id, pinned);
+            rebuildModePicker();
+            return true;
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException error) {
+            Log.e(TAG, "Unable to pin saved mode", error);
+            modeManagementError(error.getMessage(), R.string.saved_mode_error);
+            return false;
+        }
+    }
+
+    boolean selectSavedMode(String id) {
+        if (!allowModeManagement()) return false;
+        CaptureController camera = cameraFragment.captureController;
+        try {
+            SavedCameraMode mode = mSavedModes.find(id);
+            java.util.Map<String, String> values = SavedCameraModePreferences.prepare(mode);
+            new SavedCameraModeManualRestore(mode);
+            requireSavedSensor(mode);
+            if (mSavedModePreferences == null) {
+                mSavedModePreferences = new SavedCameraModePreferences(
+                        PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(),
+                        cameraFragment.requireContext().getSharedPreferences(
+                                "saved_camera_modes", android.content.Context.MODE_PRIVATE));
+            }
+            synchronized (camera.getPreviewRequestLock()) {
+                var console = cameraFragment.getManualModeConsole();
+                if (console == null) throw new IllegalStateException("Current console is unavailable");
+                mRecallOriginal = SavedCameraModeCapture.capture("Previous settings", sessionMode(),
+                        camera, console.getManualParamModel());
+                if (needsCaptureModeOverrides(QuickModeOrder.idFor(sessionMode()))) {
+                    CaptureModeOverrides overrides = captureModeOverrides();
+                    mRecallCaptureModeCheckpoint = overrides.checkpoint();
+                    overrides.stage(QuickModeOrder.idFor(sessionMode()));
+                    overrides.finish(QuickModeOrder.idFor(sessionMode()));
+                    camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
+                    PhotonCamera.getSettings().loadCache();
+                }
+                mModePicker.beginExternalSelection("saved:" + id);
+                mRecallTicket = camera.beginSavedModeRecall(mode.cameraId(), mode.baseMode());
+                mRecallMode = mode;
+                mSavedModePreferences.preserve(values);
+                mRecallRouting = true;
+                PreferenceKeys.setCameraID(mode.cameraId());
+                PreferenceKeys.setCameraModeOrdinal(mode.baseMode().ordinal());
+                PhotonCamera.getSettings().loadCache();
+                mModePicker.setEnabled(false);
+                camera.restartCamera();
+                return true;
+            }
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException error) {
+            Log.e(TAG, "Unable to recall saved mode", error);
+            cancelSavedRecall();
+            reportSavedModeRestoreError(error.getMessage());
+            return false;
+        } catch (android.hardware.camera2.CameraAccessException error) {
+            Log.e(TAG, "Saved camera route is unavailable", error);
+            cancelSavedRecall();
+            reportSavedModeRestoreError(error.getMessage());
+            return false;
+        }
+    }
+
+    private void requireSavedSensor(SavedCameraMode mode)
+            throws android.hardware.camera2.CameraAccessException {
+        if (CameraProviderRouteGuard.hasKnownProviderFailure(
+                Build.FINGERPRINT, mode.cameraId())) {
+            throw new IllegalArgumentException(
+                    "Saved camera route is unavailable on this camera provider");
+        }
+        var lenses = cameraFragment.mCameraLensDataMap;
+        var lens = lenses == null ? null : lenses.get(mode.cameraId());
+        if (lens == null || !Float.isFinite(lens.getZoomFactor()) || lens.getZoomFactor() <= 0)
+            throw new IllegalArgumentException("Saved camera lens is unavailable");
+        int physical = com.particlesdevs.photoncamera.api.CameraManager2.physicalIdFrom(mode.cameraId());
+        if (physical < 0) throw new IllegalArgumentException("Saved camera route is unsupported");
+        android.hardware.camera2.CameraManager manager = cameraFragment.requireContext()
+                .getSystemService(android.hardware.camera2.CameraManager.class);
+        if (manager == null) throw new IllegalStateException("Camera manager is unavailable");
+        var characteristics = manager.getCameraCharacteristics(Integer.toString(physical));
+        java.util.List<String> unavailable = new java.util.ArrayList<>();
+        try {
+            SavedCameraModeManualSupport.requireSupported(mode, mode.cameraId(), characteristics);
+        } catch (IllegalArgumentException error) {
+            unavailable.add(error.getMessage() == null
+                    ? "Saved manual controls are unavailable" : error.getMessage());
+        }
+        Float maximum = characteristics.get(
+                android.hardware.camera2.CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+        double digital = mode.zoom() / lens.getZoomFactor();
+        if (maximum == null || !Float.isFinite(maximum) || digital < 1 - 1e-6
+                || digital > maximum + 1e-6) {
+            unavailable.add("Saved zoom " + mode.zoom() + "x is unavailable on this lens");
+        }
+        if (!unavailable.isEmpty())
+            throw new IllegalArgumentException(String.join("; ", unavailable));
+    }
+
+    public void onPreviewSessionReady() {
+        if (mDestroyed) return;
+        CaptureController camera = cameraFragment.captureController;
+        if (mRecallMode == null) {
+            restoreSavedUndo(camera);
+            if (mQuickModes != null) rebuildModePicker();
+            if (mMoreModes != null) mMoreModes.rebuild();
+            return;
+        }
+        long ticket = mRecallTicket;
+        if (camera == null || !camera.canApplySavedModeRecall(ticket)) return;
+        try {
+            SavedCameraMode mode = mRecallMode;
+            requireSavedSensor(mode);
+            if (!mRecallRebinding) {
+                camera.applySavedModeRecall(ticket, () ->
+                        mSavedModePreferences.stage(SavedCameraModePreferences.prepare(mode)));
+                PhotonCamera.getSettings().loadCache();
+                mRecallRebinding = true;
+                if (!camera.requestSavedModeRecallRebind(ticket))
+                    throw new IllegalStateException("Saved structural settings lost their rebind owner");
+                return;
+            }
+            camera.applySavedModeRecall(ticket, () -> {
+                requireSavedConfiguration(mode);
+                replaySavedManual(camera, mode);
+            });
+            mSavedModePreferences.restoreLensPolicy();
+            mSavedModePreferences.accept();
+            if (!camera.completeSavedModeRecall(ticket))
+                throw new IllegalStateException("Saved mode lost its capture-session owner");
+            mSavedModePreferences.finish();
+            mRecallCaptureModeCheckpoint = null;
+            mSelectedSavedMode = mode.id();
+            mRecallMode = null;
+            mRecallTicket = 0;
+            mRecallRebinding = false;
+            mRecallRouting = false;
+            mRecallOriginal = null;
+            mSavedUndo = null;
+            rememberFamilyMode(mode.baseMode());
+            initModeState(mode.baseMode());
+            mModePicker.setEnabled(true);
+            rebuildModePicker();
+            refreshCaptureSettings();
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException
+                 | android.hardware.camera2.CameraAccessException error) {
+            Log.e(TAG, "Rebound saved mode could not be applied", error);
+            cancelSavedRecall();
+            reportSavedModeRestoreError(error.getMessage());
+        }
+    }
+
+    private void replaySavedManual(CaptureController camera, SavedCameraMode mode) {
+        synchronized (camera.getPreviewRequestLock()) {
+            var console = cameraFragment.getManualModeConsole();
+            if (console == null) throw new IllegalStateException("Rebound manual console is unavailable");
+            new SavedCameraModeManualRestore(mode).apply(camera, console.getManualParamModel());
+            boolean locked = camera.isLensSwitchLocked();
+            camera.setLensSwitchLocked(true);
+            try {
+                camera.setZoom((float) mode.zoom(), 0.5f, 0.5f, false);
+                if (Math.abs(camera.getZoomRatio() - mode.zoom()) > 1e-5
+                        || !mode.cameraId().equals(camera.zoomController.getActiveLensId()))
+                    throw new IllegalStateException("Saved zoom was not applied to its owning lens");
+            } finally {
+                camera.setLensSwitchLocked(locked);
+            }
+        }
+    }
+
+    private void restoreSavedUndo(CaptureController camera) {
+        SavedCameraMode original = mSavedUndo;
+        if (camera == null || original == null
+                || !original.cameraId().equals(PreferenceKeys.getCameraID())
+                || original.baseMode().ordinal() != PreferenceKeys.getCameraModeOrdinal()) return;
+        long ticket = 0;
+        try {
+            requireSavedSensor(original);
+            ticket = camera.beginSavedModeRecall(original.cameraId(), original.baseMode());
+            camera.applySavedModeRecall(ticket, () -> replaySavedManual(camera, original));
+            if (!camera.completeSavedModeRecall(ticket))
+                throw new IllegalStateException("Original manual controls lost their session owner");
+            mSavedUndo = null;
+            refreshCaptureSettings();
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException
+                 | android.hardware.camera2.CameraAccessException error) {
+            if (ticket != 0) camera.cancelSavedModeRecall(ticket);
+            Log.e(TAG, "Original manual controls could not be recovered", error);
+            reportSavedModeRestoreError(error.getMessage());
+        }
+    }
+
+    private void requireSavedConfiguration(SavedCameraMode mode) {
+        if ("1".equals(mode.settings().get(SavedCameraMode.Setting.SUPER_STEADY))
+                && cameraFragment.captureController != null) {
+            cameraFragment.captureController.requireSuperSteadyCaptureMode();
+        }
+        CameraQuickSettings controls = mQuickSettings == null
+                ? new CameraQuickSettings(cameraFragment, this) : mQuickSettings;
+        java.util.List<String> unavailable =
+                controls.savedModeRestoreProblems(mode.baseMode());
+        if (!unavailable.isEmpty())
+            throw new IllegalArgumentException("Saved settings unavailable: "
+                    + String.join("; ", unavailable));
+    }
+
+    public void onSavedModeRecallCancelled(long ticket, String reason) {
+        if (ticket != mRecallTicket || mRecallMode == null) return;
+        Log.w(TAG, "Saved mode retired: " + reason);
+        cancelSavedRecall();
+        reportSavedModeRestoreError(reason);
+    }
+
+    private void cancelSavedRecall() {
+        long ticket = mRecallTicket;
+        boolean routed = mRecallRouting;
+        if (routed) mSavedUndo = mRecallOriginal;
+        mRecallTicket = 0;
+        mRecallMode = null;
+        mRecallRebinding = false;
+        mRecallRouting = false;
+        mRecallOriginal = null;
+        if (mSavedModePreferences != null) mSavedModePreferences.rollback();
+        if (mRecallCaptureModeCheckpoint != null) {
+            captureModeOverrides().rollback(mRecallCaptureModeCheckpoint);
+            mRecallCaptureModeCheckpoint = null;
+            if (cameraFragment.captureController != null)
+                cameraFragment.captureController.setScreenOffRecordingRequested(
+                        PreferenceKeys.isVideoScreenOffRecording());
+        }
+        if (ticket != 0 && cameraFragment.captureController != null)
+            cameraFragment.captureController.cancelSavedModeRecall(ticket);
+        if (PhotonCamera.getSettings() != null) PhotonCamera.getSettings().loadCache();
+        if (!mDestroyed) {
+            mModePicker.setEnabled(!externalImageCaptureSession());
+            restoreModePickerSelection();
+            if (routed && cameraFragment.captureController != null
+                    && cameraFragment.captureController.canEditCaptureConfiguration())
+                cameraFragment.captureController.restartCamera();
+        }
+    }
+
     String modeName(CameraMode mode) {
         return cameraFragment.getString(CameraMode.nameIds()[mode.ordinal()]);
     }
 
+    String captureModeName(String id) {
+        return switch (id) {
+            case CaptureModeIds.TIMELAPSE -> cameraFragment.getString(R.string.capture_mode_timelapse);
+            case CaptureModeIds.NIGHT_TIMELAPSE -> cameraFragment.getString(R.string.capture_mode_night_timelapse);
+            case CaptureModeIds.SLOW_MOTION -> cameraFragment.getString(R.string.capture_mode_slow_motion);
+            case CaptureModeIds.SCREEN_OFF_RECORDING -> cameraFragment.getString(R.string.quick_screen_off_recording);
+            case CaptureModeIds.HYPERLAPSE -> cameraFragment.getString(R.string.capture_mode_hyperlapse);
+            case CaptureModeIds.SUPER_STEADY -> cameraFragment.getString(R.string.capture_mode_super_steady);
+            default -> modeName(QuickModeOrder.baseMode(id));
+        };
+    }
+
+    String captureModeUnavailableReason(String id) {
+        if (!QuickModeOrder.available(id))
+            return cameraFragment.getString(R.string.capture_mode_unavailable);
+        if (CaptureModeIds.SLOW_MOTION.equals(id)) {
+            var capability = cameraFragment.captureController.slowMotionCapability();
+            return capability.available() ? null : capability.reason();
+        }
+        if (CaptureModeIds.NIGHT_TIMELAPSE.equals(id)) {
+            var capability = cameraFragment.captureController.nightSkyTimelapseCapability();
+            return capability.available() ? null : capability.reason();
+        }
+        return null;
+    }
+
+    private java.util.List<String> capabilityFilteredQuickModes() {
+        java.util.List<String> modes = new java.util.ArrayList<>();
+        for (String id : mQuickModes.ids()) {
+            if (captureModeUnavailableReason(id) == null)
+                modes.add(id);
+        }
+        return java.util.List.copyOf(modes);
+    }
+
+    private java.util.List<String> displayedQuickModes() {
+        if (mDisplayedQuickModes == null) mDisplayedQuickModes = capabilityFilteredQuickModes();
+        return mDisplayedQuickModes;
+    }
+
     private void rebuildModePicker() {
-        mModePicker.setValues(new CharSequence[]{modeName(CameraMode.PHOTO), modeName(CameraMode.VIDEO)});
+        mDisplayedQuickModes = capabilityFilteredQuickModes();
+        java.util.List<String> modes = displayedQuickModes();
+        java.util.List<SavedCameraMode> saved = pinnedSavedModes();
+        CharSequence[] labels = new CharSequence[modes.size() + saved.size() + 1];
+        for (int index = 0; index < modes.size(); index++) labels[index] = captureModeName(modes.get(index));
+        for (int index = 0; index < saved.size(); index++) labels[modes.size() + index] = saved.get(index).name();
+        labels[labels.length - 1] = cameraFragment.getString(R.string.saved_mode_more);
+        mModePicker.setValues(labels);
         restoreModePickerSelection();
     }
 
     private void restoreModePickerSelection() {
-        mModePicker.setSelectedItem(videoFamily(CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal())) ? 1 : 0);
+        java.util.List<String> modes = displayedQuickModes();
+        java.util.List<SavedCameraMode> pinned = pinnedSavedModes();
+        String active = activeModeIdentity();
+        for (int index = 0; index < pinned.size(); index++) {
+            if (("saved:" + pinned.get(index).id()).equals(active)) {
+                mModePicker.setSelectedItem(modes.size() + index);
+                return;
+            }
+        }
+        int more = modes.size() + pinned.size();
+        int index = modes.indexOf(active);
+        mModePicker.setSelectedItem(index < 0 ? more : index);
+    }
+
+    String activeModeIdentity() {
+        if (mSelectedSavedMode != null) {
+            for (SavedCameraMode mode : savedModes()) {
+                if (mode.id().equals(mSelectedSavedMode) && mode.baseMode() == sessionMode()
+                        && mode.cameraId().equals(PreferenceKeys.getCameraID()))
+                    return "saved:" + mode.id();
+            }
+            mSelectedSavedMode = null;
+        }
+        CameraMode mode = sessionMode();
+        if (PreferenceKeys.isTimelapseMovie() && PreferenceKeys.getIntervalCaptureCount() > 1) {
+            if (mode == CameraMode.PHOTO) return CaptureModeIds.TIMELAPSE;
+            if (mode == CameraMode.NIGHT) return CaptureModeIds.NIGHT_TIMELAPSE;
+        }
+        if (mode == CameraMode.VIDEO) {
+            if (PreferenceKeys.isHyperlapse()) return CaptureModeIds.HYPERLAPSE;
+            if (PreferenceKeys.isSuperSteady()) return CaptureModeIds.SUPER_STEADY;
+            if (PreferenceKeys.isVideoLabSlowMotion()) return CaptureModeIds.SLOW_MOTION;
+            if (PreferenceKeys.isVideoScreenOffRecording()) return CaptureModeIds.SCREEN_OFF_RECORDING;
+        }
+        return QuickModeOrder.idFor(mode);
     }
 
     void selectQuickMode(int index) {
-        if (index == 0 || index == 1) {
-            switchToMode(index == 0 ? mLastPhotoMode : mLastVideoMode);
-        } else {
+        java.util.List<String> modes = displayedQuickModes();
+        java.util.List<SavedCameraMode> saved = pinnedSavedModes();
+        if (index == modes.size() + saved.size()) {
+            restoreModePickerSelection();
+            if (allowModeManagement()) {
+                if (mMoreModes == null)
+                    mMoreModes = new MoreModesScreen(this, cameraFragment.requireContext());
+                mMoreModes.show();
+            }
+            return;
+        }
+        if (index >= modes.size() && index < modes.size() + saved.size()) {
+            selectSavedMode(saved.get(index - modes.size()).id());
+            return;
+        }
+        if (index < 0 || index >= modes.size()) {
             restoreModePickerSelection();
             modeManagementError("Invalid displayed mode index " + index);
+            return;
         }
+        String selected = modes.get(index);
+        CameraMode base = QuickModeOrder.baseMode(selected);
+        // Stable built-in IDs are destinations, not family shortcuts. Replaying
+        // the last family backend makes the permanent Video tile resolve to
+        // RAWVIDEO (and the permanent Photo tile can similarly resolve to Night).
+        switchToMode(selected, base, mModePicker.getSelectionRequestId());
     }
 
     static boolean videoFamily(CameraMode mode) {
@@ -203,11 +648,17 @@ public class CameraUIViewImpl implements CameraUIView {
 
     private boolean modeInputUnavailable() {
         return cameraFragment.captureController == null || cameraFragment.captureController.onUnlimited
-                || CaptureController.isProcessing || mBurstLocked || mDestroyed
+                || cameraFragment.captureController.hasIntervalCapture()
+                || cameraFragment.captureController.hasPanoramaCapture()
+                || cameraFragment.captureController.hasHyperlapseRender()
+                || cameraFragment.captureController.hasSuperSteadyRender()
+                || CaptureController.isProcessing || mBurstLocked || mDestroyed || mRecallTicket != 0
+                || cameraFragment.captureController.isSavedModeRecallPending()
                 || com.particlesdevs.photoncamera.capture.RawCaptureOwner.busy();
     }
 
     boolean allowModeManagement() {
+        if (externalImageCaptureSession()) return false;
         if (captureOwnsModeChanges() || uiEventsListener == null) {
             if (cameraFragment.captureController != null
                     && cameraFragment.captureController.hasOwnedVideoAttempt()) {
@@ -226,6 +677,15 @@ public class CameraUIViewImpl implements CameraUIView {
     void modeManagementError(String detail, @androidx.annotation.StringRes int message) {
         Log.w(TAG, "MODE_MORE rejected: " + detail);
         PhotonCamera.showToast(message);
+    }
+
+    private void reportSavedModeRestoreError(String detail) {
+        if (detail == null || detail.trim().isEmpty()) {
+            PhotonCamera.showToast(R.string.saved_mode_error);
+            return;
+        }
+        String template = PhotonCamera.getStringStatic(R.string.saved_mode_restore_error);
+        PhotonCamera.showToast(String.format(java.util.Locale.ROOT, template, detail));
     }
 
     boolean customizeQuickModes(QuickModeOrder next) {
@@ -247,32 +707,77 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     boolean selectMoreMode(CameraMode mode) {
+        return selectCaptureMode(QuickModeOrder.idFor(mode));
+    }
+
+    boolean selectCaptureMode(String id) {
         if (!allowModeManagement()) return false;
         // Cancel picker posts before a mode not displayed in the quick bar is admitted.
         restoreModePickerSelection();
-        long request = mModePicker.beginExternalSelection(mode.name());
-        return switchToMode(mode, request);
+        long request = mModePicker.beginExternalSelection(id);
+        return switchToMode(id, QuickModeOrder.baseMode(id), request);
     }
 
     void moreModesClosed(MoreModesScreen screen) {
         if (mMoreModes == screen) mMoreModes = null;
     }
 
+    boolean selectAutoControls() {
+        if (mDestroyed) return false;
+        if (cameraFragment.captureController == null) {
+            cameraFragment.showSnackBar(cameraFragment.getString(R.string.quick_busy));
+            return false;
+        }
+        try {
+            cameraFragment.captureController.applyAutoControls();
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Auto controls unavailable", error);
+            cameraFragment.showSnackBar(cameraFragment.getString(R.string.quick_busy));
+            return false;
+        }
+        refreshCaptureSettings();
+        refreshAutoControl();
+        return true;
+    }
+
+    private void refreshAutoControl() {
+        if (mDestroyed || mAutoButton == null || mAutoParams == null) return;
+        mAutoButton.post(() -> {
+            if (mDestroyed) return;
+            boolean auto = !mAutoParams.isManualMode();
+            mAutoButton.setSelected(auto);
+            mAutoButton.setContentDescription(cameraFragment.getString(
+                    auto ? R.string.quick_auto_active : R.string.quick_auto_reset));
+        });
+    }
+
     @Override
     public void activateShutterButton(boolean status) {
         this.mShutterButton.post(() -> {
             CaptureController camera = cameraFragment.captureController;
-            boolean active = camera != null && camera.isIntervalCaptureActive();
-            boolean retiring = camera != null && camera.hasIntervalCapture() && !active;
-            this.mShutterButton.setActivated(active || (status && !retiring));
-            this.mShutterButton.setClickable(active || (status && !retiring));
+            boolean intervalActive = camera != null && camera.isIntervalCaptureActive();
+            boolean retiring = camera != null && camera.hasIntervalCapture() && !intervalActive;
+            boolean panoramaActive = camera != null && camera.isPanoramaCaptureActive();
+            boolean panoramaOwned = camera != null && camera.hasPanoramaCapture();
+            boolean hyperlapseOwned = camera != null && camera.hasHyperlapseRender();
+            boolean superSteadyOwned = camera != null && camera.hasSuperSteadyRender();
+            this.mShutterButton.setActivated(intervalActive || panoramaActive
+                    || (status && !retiring && !panoramaOwned && !hyperlapseOwned
+                    && !superSteadyOwned));
+            this.mShutterButton.setClickable(intervalActive || panoramaActive
+                    || (status && !retiring && !panoramaOwned && !hyperlapseOwned
+                    && !superSteadyOwned));
         });
     }
 
     @Override
     public void setShutterRecording(boolean recording) {
         long generation = ++mShutterRecordingGeneration;
+        mShutterRecording = recording;
         CameraMode mode = PhotonCamera.getSettings().selectedMode;
+        if (mode == CameraMode.RAWVIDEO && !recording) {
+            setVideoRecordingInfoVisible(false);
+        }
         if (mRecordDrawable != null) {
             mRecordDrawable.setRecording(recording);
         }
@@ -281,7 +786,7 @@ public class CameraUIViewImpl implements CameraUIView {
             button.post(() -> {
                 if (generation != mShutterRecordingGeneration
                         || PhotonCamera.getSettings().selectedMode != mode) return;
-                if (mode == CameraMode.VIDEO) {
+                if (mode == CameraMode.VIDEO || mode == CameraMode.PANORAMA) {
                     button.setActivated(!recording);
                     button.setClickable(true);
                 }
@@ -297,7 +802,8 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mShutterButton != null) {
             boolean recording = cameraFragment.captureController != null
                     && (cameraFragment.captureController.mIsRecordingVideo
-                            || cameraFragment.captureController.onUnlimited);
+                            || cameraFragment.captureController.onUnlimited
+                            || cameraFragment.captureController.hasPanoramaCapture());
             updateShutterDescription(mode, recording);
         }
     }
@@ -305,9 +811,15 @@ public class CameraUIViewImpl implements CameraUIView {
     private void updateShutterDescription(CameraMode mode, boolean recording) {
         boolean still = mode == CameraMode.PHOTO || mode == CameraMode.MOTION
                 || mode == CameraMode.NIGHT;
-        mShutterButton.setContentDescription(cameraFragment.getString(still
-                ? R.string.take_photo_desc
-                : recording ? R.string.stop_recording_desc : R.string.record_video_desc));
+        int description = mode == CameraMode.PANORAMA
+                ? recording ? R.string.finish_panorama_desc : R.string.start_panorama_desc
+                : mode == CameraMode.VIDEO && PreferenceKeys.isHyperlapse()
+                ? recording ? R.string.stop_recording_desc : R.string.start_hyperlapse_desc
+                : mode == CameraMode.VIDEO && PreferenceKeys.isSuperSteady()
+                ? recording ? R.string.stop_recording_desc : R.string.start_super_steady_desc
+                : still ? R.string.take_photo_desc
+                : recording ? R.string.stop_recording_desc : R.string.record_video_desc;
+        mShutterButton.setContentDescription(cameraFragment.getString(description));
     }
 
     /**
@@ -323,16 +835,40 @@ public class CameraUIViewImpl implements CameraUIView {
         mRecordDrawable.refreshColors(cameraFragment.requireContext());
         boolean recording = cameraFragment.captureController != null
                 && (cameraFragment.captureController.mIsRecordingVideo
-                        || cameraFragment.captureController.onUnlimited);
+                        || cameraFragment.captureController.onUnlimited
+                        || cameraFragment.captureController.hasPanoramaCapture());
         setShutterRecording(recording);
     }
 
 
-    private boolean switchToMode(CameraMode cameraMode) {
-        return switchToMode(cameraMode, mModePicker.getSelectionRequestId());
+    private CaptureModeOverrides captureModeOverrides() {
+        if (mCaptureModeOverrides == null) {
+            mCaptureModeOverrides = new CaptureModeOverrides(
+                    PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(),
+                    cameraFragment.requireContext().getSharedPreferences(
+                            "saved_camera_modes", android.content.Context.MODE_PRIVATE));
+        }
+        return mCaptureModeOverrides;
     }
 
-    private boolean switchToMode(CameraMode cameraMode, long request) {
+    private boolean needsCaptureModeOverrides(String id) {
+        return CaptureModeOverrides.advanced(id) || PreferenceKeys.isTimelapseMovie()
+                || PreferenceKeys.isHyperlapse()
+                || PreferenceKeys.isSuperSteady()
+                || PreferenceKeys.isVideoLabSlowMotion() || PreferenceKeys.isVideoScreenOffRecording()
+                || (mCaptureModeOverrides != null && mCaptureModeOverrides.pending());
+    }
+
+    private boolean switchToMode(String id, CameraMode cameraMode, long request) {
+        if (externalImageCaptureSession()) {
+            restoreModePickerSelection();
+            return false;
+        }
+        if (!QuickModeOrder.available(id)) {
+            restoreModePickerSelection();
+            modeManagementError("Capture source is not wired: " + id, R.string.capture_mode_unavailable);
+            return false;
+        }
         int previous = PreferenceKeys.getCameraModeOrdinal();
         boolean owned = cameraFragment.captureController != null
                 && cameraFragment.captureController.hasOwnedVideoAttempt();
@@ -350,22 +886,84 @@ public class CameraUIViewImpl implements CameraUIView {
             Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_UNAVAILABLE");
             return false;
         }
+        String previousSavedMode = mSelectedSavedMode;
+        SavedCameraMode previousUndo = mSavedUndo;
         Log.d(TAG, "Current Mode:" + cameraMode.name());
         initModeState(cameraMode);
-        if (!uiEventsListener.onCameraModeChanged(cameraMode)) {
-            int retained = PreferenceKeys.getCameraModeOrdinal();
-            initModeState(CameraMode.valueOf(retained));
-            restoreModePickerSelection();
-            Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_CONTROLLER");
-            return false;
+        CaptureModeOverrides.Checkpoint checkpoint = null;
+        Object configurationLock = needsCaptureModeOverrides(id)
+                ? cameraFragment.captureController.getPreviewRequestLock() : this;
+        synchronized (configurationLock) {
+            try {
+                boolean overrides = needsCaptureModeOverrides(id);
+                if (overrides) {
+                    CaptureController camera = cameraFragment.captureController;
+                    if (!camera.canEditCaptureConfiguration())
+                        throw new IllegalStateException("Capture owns recipe configuration");
+                    var slowMotion = CaptureModeIds.SLOW_MOTION.equals(id)
+                            ? camera.slowMotionCapability() : null;
+                    if (slowMotion != null && !slowMotion.available())
+                        throw new IllegalStateException(slowMotion.reason());
+                    var nightSky = CaptureModeIds.NIGHT_TIMELAPSE.equals(id)
+                            ? camera.nightSkyTimelapseCapability() : null;
+                    if (nightSky != null && !nightSky.available())
+                        throw new IllegalStateException(nightSky.reason());
+                    checkpoint = captureModeOverrides().checkpoint();
+                    captureModeOverrides().stage(id, slowMotion, nightSky);
+                    if (CaptureModeIds.SUPER_STEADY.equals(id))
+                        camera.requireSuperSteadyCaptureMode();
+                    if (CaptureModeIds.TIMELAPSE.equals(id) || CaptureModeIds.NIGHT_TIMELAPSE.equals(id))
+                        CameraUIController.timelapseSpec(cameraMode);
+                    PhotonCamera.getSettings().loadCache();
+                    camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
+                    camera.beginPreviewModeChange();
+                }
+                if (!uiEventsListener.onCameraModeChanged(cameraMode)) {
+                    if (checkpoint != null) {
+                        captureModeOverrides().rollback(checkpoint);
+                        PhotonCamera.getSettings().loadCache();
+                        cameraFragment.captureController.setScreenOffRecordingRequested(
+                                PreferenceKeys.isVideoScreenOffRecording());
+                    }
+                    int retained = sessionMode().ordinal();
+                    initModeState(CameraMode.valueOf(retained));
+                    restoreModePickerSelection();
+                    Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_CONTROLLER");
+                    return false;
+                }
+                if (overrides) {
+                    if (previous == cameraMode.ordinal())
+                        cameraFragment.captureController.restartCamera();
+                    captureModeOverrides().finish(id);
+                }
+            } catch (IllegalArgumentException | IllegalStateException | ClassCastException | ArithmeticException error) {
+                if (checkpoint != null) {
+                    captureModeOverrides().rollback(checkpoint);
+                    PreferenceKeys.setCameraModeOrdinal(previous);
+                    PhotonCamera.getSettings().loadCache();
+                    cameraFragment.captureController.setScreenOffRecordingRequested(
+                            PreferenceKeys.isVideoScreenOffRecording());
+                }
+                mSelectedSavedMode = previousSavedMode;
+                mSavedUndo = previousUndo;
+                int retained = sessionMode().ordinal();
+                initModeState(CameraMode.valueOf(retained));
+                restoreModePickerSelection();
+                Log.e(TAG, "Capture recipe could not be applied: " + id, error);
+                modeManagementError(error.getMessage(), R.string.capture_mode_apply_failed);
+                Log.w(TAG, "MODE_PICKER result request=" + request + " result=REJECT_UNAVAILABLE");
+                return false;
+            }
+            mSelectedSavedMode = null;
+            mSavedUndo = null;
+            rememberFamilyMode(cameraMode);
+            rebuildModePicker();
+            refreshQuickControls();
+            Log.d(TAG, "MODE_PICKER commit request=" + request + " mode="
+                    + PreferenceKeys.getCameraModeOrdinal() + " result="
+                    + (previous == cameraMode.ordinal() ? "MODE_RETAINED" : "PREFERENCE_COMMIT"));
+            return true;
         }
-        rememberFamilyMode(cameraMode);
-        rebuildModePicker();
-        refreshQuickControls();
-        Log.d(TAG, "MODE_PICKER commit request=" + request + " mode="
-                + PreferenceKeys.getCameraModeOrdinal() + " result="
-                + (previous == cameraMode.ordinal() ? "MODE_RETAINED" : "PREFERENCE_COMMIT"));
-        return true;
     }
 
     private void toggleConstraints(CameraMode mode) {
@@ -401,6 +999,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 case VIDEO:
                 case MOTION:
                 case NIGHT:
+                case PANORAMA:
                     camera_containerLP.topToTop = -1;
                     camera_containerLP.topToBottom = R.id.layout_topbar;
             }
@@ -461,7 +1060,7 @@ public class CameraUIViewImpl implements CameraUIView {
         this.topbar.setQuadAvailable(enableQuadRes);
         this.topbar.setQuadVisible(enableQuadRes);
         cameraFragment.cameraFragmentBinding.invalidateAll();
-        CameraMode mode = CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal());
+        CameraMode mode = sessionMode();
         rememberFamilyMode(mode);
         rebuildModePicker();
         currentState.reConfigureModeViews(mode);
@@ -483,6 +1082,14 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void setProcessingProgressBarIndeterminate(boolean indeterminate) {
         this.mProcessingProgressBar.post(() -> this.mProcessingProgressBar.setIndeterminate(indeterminate));
+    }
+
+    @Override
+    public void setProcessingProgress(int progress) {
+        this.mProcessingProgressBar.post(() -> {
+            this.mProcessingProgressBar.setIndeterminate(false);
+            this.mProcessingProgressBar.setProgress(Math.max(0, Math.min(100, progress)));
+        });
     }
 
     @Override
@@ -515,7 +1122,10 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void lockUIForBurst(boolean requested) {
         final boolean locked = requested || (cameraFragment.captureController != null
-                && cameraFragment.captureController.hasIntervalCapture());
+                && (cameraFragment.captureController.hasIntervalCapture()
+                || cameraFragment.captureController.hasPanoramaCapture()
+                || cameraFragment.captureController.hasHyperlapseRender()
+                || cameraFragment.captureController.hasSuperSteadyRender()));
         mBurstLocked = locked;
         if (cameraFragment.cameraFragmentBinding != null) {
             CameraLayout layout = cameraFragment.cameraFragmentBinding.textureHolder;
@@ -578,6 +1188,8 @@ public class CameraUIViewImpl implements CameraUIView {
     @android.annotation.SuppressLint("DefaultLocale")
     public void updateVideoRecordingInfo(long elapsedMs, long estimatedBytes, long availableBytes) {
         if (mVideoRecordingInfo == null) return;
+        long generation = mShutterRecordingGeneration;
+        CameraMode mode = PhotonCamera.getSettings().selectedMode;
         long totalSeconds = elapsedMs / 1000;
         long minutes = totalSeconds / 60;
         long seconds = totalSeconds % 60;
@@ -585,6 +1197,9 @@ public class CameraUIViewImpl implements CameraUIView {
         double availableGB = availableBytes / 1_073_741_824.0;
         String text = String.format("● REC %02d:%02d  %.2f/%.1f GB", minutes, seconds, estimatedGB, availableGB);
         mVideoRecordingInfo.post(() -> {
+            if (mDestroyed || generation != mShutterRecordingGeneration
+                    || mode != PhotonCamera.getSettings().selectedMode
+                    || (mode == CameraMode.RAWVIDEO && !mShutterRecording)) return;
             mVideoRecordingInfo.setText(text);
             mVideoRecordingInfo.setVisibility(View.VISIBLE);
         });
@@ -600,6 +1215,8 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void destroy() {
         mDestroyed = true;
+        cancelSavedRecall();
+        if (mAutoParams != null && mAutoObserver != null) mAutoParams.deleteObserver(mAutoObserver);
         closeQuickControls();
         restoreModePickerSelection();
         if (mMoreModes != null) mMoreModes.close();
@@ -610,8 +1227,19 @@ public class CameraUIViewImpl implements CameraUIView {
     void refreshCaptureSettings() {
         if (mDestroyed) return;
         cameraFragment.refreshCaptureSettingsEntries();
-        syncFpsButton(CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()));
+        syncFpsButton(sessionMode());
         refreshQuickControls();
+    }
+
+    private boolean externalImageCaptureSession() {
+        return cameraFragment.activity instanceof CameraActivity
+                && ((CameraActivity) cameraFragment.activity).isExternalImageCaptureRequest();
+    }
+
+    private CameraMode sessionMode() {
+        return externalImageCaptureSession()
+                ? CameraMode.PHOTO
+                : CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal());
     }
 
     void refreshQuickControls() {
@@ -646,7 +1274,8 @@ public class CameraUIViewImpl implements CameraUIView {
                         R.id.fps_entry_layout, View.GONE);
             } else {
                 cameraFragment.cameraFragmentBinding.layoutTopbar.fpsToggleButton
-                        .setFpsModeState(PreferenceKeys.getFpsMode());
+                        .setFpsModeState(mode != CameraMode.VIDEO && PreferenceKeys.getFpsMode() >= 4
+                                ? 0 : PreferenceKeys.getFpsMode());
                 if (mode == CameraMode.VIDEO) {
                     cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
                             R.id.fps_entry_layout, View.VISIBLE);
@@ -660,7 +1289,8 @@ public class CameraUIViewImpl implements CameraUIView {
     public class VideoModeState implements CameraModeState {
         @Override
         public void reConfigureModeViews(CameraMode mode) {
-            topbar.setEisVisible(true);
+            boolean hyperlapse = PreferenceKeys.isHyperlapse();
+            topbar.setEisVisible(!hyperlapse);
             // cameraUIView.cameraFragmentBinding.textureHolder.setBackgroundResource(R.drawable.gradient_vector_video);
             // Frame rate shares the timer slot; optional Quad keeps its space.
             topbar.setQuadVisible(false);
@@ -673,6 +1303,8 @@ public class CameraUIViewImpl implements CameraUIView {
             cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.quad_entry_layout, View.GONE);
             cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.batterysaver_entry_layout, View.GONE);
             cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(R.id.bracketing_entry_layout, View.GONE);
+            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                    R.id.eis_entry_layout, hyperlapse ? View.GONE : View.VISIBLE);
             attachRecordButton();
             // VIDEO has its own REC badge (video_recording_info); the photo
             // countdown timer and burst progress ring do not apply here.
@@ -799,6 +1431,27 @@ public class CameraUIViewImpl implements CameraUIView {
                 cameraFragment.cameraFragmentBinding.getRoot().setBackground(Utilities.resolveDrawable(cameraFragment.requireActivity(), R.attr.cameraFragmentBackground));
             }
 
+            toggleConstraints(mode);
+        }
+    }
+
+    public class PanoramaModeState extends PhotoMotionModeState {
+        @Override
+        public void reConfigureModeViews(CameraMode mode) {
+            super.reConfigureModeViews(mode);
+            topbar.setTimerVisible(false);
+            topbar.setQuadVisible(false);
+            cameraFragment.cameraFragmentBinding.layoutViewfinder.frameTimer.setVisibility(View.GONE);
+            cameraFragment.cameraFragmentBinding.layoutViewfinder.panoramaGuide.setVisibility(View.GONE);
+            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                    R.id.timer_entry_layout, View.GONE);
+            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                    R.id.saveraw_entry_layout, View.GONE);
+            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                    R.id.bracketing_entry_layout, View.GONE);
+            cameraFragment.cameraFragmentBinding.settingsBar.setChildVisibility(
+                    R.id.quad_entry_layout, View.GONE);
+            attachRecordButton();
             toggleConstraints(mode);
         }
     }

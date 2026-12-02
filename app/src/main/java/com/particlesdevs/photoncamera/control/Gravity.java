@@ -60,4 +60,8 @@ public class Gravity {
     public int getCameraRotation(int sensorOrientation) {
         return (sensorOrientation + getRotation() + 270) % 360;
     }
+
+    public static int rotationForDisplay(int displayRotation) {
+        return (90 - displayRotation * 90 + 360) % 360;
+    }
 }

@@ -8,6 +8,11 @@ import com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleIm
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.circularbarlib.control.models.*;
 import com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobItemInfo;
+import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.manual.ParamController;
+import com.particlesdevs.photoncamera.control.TouchFocus;
+import com.particlesdevs.photoncamera.util.CameraRequestTiming;
+import android.hardware.camera2.CaptureRequest;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import java.lang.reflect.Field;
@@ -115,5 +120,62 @@ public class ManualParameterResetTest {
         field(ManualModeConsoleImpl.class, console, "mfModel", focus);
         assertFalse(console.supportsAutoReset(IDS[0]));
         assertThrows(IllegalArgumentException.class, () -> console.supportsAutoReset(-999));
+    }
+
+    @Test public void admittedGlobalAutoSynchronizesAllDialsAndBackendAutoSentinels() throws Exception {
+        var console = (ManualModeConsoleImpl) ManualModeConsoleImpl.newInstance();
+        ManualParamModel params = console.getManualParamModel();
+        manualValues(params);
+        ManualModel<?>[] models = new ManualModel<?>[FIELDS.length];
+        for (int index = 0; index < FIELDS.length; index++) {
+            models[index] = model(index, params);
+            field(ManualModeConsoleImpl.class, console, FIELDS[index], models[index]);
+        }
+        console.setPreserveManualWb(true);
+        CaptureController capture = mock(CaptureController.class, CALLS_REAL_METHODS);
+        field(CaptureController.class, capture, "mVideoLock", new Object());
+        capture.setManualModeConsole(console);
+        capture.mTouchFocus = mock(TouchFocus.class);
+        capture.mPreviewRequestBuilder = mock(CaptureRequest.Builder.class);
+        doReturn(true).when(capture).canEditCaptureConfiguration();
+        doReturn(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE).when(capture).getPreferredAfMode();
+        doReturn(mock(CameraRequestTiming.Scope.class)).when(capture).traceStartupManualReset();
+        doNothing().when(capture).clearSubjectFocusOwnership();
+        doNothing().when(capture).rebuildPreviewBuilder();
+        doNothing().when(capture).resetPreviewAEMode();
+        doNothing().when(capture).unlockFocus();
+        doNothing().when(capture).startPreviewAutoFocus();
+        ParamController backend = new ParamController(capture);
+        console.addParamObserver(backend);
+        capture.applyAutoControls();
+        assertArrayEquals(AUTO, values(params), 0);
+        for (int index = 0; index < models.length; index++)
+            assertEquals(AUTO[index], models[index].getCurrentInfo().value, 0);
+        assertFalse(console.isManualMode());
+        assertEquals(-1, backend.ISO);
+        assertEquals(-1, backend.SHUTTER);
+        assertEquals(-1, backend.FOCUS, 0);
+        assertEquals(0, backend.EV);
+        assertEquals(0, backend.WB);
+        assertNull(backend.spotGains);
+        verify(capture.mTouchFocus, times(2)).clearFocusOwnership();
+        verify(capture).clearSubjectFocusOwnership();
+        verify(capture, never()).restartCamera();
+        verify(capture, never()).takePicture();
+        verify(capture, never()).VideoStart();
+    }
+
+    @Test public void globalAutoRejectsBeforeTouchSubjectOrManualValuesAreChanged() throws Exception {
+        var console = (ManualModeConsoleImpl) ManualModeConsoleImpl.newInstance();
+        manualValues(console.getManualParamModel());
+        CaptureController capture = mock(CaptureController.class, CALLS_REAL_METHODS);
+        field(CaptureController.class, capture, "mVideoLock", new Object());
+        capture.setManualModeConsole(console);
+        capture.mTouchFocus = mock(TouchFocus.class);
+        doReturn(false).when(capture).canEditCaptureConfiguration();
+        assertThrows(IllegalStateException.class, capture::applyAutoControls);
+        assertArrayEquals(VALUES, values(console.getManualParamModel()), 0);
+        verifyNoInteractions(capture.mTouchFocus);
+        verify(capture, never()).clearSubjectFocusOwnership();
     }
 }

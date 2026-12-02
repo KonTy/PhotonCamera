@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="saved_mode_grid" type="id" />
+    <item name="saved_mode_edit_action" type="id" />
+    <item name="saved_mode_add_current_action" type="id" />
+    <string name="saved_mode_pin">Pin %1$s to mode strip</string>
+    <string name="saved_mode_unpin">Unpin %1$s from mode strip</string>
+    <string name="saved_mode_required">%1$s is always on the mode strip</string>
+    <string name="saved_mode_edit">Edit</string>
+    <string name="saved_mode_more">&#8230;</string>
+    <string name="saved_mode_save">Save current settings as a mode</string>
+    <string name="saved_mode_add_current">Add from current settings</string>
+    <string name="saved_mode_saved">Camera mode saved</string>
+    <string name="saved_mode_name">Mode name</string>
+    <string name="saved_mode_error">Unable to save or recall this camera mode</string>
+    <string name="saved_mode_restore_error">Cannot restore saved mode: %1$s</string>
+    <string name="saved_mode_move_left">Move %1$s left</string>
+    <string name="saved_mode_move_right">Move %1$s right</string>
+    <string name="capture_mode_timelapse">Timelapse</string>
+    <string name="capture_mode_night_timelapse">Night-sky timelapse</string>
+    <string name="capture_mode_slow_motion">Slow motion</string>
+    <string name="capture_mode_hyperlapse">Hyperlapse</string>
+    <string name="capture_mode_super_steady">Super Steady</string>
+    <string name="capture_mode_unavailable">This capture source is not available yet</string>
+    <string name="capture_mode_apply_failed">Unable to apply this capture mode; previous settings retained</string>
+</resources>

@@ -72,4 +72,44 @@ public class VideoLabRecordOnlyTest {
             verifyNoMoreInteractions(builder);
         }
     }
+
+    @Test public void explicitSlowMotionUsesOnlyRecorderWithoutClaimingHdr() {
+        for (String resolution : new String[]{"1280x720", "1920x1080"}) {
+            VideoLab.Request r = new VideoLab.Request(
+                    resolution, "240", "15", "sdr8", false, true, true);
+            assertTrue(r.recordOnly);
+            assertFalse(r.recordOnlyHdr);
+            assertEquals(DynamicRangeProfiles.STANDARD,
+                    VideoLab.requireDynamicRange(r, false, null));
+            Surface preview = mock(Surface.class), recorder = mock(Surface.class);
+            CaptureRequest.Builder builder = mock(CaptureRequest.Builder.class);
+            assertEquals(Collections.singletonList(recorder),
+                    VideoLab.recordingOutputs(r, preview, recorder));
+            VideoLab.addRecordingTargets(r, builder, preview, recorder);
+            verify(builder, never()).addTarget(preview);
+            verify(builder).addTarget(recorder);
+            verifyNoMoreInteractions(builder);
+        }
+    }
+
+    @Test public void regularSlowMotionRequiresExplicitSingleEncoderAndPreservesSdrRouting() {
+        for (String resolution : new String[]{"1280x720", "1920x1080"}) {
+            VideoLab.Request r = new VideoLab.Request(
+                    resolution, "240", "15", "sdr8", false, true, true, true);
+            Surface preview = mock(Surface.class), recorder = mock(Surface.class);
+            CaptureRequest.Builder builder = mock(CaptureRequest.Builder.class);
+            assertTrue(r.regularSlowMotion);
+            assertEquals(Collections.singletonList(recorder), VideoLab.recordingOutputs(r, preview, recorder));
+            VideoLab.addRecordingTargets(r, builder, preview, recorder);
+            verify(builder, never()).addTarget(preview);
+            verify(builder).addTarget(recorder);
+            assertEquals(30, r.playbackFps);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                "1280x720", "240", "15", "sdr8", false, false, true, true));
+        assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                "1280x720", "240", "15", "sdr8", true, true, false, true));
+        assertThrows(IllegalArgumentException.class, () -> VideoLab.requirePreset(
+                "1280x720|240|15|sdr8|true|slow_unknown"));
+    }
 }

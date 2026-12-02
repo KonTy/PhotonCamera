@@ -170,8 +170,9 @@ public class CustomBinding {
                     parent = parent.getParent();
                 }
                 if (parent instanceof CameraLayout) {
-                    ((CameraLayout) parent).rememberAspect(view, ratio);
-                    if (isLandscape(view)) return;
+                    CameraLayout cameraLayout = (CameraLayout) parent;
+                    cameraLayout.rememberAspect(view, ratio);
+                    if (cameraLayout.isLandscapeLayout() || isLandscape(view)) return;
                 }
                 if (!ratio.equals(params.dimensionRatio)) {
                     params.dimensionRatio = ratio;

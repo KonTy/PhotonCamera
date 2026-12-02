@@ -15,9 +15,14 @@ import android.util.Size;
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
+import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
+import com.particlesdevs.photoncamera.processing.encoder.VerifiedVideoModes;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys.Key;
 import com.particlesdevs.photoncamera.util.Log;
@@ -38,8 +43,11 @@ final class CameraQuickSettings {
         ASPECT(R.string.quick_aspect), FOCUS(R.string.quick_focus), AF_AREA(R.string.quick_af_area),
         METERING(R.string.quick_metering), BRACKET(R.string.quick_bracket),
         STABILIZATION(R.string.quick_stabilization), BITRATE(R.string.quick_bitrate),
+        SCREEN_OFF(R.string.quick_screen_off_recording), HYPERLAPSE_SPEED(R.string.quick_hyperlapse_speed),
+        SUPER_STEADY_PRESET(R.string.quick_super_steady_preset),
         SUBJECT(R.string.quick_subject), RESPONSE(R.string.quick_subject_response),
-        SEQUENCE(R.string.quick_interval_count), INTERVAL(R.string.quick_interval_period);
+        SEQUENCE(R.string.quick_interval_count), INTERVAL(R.string.quick_interval_period),
+        TIMELAPSE(R.string.quick_timelapse_movie), ASTRO(R.string.quick_astro);
         final int title;
         Field(int title) { this.title = title; }
     }
@@ -83,9 +91,16 @@ final class CameraQuickSettings {
     private CameraMode mode() { return CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()); }
     private boolean rawVideo() { return mode() == CameraMode.RAWVIDEO; }
     private boolean video() { return mode() == CameraMode.VIDEO; }
+    private boolean panorama() { return mode() == CameraMode.PANORAMA; }
+    private boolean hyperlapse() { return video() && PreferenceKeys.isHyperlapse(); }
+    private boolean superSteady() { return video() && PreferenceKeys.isSuperSteady(); }
     private String text(int id) { return context.getString(id); }
     private Choice choice(String value, String label) { return new Choice(value, label, true); }
-    private CameraCharacteristics characteristics() { return CaptureController.mCameraCharacteristics; }
+    private CameraCharacteristics characteristics() {
+        return video() && fragment.captureController != null
+                ? fragment.captureController.getVideoModeCharacteristics()
+                : CaptureController.mCameraCharacteristics;
+    }
     private StreamConfigurationMap streams() {
         return characteristics() == null ? null
                 : characteristics().get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -93,12 +108,23 @@ final class CameraQuickSettings {
 
     List<Entry> entries() {
         List<Entry> result = new ArrayList<>();
-        Field[] fields = CameraUIViewImpl.videoFamily(mode())
+        Field[] fields = superSteady()
+                ? new Field[]{Field.PIPELINE, Field.SUPER_STEADY_PRESET, Field.BITRATE,
+                Field.FOCUS, Field.AF_AREA}
+                : hyperlapse()
+                ? new Field[]{Field.PIPELINE, Field.HYPERLAPSE_SPEED, Field.BITRATE,
+                Field.FOCUS, Field.AF_AREA}
+                : panorama()
+                ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.COLOR, Field.ASPECT,
+                Field.FOCUS, Field.AF_AREA, Field.METERING}
+                : CameraUIViewImpl.videoFamily(mode())
                 ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
                 Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.STABILIZATION, Field.BITRATE}
                 : new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
                 Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET};
         for (Field field : fields) result.add(safeEntry(field));
+        if (mode() == CameraMode.VIDEO && !hyperlapse() && !superSteady())
+            result.add(safeEntry(Field.SCREEN_OFF));
         if (mode() == CameraMode.PHOTO || mode() == CameraMode.VIDEO) {
             result.add(safeEntry(Field.SUBJECT));
             result.add(safeEntry(Field.RESPONSE));
@@ -106,8 +132,78 @@ final class CameraQuickSettings {
         if (mode() == CameraMode.PHOTO || mode() == CameraMode.NIGHT) {
             result.add(safeEntry(Field.SEQUENCE));
             result.add(safeEntry(Field.INTERVAL));
+            result.add(safeEntry(Field.TIMELAPSE));
         }
+        if (mode() == CameraMode.NIGHT) result.add(safeEntry(Field.ASTRO));
         return result;
+    }
+
+    List<String> savedModeRestoreProblems(CameraMode expectedMode) {
+        CameraMode current = mode();
+        List<String> problems = new ArrayList<>();
+        if (current != expectedMode) {
+            problems.add(text(Field.PIPELINE.title) + " (" + current.name() + ")");
+            return problems;
+        }
+        requireSavedChoice(problems, Field.RESOLUTION);
+        if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.OUTPUT);
+        requireSavedChoice(problems, Field.COLOR);
+        if (current != CameraMode.PANORAMA) requireSavedChoice(problems, Field.FPS);
+        if (current == CameraMode.VIDEO) {
+            requireSavedChoice(problems, Field.STABILIZATION);
+            requireSavedChoice(problems, Field.BITRATE);
+            int[] optical = characteristics() == null ? null
+                    : characteristics().get(
+                            CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
+            if (PreferenceKeys.isVideoOisOn() && optical != null
+                    && !contains(optical, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)) {
+                problems.add(text(Field.STABILIZATION.title) + " (optical)");
+            }
+        }
+        if (current == CameraMode.VIDEO && PreferenceKeys.isHyperlapse())
+            requireSavedChoice(problems, Field.HYPERLAPSE_SPEED);
+        if (current == CameraMode.VIDEO && PreferenceKeys.isSuperSteady())
+            requireSavedChoice(problems, Field.SUPER_STEADY_PRESET);
+        if (current == CameraMode.PHOTO || current == CameraMode.NIGHT
+                || current == CameraMode.PANORAMA) {
+            String requested = PreferenceKeys.getPhotoResolution();
+            if (!"native".equals(requested)) {
+                Size configured = fragment.captureController == null ? null
+                        : fragment.captureController.getConfiguredRawSize();
+                Size expected = Size.parseSize(requested);
+                if (!expected.equals(configured)) {
+                    problems.add(text(Field.RESOLUTION.title) + " (" + requested
+                            + "; session uses " + (configured == null ? "none" : configured) + ")");
+                }
+            }
+        }
+        if (current == CameraMode.PHOTO || current == CameraMode.NIGHT) {
+            if (PreferenceKeys.getIntervalCaptureCount() > 1) {
+                int reason = fragment.captureController == null ? R.string.quick_busy
+                        : fragment.captureController.getIntervalCaptureUnavailableReason();
+                if (reason != 0) {
+                    problems.add(text(Field.SEQUENCE.title) + " / " + text(Field.INTERVAL.title)
+                            + " (" + PreferenceKeys.getIntervalCaptureCount() + " @ "
+                            + PreferenceKeys.getIntervalCapturePeriodMillis() / 1000
+                            + "s): " + text(reason));
+                }
+            }
+            requireSavedChoice(problems, Field.TIMELAPSE);
+        }
+        return problems;
+    }
+
+    private void requireSavedChoice(List<String> problems, Field field) {
+        String label = text(field.title);
+        try {
+            Entry entry = entry(field);
+            boolean supported = entry.choices.stream()
+                    .anyMatch(choice -> choice.value.equals(entry.value) && choice.enabled);
+            if (!supported) problems.add(label + " (" + entry.label() + ")");
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException error) {
+            String detail = error.getMessage();
+            problems.add(detail == null || detail.isEmpty() ? label : label + ": " + detail);
+        }
     }
 
     private Entry safeEntry(Field field) {
@@ -134,6 +230,33 @@ final class CameraQuickSettings {
                             context.getString(R.string.interval_capture_count, count), intervalReason == 0));
                 detail = text(intervalReason == 0 ? R.string.interval_capture_detail : intervalReason);
                 break;
+            case ASTRO:
+                value = PreferenceKeys.isAstrophotographyEnabled() ? "ON" : "OFF";
+                choices.add(choice("OFF", text(R.string.quick_astro_off)));
+                choices.add(choice("ON", text(R.string.quick_astro_on)));
+                detail = text(R.string.quick_astro_detail);
+                break;
+            case HYPERLAPSE_SPEED:
+                value = Integer.toString(PreferenceKeys.getHyperlapseSpeed());
+                for (int speed : new int[]{2, 4, 8, 16})
+                    choices.add(choice(Integer.toString(speed),
+                            context.getString(speed == 2 ? R.string.hyperlapse_speed_2
+                                    : speed == 4 ? R.string.hyperlapse_speed_4
+                                    : speed == 8 ? R.string.hyperlapse_speed_8
+                                    : R.string.hyperlapse_speed_16)));
+                detail = text(R.string.hyperlapse_speed_detail);
+                break;
+            case SUPER_STEADY_PRESET:
+                value = PreferenceKeys.getSuperSteadyPreset();
+                choices.add(new Choice(
+                        SuperSteadyCaptureSpec.HIKE_RUN_PRESET,
+                        text(R.string.super_steady_hike_run),
+                        advertisedVideo(
+                                SuperSteadyCaptureSpec.SOURCE_SIZE.toString(),
+                                SuperSteadyCaptureSpec.FRAMES_PER_SECOND,
+                                "sdr8", true, bitrate(), VideoModeSupport.modeForFps(30))));
+                detail = text(R.string.super_steady_preset_detail);
+                break;
             case INTERVAL:
                 int periodReason = fragment.captureController == null ? R.string.quick_busy
                         : fragment.captureController.getIntervalCaptureUnavailableReason();
@@ -144,6 +267,24 @@ final class CameraQuickSettings {
                             periodReason == 0 && PreferenceKeys.getIntervalCaptureCount() > 1));
                 detail = text(periodReason == 0 ? R.string.interval_capture_detail : periodReason);
                 break;
+            case TIMELAPSE:
+                value = PreferenceKeys.isTimelapseMovie() ? "1" : "0";
+                boolean timelapseAvailable = PreferenceKeys.getIntervalCaptureCount() > 1
+                        && fragment.captureController != null
+                        && fragment.captureController.getIntervalCaptureUnavailableReason() == 0;
+                if (timelapseAvailable) {
+                    try {
+                        CameraUIController.timelapseSpec(mode());
+                    } catch (IllegalArgumentException | IllegalStateException
+                             | ArithmeticException | ClassCastException error) {
+                        timelapseAvailable = false;
+                    }
+                }
+                choices.add(choice("0", text(R.string.quick_timelapse_stills)));
+                choices.add(new Choice("1", text(R.string.quick_timelapse_movie_on),
+                        timelapseAvailable));
+                detail = text(R.string.quick_timelapse_detail);
+                break;
             case SUBJECT:
                 int reason = fragment.captureController == null ? R.string.quick_busy
                         : fragment.captureController.getSubjectFocusUnavailableReason();
@@ -151,6 +292,8 @@ final class CameraQuickSettings {
                 choices.add(choice("OFF", text(R.string.subject_controls_off)));
                 choices.add(new Choice("FACE", text(R.string.subject_controls_face), reason == 0));
                 choices.add(new Choice("EYE", text(R.string.subject_controls_eye), reason == 0));
+                choices.add(new Choice("AUTO_FACE", text(R.string.subject_controls_auto_face), reason == 0));
+                choices.add(new Choice("AUTO_EYE", text(R.string.subject_controls_auto_eye), reason == 0));
                 detail = text(reason == 0 ? R.string.subject_controls_tap : reason);
                 break;
             case RESPONSE:
@@ -166,7 +309,8 @@ final class CameraQuickSettings {
             case PIPELINE:
                 CameraMode[] modes = CameraUIViewImpl.videoFamily(mode())
                         ? new CameraMode[]{CameraMode.VIDEO, CameraMode.RAWVIDEO}
-                        : new CameraMode[]{CameraMode.PHOTO, CameraMode.NIGHT, CameraMode.MOTION, CameraMode.UNLIMITED};
+                        : new CameraMode[]{CameraMode.PHOTO, CameraMode.PANORAMA,
+                        CameraMode.NIGHT, CameraMode.MOTION, CameraMode.UNLIMITED};
                 for (CameraMode item : modes) choices.add(choice(item.name(), owner.modeName(item)));
                 value = mode().name();
                 break;
@@ -183,6 +327,9 @@ final class CameraQuickSettings {
                         choices.add(new Choice(size, size, advertisedVideo(size, fps(), color(),
                                 PreferenceKeys.isVideoHevc(), bitrate())));
                     }
+                } else if (panorama()) {
+                    value = "jpeg0";
+                    choices.add(choice("jpeg0", "JPEG"));
                 } else {
                     value = mode() == CameraMode.UNLIMITED ? "native" : PreferenceKeys.getPhotoResolution();
                     choices.add(choice("native", text(R.string.quick_native)));
@@ -205,7 +352,7 @@ final class CameraQuickSettings {
                 } else if (video()) {
                     value = PreferenceKeys.isVideoHevc() ? "hevc" : "avc";
                     choices.add(new Choice("avc", "AVC / H.264", "sdr8".equals(color())
-                            && (fps() == 24 || fps() == 30 || fps() == 60)
+                            && VideoModeSupport.hasOrdinarySelection(fps())
                             && advertisedVideo(PreferenceKeys.getVideoResolution(),
                             fps(), "sdr8", false, bitrate())));
                     choices.add(new Choice("hevc", "HEVC / H.265", advertisedVideo(
@@ -241,15 +388,16 @@ final class CameraQuickSettings {
                     String[] labels = context.getResources().getStringArray(R.array.colorset_entries);
                     String[] values = context.getResources().getStringArray(R.array.colorset_entryValues);
                     for (int i = 0; i < values.length; i++) choices.add(new Choice(values[i], labels[i],
-                            PreferenceKeys.isSaveRaw() != 2));
+                            panorama() || PreferenceKeys.isSaveRaw() != 2));
                     detail = text(R.string.quick_photo_color);
                 }
                 break;
             case FPS:
                 value = video() && PreferenceKeys.isVideoLab()
-                        ? PreferenceKeys.getVideoLabFps() : Integer.toString(PreferenceKeys.getFpsMode());
+                        ? PreferenceKeys.getVideoLabFps() : Integer.toString(
+                        !video() && PreferenceKeys.getFpsMode() >= 4 ? 0 : PreferenceKeys.getFpsMode());
                 if (video() && PreferenceKeys.isVideoLab()) {
-                    for (String fps : new String[]{"24", "30", "50", "60", "90", "120"})
+                    for (String fps : new String[]{"24", "25", "30", "50", "60", "90", "100", "120", "240"})
                         choices.add(new Choice(fps, fps + " fps", advertisedVideo(
                                 PreferenceKeys.getVideoResolution(), Integer.parseInt(fps), color(),
                                 PreferenceKeys.isVideoHevc(), bitrate())));
@@ -257,8 +405,8 @@ final class CameraQuickSettings {
                     choices.add(new Choice("0", "Auto", !video() || advertisedVideo(
                             PreferenceKeys.getVideoResolution(), 30, color(),
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
-                    for (int i = 1; i <= 3; i++) {
-                        int rate = new int[]{0, 24, 30, 60}[i];
+                    for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
+                        int rate = VideoModeSupport.fpsForMode(i);
                         choices.add(new Choice(Integer.toString(i), rate + " fps",
                                 video() ? advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
                                         color(), PreferenceKeys.isVideoHevc(), bitrate(), i) : advertisedFps(rate)));
@@ -281,6 +429,7 @@ final class CameraQuickSettings {
                         CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
                         CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO})
                     choices.add(new Choice(Integer.toString(af), focusLabel(af), contains(available, af)));
+                detail = text(R.string.quick_focus_detail);
                 break;
             case AF_AREA:
                 value = PreferenceKeys.getAfRegionPolicy();
@@ -289,7 +438,10 @@ final class CameraQuickSettings {
                 choices.add(choice("legacy", text(R.string.quick_legacy_area)));
                 choices.add(choice("auto", text(R.string.quick_auto_area)));
                 choices.add(new Choice("center", text(R.string.quick_center_area), maximum != null && maximum >= 1));
+                choices.add(new Choice("spot", text(R.string.quick_spot_area), maximum != null && maximum >= 1));
+                choices.add(new Choice("wide", text(R.string.quick_wide_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("regions", text(R.string.quick_multi_area), maximum != null && maximum >= 3));
+                detail = text(R.string.quick_af_area_detail);
                 break;
             case METERING:
                 value = Integer.toString(PreferenceKeys.getAeMeteringStd());
@@ -324,9 +476,60 @@ final class CameraQuickSettings {
                                     PreferenceKeys.isVideoHevc(), mbps * 1_000_000)));
                 else choices.add(choice("raw", "Lossless RAW"));
                 break;
+            case SCREEN_OFF:
+                value = video() && PreferenceKeys.isVideoScreenOffRecording() ? "1" : "0";
+                choices.add(new Choice("0", text(R.string.quick_screen_off_recording_off),
+                        video()));
+                choices.add(new Choice("1", text(R.string.quick_screen_off_recording_on),
+                        video() && ScreenOffRecordingLease.canRequest(
+                                context, !PreferenceKeys.isVideoLabSlowMotion())));
+                detail = text(R.string.quick_screen_off_recording_detail);
+                break;
             default: throw new IllegalArgumentException("Unknown quick control");
         }
+        if (video() && (field == Field.RESOLUTION || field == Field.FPS || field == Field.COLOR
+                || field == Field.OUTPUT || field == Field.BITRATE)) {
+            detail += "\n" + text(R.string.quick_verified_video_detail);
+            if (PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion())
+                detail = text(R.string.video_lab_slow_motion_detail) + "\n" + detail;
+            else if (PreferenceKeys.isVideoLabRecordOnlyHdr())
+                detail = text(R.string.video_lab_record_only_hdr) + "\n" + detail;
+            else if (field == Field.COLOR && verifiedVideo(PreferenceKeys.getVideoResolution(),
+                    fps(), "hlg10", true, true))
+                detail = text(R.string.quick_recorder_only_hdr_available) + "\n" + detail;
+        }
+        if (video()) choices.removeIf(candidate -> knownFailedChoice(field, candidate.value));
         return new Entry(field, value == null ? text(R.string.quick_unknown) : value, detail, choices);
+    }
+
+    private boolean knownFailedChoice(Field field, String value) {
+        String resolution = PreferenceKeys.getVideoResolution(), requestedColor = color();
+        int requestedFps = fps(), requestedBitrate = bitrate();
+        boolean hevc = PreferenceKeys.isVideoHevc();
+        switch (field) {
+            case RESOLUTION: resolution = value; break;
+            case FPS:
+                requestedFps = PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
+                        : VideoModeSupport.fpsForMode(Integer.parseInt(value));
+                if (requestedFps == 0) return false;
+                break;
+            case COLOR:
+                requestedColor = value;
+                hevc = !"sdr8".equals(value) || hevc;
+                break;
+            case OUTPUT: hevc = "hevc".equals(value); break;
+            case BITRATE: requestedBitrate = Math.multiplyExact(Integer.parseInt(value), 1_000_000); break;
+            default: return false;
+        }
+        return knownFailedVideo(resolution, requestedFps, requestedColor, hevc, requestedBitrate);
+    }
+
+    private boolean knownFailedVideo(String resolution, int fps, String color, boolean hevc, int bitrate) {
+        CaptureController camera = fragment.captureController;
+        return camera != null && camera.isDirectVideoCameraRoute()
+                && VerifiedVideoModes.hasKnownDeliveryFailure(Build.FINGERPRINT,
+                camera.getVideoModeCameraId(), resolution, fps, color, hevc,
+                PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate);
     }
 
     boolean select(Field field, String value) {
@@ -359,9 +562,16 @@ final class CameraQuickSettings {
         switch (field) {
             case SEQUENCE:
                 changes.put(Key.KEY_INTERVAL_CAPTURE_COUNT, value);
+                if ("1".equals(value)) changes.put(Key.KEY_TIMELAPSE_MOVIE, "0");
                 break;
             case INTERVAL:
                 changes.put(Key.KEY_INTERVAL_CAPTURE_PERIOD, value);
+                break;
+            case TIMELAPSE:
+                changes.put(Key.KEY_TIMELAPSE_MOVIE, "1".equals(value) ? "1" : "0");
+                break;
+            case ASTRO:
+                changes.put(Key.KEY_ASTROPHOTOGRAPHY, "ON".equals(value) ? "1" : "0");
                 break;
             case SUBJECT:
                 changes.put(Key.KEY_TAPPED_SUBJECT_FOCUS, "OFF".equals(value) ? "0" : "1");
@@ -382,7 +592,7 @@ final class CameraQuickSettings {
                     if ("avc".equals(value) && PreferenceKeys.isVideoLab()) {
                         changes.put(Key.KEY_VIDEO_LAB, "0");
                         changes.put(Key.KEY_VIDEO_HDR, "0");
-                        changes.put(Key.KEY_FPS_PREVIEW, fps() == 24 ? "1" : fps() == 60 ? "3" : "2");
+                        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(fps())));
                         changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
                     }
                 }
@@ -401,6 +611,8 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_VIDEO_LAB, "1");
                     changes.put(Key.KEY_VIDEO_HEVC, "1");
                     changes.put(Key.KEY_VIDEO_LAB_COLOR, value);
+                    changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                    changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
                 } else changes.put(Key.KEY_VIDEO_HDR, "0");
                 break;
             case FPS:
@@ -415,7 +627,44 @@ final class CameraQuickSettings {
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION: changes.put(Key.KEY_EIS_PHOTO, value); break;
             case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
+            case SCREEN_OFF:
+                changes.put(Key.KEY_VIDEO_SCREEN_OFF, "1".equals(value) ? "1" : "0");
+                break;
+            case HYPERLAPSE_SPEED:
+                changes.put(Key.KEY_HYPERLAPSE_SPEED, value);
+                break;
+            case SUPER_STEADY_PRESET:
+                changes.put(Key.KEY_SUPER_STEADY_PRESET, value);
+                break;
             default: throw new IllegalArgumentException("Control has no mutable setting");
+        }
+        if (video() && !PreferenceKeys.isVideoLab() && (field == Field.RESOLUTION
+                || field == Field.FPS || field == Field.COLOR || field == Field.OUTPUT
+                || field == Field.BITRATE)) {
+            String resolution = changes.getOrDefault(Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution());
+            int fpsMode = field == Field.FPS ? Integer.parseInt(value) : PreferenceKeys.getFpsMode();
+            int requestedFps = field == Field.FPS ? VideoModeSupport.fpsForMode(fpsMode) : fps();
+            String requestedColor = changes.getOrDefault(Key.KEY_VIDEO_LAB_COLOR, color());
+            boolean hevc = "1".equals(changes.getOrDefault(Key.KEY_VIDEO_HEVC,
+                    PreferenceKeys.isVideoHevc() ? "1" : "0"));
+            int requestedBitrate = field == Field.BITRATE
+                    ? Math.multiplyExact(Integer.parseInt(value), 1_000_000) : bitrate();
+            if (verifiedVideo(resolution, requestedFps, requestedColor, hevc,
+                    PreferenceKeys.isVideoLabRecordOnlyHdr(), requestedBitrate)
+                    && !advertisedVideoOnly(resolution, requestedFps, requestedColor, hevc,
+                    requestedBitrate, fpsMode)) {
+                changes.remove(Key.KEY_FPS_PREVIEW);
+                changes.put(Key.KEY_VIDEO_LAB, "1");
+                changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(requestedFps));
+                changes.put(Key.KEY_VIDEO_LAB_BITRATE, Integer.toString(requestedBitrate / 1_000_000));
+                changes.put(Key.KEY_VIDEO_LAB_COLOR, requestedColor);
+                changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+                changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
+                changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
+                changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR,
+                        PreferenceKeys.isVideoLabRecordOnlyHdr() ? "1" : "0");
+            }
         }
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         Map<String, ?> before = prefs.getAll();
@@ -428,6 +677,8 @@ final class CameraQuickSettings {
             else if (field == Field.FOCUS || field == Field.AF_AREA) camera.applyFocusConfiguration(field == Field.FOCUS);
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
             else if (field == Field.STABILIZATION) camera.applyVideoStabilization();
+            else if (field == Field.SCREEN_OFF)
+                camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
             else if (field == Field.METERING) camera.applyAeMetering();
             else if ((field == Field.RESOLUTION && !rawVideo()) || (field == Field.ASPECT && !video())) {
                 camera.beginPreviewModeChange();
@@ -436,6 +687,14 @@ final class CameraQuickSettings {
             if (field == Field.BRACKET)
                 com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR = Integer.parseInt(value) > 0;
             owner.refreshCaptureSettings();
+            if (video() && (field == Field.COLOR || field == Field.RESOLUTION || field == Field.FPS)
+                    && PreferenceKeys.isVideoLabRecordOnlyHdr()
+                    && "7680x4320".equals(PreferenceKeys.getVideoResolution())
+                    && verifiedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
+                    PreferenceKeys.isVideoHevc(), true)
+                    && !PreferenceKeys.isEightKPreviewWarningHidden()) {
+                fragment.showEightKPreviewWarning();
+            }
             return true;
         } catch (IllegalArgumentException | IllegalStateException error) {
             SharedPreferences.Editor restore = prefs.edit();
@@ -462,7 +721,8 @@ final class CameraQuickSettings {
     private int fps() {
         if (PreferenceKeys.isVideoLab() && video()) return Integer.parseInt(PreferenceKeys.getVideoLabFps());
         int mode = PreferenceKeys.getFpsMode();
-        return mode == 1 ? 24 : mode == 3 ? 60 : 30;
+        int selected = VideoModeSupport.fpsForMode(mode);
+        return selected == 0 ? 30 : selected;
     }
     private int bitrate() {
         return Math.multiplyExact(video() && PreferenceKeys.isVideoLab()
@@ -478,7 +738,27 @@ final class CameraQuickSettings {
         return advertisedVideo(resolution, fps, color, hevc, bitrate, PreferenceKeys.getFpsMode());
     }
     private boolean advertisedVideo(String resolution, int fps, String color, boolean hevc, int bitrate, int fpsMode) {
-        if (resolution == null || !advertisedFps(fps)) return false;
+        if (knownFailedVideo(resolution, fps, color, hevc, bitrate)) return false;
+        return ((PreferenceKeys.isVideoLab() || fpsMode != 0) && verifiedVideo(resolution,
+                fps, color, hevc, PreferenceKeys.isVideoLabRecordOnlyHdr(), bitrate))
+                || advertisedVideoOnly(resolution, fps, color, hevc, bitrate, fpsMode);
+    }
+    private boolean verifiedVideo(String resolution, int fps, String color, boolean hevc,
+                                  boolean recordOnlyHdr) {
+        return verifiedVideo(resolution, fps, color, hevc, recordOnlyHdr, bitrate());
+    }
+    private boolean verifiedVideo(String resolution, int fps, String color, boolean hevc,
+                                  boolean recordOnlyHdr, int bitrate) {
+        CaptureController camera = fragment.captureController;
+        return camera != null && camera.isDirectVideoCameraRoute()
+                && !VerifiedVideoModes.hasKnownDeliveryFailure(Build.FINGERPRINT,
+                camera.getVideoModeCameraId(), resolution, fps, color, hevc, recordOnlyHdr, bitrate)
+                && VerifiedVideoModes.supports(Build.FINGERPRINT, camera.getVideoModeCameraId(),
+                resolution, fps, color, hevc, recordOnlyHdr, bitrate);
+    }
+    private boolean advertisedVideoOnly(String resolution, int fps, String color, boolean hevc, int bitrate, int fpsMode) {
+        if (resolution == null) return false;
+        if (knownFailedVideo(resolution, fps, color, hevc, bitrate)) return false;
         Size size = Size.parseSize(resolution);
         if (!PreferenceKeys.isVideoLab() && VideoCodecSupport.isEightKOutput(resolution)) {
             String saved = PreferenceKeys.getVideoSdrSessionType();
@@ -487,10 +767,24 @@ final class CameraQuickSettings {
             if (fps != 30 || !VideoCodecSupport.matchesEightKSettings(
                     hevc, !"sdr8".equals(color), fpsMode, session, bitrate / 1_000_000)) return false;
         }
-        StreamConfigurationMap map = streams();
-        Size[] sizes = map == null ? null : map.getOutputSizes(MediaRecorder.class);
-        if (sizes == null || !Arrays.asList(sizes).contains(size)) return false;
         boolean hdr = "hlg10".equals(color) || "hdr10".equals(color);
+        StreamConfigurationMap map = streams();
+        if (PreferenceKeys.isVideoLab() || !"sdr8".equals(color)) {
+            // Lab requests remain regular-session probes, never an implicit high-speed substitution.
+            if (!advertisedFps(fps)) return false;
+            Size[] sizes = map == null ? null : map.getOutputSizes(MediaRecorder.class);
+            if (sizes == null || !Arrays.asList(sizes).contains(size)) return false;
+            long minimum = map.getOutputMinFrameDuration(MediaRecorder.class, size);
+            if (minimum > 0 && minimum > (1_000_000_000L + fps - 1) / fps) return false;
+        } else {
+            try {
+                Range<Integer> highSpeed = VideoModeSupport.requireCameraRoute(characteristics(), size, fps, hdr);
+                if (highSpeed != null && (fragment.captureController == null
+                        || !fragment.captureController.isDirectVideoCameraRoute())) return false;
+            } catch (IllegalArgumentException unavailable) {
+                return false;
+            }
+        }
         if (hdr) {
             if (Build.VERSION.SDK_INT < 33 || characteristics() == null) return false;
             DynamicRangeProfiles profiles = characteristics().get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES);
@@ -501,11 +795,9 @@ final class CameraQuickSettings {
                 if (!compatible.isEmpty() && !compatible.contains(DynamicRangeProfiles.STANDARD)) return false;
             }
         } else if (PreferenceKeys.isVideoLabRecordOnlyHdr() && PreferenceKeys.isVideoLab()) return false;
-        long minimum = map.getOutputMinFrameDuration(MediaRecorder.class, size);
-        if (minimum > 0 && minimum > (1_000_000_000L + fps - 1) / fps) return false;
         return VideoCodecSupport.advertisesQuickVideoFormat(size.getWidth(), size.getHeight(), fps,
                 bitrate, hevc, !"sdr8".equals(color),
-                (PreferenceKeys.isVideoLab() && hevc) || !"sdr8".equals(color));
+                fps > 60 || (PreferenceKeys.isVideoLab() && hevc) || !"sdr8".equals(color));
     }
     private static boolean contains(int[] values, int value) {
         if (values != null) for (int available : values) if (available == value) return true;
@@ -531,17 +823,17 @@ final class CameraQuickSettings {
         String resolution = video() ? PreferenceKeys.getVideoResolution()
                 : input == null ? text(R.string.quick_native) : context.getString(R.string.quick_input_size, input.toString());
         String frameRate = video() && PreferenceKeys.isVideoLab() ? PreferenceKeys.getVideoLabFps()
-                : PreferenceKeys.getFpsMode() == 0 ? "Auto" : Integer.toString(fps());
+                : PreferenceKeys.getFpsMode() == 0 || (!video() && PreferenceKeys.getFpsMode() >= 4)
+                        ? "Auto" : Integer.toString(fps());
+        if (video() && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion()) {
+            frameRate += " capture / 30 playback, silent trial";
+        }
         Integer actualAf = result == null ? null : result.get(CaptureResult.CONTROL_AF_MODE);
         int configuredAf = video() ? PreferenceKeys.getVideoAfMode() : PreferenceKeys.getAfMode();
         String focus = focusLabel(actualAf == null ? configuredAf : actualAf);
         Integer afState = result == null ? null : result.get(CaptureResult.CONTROL_AF_STATE);
-        if (afState != null) {
-            if (afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN
-                    || afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN) focus += " SCAN";
-            else if (afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
-                    || afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED) focus += " LOCK";
-        }
+        String stateLabel = AutoFocusStateLabel.of(afState);
+        if (!stateLabel.isEmpty()) focus += " " + stateLabel;
         Float aperture = result == null ? null : result.get(CaptureResult.LENS_APERTURE);
         if (aperture != null && aperture > 0) focus += String.format(Locale.ROOT, " f/%.1f", aperture);
         return context.getString(R.string.quick_cfg_hud, resolution, frameRate + " fps", focus);

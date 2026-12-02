@@ -4,7 +4,7 @@
     <string name="continuous_capture_start_failed">RAW video or continuous capture could not start. No new recording was accepted.</string>
     <string name="pref_tapped_subject_focus_key" translatable="false">pref_tapped_subject_focus</string>
     <string name="tapped_subject_focus">Experimental tapped-subject autofocus</string>
-    <string name="tapped_subject_focus_summary">OFF by default. Requires Android 12/API 31 or later and qualified camera metadata. Tap one visible face to follow its reported eye landmark or face with continuous AF. If Auto is locked, first select Auto Focus Mode: Continuous Picture; this feature never breaks an owned focus lock. Local, transient Camera2 metadata only. While enabled, requests unrotated camera buffers (rotate-and-crop NONE), where advertised; the existing renderer still orients the preview. Turning OFF restores that request. Requires qualified metadata and mapping; EIS/OIS, logical/physical remapping and high-speed recording are not qualified. Does not disable stabilization. Loss or ambiguity requires another tap. Reported continuity is not biometric identity or guaranteed optical focus. The reticle marks the selection tap, not a live face overlay.</string>
+    <string name="tapped_subject_focus_summary">OFF by default. Requires Android 12/API 31 or later and qualified camera metadata. Tap modes follow the selected visible face; Auto modes reacquire only when exactly one unambiguous face is present. Everything uses local, transient Camera2 face geometry—no biometric identity, enrollment, cloud upload, persistent template or face overlay. Continuous AF ownership, EIS/OIS off, 1x zoom and qualified mapping are still required. Turning OFF restores owned request fields. Auto modes may switch after loss; they never guess among multiple faces, and optical accuracy is not guaranteed.</string>
     <string name="subject_focus_eye">Selected eye landmark AF; accuracy unqualified</string>
     <string name="subject_focus_face">Selected face AF; eye landmark unavailable</string>
     <string name="subject_focus_lost">Subject continuity lost. Tracking stopped; tap to select again.</string>
@@ -14,21 +14,36 @@
     <string name="subject_focus_owner_changed">Subject tracking stopped for another focus owner.</string>
     <string name="subject_focus_continuous_required">Auto focus is locked. For subject tracking, select Auto Focus Mode: Continuous Picture, then tap the subject again. Saved AF settings and owned tap locks are not changed automatically.</string>
     <string name="video_lab_fps_badge">LAB\n%1$s</string>
+    <string name="video_fps_badge">%1$d\nfps</string>
+    <string name="quick_verified_video_detail">Camera-advertised or independently tested modes are selectable. Tested exceptions use their regular-session Lab route. Output/rate verification is not a bitrate or drop-free guarantee.</string>
+    <string name="quick_recorder_only_hdr_available">8K HDR: Video Settings &gt; HLG10 or HDR10 PQ &gt; Experimental recorder-only HDR. Preview freezes during recording.</string>
+    <string name="video_camera_stopped">Video recording failed because the camera stopped. Any partial output is kept.</string>
+    <string name="video_frame_cadence_warning">Camera frame cadence or recorder buffer delivery fell by at least 10%. Your recording was kept.</string>
     <string name="video_lab_fps_settings_indicator">Video Lab: %1$s fps requested. Change Lab FPS in Video Settings.</string>
     <string name="pref_video_lab_key" translatable="false">pref_video_lab</string>
     <string name="pref_video_lab_bitrate_key" translatable="false">pref_video_lab_bitrate</string>
     <string name="pref_video_lab_fps_key" translatable="false">pref_video_lab_fps</string>
     <string name="pref_video_lab_color_key" translatable="false">pref_video_lab_color</string>
     <string name="pref_video_lab_record_only_hdr_key" translatable="false">pref_video_lab_record_only_hdr</string>
+    <string name="pref_hide_8k_preview_warning_key" translatable="false">pref_hide_8k_preview_warning</string>
+    <string name="eight_k_preview_warning_title">8K recording without live preview</string>
+    <string name="eight_k_preview_warning_message">This mode pauses the preview while recording. Preview resumes after you stop. The video keeps the selected resolution and color mode.</string>
+    <string name="eight_k_preview_warning_hide">Don\'t show again</string>
+    <string name="eight_k_preview_warning_setting">Hide 8K preview warning</string>
+    <string name="eight_k_preview_warning_setting_summary">Turn off to show the preview-pause warning again.</string>
+    <string name="pref_video_lab_slow_motion_key" translatable="false">pref_video_lab_slow_motion</string>
+    <string name="pref_video_lab_regular_slow_motion_key" translatable="false">pref_video_lab_regular_slow_motion</string>
+    <string name="video_lab_slow_motion_detail">Experimental AVC: request 240fps capture / silent 30fps playback (8x slow). Actual sensor rate unverified.</string>
+    <string name="video_lab_slow_motion_record_only_detail">Experimental AVC recorder-only slow motion: preview pauses until owned stop. 240fps is requested, not verified; no retry.</string>
     <string name="video_lab_preset">Experimental complete-mode presets</string>
-    <string name="video_lab_preset_summary">Selecting a preset enables Lab and HEVC, sets resolution, requested FPS, bitrate, color and HDR preview path, and selects regular SDR/HDR session 0. Lens, audio, EIS/OIS, normal FPS indices and manual controls are unchanged. Independent edits show a custom combination. Presets are trials, not support claims.</string>
+    <string name="video_lab_preset_summary">Selecting a preset enables Lab and sets the exact resolution, capture FPS, bitrate and color. Ordinary trials use HEVC and regular session 0. Slow-motion trials use AVC and silent 30fps playback: default presets request constrained high speed; explicitly named regular-session recorder-only presets instead request session 0. Lens, saved audio preferences, normal FPS indices and manual controls are unchanged. Presets are trials, not support claims.</string>
     <string name="video_lab_bitrate_common">Common bitrate requests (Mbit/s)</string>
     <string name="video_lab_fps_common">Common requested FPS</string>
     <string name="video_lab_fps_summary">Editable integer 1-1000, including 500. The original request is submitted, not clamped or retried. A successfully recorded delivered-rate difference is informational, not a failed probe. Request/configuration metrics are not delivered FPS or fresh-sensor-frame proof. Measure locally.</string>
-    <string name="video_lab_record_only_hdr">Experimental recorder-only HDR (preview freezes)</string>
-    <string name="video_lab_record_only_hdr_summary">OFF by default. Requires HLG10 or HDR10 selection; SDR with this switch ON is invalid. Removes STANDARD preview from recording outputs and targets, keeping the exact HDR input profile. Preview does not stream during recording and is restored after owned stop/cleanup. A public-API trial, not a promise to fix HAL ENOSYS; no retry or SDR substitution.</string>
-    <string name="video_lab">Experimental Video Lab (HEVC)</string>
-    <string name="video_lab_summary">OFF by default. Overrides video bitrate, FPS and color with the Lab fields below; uses the selected resolution exactly. Requires HEVC and regular session 0. Ignores advertised size/rate/bitrate limits, without fallback. May fail or stall: use an external watchdog. Decode locally to verify output; requested settings are not measured results.</string>
+    <string name="video_lab_record_only_hdr">Experimental recorder-only capture (preview freezes)</string>
+    <string name="video_lab_record_only_hdr_summary">OFF by default. Requires HLG10, HDR10 or an explicit AVC 240fps slow-motion preset; ordinary SDR with this switch ON is invalid. Removes live preview from recording outputs and targets, retaining the exact requested input profile. Preview is restored after owned stop/cleanup. A public-API trial, not verified sensor support; no retry or color substitution.</string>
+    <string name="video_lab">Experimental Video Lab</string>
+    <string name="video_lab_summary">OFF by default. Overrides video bitrate, FPS and color with the Lab fields below; uses the selected resolution exactly. Ordinary trials require HEVC and regular session 0; explicit slow-motion presets use AVC constrained high speed with silent 30fps playback. Ignores advertised size/rate/bitrate limits, without fallback. May fail or stall: use an external watchdog. Decode locally to verify output; requested settings are not measured results.</string>
     <string name="video_lab_bitrate">Lab bitrate (Mbit/s, editable)</string>
     <string name="video_lab_bitrate_summary">Common requests: 50, 100, 130, 160, 200, 250, 300, 400, 500, 600, 800. No advertised 100 Mbit/s ceiling; legal integer 1-2147, further bounded by HEVC size/bitrate/profile format limits. Never lowered automatically.</string>
     <string name="video_lab_fps">Lab requested FPS (editable)</string>
@@ -37,6 +52,12 @@
     <string name="video_lab_color_summary">Main10 is not HDR by itself. SDR10 requests Main10 encoding with STANDARD input: camera input precision UNKNOWN. HDR requires exact HLG10 or HDR10 on the routed camera; shared preview also requires compatibility. Recorder-only HDR is a separate explicit trial with frozen preview; unsupported input or HAL configuration fails, without SDR substitution. No range metadata rewrite. This HEVC Surface route has no 4:2:2 or 4:4:4 selector; 4:4:2 is not a selection. Verify actual chroma, bit depth, transfer and timing locally.</string>
     <string name="night_retained_area">Night minimum retained area (%)</string>
     <string name="night_retained_area_summary">Handheld Night only. Reject frames if the common crop retains less than this percentage of the original selected-aspect image area. This is not alignment confidence.</string>
+    <string name="astrophotography_title">Astrophotography tripod exposure</string>
+    <string name="astrophotography_summary">OFF by default. In Night mode only, after the phone is detected as stable on a tripod, extend automatic shutter time toward the 500-rule focal-length limit, bounded by 30 seconds and the sensor-advertised maximum. This is a heuristic star-trail guard, not star detection, sky alignment, guided tracking or a guaranteed sky result. Handheld Night is unchanged.</string>
+    <string name="quick_astro">Astro</string>
+    <string name="quick_astro_off">Off</string>
+    <string name="quick_astro_on">On: detected tripod</string>
+    <string name="quick_astro_detail">Night-only opt-in. Long automatic exposures begin only after tripod detection; the exposure is limited by the 500-rule focal-length estimate, 30 seconds and the camera-advertised range. No star recognition or tracking is performed; manual shutter overrides remain explicit.</string>
     <string name="version_summary" translatable="false">v%1$s\n%2$s</string>
     <string name="iso" translatable="false">"ISO "</string>
     <string name="icon_string" translatable="false">Icon</string>
@@ -46,6 +67,8 @@
     <string name="device_support" translatable="false">PhotonCamera Pro</string>
     <string name="request_permission">This app needs camera permission.</string>
     <string name="camera_error">This device doesn\'t support Camera2 API.</string>
+    <string name="camera_service_unavailable">Camera service is unavailable. Try again after the system camera provider recovers or the device restarts.</string>
+    <string name="provider_camera_route_unavailable">That camera route is unavailable on this firmware; the current lens was retained.</string>
     <string name="luma_nr_count">Luminance Noise Reduction Strength</string>
     <string name="frame_count">HDR Frame Count</string>
     <string name="disable_aligning">Disable Aligning</string>
@@ -125,13 +148,15 @@
     <string name="pref_subject_focus_target_key" translatable="false">pref_subject_focus_target</string>
     <string name="pref_subject_focus_response_key" translatable="false">pref_subject_focus_response</string>
     <string name="quick_subject">Subject AF</string>
-    <string name="quick_subject_response">AF response</string>
+    <string name="quick_subject_response">Tracking response</string>
     <string name="subject_controls_off">Off</string>
     <string name="subject_controls_face">Face: tap to select</string>
+    <string name="subject_controls_auto_face">Auto face: single face only</string>
     <string name="subject_focus_face_selected">Selected face AF; Face policy</string>
     <string name="subject_focus_controls_af_required">Select compatible autofocus before subject tracking: AF-C photo or AF-S in Photo, AF-C video in Video. Manual focus remains unchanged.</string>
     <string name="subject_controls_eye">Eye: tap; face fallback</string>
-    <string name="subject_controls_tap">Tap one visible face to select it. Eye mode uses the nearest reported eye, falling back explicitly to face focus. No automatic selection or reacquisition.</string>
+    <string name="subject_controls_auto_eye">Auto eye: single face only</string>
+    <string name="subject_controls_tap">Tap Face/Eye modes require a visible-face selection. Auto Face/Eye modes acquire or reacquire only one valid, unambiguous face and use transient geometry, never biometric identity. Multiple faces remain unclaimed. Eye uses the reported landmark with explicit face fallback.</string>
     <string name="subject_focus_controls_geometry">Tracking requires EIS and OIS off and 1x zoom with qualified crop/mapping. These controls do not change stabilization or zoom.</string>
     <string name="subject_response_slow">Slow: 400 ms</string>
     <string name="subject_response_normal">Normal: 200 ms</string>
@@ -139,12 +164,39 @@
     <string name="subject_response_detail">Minimum software AF-region update interval, not lens motor speed or shutter priority. Changing policy clears selection; tap the face again.</string>
     <string name="pref_interval_capture_count_key" translatable="false">pref_interval_capture_count</string>
     <string name="pref_interval_capture_period_key" translatable="false">pref_interval_capture_period</string>
+    <string name="pref_timelapse_movie_key" translatable="false">pref_timelapse_movie</string>
+    <string name="pref_hyperlapse_key" translatable="false">pref_hyperlapse</string>
+    <string name="pref_hyperlapse_speed_key" translatable="false">pref_hyperlapse_speed</string>
+    <string name="pref_super_steady_key" translatable="false">pref_super_steady</string>
+    <string name="pref_super_steady_preset_key" translatable="false">pref_super_steady_preset</string>
+    <string name="quick_hyperlapse_speed">Speed</string>
+    <string name="hyperlapse_speed_detail">Hyperlapse samples a stabilized silent video at 2x, 4x, 8x or 16x and renders at 30 fps. A 20-second output is the resource limit.</string>
+    <string name="hyperlapse_speed_2">2x</string>
+    <string name="hyperlapse_speed_4">4x</string>
+    <string name="hyperlapse_speed_8">8x</string>
+    <string name="hyperlapse_speed_16">16x</string>
+    <string name="hyperlapse_eis_required">Hyperlapse requires electronic video stabilization.</string>
+    <string name="mode_panorama">Panorama</string>
+    <string name="panorama_native_unavailable">Panorama stitching requires a 64-bit ARM device.</string>
+    <string name="start_panorama_desc">Start panorama</string>
+    <string name="finish_panorama_desc">Finish panorama</string>
+    <string name="start_hyperlapse_desc">Record hyperlapse</string>
+    <string name="start_super_steady_desc">Record Super Steady video</string>
+    <string name="panorama_guide_status">Panorama %1$d/%2$d: %3$s</string>
+    <string name="panorama_guide_first">hold steady for the first frame</string>
+    <string name="panorama_guide_move">move left or right to the next overlap</string>
+    <string name="panorama_guide_ready">hold steady while this frame is captured</string>
+    <string name="panorama_guide_fast">slow down</string>
+    <string name="panorama_guide_pitch">keep the camera at the same height</string>
+    <string name="panorama_guide_roll">level the camera</string>
+    <string name="panorama_guide_overlap">move back slightly so the frames overlap</string>
+    <string name="panorama_guide_direction">keep moving in the same direction</string>
     <string name="quick_interval_count">Sequence</string>
     <string name="quick_interval_period">Interval</string>
     <string name="interval_capture_count">%1$d images</string>
     <string name="interval_capture_period">%1$d s</string>
     <string name="interval_capture_detail">Foreground still sequence. Start-to-start interval; missed slots are skipped, never overlapped. Shutter starts/stops. No video export or star registration.</string>
-    <string name="interval_capture_unavailable">Requires idle rear RAW Photo/Night, at most 16MP and 32 burst frames, with Quad/Binning and ZSL/dual-session off. Settings are not changed automatically.</string>
+    <string name="interval_capture_unavailable">Requires idle rear RAW Photo/Night/Panorama at most 16MP, with Quad/Binning and ZSL/dual-session off. Normal sequences also require 1-32 configured burst frames; capture preferences are not changed.</string>
     <string name="interval_capture_busy">Stop the interval sequence and wait for the current image before changing controls.</string>
     <string name="interval_capture_failed">Interval sequence stopped: capture or requested output did not complete.</string>
     <string name="interval_capture_input_not_retired">Interval input has not retired. Capture remains unavailable.</string>
@@ -332,8 +384,8 @@
     <!-- Permission rationale dialogs -->
     <string name="ok">OK</string>
     <string name="perm_open_settings">Open Settings</string>
-    <string name="perm_rationale_camera_title">Camera &amp; Microphone Access</string>
-    <string name="perm_rationale_camera_message">PhotonCamera needs access to the camera and microphone to capture photos and record video.</string>
+    <string name="perm_rationale_camera_title">Camera Access</string>
+    <string name="perm_rationale_camera_message">PhotonCamera needs camera access to capture photos and video. Microphone access is requested separately only when you start recording with audio.</string>
     <string name="perm_rationale_storage_title">Storage Access</string>
     <string name="perm_rationale_storage_message">Storage access is required to save your photos and videos.</string>
     <string name="perm_rationale_media_title">Photo &amp; Video Library Access</string>
@@ -341,6 +393,7 @@
     <string name="perm_rationale_media_settings">Full access to photos and videos is required for the gallery. Please open app settings and grant full access.</string>
     <string name="perm_rationale_audio_title">Microphone Access</string>
     <string name="perm_rationale_audio_message">Microphone access is required for video recording with audio.</string>
+    <string name="perm_rationale_audio_settings">Microphone access is disabled. Video with audio cannot start; enable it in system settings or choose a silent mode.</string>
     <string name="perm_rationale_dcim_title">DCIM Folder Access</string>
     <string name="perm_rationale_dcim_message">Access to the DCIM folder is required for saving RAW video files and reading device custom configs.</string>
 

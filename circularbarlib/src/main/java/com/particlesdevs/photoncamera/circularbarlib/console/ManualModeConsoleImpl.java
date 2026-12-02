@@ -201,7 +201,11 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void resetAllValues() {
+        retractAllKnobs();
+        if (wbModel != null && manualParamModel.getCurrentWbValue() != ManualParamModel.WB_AUTO)
+            wbModel.resetModelSilently();
         manualParamModel.reset();
+        setAutoText();
     }
 
     @Override

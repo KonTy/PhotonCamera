@@ -15,6 +15,7 @@ import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.R;
 import org.junit.Test;
 import org.junit.After;
+import org.junit.Before;
 import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -22,8 +23,24 @@ import static org.mockito.Mockito.*;
 /** Reuses camera-call fixtures; no reader, recording, audio or filesystem is opened. */
 public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
     private final java.util.List<CaptureController> cameras = new java.util.ArrayList<>();
+    private final java.util.Queue<Runnable> mainCallbacks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    @Before public void acceptMainCallbacks() {
+        CaptureController camera = ReflectionHelpers.getField(this, "controller");
+        Handler main = mock(Handler.class);
+        doAnswer(call -> {
+            mainCallbacks.add(call.getArgument(0));
+            return true;
+        }).when(main).post(any(Runnable.class));
+        ReflectionHelpers.setField(camera, "mMainHandler", main);
+    }
+
+    private void drainMainCallbacks() {
+        for (Runnable callback; (callback = mainCallbacks.poll()) != null; ) callback.run();
+    }
 
     @After public void retireFixtureOwners() {
+        drainMainCallbacks();
         for (CaptureController camera : cameras) {
             RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
             if (owner != null) {
@@ -31,6 +48,8 @@ public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
                 RawCaptureOwnerTest.awaitRetired(owner);
             }
         }
+        drainMainCallbacks();
+        assertTrue("Fixture must drain every accepted callback", DiagnosticWriteScope.isOrdinaryIdle());
     }
 
     private CaptureController ready() {
@@ -66,6 +85,7 @@ public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
     }
 
     private void assertRejectedAcquisition(CaptureController camera) {
+        drainMainCallbacks();
         assertFalse(camera.onUnlimited);
         assertFalse(camera.unlimitedStarted);
         assertEquals(0, camera.mState);
@@ -213,6 +233,41 @@ public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
         verify(camera, times(2)).takePicture();
     }
 
+    @Test public void alreadyRetiredStartFailureClearsRecordingUiAndAllowsFreshAdmission() throws Exception {
+        CaptureController camera = ready();
+        doNothing().when(camera).createCameraPreviewSession(false);
+        org.mockito.MockedStatic<PhotonCamera> app = ReflectionHelpers.getField(this, "app");
+        app.when(() -> PhotonCamera.getStringStatic(R.string.raw_capture_failed))
+                .thenReturn("RAW writer rejected");
+        CameraEventsListener listener = ReflectionHelpers.getField(camera, "cameraEventsListener");
+        assertTrue(camera.callUnlimitedStart());
+        RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        assertTrue(owner.bind(camera.mImageReaderRaw, () -> { }));
+        assertThrows(IllegalArgumentException.class, () -> owner.start(() -> {
+            throw new IllegalArgumentException("RAW APV requires fixed30fps and unbinned RAW input");
+        }));
+        RawCaptureOwnerTest.awaitRetired(owner);
+        assertTrue(camera.onUnlimited);
+        CaptureController.burst = true;
+        java.lang.reflect.Method fail = CaptureController.class.getDeclaredMethod(
+                "failRawCapture", RawCaptureOwner.class, Exception.class);
+        fail.setAccessible(true);
+        fail.invoke(camera, owner, new IllegalArgumentException("RAW writer rejected"));
+        drainMainCallbacks();
+        assertFalse(camera.onUnlimited);
+        assertFalse(camera.unlimitedStarted);
+        assertFalse(CaptureController.burst);
+        verify(listener).onContinuousCaptureStartFailed("RAW writer rejected");
+        assertTrue(camera.callUnlimitedStart());
+        RawCaptureOwner replacement = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        assertNotSame(owner, replacement);
+        fail.invoke(camera, owner, new IllegalStateException("late old failure"));
+        drainMainCallbacks();
+        assertSame(replacement, ReflectionHelpers.getField(camera, "mRawCaptureOwner"));
+        assertTrue(camera.onUnlimited);
+        verifyNoMoreInteractions(listener);
+    }
+
     @Test public void preSaverFailureRollsBackOnceButCannotRetireAnAlreadyStartedWriter() throws Exception {
         CaptureController camera = ready();
         org.mockito.MockedStatic<PhotonCamera> app = ReflectionHelpers.getField(this, "app");
@@ -227,6 +282,7 @@ public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
         CaptureController.burst = true;
         camera.mState = 3;
         assertTrue((boolean) fail.invoke(camera, new IllegalStateException("submission rejected")));
+        drainMainCallbacks();
         assertFalse(camera.onUnlimited);
         assertFalse(CaptureController.burst);
         assertEquals(0, camera.mState);
@@ -271,6 +327,115 @@ public class ContinuousCaptureAdmissionTest extends PreviewAutoFocusTest {
         }
         RawCaptureOwnerTest.awaitRetired(owner);
         verify(reader).close();
+    }
+
+    private CaptureController recordingWithStopDeadline(java.util.List<Runnable> deadlines) {
+        CaptureController original = ReflectionHelpers.getField(this, "controller");
+        CaptureController camera = mock(CaptureController.class, withSettings()
+                .useConstructor(mock(android.app.Activity.class),
+                        mock(java.util.concurrent.ExecutorService.class), mock(CameraEventsListener.class))
+                .defaultAnswer(CALLS_REAL_METHODS));
+        Settings settings = ReflectionHelpers.getField(this, "settings");
+        settings.selectedMode = CameraMode.RAWVIDEO;
+        camera.mPreviewRequestBuilder = original.mPreviewRequestBuilder;
+        ReflectionHelpers.setField(camera, "mCaptureSession",
+                ReflectionHelpers.getField(original, "mCaptureSession"));
+        ReflectionHelpers.setField(camera, "mMainHandler",
+                ReflectionHelpers.getField(original, "mMainHandler"));
+        ReflectionHelpers.setField(camera, "mCameraDevice", mock(CameraDevice.class));
+        ReflectionHelpers.setField(camera, "isCameraResumed", true);
+        camera.mImageReaderRaw = mock(ImageReader.class);
+        ReflectionHelpers.setField(camera, "mBackgroundHandler", mock(Handler.class));
+        camera.mState = 0;
+        doNothing().when(camera).takePicture();
+        cameras.add(camera);
+        assertTrue(camera.callUnlimitedStart());
+        RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        assertTrue(owner.bind(camera.mImageReaderRaw, () -> { }));
+        assertTrue(owner.start(() -> { }));
+        camera.unlimitedStarted = true;
+        ReflectionHelpers.setField(camera, "mRawCaptureSequenceId", 42);
+        Handler main = ReflectionHelpers.getField(camera, "mMainHandler");
+        when(main.postDelayed(any(Runnable.class), eq(1000L))).thenAnswer(call -> {
+            deadlines.add(call.getArgument(0));
+            return true;
+        });
+        doNothing().when(camera).createCameraPreviewSession(false);
+        return camera;
+    }
+
+    @Test public void normalRawStopKeepsResultsAndLeaseUntilExactProducerSequenceCompletes() throws Exception {
+        java.util.List<Runnable> deadlines = new java.util.ArrayList<>();
+        CaptureController camera = recordingWithStopDeadline(deadlines);
+        RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        CameraCaptureSession session = ReflectionHelpers.getField(camera, "mCaptureSession");
+        camera.callUnlimitedEnd();
+        camera.callUnlimitedEnd();
+        assertTrue(camera.onUnlimited);
+        assertSame(owner, ReflectionHelpers.getField(camera, "mRawStoppingOwner"));
+        assertEquals(RawCaptureOwner.State.RECORDING, owner.state());
+        assertTrue(RawCaptureOwner.busy());
+        assertEquals(1, deadlines.size());
+        verify(session).stopRepeating();
+        verify(session, never()).abortCaptures();
+        verify(camera, never()).createCameraPreviewSession(false);
+        ImageReader reader = camera.mImageReaderRaw;
+        android.media.Image extra = mock(android.media.Image.class);
+        when(reader.acquireNextImage()).thenReturn(extra);
+        ImageReader.OnImageAvailableListener listener =
+                ReflectionHelpers.getField(camera, "mOnRawImageAvailableListener");
+        listener.onImageAvailable(reader);
+        verify(extra).close();
+        assertFalse(finishStop(camera, owner, mock(CameraCaptureSession.class), 42));
+        assertFalse(finishStop(camera, owner, session, 41));
+        assertEquals(RawCaptureOwner.State.RECORDING, owner.state());
+        assertTrue(finishStop(camera, owner, session, 42));
+        RawCaptureOwnerTest.awaitRetired(owner);
+        assertFalse(camera.onUnlimited);
+        assertNull(ReflectionHelpers.getField(camera, "mRawStoppingOwner"));
+        verify(camera).createCameraPreviewSession(false);
+        deadlines.get(0).run();
+        assertFalse(finishStop(camera, owner, session, 42));
+        verify(camera).createCameraPreviewSession(false);
+    }
+
+    private boolean finishStop(CaptureController camera, RawCaptureOwner owner,
+                               CameraCaptureSession session, int sequence) {
+        return ReflectionHelpers.callInstanceMethod(camera, "finishRawStop",
+                ReflectionHelpers.ClassParameter.from(RawCaptureOwner.class, owner),
+                ReflectionHelpers.ClassParameter.from(CameraCaptureSession.class, session),
+                ReflectionHelpers.ClassParameter.from(int.class, sequence));
+    }
+
+    @Test public void missingRawSequenceCompletionFailsExplicitlyAndRetiresRatherThanStayingRecording() {
+        java.util.List<Runnable> deadlines = new java.util.ArrayList<>();
+        CaptureController camera = recordingWithStopDeadline(deadlines);
+        RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        CameraCaptureSession session = ReflectionHelpers.getField(camera, "mCaptureSession");
+        camera.callUnlimitedEnd();
+        deadlines.get(0).run();
+        RawCaptureOwnerTest.awaitRetired(owner);
+        drainMainCallbacks();
+        assertFalse(camera.onUnlimited);
+        assertNull(ReflectionHelpers.getField(camera, "mRawStoppingOwner"));
+        CameraEventsListener listener = ReflectionHelpers.getField(camera, "cameraEventsListener");
+        verify(listener).onContinuousCaptureStartFailed(any());
+        verify(camera).createCameraPreviewSession(false);
+    }
+
+    @Test public void pauseDuringFinalRawResultDrainInvalidatesCompletionAndDeadline() {
+        java.util.List<Runnable> deadlines = new java.util.ArrayList<>();
+        CaptureController camera = recordingWithStopDeadline(deadlines);
+        RawCaptureOwner owner = ReflectionHelpers.getField(camera, "mRawCaptureOwner");
+        CameraCaptureSession session = ReflectionHelpers.getField(camera, "mCaptureSession");
+        camera.callUnlimitedEnd();
+        camera.closeCamera();
+        RawCaptureOwnerTest.awaitRetired(owner);
+        assertFalse(finishStop(camera, owner, session, 42));
+        deadlines.get(0).run();
+        verify(camera, never()).createCameraPreviewSession(false);
+        assertFalse(camera.onUnlimited);
+        assertFalse(RawCaptureOwner.busy());
     }
 
     @Test public void pauseDoesNotJoinRawCallbackOwnerOnCallerAfterFastBackendRetirement() throws Exception {

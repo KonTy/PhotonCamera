@@ -1,45 +1,67 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
-import android.content.ClipData;
 import android.content.Context;
-import android.view.DragEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.view.Gravity;
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.view.ViewCompat;
 import com.particlesdevs.photoncamera.R;
-import com.particlesdevs.photoncamera.api.CameraMode;
-import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import java.util.ArrayList;
 import java.util.List;
 
-/** Native navigation surface; selecting, editing and dragging share the UI's live guard. */
 final class MoreModesScreen {
     private final CameraUIViewImpl owner;
     private final Context context;
-    private final LinearLayout content;
+    private final CameraModeGrid grid;
+    private final Button edit;
     private final AlertDialog dialog;
+    private AlertDialog nameDialog;
     private boolean open;
-
-    private static final class ModeDrag {
-        final MoreModesScreen screen;
-        final CameraMode mode;
-        ModeDrag(MoreModesScreen screen, CameraMode mode) {
-            this.screen = screen;
-            this.mode = mode;
-        }
-    }
+    private boolean editing;
 
     MoreModesScreen(CameraUIViewImpl owner, Context context) {
         this.owner = owner;
         this.context = context;
-        content = column();
-        int padding = dp(16);
-        content.setPadding(padding, padding, padding, padding);
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12), dp(12), dp(12), dp(12));
+        Button add = new Button(context);
+        add.setId(R.id.saved_mode_add_current_action);
+        add.setText(R.string.saved_mode_add_current);
+        add.setMinHeight(dp(48));
+        add.setOnClickListener(view -> {
+            if (!allowAction()) return;
+            if (nameDialog != null && nameDialog.isShowing()) return;
+            nameDialog = SavedModeNameDialog.show(context, name -> {
+                if (!allowAction())
+                    throw new IllegalStateException("Mode manager no longer owns saving");
+                owner.saveCurrentMode(name);
+                rebuild();
+            });
+        });
+        content.addView(add, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        edit = new Button(context);
+        edit.setId(R.id.saved_mode_edit_action);
+        edit.setMinHeight(dp(48));
+        edit.setOnClickListener(view -> {
+            if (!allowAction()) return;
+            editing = !editing;
+            rebuild();
+        });
+        content.addView(edit, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ScrollView scroll = new ScrollView(context);
+        grid = new CameraModeGrid(context);
+        grid.setId(R.id.saved_mode_grid);
+        scroll.addView(grid);
+        content.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         dialog = new AlertDialog.Builder(context)
                 .setTitle(R.string.mode_more_title)
                 .setView(content)
@@ -47,6 +69,8 @@ final class MoreModesScreen {
                 .create();
         dialog.setOnDismissListener(ignored -> {
             open = false;
+            dismissNameDialog();
+            grid.retireModes();
             owner.moreModesClosed(this);
         });
     }
@@ -61,130 +85,88 @@ final class MoreModesScreen {
         }
     }
 
-    void close() { dialog.dismiss(); }
+    void close() {
+        open = false;
+        dismissNameDialog();
+        grid.retireModes();
+        dialog.dismiss();
+    }
+
+    private void dismissNameDialog() {
+        if (nameDialog == null) return;
+        SavedModeNameDialog.dismiss(nameDialog);
+        nameDialog = null;
+    }
 
     void rebuild() {
-        content.removeAllViews();
-        text(content, R.string.mode_quick_access, true);
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
-        LinearLayout quick = new LinearLayout(context);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        scroll.addView(quick);
-        content.addView(scroll);
-        drop(scroll, null, false);
-        List<CameraMode> modes = owner.quickModes().modes();
-        for (CameraMode mode : modes) {
-            Button chip = modeButton(mode);
-            quick.addView(chip);
-            drop(chip, mode, false);
+        edit.setText(editing ? R.string.mode_management_done : R.string.saved_mode_edit);
+        List<CameraModeGrid.Entry> entries = new ArrayList<>();
+        QuickModeOrder order = owner.quickModes();
+        for (String id : QuickModeOrder.availableIds()) {
+            String reason = owner.captureModeUnavailableReason(id);
+            String label = owner.captureModeName(id);
+            entries.add(new CameraModeGrid.Entry(id, reason == null ? label : label + "\n" + reason,
+                    order.ids().contains(id), !order.removable(id), reason == null));
         }
-        Button end = button(context.getString(R.string.mode_quick_end));
-        quick.addView(end);
-        end.setOnClickListener(v -> content.announceForAccessibility(
-                context.getString(R.string.mode_management_help)));
-        drop(end, null, false);
-        TextView available = text(content, R.string.mode_available, true);
-        drop(available, null, true);
-        ScrollView availableScroll = new ScrollView(context);
-        LinearLayout availableModes = column();
-        availableScroll.addView(availableModes);
-        content.addView(availableScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        text(availableModes, R.string.mode_management_help, false);
-        for (CameraMode mode : CameraMode.values()) {
-            LinearLayout row = column();
-            availableModes.addView(row);
-            row.addView(modeButton(mode));
-            int index = modes.indexOf(mode);
-            if (index < 0) {
-                action(row, mode, R.string.mode_add,
-                        () -> change(owner.quickModes().placeBefore(mode, null)));
-            } else {
-                if (owner.quickModes().removable(mode)) {
-                    action(row, mode, R.string.mode_remove,
-                            () -> change(owner.quickModes().remove(mode)));
-                } else {
-                    text(row, R.string.mode_fixed, false);
+        for (var mode : owner.savedModes()) {
+            entries.add(new CameraModeGrid.Entry("saved:" + mode.id(), mode.name(),
+                    mode.pinned(), false));
+        }
+        grid.showModes(entries, editing, new CameraModeGrid.Actions() {
+            @Override public void select(String id) {
+                if (!allowAction()) return;
+                boolean selected = id.startsWith("saved:")
+                        ? owner.selectSavedMode(id.substring(6))
+                        : owner.selectCaptureMode(id);
+                if (selected) close();
+            }
+
+            @Override public void pin(String id, boolean pinned) {
+                if (!allowAction()) return;
+                if (id.startsWith("saved:")) {
+                    if (owner.pinSavedMode(id.substring(6), pinned)) rebuild();
+                    return;
                 }
-                if (index > 0) action(row, mode, R.string.mode_earlier,
-                        () -> change(owner.quickModes().move(mode, -1)));
-                if (index < modes.size() - 1) action(row, mode, R.string.mode_later,
-                        () -> change(owner.quickModes().move(mode, 1)));
+                QuickModeOrder next = pinned ? owner.quickModes().placeBefore(id, null)
+                        : owner.quickModes().remove(id);
+                if (owner.customizeQuickModes(next)) {
+                    rebuild();
+                    grid.announceForAccessibility(context.getString(R.string.mode_management_updated));
+                }
             }
-            drop(row, null, true);
+        });
+        String selected = owner.activeModeIdentity();
+        for (int index = 0; index < grid.getChildCount(); index++) {
+            View tile = grid.getChildAt(index);
+            tile.setSelected(selected.equals(tile.getTag()));
+            if (editing && order.ids().contains(tile.getTag()) && QuickModeOrder.available((String) tile.getTag())) {
+                LinearLayout content = (LinearLayout) ((ViewGroup) tile).getChildAt(0);
+                content.setPadding(dp(4), dp(52), dp(4), dp(56));
+                addMove((FrameLayout) tile, (String) tile.getTag(), -1, order);
+                addMove((FrameLayout) tile, (String) tile.getTag(), 1, order);
+            }
         }
     }
 
-    private Button modeButton(CameraMode mode) {
-        String name = owner.modeName(mode);
-        Button button = button(name);
-        boolean selected = mode.ordinal() == PreferenceKeys.getCameraModeOrdinal();
-        button.setSelected(selected);
-        if (selected) button.setContentDescription(
-                context.getString(R.string.mode_selected_desc, name));
-        button.setOnClickListener(v -> {
-            if (allowAction() && owner.selectMoreMode(mode)) close();
+    private void addMove(FrameLayout tile, String id, int direction, QuickModeOrder order) {
+        TextView move = new TextView(context);
+        move.setTag((direction < 0 ? "move-left:" : "move-right:") + id);
+        move.setText(direction < 0 ? "<" : ">");
+        move.setTextColor(android.graphics.Color.WHITE);
+        move.setGravity(Gravity.CENTER);
+        move.setTextSize(24);
+        move.setBackgroundColor(0xff404348);
+        move.setContentDescription(context.getString(direction < 0
+                ? R.string.saved_mode_move_left : R.string.saved_mode_move_right, owner.captureModeName(id)));
+        int destination = order.ids().indexOf(id) + direction;
+        boolean enabled = destination >= 0 && destination < order.ids().size();
+        move.setEnabled(enabled);
+        if (enabled) move.setOnClickListener(view -> {
+            if (!allowAction()) return;
+            if (owner.customizeQuickModes(owner.quickModes().move(id, direction))) rebuild();
         });
-        button.setOnLongClickListener(v -> {
-            if (!allowAction()) return true;
-            boolean started = v.startDragAndDrop(ClipData.newPlainText("capture-mode", mode.name()),
-                    new View.DragShadowBuilder(v), new ModeDrag(this, mode), 0);
-            if (!started) owner.modeManagementError("Android rejected mode drag",
-                    R.string.mode_management_drag_error);
-            return true;
-        });
-        return button;
-    }
-
-    private void action(LinearLayout row, CameraMode mode, int label, Runnable action) {
-        Button button = button(context.getString(label));
-        button.setContentDescription(context.getString(R.string.mode_action_desc,
-                owner.modeName(mode), context.getString(label)));
-        button.setOnClickListener(v -> {
-            if (allowAction()) action.run();
-        });
-        row.addView(button);
-    }
-
-    private boolean change(QuickModeOrder next) {
-        if (owner.customizeQuickModes(next)) {
-            rebuild();
-            content.announceForAccessibility(context.getString(R.string.mode_management_updated));
-            return true;
-        }
-        return false;
-    }
-
-    private void drop(View target, CameraMode before, boolean remove) {
-        target.setOnDragListener((v, event) -> {
-            if (!(event.getLocalState() instanceof ModeDrag)) return false;
-            ModeDrag drag = (ModeDrag) event.getLocalState();
-            if (drag.screen != this || !open) return false;
-            switch (event.getAction()) {
-                case DragEvent.ACTION_DRAG_STARTED:
-                    return true;
-                case DragEvent.ACTION_DRAG_ENTERED:
-                    v.setAlpha(0.6f);
-                    return true;
-                case DragEvent.ACTION_DRAG_EXITED:
-                case DragEvent.ACTION_DRAG_ENDED:
-                    v.setAlpha(1f);
-                    return true;
-                case DragEvent.ACTION_DROP:
-                    v.setAlpha(1f);
-                    if (!owner.allowModeManagement()) return false;
-                    if (remove && !owner.quickModes().removable(drag.mode)) {
-                        owner.modeManagementError("Photo and Video cannot be removed",
-                                R.string.mode_management_fixed_error);
-                        return false;
-                    }
-
-                    return change(remove ? owner.quickModes().remove(drag.mode)
-                            : owner.quickModes().placeBefore(drag.mode, before));
-                default:
-                    return true;
-            }
-        });
+        tile.addView(move, new FrameLayout.LayoutParams(dp(48), dp(48),
+                Gravity.BOTTOM | (direction < 0 ? Gravity.START : Gravity.END)));
     }
 
     private boolean allowAction() {
@@ -193,29 +175,6 @@ final class MoreModesScreen {
             return false;
         }
         return owner.allowModeManagement();
-    }
-
-    private LinearLayout column() {
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        return layout;
-    }
-
-    private Button button(String label) {
-        Button button = new Button(context);
-        button.setText(label);
-        button.setMinHeight(dp(48));
-        return button;
-    }
-
-    private TextView text(LinearLayout parent, int label, boolean heading) {
-        TextView text = new TextView(context);
-        text.setText(label);
-        text.setPadding(0, dp(12), 0, dp(12));
-        text.setMinHeight(dp(48));
-        ViewCompat.setAccessibilityHeading(text, heading);
-        parent.addView(text);
-        return text;
     }
 
     private int dp(int value) {

@@ -1,76 +1,129 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CaptureModeIds;
+import com.particlesdevs.photoncamera.processing.PanoramaStitcher;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
-/** Display order uses stable mode names, never backend ordinals or picker indices. */
+/** Display order uses stable capture identities, never backend ordinals or picker indices. */
 final class QuickModeOrder {
-    private final List<CameraMode> modes;
+    private final List<String> ids;
 
-    private QuickModeOrder(List<CameraMode> modes) {
-        if (!modes.contains(CameraMode.PHOTO) || !modes.contains(CameraMode.VIDEO)
-                || modes.stream().distinct().count() != modes.size()) {
+    private QuickModeOrder(List<String> ids) {
+        for (String id : ids) baseMode(id);
+        if (!ids.contains(CaptureModeIds.PHOTO) || !ids.contains(CaptureModeIds.VIDEO)
+                || ids.stream().distinct().count() != ids.size()) {
             throw new IllegalArgumentException("Quick modes must contain unique modes, Photo and Video");
         }
-        this.modes = Collections.unmodifiableList(new ArrayList<>(modes));
+        this.ids = Collections.unmodifiableList(new ArrayList<>(ids));
     }
 
     static QuickModeOrder load(String saved, CameraMode selected) {
         if (saved == null) {
-            List<CameraMode> initial = new ArrayList<>(Arrays.asList(CameraMode.PHOTO, CameraMode.VIDEO));
-            if (!initial.contains(selected)) initial.add(selected);
+            List<String> initial = new ArrayList<>(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO));
+            if (!initial.contains(idFor(selected))) initial.add(idFor(selected));
             return new QuickModeOrder(initial);
         }
-        if (!saved.startsWith("v1:")) throw new IllegalArgumentException("Unknown quick mode format");
-        List<CameraMode> modes = Arrays.stream(saved.substring(3).split(",", -1))
-                .map(CameraMode::valueOf).collect(Collectors.toList());
-        return new QuickModeOrder(modes);
+        if (saved.startsWith("v1:")) {
+            return new QuickModeOrder(Arrays.stream(saved.substring(3).split(",", -1))
+                    .map(CameraMode::valueOf).map(QuickModeOrder::idFor).collect(Collectors.toList()));
+        }
+        if (!saved.startsWith("v2:")) throw new IllegalArgumentException("Unknown quick mode format");
+        return new QuickModeOrder(Arrays.asList(saved.substring(3).split(",", -1)));
     }
 
-    List<CameraMode> modes() { return modes; }
+    static String idFor(CameraMode mode) {
+        return "built-in:" + mode.name().toLowerCase(Locale.ROOT);
+    }
+
+    static CameraMode baseMode(String id) {
+        for (CameraMode mode : CameraMode.values()) if (idFor(mode).equals(id)) return mode;
+        return CaptureModeIds.baseMode(id);
+    }
+
+    static List<String> availableIds() {
+        List<String> result = Arrays.stream(CameraMode.values())
+                .map(QuickModeOrder::idFor).collect(Collectors.toList());
+        result.addAll(Arrays.asList(CaptureModeIds.TIMELAPSE, CaptureModeIds.NIGHT_TIMELAPSE,
+                CaptureModeIds.SLOW_MOTION, CaptureModeIds.SCREEN_OFF_RECORDING,
+                CaptureModeIds.HYPERLAPSE, CaptureModeIds.SUPER_STEADY));
+        return Collections.unmodifiableList(result);
+    }
+
+    static boolean available(String id) {
+        baseMode(id);
+        return !CaptureModeIds.PANORAMA.equals(id)
+                || PanoramaStitcher.nativeSupported();
+    }
+
+    List<String> ids() { return ids; }
 
     String save() {
-        return "v1:" + modes.stream().map(CameraMode::name).collect(Collectors.joining(","));
+        return "v2:" + String.join(",", ids);
     }
 
     int displayIndex(CameraMode selected) {
-        int index = modes.indexOf(selected);
-        return index < 0 ? modes.size() : index; // More represents a selected hidden mode.
+        return displayIndex(idFor(selected));
+    }
+
+    int displayIndex(String selected) {
+        int index = ids.indexOf(selected);
+        return index < 0 ? ids.size() : index;
     }
 
     boolean removable(CameraMode mode) {
-        return mode != CameraMode.PHOTO && mode != CameraMode.VIDEO;
+        return removable(idFor(mode));
+    }
+
+    boolean removable(String id) {
+        baseMode(id);
+        return !CaptureModeIds.PHOTO.equals(id) && !CaptureModeIds.VIDEO.equals(id);
     }
 
     QuickModeOrder remove(CameraMode mode) {
-        if (!removable(mode)) throw new IllegalArgumentException("Photo and Video cannot be removed");
-        List<CameraMode> next = new ArrayList<>(modes);
-        next.remove(mode);
+        return remove(idFor(mode));
+    }
+
+    QuickModeOrder remove(String id) {
+        if (!removable(id)) throw new IllegalArgumentException("Photo and Video cannot be removed");
+        List<String> next = new ArrayList<>(ids);
+        next.remove(id);
         return new QuickModeOrder(next);
     }
 
     QuickModeOrder placeBefore(CameraMode mode, CameraMode before) {
-        if (mode == before) return this;
-        if (before != null && !modes.contains(before)) {
+        return placeBefore(idFor(mode), before == null ? null : idFor(before));
+    }
+
+    QuickModeOrder placeBefore(String id, String before) {
+        baseMode(id);
+        if (id.equals(before)) return this;
+        if (!available(id)) throw new IllegalArgumentException("Capture mode is unavailable");
+        if (before != null && !ids.contains(before)) {
             throw new IllegalArgumentException("Drop target is not a quick mode");
         }
-        List<CameraMode> next = new ArrayList<>(modes);
-        next.remove(mode);
-        next.add(before == null ? next.size() : next.indexOf(before), mode);
+        List<String> next = new ArrayList<>(ids);
+        next.remove(id);
+        next.add(before == null ? next.size() : next.indexOf(before), id);
         return new QuickModeOrder(next);
     }
 
     QuickModeOrder move(CameraMode mode, int direction) {
-        int from = modes.indexOf(mode);
+        return move(idFor(mode), direction);
+    }
+
+    QuickModeOrder move(String id, int direction) {
+        int from = ids.indexOf(id);
         int to = from + direction;
-        if (from < 0 || Math.abs(direction) != 1 || to < 0 || to >= modes.size()) {
+        if (from < 0 || Math.abs(direction) != 1 || to < 0 || to >= ids.size()) {
             throw new IllegalArgumentException("Invalid quick mode move");
         }
-        List<CameraMode> next = new ArrayList<>(modes);
+        List<String> next = new ArrayList<>(ids);
         Collections.swap(next, from, to);
         return new QuickModeOrder(next);
     }

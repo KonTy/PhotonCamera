@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat;
 
 import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 
 /**
  * Top-bar frame-rate button showing one icon per fps mode (auto/24/30/60).
@@ -37,6 +38,16 @@ public class FpsButton extends AppCompatButton {
             setPadding(normalPaddingLeft, normalPaddingTop, normalPaddingRight, normalPaddingBottom);
             setContentDescription(normalContentDescription);
             androidx.core.view.ViewCompat.setTooltipText(this, normalContentDescription);
+        }
+        if (fpsMode >= 4) {
+            setVideoLabFpsState(Integer.toString(VideoModeSupport.fpsForMode(fpsMode)));
+            setEnabled(true);
+            setText(getContext().getString(R.string.video_fps_badge,
+                    VideoModeSupport.fpsForMode(fpsMode)));
+            String description = getText().toString();
+            setContentDescription(description);
+            androidx.core.view.ViewCompat.setTooltipText(this, description);
+            return;
         }
         int res;
         switch (fpsMode) {

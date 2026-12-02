@@ -1,0 +1,221 @@
+package com.particlesdevs.photoncamera.processing.encoder;
+
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.util.Range;
+import android.util.Size;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Camera-side advertisement only; session success and encoded delivery require recording tests. */
+public final class VideoModeSupport {
+    private static final int[] FRAME_RATES = {0, 24, 30, 60, 50, 90, 120, 240, 25, 100};
+    private static final Size[] SLOW_MOTION_PREFERRED_SIZES = {
+            new Size(1920, 1080), new Size(1280, 720)};
+    public static final int SLOW_MOTION_CAPTURE_FPS = 240;
+    public static final int SLOW_MOTION_PLAYBACK_FPS = 30;
+    public static final int SLOW_MOTION_BITRATE_MBPS = 15;
+
+    public record HighSpeedRange(Size size, int lowerFps, int upperFps) {
+        public HighSpeedRange {
+            if (size == null || lowerFps <= 0 || upperFps < lowerFps)
+                throw new IllegalArgumentException("Invalid high-speed range");
+        }
+
+        public boolean fixed() {
+            return lowerFps == upperFps;
+        }
+    }
+
+    public record SlowMotionCapability(
+            boolean available,
+            HighSpeedRange selected,
+            List<HighSpeedRange> advertised,
+            String captureOwner,
+            String playbackOwner,
+            String reason) {
+        public SlowMotionCapability {
+            advertised = Collections.unmodifiableList(new ArrayList<>(advertised));
+            if (available && selected == null)
+                throw new IllegalArgumentException("Available slow motion needs a selected route");
+            if (!available && reason == null)
+                throw new IllegalArgumentException("Unavailable slow motion needs a reason");
+        }
+
+        public int slowdownFactor() {
+            return SLOW_MOTION_CAPTURE_FPS / SLOW_MOTION_PLAYBACK_FPS;
+        }
+
+        public String presetValue() {
+            if (!available)
+                throw new IllegalStateException("Slow motion is unavailable: " + reason);
+            return selected.size().toString() + "|" + SLOW_MOTION_CAPTURE_FPS + "|"
+                    + SLOW_MOTION_BITRATE_MBPS + "|sdr8|true|slow";
+        }
+    }
+
+    private VideoModeSupport() {}
+
+    public static int fpsForMode(int mode) {
+        if (mode < 0 || mode >= FRAME_RATES.length) {
+            throw new IllegalArgumentException("Unknown frame-rate selection: " + mode);
+        }
+        return FRAME_RATES[mode];
+    }
+
+    public static int modeCount() {
+        return FRAME_RATES.length;
+    }
+
+    public static int modeForFps(int fps) {
+        for (int i = 0; i < FRAME_RATES.length; i++) if (FRAME_RATES[i] == fps) return i;
+        throw new IllegalArgumentException("No ordinary video selection for " + fps + " fps");
+    }
+
+    public static boolean hasOrdinarySelection(int fps) {
+        for (int rate : FRAME_RATES) if (rate == fps && fps > 0) return true;
+        return false;
+    }
+
+    /**
+     * Returns the fixed constrained-high-speed range, or null for a regular session.
+     * Missing or incompatible camera advertisements fail rather than substitute another rate.
+     */
+    public static Range<Integer> requireCameraRoute(CameraCharacteristics camera, Size size,
+                                                    int fps, boolean hdr) {
+        if (camera == null || size == null || fps <= 0) {
+            throw new IllegalArgumentException("Video camera, dimensions and positive FPS are required");
+        }
+        StreamConfigurationMap map = camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (map == null) throw new IllegalArgumentException("Video stream capabilities unavailable");
+        Size[] recorderSizes = map.getOutputSizes(MediaRecorder.class);
+        if (recorderSizes != null && Arrays.asList(recorderSizes).contains(size)) {
+            Range<Integer>[] ranges = camera.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            long minimum = map.getOutputMinFrameDuration(MediaRecorder.class, size);
+            if (ranges != null && (minimum == 0 || minimum <= (1_000_000_000L + fps - 1) / fps)) {
+                for (Range<Integer> range : ranges) {
+                    if (range != null && range.getLower() == fps && range.getUpper() == fps) return null;
+                }
+            }
+        }
+        if (!hdr) {
+            Range<Integer> highSpeed = constrainedHighSpeedRoute(camera, map, size, fps);
+            if (highSpeed != null) return highSpeed;
+        }
+        throw new IllegalArgumentException("Camera does not advertise " + size + " at " + fps
+                + " fps with " + (hdr ? "HDR input" : "SDR input"));
+    }
+
+    /**
+     * Requires an exact constrained-high-speed advertisement. A regular
+     * fixed-rate route cannot substitute for an explicitly selected CHS mode.
+     */
+    public static Range<Integer> requireConstrainedHighSpeedRoute(
+            CameraCharacteristics camera, Size size, int fps) {
+        if (camera == null || size == null || fps <= 0) {
+            throw new IllegalArgumentException("Video camera, dimensions and positive FPS are required");
+        }
+        StreamConfigurationMap map = camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (map == null) throw new IllegalArgumentException("Video stream capabilities unavailable");
+        Range<Integer> route = constrainedHighSpeedRoute(camera, map, size, fps);
+        if (route != null) return route;
+        throw new IllegalArgumentException(
+                "Camera does not advertise constrained high-speed " + size + " at " + fps + " fps");
+    }
+
+    public static SlowMotionCapability slowMotionCapability(CameraCharacteristics camera) {
+        String unavailable;
+        List<HighSpeedRange> advertised = constrainedHighSpeedRanges(camera);
+        if (camera == null) {
+            unavailable = "Current video-camera characteristics are unavailable";
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            unavailable = "Constrained high-speed Camera2 requires Android 9 or later";
+        } else if (!constrainedHighSpeedCapable(camera)) {
+            unavailable = "Camera2 constrained high-speed capability is not advertised";
+        } else {
+            unavailable = "No fixed 720p or 1080p 240 fps constrained high-speed route is advertised";
+        }
+        for (Size preferred : SLOW_MOTION_PREFERRED_SIZES) {
+            for (HighSpeedRange range : advertised) {
+                if (preferred.equals(range.size()) && range.fixed()
+                        && range.lowerFps() == SLOW_MOTION_CAPTURE_FPS) {
+                    return new SlowMotionCapability(
+                            true, range, advertised,
+                            "CAMERA2_CONSTRAINED_HIGH_SPEED",
+                            "MEDIARECORDER_AVC_RETIMING",
+                            "Exact " + range.size() + " at " + SLOW_MOTION_CAPTURE_FPS
+                                    + " fps is available for " + SLOW_MOTION_PLAYBACK_FPS
+                                    + " fps playback");
+                }
+            }
+        }
+        return new SlowMotionCapability(
+                false, null, advertised,
+                "CAMERA2_CONSTRAINED_HIGH_SPEED",
+                "MEDIARECORDER_AVC_RETIMING", unavailable);
+    }
+
+    public static List<HighSpeedRange> constrainedHighSpeedRanges(
+            CameraCharacteristics camera) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P
+                || camera == null || !constrainedHighSpeedCapable(camera)) {
+            return Collections.emptyList();
+        }
+        StreamConfigurationMap map =
+                camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (map == null) return Collections.emptyList();
+        Size[] sizes = map.getHighSpeedVideoSizes();
+        if (sizes == null) return Collections.emptyList();
+        List<HighSpeedRange> result = new ArrayList<>();
+        for (Size size : sizes) {
+            if (size == null) continue;
+            Range<Integer>[] ranges = map.getHighSpeedVideoFpsRangesFor(size);
+            if (ranges == null) continue;
+            for (Range<Integer> range : ranges) {
+                if (range != null && range.getLower() != null && range.getUpper() != null
+                        && range.getLower() > 0 && range.getUpper() >= range.getLower()) {
+                    result.add(new HighSpeedRange(
+                            size, range.getLower(), range.getUpper()));
+                }
+            }
+        }
+        result.sort(Comparator
+                .comparingLong((HighSpeedRange range) ->
+                        (long) range.size().getWidth() * range.size().getHeight())
+                .thenComparingInt(HighSpeedRange::upperFps)
+                .thenComparingInt(HighSpeedRange::lowerFps));
+        Collections.reverse(result);
+        return Collections.unmodifiableList(result);
+    }
+
+    private static boolean constrainedHighSpeedCapable(CameraCharacteristics camera) {
+        int[] capabilities = camera.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        if (capabilities == null) return false;
+        for (int capability : capabilities) {
+            if (capability == CameraCharacteristics
+                    .REQUEST_AVAILABLE_CAPABILITIES_CONSTRAINED_HIGH_SPEED_VIDEO)
+                return true;
+        }
+        return false;
+    }
+
+    private static Range<Integer> constrainedHighSpeedRoute(
+            CameraCharacteristics camera, StreamConfigurationMap map, Size size, int fps) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null;
+        Size[] sizes = constrainedHighSpeedCapable(camera) ? map.getHighSpeedVideoSizes() : null;
+        if (sizes == null || !Arrays.asList(sizes).contains(size)) return null;
+        Range<Integer>[] ranges = map.getHighSpeedVideoFpsRangesFor(size);
+        if (ranges != null) {
+            for (Range<Integer> range : ranges) {
+                if (range != null && range.getLower() == fps && range.getUpper() == fps) return range;
+            }
+        }
+        return null;
+    }
+}

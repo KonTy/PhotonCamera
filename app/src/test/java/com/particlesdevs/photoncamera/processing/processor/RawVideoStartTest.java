@@ -16,6 +16,8 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.SettingsManager;
 import com.particlesdevs.photoncamera.util.FlacAudioRecorder;
 import com.particlesdevs.photoncamera.util.McrawWriter;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -34,6 +36,7 @@ import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
@@ -54,6 +57,7 @@ public class RawVideoStartTest {
     @Implements(value = FlacAudioRecorder.class, isInAndroidSdk = false)
     public static class AudioBoundary {
         int pcmStarts, fileStarts, stops;
+        boolean captureClock;
         @Implementation protected static void __staticInitializer__() {}
         @Implementation protected boolean start(FlacAudioRecorder.PcmSink sink) {
             assertNotNull(sink);
@@ -65,7 +69,23 @@ public class RawVideoStartTest {
             fileStarts++;
             return true;
         }
+        @Implementation protected boolean start(String path, boolean clockEnabled) {
+            captureClock = clockEnabled;
+            return start(path);
+        }
         @Implementation protected void stop() { stops++; }
+        @Implementation protected JSONObject getClockMetadata() throws JSONException {
+            assertTrue(stops > 0);
+            return new JSONObject()
+                    .put("timebase", "CLOCK_BOOTTIME")
+                    .put("sampleRate", 48000)
+                    .put("channels", 2)
+                    .put("pcmFramesWritten", 0)
+                    .put("clockPollingEnabled", captureClock)
+                    .put("hardwareClockAnchorsAvailable", false)
+                    .put("recordingFailed", false)
+                    .put("fileSampleZeroMappingVerified", false);
+        }
     }
 
     @Implements(value = McrawWriter.class, isInAndroidSdk = false)
@@ -195,5 +215,27 @@ public class RawVideoStartTest {
     }
     @Test public void partialZipStartStillDrainsAudioAndGyro() throws Exception {
         startFresh(PreferenceKeys.CONTAINER_ZIP, true);
+    }
+
+    @Test public void freshStartClearsFailureFromACompletedPriorRetirement() throws Exception {
+        manager.set(SettingsManager.SCOPE_GLOBAL, PreferenceKeys.Key.KEY_RAWVIDEO_CONTAINER,
+                PreferenceKeys.CONTAINER_DNG);
+        RawVideoProcessor processor = new RawVideoProcessor(mock(ProcessingEventsListener.class));
+        AtomicReference<RuntimeException> failure =
+                ReflectionHelpers.getField(processor, "finalizationFailure");
+        failure.set(new IllegalStateException("fixture retired recording failure"));
+        Path requested = temporary.getRoot().toPath().resolve("VID_retry");
+
+        processor.videoStart(requested, null, characteristics, mock(CaptureResult.class),
+                mock(CaptureRequest.class), 0, null);
+        assertNull(failure.get());
+        processor.videoEnd();
+
+        assertNull(failure.get());
+        assertNull(ReflectionHelpers.getField(processor, "writeExecutor"));
+        verify(gyro).stopVideoRecording();
+        FlacAudioRecorder audio = ReflectionHelpers.getField(processor, "rawAudioRecorder");
+        AudioBoundary boundary = Shadow.extract(audio);
+        assertEquals(1, boundary.stops);
     }
 }

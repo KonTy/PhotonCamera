@@ -127,6 +127,45 @@ public class RawVideoOutputTest {
         assertSafLookupFailsClosed(true);
     }
 
+    @Test public void gyroSidecarKeepsItsGcsvNameThroughSafCreation() throws Exception {
+        Context context = mock(Context.class);
+        ContentResolver resolver = mock(ContentResolver.class);
+        when(context.getContentResolver()).thenReturn(resolver);
+        DocumentFile directory = mock(DocumentFile.class);
+        when(directory.exists()).thenReturn(true);
+        java.util.List<String> createdNames = new java.util.ArrayList<>();
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        when(directory.createFile(anyString(), anyString())).thenAnswer(call -> {
+            String mime = call.getArgument(0);
+            String requested = call.getArgument(1);
+            String actual = "text/csv".equals(mime) && !requested.endsWith(".csv")
+                    ? requested + ".csv" : requested;
+            createdNames.add(actual);
+            DocumentFile created = mock(DocumentFile.class);
+            when(created.getUri()).thenReturn(Uri.parse("content://fixture/" + actual));
+            when(resolver.openOutputStream(created.getUri(), "w")).thenReturn(bytes);
+            return created;
+        });
+        Object previous = ReflectionHelpers.getStaticField(SimpleStorageHelper.class, "sContext");
+        ReflectionHelpers.setStaticField(SimpleStorageHelper.class, "sContext", context);
+        try (MockedStatic<DocumentFileCompat> documents = mockStatic(DocumentFileCompat.class)) {
+            documents.when(() -> DocumentFileCompat.fromSimplePath(eq(context), eq(StorageId.PRIMARY),
+                    anyString(), eq(DocumentFileType.FOLDER), eq(true))).thenReturn(directory);
+            for (String name : new String[]{"GYROFLOW.gcsv", "controls.csv"}) {
+                try (java.io.OutputStream output = SimpleStorageHelper.openOutputStreamByAbsPath(
+                        Environment.getExternalStorageDirectory() + "/DCIM/Raw/new/" + name)) {
+                    assertNotNull(output);
+                    output.write(7);
+                }
+            }
+            assertEquals(java.util.Arrays.asList("GYROFLOW.gcsv", "controls.csv"), createdNames);
+            assertArrayEquals(new byte[]{7, 7}, bytes.toByteArray());
+            verify(directory, never()).delete();
+        } finally {
+            ReflectionHelpers.setStaticField(SimpleStorageHelper.class, "sContext", previous);
+        }
+    }
+
     private void assertSafLookupFailsClosed(boolean denied) throws Exception {
         Context context = mock(Context.class);
         ContentResolver resolver = mock(ContentResolver.class);

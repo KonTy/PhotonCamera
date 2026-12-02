@@ -2,6 +2,8 @@ package com.particlesdevs.photoncamera.processing.processor;
 
 import com.particlesdevs.photoncamera.processing.DngCreator;
 import com.particlesdevs.photoncamera.processing.ProcessingEventsListener;
+import com.particlesdevs.photoncamera.processing.RAW16Saver;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.util.McrawWriter;
 import com.particlesdevs.photoncamera.util.FlacAudioRecorder;
@@ -94,6 +96,10 @@ public class RawVideoDrainTest {
 
     private RawVideoProcessor mcraw(McrawWriter writer) {
         RawVideoProcessor processor = new RawVideoProcessor(mock(ProcessingEventsListener.class));
+        return mcraw(writer, processor);
+    }
+
+    private RawVideoProcessor mcraw(McrawWriter writer, RawVideoProcessor processor) {
         ReflectionHelpers.setField(processor, "recordingPrepared", true);
         ReflectionHelpers.setField(processor, "containerMode", PreferenceKeys.CONTAINER_MCRAW);
         ReflectionHelpers.setField(processor, "mcrawWriter", writer);
@@ -163,6 +169,8 @@ public class RawVideoDrainTest {
         AtomicReference<Thread> gyroThread = new AtomicReference<>();
         doAnswer(call -> { frameThread.set(Thread.currentThread()); return null; })
                 .when(writer).writeFrame(any(), anyInt(), anyLong(), anyString());
+        doAnswer(call -> { gyroThread.set(Thread.currentThread()); return null; })
+                .when(writer).writeGyro(any(), any(), any(), any(), anyInt());
         ReflectionHelpers.setField(processor, "mcrawEncodedFrames", 0L);
         AtomicInteger held = ReflectionHelpers.getField(processor, "mcrawHeldImages");
         held.set(1);
@@ -173,9 +181,6 @@ public class RawVideoDrainTest {
                 ReflectionHelpers.ClassParameter.from(long.class, 110L),
                 ReflectionHelpers.ClassParameter.from(short[].class, new short[]{1, 2}),
                 ReflectionHelpers.ClassParameter.from(int.class, 2));
-        doAnswer(call -> { gyroThread.set(Thread.currentThread()); return null; })
-                .when(writer).writeGyro(any(), any(), any(), any(), anyInt());
-
         processor.videoEnd();
 
         verify(gyro).stopVideoRecordingForContainer();
@@ -431,6 +436,135 @@ public class RawVideoDrainTest {
         verify(writer).close();
     }
 
+    @Test public void saverMatchesMetadataArrivingAfterEncodingInsteadOfUsingStartupSnapshot() throws Exception {
+        RAW16Saver saver = new RAW16Saver(mock(ProcessingEventsListener.class));
+        ReflectionHelpers.callInstanceMethod(saver, "prepareContinuous",
+                ReflectionHelpers.ClassParameter.from(CameraMode.class, CameraMode.RAWVIDEO));
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer, ReflectionHelpers.getField(saver, "mRawVideoProcessor"));
+        ReflectionHelpers.setField(processor, "mcrawAcceptingResults", true);
+        CaptureResult startup = mock(CaptureResult.class), exact = mock(CaptureResult.class);
+        CaptureResult unrelated = mock(CaptureResult.class);
+        when(startup.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(50L);
+        when(startup.get(CaptureResult.SENSOR_SENSITIVITY)).thenReturn(100);
+        ReflectionHelpers.setField(processor, "captureResult", startup);
+        when(exact.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(100L);
+        when(exact.get(CaptureResult.SENSOR_EXPOSURE_TIME)).thenReturn(22_000_000L);
+        when(exact.get(CaptureResult.SENSOR_SENSITIVITY)).thenReturn(400);
+        when(unrelated.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(200L);
+        saver.videoCaptureResult(unrelated);
+        when(exact.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)).thenReturn(
+                new android.util.Rational[]{new android.util.Rational(1, 2),
+                        new android.util.Rational(1, 1), new android.util.Rational(3, 2)});
+        ExecutorService executor = ReflectionHelpers.getField(processor, "writeExecutor");
+        Thread orderedWriter = executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        Image frameImage = image(0);
+        try {
+            saver.addImage(frameImage);
+            awaitMetadataWait(orderedWriter);
+            saver.videoCaptureResult(exact);
+        } finally {
+            saver.processEnd();
+        }
+        org.mockito.ArgumentCaptor<String> metadata = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(writer).writeFrame(any(), eq(4), eq(0L), metadata.capture());
+        org.json.JSONObject frame = new org.json.JSONObject(metadata.getValue());
+        assertTrue(frame.getBoolean("metadataMatched"));
+        assertEquals("capture_result", frame.getString("metadataSource"));
+        assertEquals("0", frame.getString("metadataTimestamp"));
+        assertEquals(22_000_000L, frame.getLong("exposureTime"));
+        assertEquals(400, frame.getInt("iso"));
+        assertEquals(.5, frame.getJSONArray("asShotNeutral").getDouble(0), 0);
+        assertEquals(1.5, frame.getJSONArray("asShotNeutral").getDouble(2), 0);
+        verify(frameImage).close();
+        verify(writer).close();
+    }
+
+    @Test public void retirementRetainsTheBoundedWaitAndKeepsMissingMetadataExplicit() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        ReflectionHelpers.setField(processor, "mcrawAcceptingResults", true);
+        CaptureResult startup = mock(CaptureResult.class);
+        when(startup.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(50L);
+        ReflectionHelpers.setField(processor, "captureResult", startup);
+        ExecutorService executor = ReflectionHelpers.getField(processor, "writeExecutor");
+        Thread orderedWriter = executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        Image frameImage = image(0);
+        try {
+            processor.videoCycle(frameImage);
+            awaitMetadataWait(orderedWriter);
+        } finally {
+            processor.videoEnd();
+        }
+        org.mockito.ArgumentCaptor<String> metadata = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(writer).writeFrame(any(), eq(4), eq(0L), metadata.capture());
+        org.json.JSONObject frame = new org.json.JSONObject(metadata.getValue());
+        assertFalse(frame.getBoolean("metadataMatched"));
+        assertEquals("recording_parameters", frame.getString("metadataSource"));
+        assertEquals("", frame.getString("metadataTimestamp"));
+        assertTrue(executor.isTerminated());
+        AtomicInteger pending = ReflectionHelpers.getField(processor, "pendingWrites");
+        assertEquals(0, pending.get());
+        verify(frameImage).close();
+        verify(writer).close();
+    }
+
+    private void awaitMetadataWait(Thread orderedWriter) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (orderedWriter.isAlive() && orderedWriter.getState() != Thread.State.TIMED_WAITING
+                && System.nanoTime() < deadline) Thread.yield();
+        assertEquals("Ordered writer must wait for the late sensor result",
+                Thread.State.TIMED_WAITING, orderedWriter.getState());
+    }
+
+    @Test public void queuedFramesExpireFromAdmissionWithoutSerializingAFullWaitForEachFrame() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        ReflectionHelpers.setField(processor, "mcrawAcceptingResults", true);
+        ByteBuffer[] buffers = new ByteBuffer[6];
+        java.util.Queue<Integer> slots = ReflectionHelpers.getField(processor, "mcrawFreeSlots");
+        slots.clear();
+        Image[] images = new Image[6];
+        for (int i = 0; i < buffers.length; i++) {
+            buffers[i] = ByteBuffer.allocateDirect(8);
+            slots.add(i);
+            images[i] = image(0);
+            when(images[i].getTimestamp()).thenReturn(100L + i * 33_333_333L);
+        }
+        ReflectionHelpers.setField(processor, "mcrawSlots", buffers);
+        CountDownLatch written = new CountDownLatch(images.length);
+        doAnswer(call -> { written.countDown(); return null; })
+                .when(writer).writeFrame(any(), anyInt(), anyLong(), anyString());
+        AtomicInteger held = ReflectionHelpers.getField(processor, "mcrawHeldImages");
+        try {
+            for (Image image : images) {
+                processor.videoCycle(image);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (held.get() != 0 && System.nanoTime() < deadline) Thread.yield();
+                assertEquals(0, held.get());
+            }
+            // Worker waits do not advance Robolectric's paused monotonic clock.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(251));
+            CaptureResult unrelated = mock(CaptureResult.class);
+            when(unrelated.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(Long.MAX_VALUE);
+            processor.videoCaptureResult(unrelated);
+            assertTrue("Queued frames must not each start another 250ms metadata wait",
+                    written.await(1, TimeUnit.SECONDS));
+        } finally {
+            processor.videoEnd();
+        }
+        org.mockito.ArgumentCaptor<String> metadata = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(writer, times(images.length)).writeFrame(any(), eq(4), anyLong(), metadata.capture());
+        for (String value : metadata.getAllValues()) {
+            org.json.JSONObject frame = new org.json.JSONObject(value);
+            assertFalse(frame.getBoolean("metadataMatched"));
+            assertEquals("recording_parameters", frame.getString("metadataSource"));
+            assertEquals("", frame.getString("metadataTimestamp"));
+        }
+        for (Image image : images) verify(image).close();
+        verify(writer).close();
+    }
+
     @Test public void lateCaptureResultCannotAppendAfterMetadataRetirement() throws Exception {
         RawVideoProcessor processor = new RawVideoProcessor(mock(ProcessingEventsListener.class));
         ReflectionHelpers.setField(processor, "mcrawAcceptingResults", true);
@@ -501,6 +635,12 @@ public class RawVideoDrainTest {
         end.start();
         try {
             assertTrue(admissionClosed.await(5, TimeUnit.SECONDS));
+            assertTrue((Boolean) ReflectionHelpers.getField(processor, "mcrawRetiring"));
+            java.util.Set<Long> pending = ReflectionHelpers.getField(
+                    processor, "mcrawPendingMetadataTimestamps");
+            synchronized (ReflectionHelpers.getField(processor, "mcrawResults")) {
+                assertTrue(pending.contains(100L));
+            }
             processor.videoCaptureResult(late);
             java.util.Map<Long, CaptureResult> results = ReflectionHelpers.getField(processor, "mcrawResults");
             synchronized (results) {
@@ -518,6 +658,7 @@ public class RawVideoDrainTest {
         verify(writer).writeFrame(any(), eq(4), eq(0L), metadata.capture());
         org.json.JSONObject frame = new org.json.JSONObject(metadata.getValue());
         assertTrue(frame.getBoolean("metadataMatched"));
+        assertEquals("capture_result", frame.getString("metadataSource"));
         assertEquals("0", frame.getString("metadataTimestamp"));
         assertEquals(22_000_000L, frame.getLong("exposureTime"));
         assertEquals(400, frame.getInt("iso"));
@@ -528,6 +669,58 @@ public class RawVideoDrainTest {
             assertTrue(results.isEmpty());
         }
         verify(writer).close();
+    }
+
+    @Test public void retirementAdmitsTheFinalExactResultOnlyUntilOwnedWriterDrainCompletes() throws Exception {
+        McrawWriter writer = mock(McrawWriter.class);
+        RawVideoProcessor processor = mcraw(writer);
+        ReflectionHelpers.setField(processor, "mcrawAcceptingResults", true);
+        CaptureResult exact = mock(CaptureResult.class);
+        when(exact.get(CaptureResult.SENSOR_TIMESTAMP)).thenReturn(100L);
+        when(exact.get(CaptureResult.SENSOR_EXPOSURE_TIME)).thenReturn(22_000_000L);
+        when(exact.get(CaptureResult.SENSOR_SENSITIVITY)).thenReturn(400);
+        Image finalImage = image(0);
+        ExecutorService executor = ReflectionHelpers.getField(processor, "writeExecutor");
+        Thread orderedWriter = executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        try {
+            processor.videoCycle(finalImage);
+            awaitMetadataWait(orderedWriter);
+            Thread end = new Thread(() -> {
+                try {
+                    processor.videoEnd();
+                } catch (Throwable error) {
+                    failed.set(error);
+                }
+            });
+            end.start();
+            try {
+                synchronized (ReflectionHelpers.getField(processor, "mcrawResults")) {
+                    assertTrue((Boolean) ReflectionHelpers.getField(
+                            processor, "mcrawAcceptingResults"));
+                }
+                processor.videoCaptureResult(exact);
+            } finally {
+                end.join(5000);
+            }
+            assertFalse(end.isAlive());
+            assertNull(failed.get());
+            org.mockito.ArgumentCaptor<String> metadata =
+                    org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(writer).writeFrame(any(), eq(4), eq(0L), metadata.capture());
+            org.json.JSONObject frame = new org.json.JSONObject(metadata.getValue());
+            assertTrue(frame.getBoolean("metadataMatched"));
+            assertEquals("capture_result", frame.getString("metadataSource"));
+            assertEquals("0", frame.getString("metadataTimestamp"));
+            assertEquals(22_000_000L, frame.getLong("exposureTime"));
+            assertEquals(400, frame.getInt("iso"));
+            assertFalse((Boolean) ReflectionHelpers.getField(
+                    processor, "mcrawAcceptingResults"));
+            verify(writer).close();
+            verify(finalImage).close();
+        } finally {
+            processor.videoEnd();
+        }
     }
 
     @Test public void asynchronousBackendFailureReachesTheBoundOwnerAndCannotBecomeSuccessfulDrain() {

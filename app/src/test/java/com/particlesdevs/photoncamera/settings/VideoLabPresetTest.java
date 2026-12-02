@@ -45,6 +45,8 @@ public class VideoLabPresetTest {
         }
         stored.remove(PreferenceKeys.Key.KEY_VIDEO_LAB.name());
         stored.remove(PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.name());
+        stored.remove(PreferenceKeys.Key.KEY_VIDEO_LAB_SLOW_MOTION.name());
+        stored.remove(PreferenceKeys.Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.name());
         SettingsManager manager = mock(SettingsManager.class);
         SharedPreferences prefs = mock(SharedPreferences.class);
         editor = mock(SharedPreferences.Editor.class, RETURNS_SELF);
@@ -90,7 +92,7 @@ public class VideoLabPresetTest {
         PreferenceKeys.applyVideoLabPreset(value);
         assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
         assertEquals(1, commits);
-        verify(editor, times(9)).putString(anyString(), anyString());
+        verify(editor, times(11)).putString(anyString(), anyString());
         for (Map.Entry<String, String> entry : before.entrySet()) {
             if (!entry.getKey().equals("KEY_VIDEO_HEVC")
                     && !entry.getKey().equals("KEY_VIDEO_RESOLUTION")
@@ -133,6 +135,45 @@ public class VideoLabPresetTest {
     @Test public void bothExperimentalSwitchesDefaultOff() {
         assertFalse(PreferenceKeys.isVideoLab());
         assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertFalse(PreferenceKeys.isVideoLabSlowMotion());
+        assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
+    }
+
+    @Test public void regularSlowPresetSelectsOneRouteAndChsPresetClearsItAtomically() {
+        String audio = stored.get("KEY_AUDIO_BITRATE");
+        String fpsMode = stored.get("KEY_FPS_PREVIEW");
+        String value = "1280x720|240|15|sdr8|true|slow_regular";
+        PreferenceKeys.applyVideoLabPreset(value);
+        assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
+        assertTrue(PreferenceKeys.isVideoLabRegularSlowMotion());
+        assertTrue(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertFalse(PreferenceKeys.isVideoHevc());
+        assertEquals(audio, stored.get("KEY_AUDIO_BITRATE"));
+        assertEquals(fpsMode, stored.get("KEY_FPS_PREVIEW"));
+        PreferenceKeys.applyVideoLabPreset("1280x720|240|15|sdr8|false|slow");
+        assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
+        assertTrue(PreferenceKeys.isVideoLabSlowMotion());
+        assertEquals(2, commits);
+        Map<String, String> before = new HashMap<>(stored);
+        assertThrows(IllegalArgumentException.class, () -> PreferenceKeys.applyVideoLabPreset(
+                "1280x720|240|15|sdr8|false|slow_regular"));
+        assertEquals(before, stored);
+        assertEquals(2, commits);
+    }
+
+    @Test public void explicitSlowMotionPresetSelectsAvcAndOrdinaryPresetRemovesRetiming() {
+        String audio = stored.get("KEY_AUDIO_BITRATE");
+        String fpsMode = stored.get("KEY_FPS_PREVIEW");
+        String value = "1280x720|240|15|sdr8|false|slow";
+        PreferenceKeys.applyVideoLabPreset(value);
+        assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
+        assertFalse(PreferenceKeys.isVideoHevc());
+        assertTrue(PreferenceKeys.isVideoLabSlowMotion());
+        assertEquals(audio, stored.get("KEY_AUDIO_BITRATE"));
+        assertEquals(fpsMode, stored.get("KEY_FPS_PREVIEW"));
+        PreferenceKeys.applyVideoLabPreset("3840x2160|30|50|sdr8|false");
+        assertTrue(PreferenceKeys.isVideoHevc());
+        assertFalse(PreferenceKeys.isVideoLabSlowMotion());
     }
 
     @Test public void allResourcePresetsAreLegalAndRoundTripExactly() throws Exception {
@@ -154,8 +195,25 @@ public class VideoLabPresetTest {
                 PreferenceKeys.applyVideoLabPreset(value);
                 assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
             }
+
         }
         assertEquals(entries, values);
         assertTrue(values > 8);
+    }
+
+    @Test public void encoderOnlySlowMotionPresetPreservesAudioAndNormalFpsIndices() {
+        String audio = stored.get("KEY_AUDIO_BITRATE");
+        String fpsMode = stored.get("KEY_FPS_PREVIEW");
+        String value = "1280x720|240|15|sdr8|true|slow";
+        PreferenceKeys.applyVideoLabPreset(value);
+        assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
+        assertTrue(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertTrue(PreferenceKeys.isVideoLabSlowMotion());
+        assertFalse(PreferenceKeys.isVideoHevc());
+        assertEquals(audio, stored.get("KEY_AUDIO_BITRATE"));
+        assertEquals(fpsMode, stored.get("KEY_FPS_PREVIEW"));
+        PreferenceKeys.applyVideoLabPreset("3840x2160|30|50|sdr8|false");
+        assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertFalse(PreferenceKeys.isVideoLabSlowMotion());
     }
 }

@@ -53,6 +53,7 @@ import android.view.View;
 import android.animation.LayoutTransition;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.BackEventCompat;
@@ -63,6 +64,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.AppCompatCheckBox;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -84,6 +86,7 @@ import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.capture.DiagnosticWriteScope;
 import com.particlesdevs.photoncamera.capture.CaptureEventsListener;
+import com.particlesdevs.photoncamera.capture.PanoramaCaptureSession;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualInstanceProvider;
 import com.particlesdevs.photoncamera.circularbarlib.api.ManualModeConsole;
 import com.particlesdevs.photoncamera.circularbarlib.console.ManualModeConsoleImpl;
@@ -93,6 +96,7 @@ import com.particlesdevs.photoncamera.circularbarlib.ui.views.ManualPaletteBackg
 import com.particlesdevs.photoncamera.circularbarlib.ui.views.knobview.KnobView;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.control.Swipe;
+import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.control.TouchFocus;
 import com.particlesdevs.photoncamera.databinding.CameraFragmentBinding;
 import com.particlesdevs.photoncamera.gallery.ui.GalleryActivity;
@@ -216,6 +220,10 @@ public class CameraFragment extends Fragment {
         return mTouchFocus;
     }
 
+    public boolean processHardwareFocus() {
+        return mTouchFocus != null && mTouchFocus.processHardwareFocus();
+    }
+
     public CaptureController getCaptureController() {
         return captureController;
     }
@@ -317,6 +325,14 @@ public class CameraFragment extends Fragment {
         cameraFragmentBinding.layoutViewfinder.setTimermodel(timerFrameCountViewModel.getTimerFrameCountModel());
         // associating AuxButtonsModel with layout
         cameraFragmentBinding.setAuxmodel(auxButtonsViewModel.getAuxButtonsModel());
+    }
+
+    void onExternalImageCaptureRequested() {
+        PhotonCamera.getSettings().selectedMode = CameraMode.PHOTO;
+        if (mCameraUIView instanceof CameraUIViewImpl implementation) {
+            implementation.enterExternalCaptureMode();
+        }
+        if (captureController != null) captureController.restartCamera();
     }
 
     /**
@@ -621,7 +637,8 @@ public class CameraFragment extends Fragment {
         if (DiagnosticWriteScope.allowStatusWrite("CameraFragment.onPause.saveID")) {
             PhotonCamera.getSettings().saveID();
         }
-        captureController.closeCamera();
+        boolean retainScreenOffRecording = captureController.pauseForScreenOffRecording();
+        if (!retainScreenOffRecording) captureController.closeCamera();
         textureView.onPause();
         surfaceView.clear();
         if (mViewfinderHudView != null) mViewfinderHudView.clear();
@@ -1017,9 +1034,8 @@ public class CameraFragment extends Fragment {
     }
 
     /**
-     * System-back handling. The callback is enabled only while an in-fragment
-     * surface (settings bar or manual panel) is open; otherwise the dispatcher
-     * falls through to the default activity behaviour.
+     * System-back handling for an active panorama or an open in-fragment
+     * surface; otherwise the dispatcher falls through to the activity.
      */
     private static final int BACK_TARGET_NONE = 0;
     private static final int BACK_TARGET_SETTINGS_BAR = 1;
@@ -1086,6 +1102,20 @@ public class CameraFragment extends Fragment {
         @Override
         public void handleOnBackPressed() {
             backProgressTarget = BACK_TARGET_NONE;
+            if (captureController != null && captureController.isPanoramaBackOwned()) {
+                captureController.cancelPanoramaCapture();
+                return;
+            }
+            if (captureController != null && captureController.isHyperlapseBackOwned()) {
+                captureController.cancelHyperlapseRender();
+                updateBackIntercept();
+                return;
+            }
+            if (captureController != null && captureController.isSuperSteadyBackOwned()) {
+                captureController.cancelSuperSteadyRender();
+                updateBackIntercept();
+                return;
+            }
             if (mCameraUIView != null && mCameraUIView.areQuickControlsVisible()) {
                 mCameraUIView.closeQuickControls();
                 return;
@@ -1112,9 +1142,12 @@ public class CameraFragment extends Fragment {
         return null;
     }
 
-    /** Enabled-state mirrors any open in-fragment surface, so back-to-home keeps the system animation when idle. */
+    /** Enabled-state mirrors active panorama or open in-fragment surfaces. */
     private void updateBackIntercept() {
-        boolean intercept = (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
+        boolean intercept = (captureController != null && captureController.isPanoramaBackOwned())
+                || (captureController != null && captureController.isHyperlapseBackOwned())
+                || (captureController != null && captureController.isSuperSteadyBackOwned())
+                || (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
                 || (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible());
         cameraBackCallback.setEnabled(intercept);
@@ -1130,9 +1163,29 @@ public class CameraFragment extends Fragment {
     }
 
     private Observer manualPanelObserver;
+    private AlertDialog eightKPreviewWarning;
+
+    void showEightKPreviewWarning() {
+        if (PreferenceKeys.isEightKPreviewWarningHidden()
+                || (eightKPreviewWarning != null && eightKPreviewWarning.isShowing())) return;
+        AppCompatCheckBox hide = new AppCompatCheckBox(requireContext());
+        hide.setId(R.id.eight_k_preview_warning_hide);
+        hide.setText(R.string.eight_k_preview_warning_hide);
+        eightKPreviewWarning = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.eight_k_preview_warning_title)
+                .setMessage(R.string.eight_k_preview_warning_message)
+                .setView(hide)
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        PreferenceKeys.setEightKPreviewWarningHidden(hide.isChecked()))
+                .show();
+    }
 
     @Override
     public void onDestroyView() {
+        if (eightKPreviewWarning != null) {
+            eightKPreviewWarning.dismiss();
+            eightKPreviewWarning = null;
+        }
         if (cameraFragmentBinding != null) cameraFragmentBinding.textureHolder.setOrientationLayoutChanged(null);
         if (manualPanelRoot != null) manualPanelRoot.removeCallbacks(manualDomeResize);
         manualPanelRoot = null;
@@ -1433,29 +1486,8 @@ public class CameraFragment extends Fragment {
                 modePrefix = "AF-C";
             }
 
-            if (afState != null) {
-                switch (afState) {
-                    case CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN:
-                    case CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN:
-                        focusStr = modePrefix + " · SCAN";
-                        break;
-                    case CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED:
-                    case CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED:
-                        focusStr = modePrefix + " · LOCK";
-                        break;
-                    case CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED:
-                        focusStr = modePrefix + " · FAIL";
-                        break;
-                    case CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED:
-                        focusStr = modePrefix + " · LOST";
-                        break;
-                    default:
-                        focusStr = modePrefix;
-                        break;
-                }
-            } else {
-                focusStr = modePrefix;
-            }
+            String stateLabel = AutoFocusStateLabel.of(afState);
+            focusStr = stateLabel.isEmpty() ? modePrefix : modePrefix + " · " + stateLabel;
         }
 
         // White Balance / CCT in Kelvin
@@ -1942,6 +1974,29 @@ public class CameraFragment extends Fragment {
     //**************************************CameraEventsListenerImpl***************************************************
     //*****************************************************************************************************************
 
+    void handleSavedStill(boolean saved, Path savedFilePath) {
+        boolean externalCapture = activity instanceof CameraActivity
+                && ((CameraActivity) activity).isExternalImageCaptureRequest();
+        if (saved) {
+            Uri imageUri = null;
+            if (!externalCapture && savedFilePath != null) {
+                triggerMediaScanner(imageUri = Uri.fromFile(savedFilePath.toFile()));
+                Log.d(TAG, "ImageSaved: " + savedFilePath);
+            }
+            if (!externalCapture && getView() != null && mCameraUIView != null)
+                cameraFragmentViewModel.updateGalleryThumb(imageUri);
+            if (activity instanceof CameraActivity) {
+                ((CameraActivity) activity).onStillImageSaved(savedFilePath);
+            }
+        } else {
+            Log.e(TAG, "ImageSavingError");
+            if (!externalCapture) showSnackBar("ImageSavingError");
+            if (activity instanceof CameraActivity) {
+                ((CameraActivity) activity).onStillImageSaveFailed(savedFilePath);
+            }
+        }
+    }
+
     private class CameraEventsListenerImpl extends CameraEventsListener {
         /**
          * Implementation of {@link ProcessingEventsListener}
@@ -1953,6 +2008,7 @@ public class CameraFragment extends Fragment {
                 if (getView() == null || mCameraUIView == null) return;
                 mCameraUIView.setProcessingProgressBarIndeterminate(true);
                 mCameraUIView.activateShutterButton(true);
+                mCameraUIView.lockUIForBurst(false);
             });
             showNotification(processName);
         }
@@ -1966,6 +2022,9 @@ public class CameraFragment extends Fragment {
                 timerFrameCountViewModel.setFrameTimeCnt(
                         new TimerFrameCountViewModel.FrameCntTime(stats.pendingWrites, 0, 0));
                 mCameraUIView.updateVideoRecordingInfo(stats.elapsedMs, stats.estimatedBytes, stats.availableBytes);
+            } else if (PhotonCamera.getSettings().selectedMode == CameraMode.PANORAMA
+                    && obj instanceof Integer) {
+                mCameraUIView.setProcessingProgress((Integer) obj);
             }
         }
 
@@ -1974,6 +2033,12 @@ public class CameraFragment extends Fragment {
             if (mCameraUIView != null) {
                 mCameraUIView.setVideoRecordingInfoVisible(true);
             }
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (getView() != null && captureController != null
+                        && captureController.isRecorderOnlyEightKRecording()) {
+                    showEightKPreviewWarning();
+                }
+            });
         }
 
         @Override
@@ -2048,7 +2113,8 @@ public class CameraFragment extends Fragment {
                 if (getView() == null || mCameraUIView == null || captureController == null) return;
                 com.particlesdevs.photoncamera.control.IntervalCaptureSequence.State state =
                         captureController.getIntervalCaptureState();
-                mCameraUIView.setShutterRecording(state.active());
+                boolean panorama = captureController.hasPanoramaCapture();
+                mCameraUIView.setShutterRecording(panorama || state.active());
                 mCameraUIView.activateShutterButton(!state.pending());
                 mCameraUIView.lockUIForBurst(false);
                 timerFrameCountViewModel.setTimerText(state.active()
@@ -2057,9 +2123,49 @@ public class CameraFragment extends Fragment {
                 View shutter = findViewById(R.id.shutter_button);
                 if (shutter != null) shutter.post(() -> {
                     if (getView() == null || mCameraUIView == null || captureController == null) return;
-                    shutter.setContentDescription(getString(captureController.isIntervalCaptureActive()
-                            ? R.string.interval_capture_stop : R.string.take_photo_desc));
+                    shutter.setContentDescription(getString(
+                            captureController.hasPanoramaCapture()
+                                    ? R.string.finish_panorama_desc
+                                    : captureController.isIntervalCaptureActive()
+                                    ? R.string.interval_capture_stop : R.string.take_photo_desc));
                 });
+            });
+        }
+
+        @Override
+        public void onPanoramaGuide(PanoramaCaptureSession.Guide guide) {
+            if (activity == null) return;
+            activity.runOnUiThread(() -> {
+                updateBackIntercept();
+                if (getView() == null || cameraFragmentBinding == null
+                        || captureController == null || mCameraUIView == null) return;
+                TextView guideView = cameraFragmentBinding.layoutViewfinder.panoramaGuide;
+                if (guide == null) {
+                    guideView.setVisibility(View.GONE);
+                    mCameraUIView.setShutterRecording(false);
+                    mCameraUIView.activateShutterButton(false);
+                    mCameraUIView.lockUIForBurst(captureController.hasPanoramaCapture());
+                    return;
+                }
+                PanoramaCaptureSession.State state = captureController.getPanoramaCaptureState();
+                int message = switch (guide.reason()) {
+                    case "first_frame" -> R.string.panorama_guide_first;
+                    case "overlap_ready" -> R.string.panorama_guide_ready;
+                    case "too_fast" -> R.string.panorama_guide_fast;
+                    case "pitch_drift" -> R.string.panorama_guide_pitch;
+                    case "roll_drift" -> R.string.panorama_guide_roll;
+                    case "overlap_exceeded" -> R.string.panorama_guide_overlap;
+                    case "wrong_direction" -> R.string.panorama_guide_direction;
+                    default -> R.string.panorama_guide_move;
+                };
+                String text = getString(R.string.panorama_guide_status,
+                        state.frames(), state.frameLimit(), getString(message));
+                guideView.setText(text);
+                guideView.setContentDescription(text);
+                guideView.setVisibility(View.VISIBLE);
+                mCameraUIView.setShutterRecording(true);
+                mCameraUIView.activateShutterButton(true);
+                mCameraUIView.lockUIForBurst(true);
             });
         }
 
@@ -2068,6 +2174,7 @@ public class CameraFragment extends Fragment {
             logD("onProcessingFinished: " + obj);
             stopNotification();
             if (activity != null) activity.runOnUiThread(() -> {
+                updateBackIntercept();
                 if (getView() == null || mCameraUIView == null) return;
                 mCameraUIView.setProcessingProgressBarIndeterminate(false);
                 mCameraUIView.activateShutterButton(true);
@@ -2078,25 +2185,16 @@ public class CameraFragment extends Fragment {
 
         @Override
         public void notifyImageSavedStatus(boolean saved, Path savedFilePath) {
-            if (saved) {
-                Uri imageUri = null;
-                if (savedFilePath != null) {
-                    triggerMediaScanner(imageUri = Uri.fromFile(savedFilePath.toFile()));
-                    logD("ImageSaved: " + savedFilePath);
-//                    showSnackBar("ImageSaved: " + savedFilePath.toString());
-                }
-                if (getView() != null && mCameraUIView != null)
-                    cameraFragmentViewModel.updateGalleryThumb(imageUri);
-            } else {
-                logE("ImageSavingError");
-                showSnackBar("ImageSavingError");
-            }
+            handleSavedStill(saved, savedFilePath);
         }
 
         @Override
         public void onProcessingError(Object obj) {
             if (obj instanceof String)
                 showToast((String) obj);
+            if (activity instanceof CameraActivity) {
+                ((CameraActivity) activity).onStillImageSaveFailed(null);
+            }
             onProcessingFinished("Processing Finished Unexpectedly!!");
         }
 
@@ -2291,6 +2389,22 @@ public class CameraFragment extends Fragment {
             installManualLabelGestures();
             captureController.setManualModeConsole(manualModeConsole);
             manualModeConsole.onResume();
+        }
+
+        @Override
+        public void onPreviewSessionReady() {
+            CameraUIView ui = getCameraUIView();
+            if (ui instanceof CameraUIViewImpl) {
+                ((CameraUIViewImpl) ui).onPreviewSessionReady();
+            }
+        }
+
+        @Override
+        public void onSavedModeRecallCancelled(long ticket, String reason) {
+            CameraUIView ui = getCameraUIView();
+            if (ui instanceof CameraUIViewImpl) {
+                ((CameraUIViewImpl) ui).onSavedModeRecallCancelled(ticket, reason);
+            }
         }
 
         @Override

@@ -1,20 +1,21 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.api.CaptureModeIds;
 import java.util.Arrays;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QuickModeOrderTest {
     @Test public void firstUseContainsOnlyPhotoAndVideo() {
-        assertEquals(Arrays.asList(CameraMode.PHOTO, CameraMode.VIDEO),
-                QuickModeOrder.load(null, CameraMode.PHOTO).modes());
+        assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO),
+                QuickModeOrder.load(null, CameraMode.PHOTO).ids());
     }
 
     @Test public void migrationPreservesEveryPreviouslySelectedOptionalMode() {
         for (CameraMode mode : CameraMode.values()) {
             QuickModeOrder order = QuickModeOrder.load(null, mode);
-            assertTrue(order.modes().contains(mode));
+            assertTrue(order.ids().contains(QuickModeOrder.idFor(mode)));
             assertEquals(order.save(), QuickModeOrder.load(order.save(), mode).save());
         }
     }
@@ -22,27 +23,27 @@ public class QuickModeOrderTest {
     @Test public void removeSelectedOptionalKeepsItHiddenAfterReload() {
         QuickModeOrder order = QuickModeOrder.load(null, CameraMode.NIGHT).remove(CameraMode.NIGHT);
         QuickModeOrder loaded = QuickModeOrder.load(order.save(), CameraMode.NIGHT);
-        assertEquals("v1:PHOTO,VIDEO", loaded.save());
+        assertEquals("v2:built-in:photo,built-in:video", loaded.save());
         assertEquals(2, loaded.displayIndex(CameraMode.NIGHT));
     }
 
     @Test public void addingAndDraggingBeforeOrAtEndUsesStableModes() {
         QuickModeOrder order = QuickModeOrder.load(null, CameraMode.PHOTO);
         order = order.placeBefore(CameraMode.RAWVIDEO, CameraMode.PHOTO);
-        assertEquals("v1:RAWVIDEO,PHOTO,VIDEO", order.save());
+        assertEquals("v2:built-in:rawvideo,built-in:photo,built-in:video", order.save());
         order = order.placeBefore(CameraMode.PHOTO, null);
-        assertEquals("v1:RAWVIDEO,VIDEO,PHOTO", order.save());
+        assertEquals("v2:built-in:rawvideo,built-in:video,built-in:photo", order.save());
         order = order.placeBefore(CameraMode.RAWVIDEO, CameraMode.PHOTO);
-        assertEquals("v1:VIDEO,RAWVIDEO,PHOTO", order.save());
+        assertEquals("v2:built-in:video,built-in:rawvideo,built-in:photo", order.save());
         assertEquals(order.save(), order.placeBefore(CameraMode.RAWVIDEO, CameraMode.RAWVIDEO).save());
     }
 
     @Test public void accessibleMoveAndRemovalRetainRequiredModes() {
         QuickModeOrder order = QuickModeOrder.load(null, CameraMode.NIGHT);
         order = order.move(CameraMode.NIGHT, -1).move(CameraMode.PHOTO, 1);
-        assertEquals("v1:NIGHT,PHOTO,VIDEO", order.save());
+        assertEquals("v2:built-in:night,built-in:photo,built-in:video", order.save());
         order = order.remove(CameraMode.NIGHT);
-        assertEquals("v1:PHOTO,VIDEO", order.save());
+        assertEquals("v2:built-in:photo,built-in:video", order.save());
         for (CameraMode fixed : new CameraMode[]{CameraMode.PHOTO, CameraMode.VIDEO}) {
             assertFalse(order.removable(fixed));
             QuickModeOrder retained = order;
@@ -66,10 +67,38 @@ public class QuickModeOrderTest {
         assertEquals(3, CameraMode.PHOTO.ordinal());
         assertEquals(4, CameraMode.NIGHT.ordinal());
         assertEquals(5, CameraMode.VIDEO.ordinal());
+        assertEquals(6, CameraMode.PANORAMA.ordinal());
         QuickModeOrder order = QuickModeOrder.load("v1:VIDEO,PHOTO,NIGHT", CameraMode.PHOTO);
         assertEquals(1, order.displayIndex(CameraMode.PHOTO));
         assertEquals(0, order.displayIndex(CameraMode.VIDEO));
         assertEquals(3, order.displayIndex(CameraMode.UNLIMITED));
-        assertEquals(6, CameraMode.values().length);
+        assertEquals(7, CameraMode.values().length);
+    }
+
+    @Test public void v1MigrationRetainsAllLegacyModesAndTheirExactOrder() {
+        QuickModeOrder order = QuickModeOrder.load(
+                "v1:MOTION,NIGHT,VIDEO,RAWVIDEO,PHOTO,UNLIMITED", CameraMode.PHOTO);
+        assertEquals(Arrays.asList("built-in:motion", CaptureModeIds.NIGHT, CaptureModeIds.VIDEO,
+                "built-in:rawvideo", CaptureModeIds.PHOTO, "built-in:unlimited"), order.ids());
+        assertEquals(order.ids(), QuickModeOrder.load(order.save(), CameraMode.VIDEO).ids());
+    }
+
+    @Test public void v2CaptureIdentitiesPinMoveRemoveAndReloadWithoutCollapsingFamilies() {
+        for (String id : Arrays.asList(CaptureModeIds.TIMELAPSE, CaptureModeIds.NIGHT_TIMELAPSE,
+                CaptureModeIds.HYPERLAPSE, CaptureModeIds.SUPER_STEADY, CaptureModeIds.SLOW_MOTION,
+                CaptureModeIds.SCREEN_OFF_RECORDING)) {
+            QuickModeOrder order = QuickModeOrder.load("v1:PHOTO,VIDEO", CameraMode.PHOTO)
+                    .placeBefore(id, null).move(id, -1);
+            assertEquals(Arrays.asList(CaptureModeIds.PHOTO, id, CaptureModeIds.VIDEO), order.ids());
+            assertEquals(1, order.displayIndex(id));
+            assertEquals(order.ids(), QuickModeOrder.load(order.save(), CameraMode.VIDEO).ids());
+            assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO), order.remove(id).ids());
+        }
+        assertTrue(QuickModeOrder.available(CaptureModeIds.HYPERLAPSE));
+        QuickModeOrder panorama = QuickModeOrder.load(null, CameraMode.PHOTO)
+                .placeBefore(CaptureModeIds.PANORAMA, null);
+        assertTrue(QuickModeOrder.available(CaptureModeIds.PANORAMA));
+        assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO,
+                CaptureModeIds.PANORAMA), panorama.ids());
     }
 }

@@ -38,6 +38,8 @@ public interface CameraUIView {
      */
     void setProcessingProgressBarIndeterminate(boolean indeterminate);
 
+    default void setProcessingProgress(int progress) {}
+
     /**
      * Capture ProgressBar methods
      * Control the Progress bar that displays image capture sequence

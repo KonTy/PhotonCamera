@@ -184,7 +184,7 @@ public class ManualLabelGestureTest {
             String init = "manualModeConsole.init(activity,characteristics);";
             String install = "installManualLabelGestures();";
             String flow = "try\\(var\\w+=captureController\\.traceStartupInitialManualUi\\(\\)\\)\\{"
-                    + "try\\{" + java.util.regex.Pattern.quote(init) + "\\}finally\\{"
+                    + "try\\{if\\(!preserveIntervalManual\\)" + java.util.regex.Pattern.quote(init) + "\\}finally\\{"
                     + "captureController\\.traceStartupManualUiEnd\\(\\);\\}\\}"
                     + java.util.regex.Pattern.quote(install)
                     + "captureController\\.setManualModeConsole\\(manualModeConsole\\);"

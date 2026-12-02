@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.util;
 
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -112,5 +113,116 @@ public class FlacAudioRetirementTest {
         assertEquals(1, nativeBoundary.closes.get());
         assertNull(ReflectionHelpers.getField(recorder, "recordThread"));
         assertEquals(0L, (long) ReflectionHelpers.getField(recorder, "nativeCtx"));
+    }
+
+    @Test public void fileSampleZeroIsVerifiedOnlyFromSuccessfulPreReadClockAnchor() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        ReflectionHelpers.setField(recorder, "pcmFramesWritten", 0L);
+        doAnswer(call -> {
+            AudioTimestamp timestamp = call.getArgument(0);
+            timestamp.framePosition = 0;
+            timestamp.nanoTime = 123_456_789L;
+            return AudioRecord.SUCCESS;
+        }).when(audio).getTimestamp(any(AudioTimestamp.class), anyInt());
+        ReflectionHelpers.callInstanceMethod(recorder, "captureFileSampleZeroClock");
+        ReflectionHelpers.setField(recorder, "pcmFramesWritten", 1L);
+        org.json.JSONObject metadata = recorder.getClockMetadata();
+        assertTrue(metadata.getBoolean("fileSampleZeroMappingVerified"));
+        assertEquals(0L, metadata.getLong("fileSampleZeroFramePosition"));
+        assertEquals(123_456_789L, metadata.getLong("fileSampleZeroBootTimeNs"));
+    }
+
+    @Test public void missingOrNonZeroPreReadAnchorCannotQualifyFileSampleZero() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        ReflectionHelpers.setField(recorder, "pcmFramesWritten", 0L);
+        doAnswer(call -> {
+            AudioTimestamp timestamp = call.getArgument(0);
+            timestamp.framePosition = 24;
+            timestamp.nanoTime = 123_456_789L;
+            return AudioRecord.SUCCESS;
+        }).when(audio).getTimestamp(any(AudioTimestamp.class), anyInt());
+        ReflectionHelpers.callInstanceMethod(recorder, "captureFileSampleZeroClock");
+        assertFalse(recorder.getClockMetadata().getBoolean("fileSampleZeroMappingVerified"));
+    }
+
+    @Test public void preReadClockFailureLeavesAudioRecordingStartUnqualified() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        when(audio.getTimestamp(any(AudioTimestamp.class), anyInt()))
+                .thenThrow(new IllegalStateException("fixture timestamp rejection"));
+
+        ReflectionHelpers.callInstanceMethod(recorder, "captureFileSampleZeroClock");
+        org.json.JSONObject metadata = recorder.getClockMetadata();
+        assertFalse(metadata.getBoolean("fileSampleZeroMappingVerified"));
+        assertEquals(1, metadata.getInt("clockPolls"));
+        assertEquals(1, metadata.getInt("unavailableClockPolls"));
+    }
+
+    @Test public void postWriteClockFailureDoesNotFailCompletedAudio() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        ReflectionHelpers.setField(recorder, "pcmFramesWritten", 48L);
+        when(audio.getTimestamp(any(AudioTimestamp.class), anyInt()))
+                .thenThrow(new IllegalStateException("fixture polling rejection"));
+
+        ReflectionHelpers.callInstanceMethod(recorder, "captureClock",
+                ReflectionHelpers.ClassParameter.from(AudioTimestamp.class, new AudioTimestamp()));
+        org.json.JSONObject metadata = recorder.getClockMetadata();
+        assertFalse(metadata.getBoolean("recordingFailed"));
+        assertFalse(metadata.getBoolean("hardwareClockAnchorsAvailable"));
+        assertEquals(48L, metadata.getLong("pcmFramesWritten"));
+        assertEquals(1, metadata.getInt("clockPolls"));
+        assertEquals(1, metadata.getInt("unavailableClockPolls"));
+    }
+
+    @Test public void workerFailureAndNewStartCannotRetainAStaleSampleZeroClaim() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        doAnswer(call -> {
+            AudioTimestamp timestamp = call.getArgument(0);
+            timestamp.framePosition = 0;
+            timestamp.nanoTime = 123_456_789L;
+            return AudioRecord.SUCCESS;
+        }).when(audio).getTimestamp(any(AudioTimestamp.class), anyInt());
+        ReflectionHelpers.callInstanceMethod(recorder, "captureFileSampleZeroClock");
+        @SuppressWarnings("unchecked")
+        java.util.concurrent.atomic.AtomicReference<RuntimeException> failure =
+                ReflectionHelpers.getField(recorder, "workerFailure");
+        ReflectionHelpers.setField(recorder, "pcmFramesWritten", 1L);
+        failure.set(new IllegalStateException("fixture worker failure"));
+        assertFalse(recorder.getClockMetadata().getBoolean("fileSampleZeroMappingVerified"));
+
+        ReflectionHelpers.callInstanceMethod(recorder, "resetClock",
+                ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        assertNull(failure.get());
+        assertFalse(recorder.getClockMetadata().getBoolean("fileSampleZeroMappingVerified"));
+    }
+
+    @Test public void successfulPreReadCannotQualifyANonexistentFileSample() throws Exception {
+        FlacAudioRecorder recorder = new FlacAudioRecorder();
+        AudioRecord audio = mock(AudioRecord.class);
+        ReflectionHelpers.setField(recorder, "audioRecord", audio);
+        ReflectionHelpers.setField(recorder, "captureClock", true);
+        doAnswer(call -> {
+            AudioTimestamp timestamp = call.getArgument(0);
+            timestamp.framePosition = 0;
+            timestamp.nanoTime = 123_456_789L;
+            return AudioRecord.SUCCESS;
+        }).when(audio).getTimestamp(any(AudioTimestamp.class), anyInt());
+
+        ReflectionHelpers.callInstanceMethod(recorder, "captureFileSampleZeroClock");
+        assertFalse(recorder.getClockMetadata().getBoolean("fileSampleZeroMappingVerified"));
     }
 }

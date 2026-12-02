@@ -37,7 +37,7 @@ public class VideoLabTest {
 
     @Test public void bitrateAndFpsAreExactBeyondOldLimits() {
         for (String bitrate : new String[]{"50", "100", "130", "160", "200", "300", "800"}) {
-            for (String fps : new String[]{"1", "24", "25", "30", "50", "60", "90", "120", "240", "500", "1000"}) {
+            for (String fps : new String[]{"1", "24", "25", "30", "50", "60", "90", "100", "120", "240", "500", "1000"}) {
                 VideoLab.Request r = request("7680x4320", fps, bitrate, "sdr8");
                 assertEquals(Integer.parseInt(bitrate) * 1_000_000, r.bitrate);
                 assertEquals(Integer.parseInt(fps), r.fps);
@@ -80,6 +80,44 @@ public class VideoLabTest {
         assertEquals(DynamicRangeProfiles.STANDARD, sdr.dynamicRange());
         assertEquals(DynamicRangeProfiles.HLG10, request("7680x4320", "30", "100", "hlg10").dynamicRange());
         assertEquals(DynamicRangeProfiles.HDR10, request("7680x4320", "30", "100", "hdr10").dynamicRange());
+    }
+
+    @Test public void slowMotionIsExplicitAvc240CaptureAnd30PlaybackOnly() {
+        for (String resolution : new String[]{"1280x720", "1920x1080"}) {
+            VideoLab.Request r = new VideoLab.Request(
+                    resolution, "240", "15", "sdr8", false, false, true);
+            assertEquals(240, r.fps);
+            assertEquals(30, r.playbackFps);
+            assertEquals(MediaFormat.MIMETYPE_VIDEO_AVC, r.mime());
+            assertEquals(MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, r.profile);
+            assertFalse(r.hdr());
+        }
+        for (String resolution : new String[]{"3840x2160", "7680x4320"}) {
+            assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                    resolution, "240", "15", "sdr8", false, false, true));
+        }
+        for (String fps : new String[]{"30", "120", "480", "520", "560"}) {
+            assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                    "1280x720", fps, "15", "sdr8", false, false, true));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                "1280x720", "240", "15", "sdr8", true, false, true));
+        assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
+                "1280x720", "240", "15", "hlg10", false, false, true));
+        assertEquals(240, request("1280x720", "240", "15", "sdr8").playbackFps);
+    }
+
+    @Test public void slowMotionInspectsAvcAtCaptureRateRatherThanHevcOrPlaybackRate() {
+        try (Fixture f = new Fixture(new VideoLab.Request(
+                "1280x720", "240", "15", "sdr8", false, false, true))) {
+            when(f.info.getSupportedTypes()).thenReturn(new String[]{MediaFormat.MIMETYPE_VIDEO_AVC});
+            f.profile.level = MediaCodecInfo.CodecProfileLevel.AVCLevel52;
+            VideoLab.Candidate result = VideoLab.inspect(f.request);
+            assertEquals(f.profile.level, result.level);
+            verify(f.info).getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            verify(f.format).setInteger(MediaFormat.KEY_FRAME_RATE, 240);
+            verify(f.format).setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+        }
     }
 
     @Test public void exactHdrInputAndPreviewCompatibilityRequired() {
@@ -229,9 +267,13 @@ public class VideoLabTest {
             this("60");
         }
 
-        @SuppressWarnings("unchecked")
         Fixture(String fps) {
-            request = request("7680x4320", fps, "200", "sdr10");
+            this(request("7680x4320", fps, "200", "sdr10"));
+        }
+
+        @SuppressWarnings("unchecked")
+        Fixture(VideoLab.Request request) {
+            this.request = request;
             when(info.isEncoder()).thenReturn(true);
             when(info.isHardwareAccelerated()).thenReturn(true);
             when(info.getName()).thenReturn("c2.qti.hevc.encoder");

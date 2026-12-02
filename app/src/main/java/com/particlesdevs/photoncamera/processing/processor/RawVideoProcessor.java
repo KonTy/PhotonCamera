@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.media.Image;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 
 import com.particlesdevs.photoncamera.api.ParseExif;
@@ -15,6 +16,8 @@ import com.particlesdevs.photoncamera.control.Gyro;
 import com.particlesdevs.photoncamera.processing.DngCreator;
 import com.particlesdevs.photoncamera.processing.ImageSaver;
 import com.particlesdevs.photoncamera.processing.ProcessingEventsListener;
+import com.particlesdevs.photoncamera.processing.encoder.RawApvEncoder;
+import com.particlesdevs.photoncamera.processing.encoder.RawVideoColorTransform;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.util.Allocator;
 import com.particlesdevs.photoncamera.util.FlacAudioRecorder;
@@ -28,10 +31,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class RawVideoProcessor extends ProcessorBase {
+    public static final int APV_MAX_PENDING_IMAGES = 2;
     private static final String TAG = "RawVideoProcessor";
     public static int videoCounter = 1;
 
@@ -72,6 +79,16 @@ public class RawVideoProcessor extends ProcessorBase {
     private DngCreator dngCreator = null;
     private ExecutorService writeExecutor = null;
     private boolean isRecording = false;
+    private RawApvEncoder apvEncoder; // single writer thread only
+    private boolean apvP210Input;
+    private volatile boolean apvReady;
+    private volatile boolean apvInitializing;
+    private volatile long apvEncodedBytes;
+    private boolean apvOriginEstablished;
+    private long apvRetirementCancelledFrames;
+    private final AtomicInteger apvNotReadyDrops = new AtomicInteger();
+    private final AtomicInteger apvQueueFullDrops = new AtomicInteger();
+    private final AtomicInteger apvFailedDrops = new AtomicInteger();
 
     private long recordingStartMs = 0;    private long availableBytesAtStart = 0;
     private int frameWidth = 0;
@@ -102,6 +119,7 @@ public class RawVideoProcessor extends ProcessorBase {
     // stalls (cold-start writes can take ~80ms; warm spikes 30-50ms).
     private static final int MCRAW_ENCODER_THREADS = 2;
     private static final int MCRAW_SLOT_COUNT = 6;
+    private static final long MCRAW_METADATA_WAIT_NS = TimeUnit.MILLISECONDS.toNanos(250);
     private static final String[] MCRAW_CFA_NAMES = {"rggb", "grbg", "gbrg", "bggr"};
     private final AtomicInteger mcrawState = new AtomicInteger(MCRAW_ENDED);
     private final AtomicInteger mcrawHeldImages = new AtomicInteger(0);
@@ -119,7 +137,9 @@ public class RawVideoProcessor extends ProcessorBase {
     // Per-frame capture results keyed by SENSOR_TIMESTAMP, matched at write
     // time to embed exposure/ISO/white balance metadata in each frame.
     private final java.util.TreeMap<Long, CaptureResult> mcrawResults = new java.util.TreeMap<>();
+    private final java.util.HashSet<Long> mcrawPendingMetadataTimestamps = new java.util.HashSet<>();
     private boolean mcrawAcceptingResults;
+    private boolean mcrawRetiring;
     // Embedded audio: PCM chunks queue here (nanoTime-based timestamps) and
     // are appended to the container on the single writer thread.
     private static final int MCRAW_MAX_AUDIO_CHUNKS = 1024;
@@ -178,6 +198,7 @@ public class RawVideoProcessor extends ProcessorBase {
         if (recordingPrepared || writeExecutor != null || mcrawEncodeExecutor != null) {
             throw new IllegalStateException("Previous RAW recording has not retired");
         }
+        finalizationFailure.set(null);
         recordingPrepared = true;
         this.outputFolder = outputFolder;
         this.exifData = exifData;
@@ -192,6 +213,14 @@ public class RawVideoProcessor extends ProcessorBase {
         frameHeight = 0;
         availableBytesAtStart = 0;
         containerMode = PreferenceKeys.getRawVideoContainer();
+        if (isApvMode()) {
+            apvP210Input = PreferenceKeys.isRawVideoApvP210Input();
+            if (apvP210Input) RawApvEncoder.requireAvailable(true);
+            else RawApvEncoder.requireAvailable();
+            if (PreferenceKeys.getFpsMode() != 2 || PreferenceKeys.isRawVideoDownscale4x()) {
+                throw new IllegalArgumentException("RAW APV requires fixed30fps and unbinned RAW input");
+            }
+        }
         try {
             StatFs statFs = new StatFs(outputFolder.getParent().toString());
             availableBytesAtStart = statFs.getAvailableBlocksLong() * statFs.getBlockSizeLong();
@@ -228,9 +257,10 @@ public class RawVideoProcessor extends ProcessorBase {
             }
             initMcrawState(outputFolder);
         } else {
-            if (!rawAudioRecorder.start(outputFolder.resolve("RAW_MIC.flac").toString())) {
+            if (!rawAudioRecorder.start(outputFolder.resolve("RAW_MIC.flac").toString(), isApvMode())) {
                 Log.w(TAG, "RAW microphone unavailable; recording without audio");
             }
+            if (isApvMode()) initApvState();
         }
         parameters = new Parameters();
         gyroStarted = true;
@@ -260,7 +290,10 @@ public class RawVideoProcessor extends ProcessorBase {
         mcrawWriteNsTotal = 0;
         synchronized (mcrawResults) {
             mcrawResults.clear();
+            mcrawPendingMetadataTimestamps.clear();
             mcrawAcceptingResults = true;
+            mcrawRetiring = false;
+            mcrawRetiring = false;
         }
         mcrawSlots = new ByteBuffer[MCRAW_SLOT_COUNT];
         mcrawFreeSlots.clear();
@@ -312,6 +345,41 @@ public class RawVideoProcessor extends ProcessorBase {
         return PreferenceKeys.CONTAINER_MCRAW.equals(containerMode);
     }
 
+    private boolean isApvMode() {
+        return PreferenceKeys.CONTAINER_APV.equals(containerMode);
+    }
+
+    private void initApvState() {
+        apvReady = false;
+        apvInitializing = true;
+        apvEncodedBytes = 0;
+        apvOriginEstablished = false;
+        apvRetirementCancelledFrames = 0;
+        apvNotReadyDrops.set(0);
+        apvQueueFullDrops.set(0);
+        apvFailedDrops.set(0);
+        frameWidth = RawApvEncoder.WIDTH;
+        frameHeight = RawApvEncoder.HEIGHT;
+        synchronized (mcrawResults) {
+            mcrawResults.clear();
+            mcrawPendingMetadataTimestamps.clear();
+            mcrawAcceptingResults = true;
+            mcrawRetiring = false;
+        }
+        writeExecutor.execute(() -> {
+            try {
+                apvEncoder = apvP210Input
+                        ? new RawApvEncoder(outputFolder, cameraRotation, true)
+                        : new RawApvEncoder(outputFolder, cameraRotation);
+                apvReady = true;
+            } catch (IOException | RuntimeException | LinkageError error) {
+                recordingFailed("RAW APV encoder could not be opened", error);
+            } finally {
+                apvInitializing = false;
+            }
+        });
+    }
+
     int shift = 0;
     @SuppressLint("DefaultLocale")
     public synchronized void videoCycle(Image image) {
@@ -319,13 +387,103 @@ public class RawVideoProcessor extends ProcessorBase {
             image.close();
             return;
         }
-        if (isMcrawMode()) {
+        if (isApvMode()) {
+            videoCycleApv(image);
+        } else if (isMcrawMode()) {
             videoCycleMcraw(image);
         } else {
             videoCycleDng(image);
         }
         videoCounter++;
         processingEventsListener.onProcessingChanged(buildStats());
+    }
+
+    private void videoCycleApv(Image image) {
+        if (finalizationFailure.get() != null) {
+            apvFailedDrops.incrementAndGet();
+            image.close();
+            return;
+        }
+        // Encoder construction is the first task on the single writer. Admit
+        // the bounded first Images behind it instead of dropping them merely
+        // because the expensive codec/EGL open has not published readiness.
+        if (!apvReady && !apvInitializing) {
+            apvNotReadyDrops.incrementAndGet();
+            image.close();
+            return;
+        }
+        if (pendingWrites.get() >= APV_MAX_PENDING_IMAGES) {
+            apvQueueFullDrops.incrementAndGet();
+            image.close();
+            return;
+        }
+        long admittedNs = System.nanoTime();
+        long deadline = admittedNs + MCRAW_METADATA_WAIT_NS;
+        pendingWrites.incrementAndGet();
+        final long frameTimestampNs = image.getTimestamp();
+        synchronized (mcrawResults) {
+            mcrawPendingMetadataTimestamps.add(frameTimestampNs);
+        }
+        try {
+            writeExecutor.execute(() -> {
+                try {
+                    if (finalizationFailure.get() != null) return;
+                    long writeStartedNs = System.nanoTime();
+                    CaptureResult exact;
+                    synchronized (mcrawResults) {
+                        exact = takeExactCaptureResult(frameTimestampNs, deadline);
+                        if (exact == null && (mcrawRetiring || !mcrawAcceptingResults)) {
+                            apvRetirementCancelledFrames++;
+                            Log.d(TAG, "RAW APV frame cancelled: sourceTimestamp="
+                                    + image.getTimestamp() + "; reason=retirement; not encoded");
+                            return;
+                        }
+                    }
+                    if (exact == null) {
+                        throw new IllegalStateException("RAW APV has no exact capture result for "
+                                + image.getTimestamp());
+                    }
+                    long metadataReadyNs = System.nanoTime();
+                    RawVideoColorTransform frame = RawVideoColorTransform.from(image, exact, characteristics);
+                    if (!apvOriginEstablished) {
+                        PhotonCamera.getGyro().syncFirstFrame(frame.timestampNs);
+                        apvOriginEstablished = true;
+                    }
+                    long sourceTimestampNs = frame.timestampNs;
+                    apvEncoder.frame(frame, () -> {
+                        apvEncodedBytes = apvEncoder.bytes();
+                        Log.d(TAG, "RAW APV frame: sourceTimestamp=" + sourceTimestampNs
+                                + " frames=" + apvEncoder.frames() + " bytes=" + apvEncodedBytes
+                                + " queueWaitWallNs=" + (writeStartedNs - admittedNs)
+                                + " metadataWaitWallNs=" + (metadataReadyNs - writeStartedNs));
+                    });
+                } catch (RuntimeException | LinkageError error) {
+                    apvReady = false;
+                    recordingFailed("RAW APV calibrated frame encode failed", error);
+                } finally {
+                    try {
+                        image.close();
+                    } catch (RuntimeException | LinkageError error) {
+                        recordingFailed("RAW APV image release failed", error);
+                    } finally {
+                        pendingWrites.decrementAndGet();
+                        synchronized (mcrawResults) {
+                            mcrawPendingMetadataTimestamps.remove(frameTimestampNs);
+                        }
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            pendingWrites.decrementAndGet();
+            synchronized (mcrawResults) {
+                mcrawPendingMetadataTimestamps.remove(frameTimestampNs);
+            }
+            try {
+                image.close();
+            } finally {
+                recordingFailed("RAW APV writer rejected an admitted frame", error);
+            }
+        }
     }
 
     @SuppressLint("DefaultLocale")
@@ -519,7 +677,11 @@ public class RawVideoProcessor extends ProcessorBase {
     private void submitMcrawFrame(Image image, int slot) {
         pendingWrites.incrementAndGet();
         final long frameTs = image.getTimestamp();
+        synchronized (mcrawResults) {
+            mcrawPendingMetadataTimestamps.add(frameTs);
+        }
         final long receivedMs = System.currentTimeMillis();
+        final long metadataDeadlineNs = System.nanoTime() + MCRAW_METADATA_WAIT_NS;
         // Result: {encoded length, encode duration ns}.
         final java.util.concurrent.Future<long[]> encoded = mcrawEncodeExecutor.submit(() -> {
             long encodeStart = System.nanoTime();
@@ -555,7 +717,7 @@ public class RawVideoProcessor extends ProcessorBase {
                         ts = mcrawLastTimestamp + 1; // container requires strictly increasing
                     }
                     mcrawLastTimestamp = ts;
-                    String frameMetadata = buildMcrawFrameMetadata(ts, receivedMs, frameTs);
+                    String frameMetadata = buildMcrawFrameMetadata(ts, receivedMs, frameTs, metadataDeadlineNs);
                     drainMcrawAudio();
                     long writeStart = System.nanoTime();
                     mcrawWriter.writeFrame(mcrawSlots[slot], length, ts, frameMetadata);
@@ -575,11 +737,17 @@ public class RawVideoProcessor extends ProcessorBase {
                 } finally {
                     mcrawFreeSlots.add(slot);
                     pendingWrites.decrementAndGet();
+                    synchronized (mcrawResults) {
+                        mcrawPendingMetadataTimestamps.remove(frameTs);
+                    }
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
             pendingWrites.decrementAndGet();
             mcrawFreeSlots.add(slot);
+            synchronized (mcrawResults) {
+                mcrawPendingMetadataTimestamps.remove(frameTs);
+            }
             recordingFailed("RAW ordered frame write was rejected", e);
             // The encode task still runs and closes the Image.
         }
@@ -700,8 +868,9 @@ public class RawVideoProcessor extends ProcessorBase {
     }
 
     /** Per-frame metadata in the MediaCinemaRAW reader schema. */
-    private String buildMcrawFrameMetadata(long timestampNs, long receivedTimestampMs, long sensorTimestampNs) {
-        CaptureResult result = takeMcrawResult(sensorTimestampNs);
+    private String buildMcrawFrameMetadata(long timestampNs, long receivedTimestampMs,
+                                          long sensorTimestampNs, long metadataDeadlineNs) {
+        CaptureResult result = takeMcrawResult(sensorTimestampNs, metadataDeadlineNs);
         JSONObject meta = new JSONObject();
         try {
             meta.put("width", frameWidth);
@@ -723,6 +892,8 @@ public class RawVideoProcessor extends ProcessorBase {
             meta.put("metadataTimestamp", metadataTimestamp == null ? ""
                     : Long.toString(metadataTsRebased));
             meta.put("metadataMatched", metadataTimestamp != null && metadataTsRebased == timestampNs);
+            meta.put("metadataSource", result == null
+                    ? "recording_parameters" : "capture_result");
             Long exposure = result == null ? null : result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
             Integer iso = result == null ? null : result.get(CaptureResult.SENSOR_SENSITIVITY);
             android.util.Rational[] neutral = result == null ? null : result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT);
@@ -740,23 +911,54 @@ public class RawVideoProcessor extends ProcessorBase {
         }
     }
 
-    /** Buffers a capture result for the per-frame metadata of a future frame. */
+    /** Capture results may arrive after the corresponding RAW image has encoded. */
     public void videoCaptureResult(CaptureResult result) {
         Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
         if (timestamp == null) return;
         synchronized (mcrawResults) {
             if (!mcrawAcceptingResults) return;
+            if (mcrawRetiring && !mcrawPendingMetadataTimestamps.contains(timestamp)) return;
             mcrawResults.put(timestamp, result);
             while (mcrawResults.size() > 128) {
                 mcrawResults.pollFirstEntry();
             }
+            mcrawResults.notifyAll();
         }
     }
 
-    private CaptureResult takeMcrawResult(long frameTimestampNs) {
+    private CaptureResult takeMcrawResult(long frameTimestampNs, long metadataDeadlineNs) {
         synchronized (mcrawResults) {
-            CaptureResult result = mcrawResults.remove(frameTimestampNs);
-            return result != null ? result : captureResult;
+            CaptureResult result = takeExactCaptureResult(frameTimestampNs, metadataDeadlineNs);
+            mcrawPendingMetadataTimestamps.remove(frameTimestampNs);
+            if (result == null) {
+                Log.w(TAG, "RAW frame has no exact capture metadata: sensorTimestamp="
+                        + frameTimestampNs + ", bufferedResults=" + mcrawResults.size()
+                        + ", oldest=" + (mcrawResults.isEmpty() ? "none" : mcrawResults.firstKey())
+                        + ", newest=" + (mcrawResults.isEmpty() ? "none" : mcrawResults.lastKey())
+                        + ", reason=" + (mcrawAcceptingResults ? "deadline" : "retirement")
+                        + ", using explicitly un-matched recording parameters");
+            }
+            return result;
+        }
+    }
+
+    private CaptureResult takeExactCaptureResult(long frameTimestampNs, long metadataDeadlineNs) {
+        synchronized (mcrawResults) {
+            if (mcrawAcceptingResults && !mcrawResults.containsKey(frameTimestampNs)) {
+                long remaining = metadataDeadlineNs - System.nanoTime();
+                if (remaining > 0) {
+                    try {
+                        // One bounded wait. A matching videoCaptureResult()
+                        // notifies; an unrelated result is filtered during
+                        // retirement and cannot extend this deadline.
+                        TimeUnit.NANOSECONDS.timedWait(mcrawResults, remaining);
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("RAW frame metadata wait interrupted", error);
+                    }
+                }
+            }
+            return mcrawResults.remove(frameTimestampNs);
         }
     }
 
@@ -875,7 +1077,7 @@ public class RawVideoProcessor extends ProcessorBase {
     private RawVideoStats buildStats() {
         long elapsedMs = System.currentTimeMillis() - recordingStartMs;
         long bytesPerFrame = (long) frameWidth * frameHeight * BITS_PER_SAMPLE / 8;
-        long estimatedBytes = bytesPerFrame * videoCounter;
+        long estimatedBytes = isApvMode() ? apvEncodedBytes : bytesPerFrame * videoCounter;
         return new RawVideoStats(pendingWrites.get(), elapsedMs, estimatedBytes, availableBytesAtStart);
     }
 
@@ -892,11 +1094,58 @@ public class RawVideoProcessor extends ProcessorBase {
 
     }
 
+    private void writeApvClockMetadata() throws IOException, JSONException {
+        JSONObject audio = rawAudioRecorder.getClockMetadata();
+        Integer timestampSource = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
+        boolean comparable = Integer.valueOf(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+                .equals(timestampSource);
+        boolean sharedClock = comparable && audio.getBoolean("hardwareClockAnchorsAvailable")
+                && apvEncoder.frames() > 0 && finalizationFailure.get() == null;
+        JSONObject metadata = new JSONObject();
+        metadata.put("schema", "photon-raw-av-clock-v1");
+        metadata.put("videoFile", "RAW_APV.mp4");
+        metadata.put("audioFile", "RAW_MIC.flac");
+        metadata.put("cameraTimestampSource", timestampSource == null ? JSONObject.NULL : timestampSource);
+        metadata.put("cameraClockComparableToBootTime", comparable);
+        metadata.put("encodedVideoFrames", apvEncoder.frames());
+        metadata.put("firstEncodedVideoPtsUs", 0);
+        if (apvEncoder.frames() > 0) {
+            metadata.put("firstEncodedCameraTimestampNs", apvEncoder.firstFrameTimestampNs());
+        }
+        metadata.put("audio", audio);
+        metadata.put("sharedBootTimeClockAvailable", sharedClock);
+        metadata.put("audioVideoSynchronizationQualified", false);
+        byte[] encoded = metadata.toString(2).getBytes(StandardCharsets.UTF_8);
+        Path clockPath = outputFolder.resolve("RAW_AV_SYNC.json");
+        int fd = SimpleStorageHelper.openFdForNewFile(clockPath.toString());
+        try (OutputStream output = fd >= 0
+                ? new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.adoptFd(fd))
+                : Files.newOutputStream(clockPath, StandardOpenOption.CREATE_NEW)) {
+            output.write(encoded);
+        }
+        if (!sharedClock) {
+            Log.w(TAG, "RAW APV shared hardware clock unavailable; see RAW_AV_SYNC.json");
+        }
+        Log.d(TAG, "RAW APV clock metadata written: sharedBootTimeClockAvailable=" + sharedClock
+                + "; fileSampleZeroMappingVerified="
+                + audio.getBoolean("fileSampleZeroMappingVerified")
+                + "; audioVideoSynchronizationQualified=false");
+    }
+
     public synchronized void videoEnd() {
         recordingPrepared = false;
         isRecording = false;
-        synchronized (mcrawResults) {
-            mcrawAcceptingResults = false;
+        apvReady = false;
+        apvInitializing = false;
+        if (isMcrawMode() || isApvMode()) {
+            synchronized (mcrawResults) {
+                mcrawRetiring = true;
+            }
+        } else {
+            synchronized (mcrawResults) {
+                mcrawAcceptingResults = false;
+                mcrawResults.notifyAll();
+            }
         }
         Gyro.MediaCinemaRawSamples gyroSamples = null;
         if (gyroStarted) {
@@ -931,8 +1180,41 @@ public class RawVideoProcessor extends ProcessorBase {
                         closeMcrawWriter();
                     }
                 });
+            } else if (isApvMode()) {
+                executor.execute(() -> {
+                    if (apvEncoder == null) {
+                        if (finalizationFailure.get() == null) {
+                            recordingFailed("RAW APV encoder disappeared before retirement", null);
+                        }
+                        return;
+                    }
+                    try {
+                        apvEncoder.close();
+                        writeApvClockMetadata();
+                        Log.d(TAG, "RAW APV retired: frames=" + apvEncoder.frames()
+                                + " bytes=" + apvEncoder.bytes()
+                                + " cancelledAtRetirement=" + apvRetirementCancelledFrames
+                                + " notReadyDrops=" + apvNotReadyDrops.get()
+                                + " queueFullDrops=" + apvQueueFullDrops.get()
+                                + " failedDrops=" + apvFailedDrops.get()
+                                + "; audio=FLAC-sidecar");
+                    } catch (IOException | JSONException | RuntimeException | LinkageError error) {
+                        recordingFailed("RAW APV finalization failed", error);
+                    } finally {
+                        apvEncoder = null;
+                    }
+                });
             }
             awaitDrain(executor);
+        }
+        synchronized (mcrawResults) {
+            // Keep bounded result admission open while already-admitted writer
+            // tasks consume their remaining metadata deadlines. This allows a
+            // final Home/lifecycle CaptureResult to arrive without retaining
+            // callback admission beyond the owned writer drain.
+            mcrawAcceptingResults = false;
+            mcrawRetiring = false;
+            mcrawResults.notifyAll();
         }
         writeExecutor = null;
         if (dngCreator != null) {
@@ -966,6 +1248,7 @@ public class RawVideoProcessor extends ProcessorBase {
         rawBuffers = null;
         synchronized (mcrawResults) {
             mcrawResults.clear();
+            mcrawPendingMetadataTimestamps.clear();
         }
         mcrawAudioChunks.clear();
         RuntimeException failed = finalizationFailure.get();

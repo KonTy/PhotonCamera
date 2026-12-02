@@ -9,17 +9,25 @@ import java.util.function.Consumer;
 public final class StillCaptureCompletion implements ProcessingEventsListener {
     private final ProcessingEventsListener delegate;
     private final Consumer<Boolean> completion;
+    private final boolean publishSavedOutputs;
     private final Set<String> expectedOutputs = new HashSet<>();
     private final Set<String> savedFormats = new HashSet<>();
     private final Set<Path> saved = new HashSet<>();
     private boolean failed, finished;
+    private NightStackResult nightStack;
 
     public StillCaptureCompletion(ProcessingEventsListener delegate, boolean raw, String stillExtension,
                                   Consumer<Boolean> completion) {
+        this(delegate, raw, stillExtension, true, completion);
+    }
+
+    public StillCaptureCompletion(ProcessingEventsListener delegate, boolean raw, String stillExtension,
+                                  boolean publishSavedOutputs, Consumer<Boolean> completion) {
         if (delegate == null || completion == null || (!raw && stillExtension == null)
                 || (stillExtension != null && !stillExtension.equals("jpg") && !stillExtension.equals("heic")))
             throw new IllegalArgumentException("Invalid still completion observer");
         this.delegate = delegate;
+        this.publishSavedOutputs = publishSavedOutputs;
         if (raw) expectedOutputs.add("dng");
         if (stillExtension != null) expectedOutputs.add(stillExtension);
         this.completion = completion;
@@ -30,7 +38,9 @@ public final class StillCaptureCompletion implements ProcessingEventsListener {
     }
 
     @Override public synchronized void onProcessingChanged(Object value) {
-        if (!finished) delegate.onProcessingChanged(value);
+        if (finished) return;
+        if (value instanceof NightStackResult) nightStack = (NightStackResult) value;
+        delegate.onProcessingChanged(value);
     }
 
     @Override public synchronized void onProcessingFinished(Object value) {
@@ -47,7 +57,7 @@ public final class StillCaptureCompletion implements ProcessingEventsListener {
             saved.add(path);
             savedFormats.add(format);
         }
-        delegate.notifyImageSavedStatus(success, path);
+        if (publishSavedOutputs) delegate.notifyImageSavedStatus(success, path);
     }
 
     @Override public synchronized void onProcessingError(Object value) {
@@ -65,5 +75,26 @@ public final class StillCaptureCompletion implements ProcessingEventsListener {
                     && savedFormats.equals(expectedOutputs);
         }
         completion.accept(success);
+    }
+
+    public synchronized Path savedStillOutput() {
+        Path selected = null;
+        for (Path path : saved) {
+            String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!name.endsWith(".jpg") && !name.endsWith(".jpeg") && !name.endsWith(".heic"))
+                continue;
+            if (selected != null)
+                throw new IllegalStateException("Still capture produced multiple rendered outputs");
+            selected = path;
+        }
+        return selected;
+    }
+
+    public synchronized boolean hasAlignedNightStack(int minimumContributors) {
+        return nightStack != null && nightStack.qualifiesForMovieFrame(minimumContributors);
+    }
+
+    public synchronized NightStackResult nightStackResult() {
+        return nightStack;
     }
 }

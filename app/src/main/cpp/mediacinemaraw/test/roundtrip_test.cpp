@@ -14,6 +14,8 @@
 // Build & run on host:
 //   g++ -std=c++14 -I ../include roundtrip_test.cpp ../src/Encoder.cpp \
 //       ../src/ContainerWriter.cpp -o /tmp/mcraw_test && /tmp/mcraw_test
+// Validate an actual recording with bounded memory:
+//   /tmp/mcraw_test --inspect /path/to/recording.mcraw
 #include <MediaCinemaRAW/Encoder.h>
 #include <MediaCinemaRAW/ContainerWriter.h>
 
@@ -21,11 +23,13 @@
 #include <unistd.h>
 
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <random>
+#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -111,16 +115,19 @@ static int packedSize(int bits) {
 }
 
 // Decodes a per-channel metadata stream (bit widths or references).
-static std::vector<uint16_t> decodeMeta(const uint8_t*& p) {
+static std::vector<uint16_t> decodeMeta(const uint8_t*& p, const uint8_t* end) {
+    assert(end - p >= 4);
     const uint32_t count = rd32(p); p += 4;
-    assert(count % 64 == 0);
+    assert(count % 64 == 0 && count / 64 <= size_t(end - p) / 2);
     std::vector<uint16_t> values(count);
     for (uint32_t i = 0; i < count; i += 64) {
+        assert(end - p >= 2);
         const int bitsField = p[0] >> 4;
         const int bits = bitsField == 15 ? 16 : bitsField;
         const uint16_t ref = (uint16_t(p[0] & 0xF) << 8) | p[1];
         p += 2;
         uint16_t block[64];
+        assert(end - p >= packedSize(bits));
         unpack64(p, bits, block);
         p += packedSize(bits);
         for (int j = 0; j < 64; ++j) values[i+j] = block[j] + ref;
@@ -142,13 +149,18 @@ static DecodedFrame decodeFrame(const uint8_t* p, size_t size, const Bytes& meta
     const int h  = int(rd32(p+4));
     const uint32_t bitsOff = rd32(p+8);
     const uint32_t refsOff = rd32(p+12);
-    assert(bitsOff <= refsOff && refsOff <= size);
+    assert(ew > 0 && ew <= 65536 && ew % 64 == 0);
+    assert(h > 0 && h <= 65536 && h % 4 == 0);
+    assert(size_t(ew) * h <= 268435456);
+    assert(bitsOff >= 16 && bitsOff <= refsOff && refsOff <= size);
 
     const uint8_t* bitsPtr = p + bitsOff;
     const uint8_t* refsPtr = p + refsOff;
-    const std::vector<uint16_t> bits = decodeMeta(bitsPtr);
-    const std::vector<uint16_t> refs = decodeMeta(refsPtr);
+    const std::vector<uint16_t> bits = decodeMeta(bitsPtr, p + refsOff);
+    const std::vector<uint16_t> refs = decodeMeta(refsPtr, p + size);
     assert(bitsPtr == p + refsOff && refsPtr == p + size);
+    const size_t channels = size_t(ew / 64) * (h / 4) * 4;
+    assert(bits.size() >= channels && refs.size() >= channels);
 
     const uint8_t* cursor = p + 16;
     std::vector<uint16_t> frame(size_t(ew) * h, 0xFFFF);
@@ -159,6 +171,7 @@ static DecodedFrame decodeFrame(const uint8_t* p, size_t size, const Bytes& meta
                 const int b = bits[channel];
                 const uint16_t ref = refs[channel];
                 uint16_t values[64];
+                assert(p + bitsOff - cursor >= packedSize(b));
                 unpack64(cursor, b, values);
                 cursor += packedSize(b);
                 for (int i = 0; i < 64; ++i) {
@@ -273,6 +286,204 @@ static Container parseContainer(const Bytes& file) {
     return c;
 }
 
+static uint64_t rd64(const uint8_t* p) {
+    return uint64_t(rd32(p)) | (uint64_t(rd32(p + 4)) << 32);
+}
+
+static int64_t metadataInteger(const Bytes& data, const char* key) {
+    const std::string json(data.begin(), data.end());
+    const std::regex field(std::string("\"") + key + "\"\\s*:\\s*\"?([0-9]+)");
+    std::smatch match;
+    assert(std::regex_search(json, match, field));
+    return std::stoll(match[1]);
+}
+
+static bool metadataBoolean(const Bytes& data, const char* key) {
+    const std::string json(data.begin(), data.end());
+    const std::regex field(std::string("\"") + key + "\"\\s*:\\s*(true|false)");
+    std::smatch match;
+    assert(std::regex_search(json, match, field));
+    return match[1] == "true";
+}
+
+static std::string metadataString(const Bytes& data, const char* key) {
+    const std::string json(data.begin(), data.end());
+    const std::regex field(std::string("\"") + key + "\"\\s*:\\s*\"([^\"]*)\"");
+    std::smatch match;
+    assert(std::regex_search(json, match, field));
+    return match[1];
+}
+
+static void inspectRecording(const char* path, bool requireExactMetadata = false) {
+    std::ifstream in(path, std::ios::binary);
+    assert(in.is_open());
+    in.seekg(0, std::ios::end);
+    const uint64_t fileSize = uint64_t(in.tellg());
+    in.seekg(0);
+    auto read = [&](size_t count) {
+        Bytes data(count);
+        in.read(reinterpret_cast<char*>(data.data()), count);
+        assert(size_t(in.gcount()) == count);
+        return data;
+    };
+    const Bytes header = read(8);
+    assert(std::memcmp(header.data(), "MOTION ", 7) == 0 && header[7] == 3);
+    using Index = std::vector<std::pair<uint64_t, uint64_t>>;
+    Index frames, audio, gyro;
+    Bytes encoded;
+    uint64_t frameAt = 0, audioAt = 0, indexAt = 0, lastGyro = 0, gyroSamples = 0;
+    uint64_t exactMetadataFrames = 0, parameterMetadataFrames = 0, missingMetadataFrames = 0;
+    uint64_t pcmBytes = 0;
+    bool headerMeta = false, frameIndex = false, audioIndex = false, gyroIndex = false, footer = false;
+    uint32_t previousType = 3;
+    while (uint64_t(in.tellg()) < fileSize) {
+        const uint64_t at = uint64_t(in.tellg());
+        assert(fileSize - at >= 8 && !footer);
+        const Bytes item = read(8);
+        const uint32_t type = rd32(item.data()), length = rd32(item.data() + 4);
+        assert(length <= fileSize - at - 8 && length <= 512 * 1024 * 1024);
+        Bytes payload = read(length);
+        assert(encoded.empty() || type == 3);
+        assert(previousType != 5 || type == 6);
+        auto checkIndex = [&](const Index& entries, size_t start) {
+            assert(payload.size() == start + entries.size() * 16);
+            for (size_t i = 0; i < entries.size(); ++i) {
+                assert(rd64(payload.data() + start + i * 16) == entries[i].first);
+                assert(rd64(payload.data() + start + i * 16 + 8) == entries[i].second);
+            }
+        };
+        switch (type) {
+            case 3:
+                if (!headerMeta) {
+                    assert(at == 8);
+                    headerMeta = true;
+                } else {
+                    assert(previousType == 2 && !encoded.empty());
+                    assert(metadataInteger(payload, "compressionType") == 7);
+                    const DecodedFrame frame = decodeFrame(encoded.data(), encoded.size(), payload);
+                    const int64_t width = metadataInteger(payload, "width");
+                    assert(width > 0 && (width + 63) / 64 * 64 == frame.width);
+                    assert(metadataInteger(payload, "height") == frame.height);
+                    const uint64_t timestamp = metadataInteger(payload, "timestamp");
+                    assert(frames.empty() || timestamp > frames.back().second);
+                    if (requireExactMetadata) {
+                        assert(metadataBoolean(payload, "metadataMatched"));
+                        assert(metadataString(payload, "metadataSource") == "capture_result");
+                        assert(uint64_t(metadataInteger(payload, "metadataTimestamp")) == timestamp);
+                        ++exactMetadataFrames;
+                    } else {
+                        const std::string json(payload.begin(), payload.end());
+                        if (json.find("\"metadataMatched\"") != std::string::npos) {
+                            if (metadataBoolean(payload, "metadataMatched")) {
+                                assert(metadataString(payload, "metadataSource") == "capture_result");
+                                assert(uint64_t(metadataInteger(payload, "metadataTimestamp")) == timestamp);
+                                ++exactMetadataFrames;
+                            } else {
+                                assert(metadataString(payload, "metadataSource") == "recording_parameters");
+                                assert(metadataString(payload, "metadataTimestamp").empty());
+                                ++parameterMetadataFrames;
+                                std::printf("Parameter metadata: frame=%zu timestamp=%llu source=%s\n",
+                                            frames.size() + 1,
+                                            static_cast<unsigned long long>(timestamp),
+                                            metadataString(payload, "metadataSource").c_str());
+                            }
+                        } else {
+                            ++missingMetadataFrames;
+                        }
+                    }
+                    frames.emplace_back(frameAt, timestamp);
+                    encoded.clear();
+                }
+                break;
+            case 2:
+                assert(headerMeta && !frameIndex);
+                frameAt = at;
+                encoded = std::move(payload);
+                break;
+            case 5:
+                assert(headerMeta && !audioIndex && length > 0 && length % 2 == 0);
+                audioAt = at;
+                pcmBytes += length;
+                break;
+            case 6: {
+                assert(previousType == 5 && length == 8);
+                const uint64_t timestamp = rd64(payload.data());
+                assert(audio.empty() || timestamp > audio.back().second);
+                audio.emplace_back(audioAt, timestamp);
+                break;
+            }
+            case 9: {
+                assert(!gyroIndex && length >= 8 && rd32(payload.data()) == 1);
+                const uint32_t count = rd32(payload.data() + 4);
+                assert(count > 0 && length == 8 + uint64_t(count) * 24);
+                gyro.emplace_back(at, rd64(payload.data() + 8));
+                for (uint32_t i = 0; i < count; ++i) {
+                    const uint8_t* sample = payload.data() + 8 + i * 24;
+                    const uint64_t timestamp = rd64(sample);
+                    assert(gyroSamples == 0 || timestamp > lastGyro);
+                    lastGyro = timestamp;
+                    ++gyroSamples;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        const uint32_t bits = rd32(sample + 8 + axis * 4);
+                        float value;
+                        std::memcpy(&value, &bits, sizeof(value));
+                        assert(std::isfinite(value));
+                    }
+                }
+                break;
+            }
+            case 4:
+                assert(!audioIndex && !audio.empty() && length >= 16);
+                assert(rd64(payload.data()) == audio.size());
+                assert(rd64(payload.data() + 8) == audio.front().second);
+                checkIndex(audio, 16);
+                audioIndex = true;
+                break;
+            case 8:
+                assert(!gyroIndex && length >= 8 && rd32(payload.data()) == 1);
+                assert(rd32(payload.data() + 4) == gyro.size());
+                checkIndex(gyro, 8);
+                gyroIndex = true;
+                break;
+            case 1:
+                assert(!frameIndex && !frames.empty());
+                checkIndex(frames, 0);
+                indexAt = at + 8;
+                frameIndex = true;
+                break;
+            case 0:
+                assert(frameIndex && length == 16 && rd32(payload.data()) == 0x8A905612);
+                assert(rd32(payload.data() + 4) == frames.size());
+                assert(rd64(payload.data() + 8) == indexAt);
+                assert(uint64_t(in.tellg()) == fileSize);
+                footer = true;
+                break;
+            default: assert(false);
+        }
+        previousType = type;
+    }
+    assert(footer && encoded.empty() && previousType != 5);
+    assert(audio.empty() || audioIndex);
+    assert(gyro.empty() || gyroIndex);
+    std::printf("Recording verified: %zu frames decoded, %.3f seconds, %zu PCM chunks "
+                "(%llu bytes), %llu gyro samples; all indexes and footer matched\n",
+                frames.size(), (frames.back().second - frames.front().second) / 1e9,
+                audio.size(), static_cast<unsigned long long>(pcmBytes),
+                static_cast<unsigned long long>(gyroSamples));
+    if (requireExactMetadata) {
+        assert(exactMetadataFrames == frames.size() && parameterMetadataFrames == 0);
+        std::printf("Exact capture metadata verified: %llu/%zu frames\n",
+                    static_cast<unsigned long long>(exactMetadataFrames), frames.size());
+    } else if (exactMetadataFrames || parameterMetadataFrames || missingMetadataFrames) {
+        assert(exactMetadataFrames + parameterMetadataFrames + missingMetadataFrames == frames.size());
+        std::printf("Capture metadata observed: exact=%llu parameter=%llu missing=%llu/%zu frames\n",
+                    static_cast<unsigned long long>(exactMetadataFrames),
+                    static_cast<unsigned long long>(parameterMetadataFrames),
+                    static_cast<unsigned long long>(missingMetadataFrames),
+                    frames.size());
+    }
+}
+
 // --- Test case runner -------------------------------------------------------
 
 static int g_seen[17] = {0};
@@ -280,7 +491,8 @@ static int g_seen[17] = {0};
 // Generates a random frame, encodes it, writes a two-frame container through
 // the fd-based writer, parses it back and verifies every pixel.
 static void runCase(std::mt19937& random, int width, int height, int stride,
-                    bool raw10, int top, int cropped, bool bin, unsigned range, bool constant) {
+                    bool raw10, int top, int cropped, bool bin, unsigned range, bool constant,
+                    const std::string& path) {
     std::vector<uint16_t> pixels(size_t(width)*height);
     for (auto& px : pixels) {
         px = raw10 ? random() % std::min(1024u, range) : random() % range;
@@ -305,7 +517,6 @@ static void runCase(std::mt19937& random, int width, int height, int stride,
                            raw10, top, cropped, bin, encoded);
     const int w = bin ? width/2 : width, h = bin ? cropped/2 : cropped;
 
-    const std::string path = "/tmp/mcraw_roundtrip_test.mcraw";
     {
         const int fd = ::open(path.c_str(), O_WRONLY|O_CREAT|O_TRUNC, 0644);
         assert(fd >= 0);
@@ -314,7 +525,12 @@ static void runCase(std::mt19937& random, int width, int height, int stride,
             "\"UniqueCameraModel\":\"T U\",\"uniqueCameraModel\":\"T U\"}");
         ::close(fd);
         for (int frame = 0; frame < 2; ++frame)
-            writer.writeFrame(encoded, 1000000000LL + frame, "{\"width\":64,\"height\":8,\"compressionType\":7}");
+            writer.writeFrame(encoded, 1000000000LL + frame,
+                    "{\"width\":" + std::to_string(w) + ",\"height\":" + std::to_string(h)
+                    + ",\"timestamp\":\"" + std::to_string(1000000000LL + frame)
+                    + "\",\"compressionType\":7,\"metadataMatched\":true"
+                    + ",\"metadataSource\":\"capture_result\",\"metadataTimestamp\":\""
+                    + std::to_string(1000000000LL + frame) + "\"}");
         const int16_t pcm[] = {1, -2, 3, -4};
         writer.writeAudio(pcm, 4, 1001000000LL);
         const mediacinemaraw::GyroSample gyroSamples[] = {
@@ -334,7 +550,7 @@ static void runCase(std::mt19937& random, int width, int height, int stride,
     // Which delta bit-width packing modes did this data exercise?
     {
         const uint8_t* p = encoded.data() + rd32(encoded.data()+8);
-        for (uint16_t b : decodeMeta(p)) g_seen[b] = 1;
+        for (uint16_t b : decodeMeta(p, encoded.data() + rd32(encoded.data()+12))) g_seen[b] = 1;
     }
 
     for (const DecodedFrame& f : c.frames) {
@@ -402,7 +618,19 @@ static JavaGeo javaGeometry(int imageHeight, int stride, long planeCapacityBytes
     return {width, imageHeight, cropTop, cropHeight, bin};
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--inspect") == 0) {
+        inspectRecording(argv[2]);
+        return 0;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--inspect-exact-metadata") == 0) {
+        inspectRecording(argv[2], true);
+        return 0;
+    }
+    assert(argc == 1);
+    FILE* temporary = std::tmpfile();
+    assert(temporary != nullptr);
+    const std::string path = "/proc/self/fd/" + std::to_string(::fileno(temporary));
     std::mt19937 random(7139);
     int cases = 0;
 
@@ -411,7 +639,7 @@ int main() {
     for (bool raw10 : {false, true}) for (bool bin : {false, true})
     for (int width : {4, 64, 68, 260}) for (int mode = 0; mode < 12; ++mode) {
         runCase(random, width, 24, (raw10 ? width/4*5 : width*2) + 24,
-                raw10, 2, 16, bin, ranges[mode], mode == 0);
+                raw10, 2, 16, bin, ranges[mode], mode == 0, path);
         ++cases;
     }
 
@@ -444,7 +672,7 @@ int main() {
                 assert(!g.bin || (g.width % 4 == 0 && g.cropHeight % 8 == 0));
                 // The geometry must also survive the real encoder on random data.
                 runCase(random, g.width, g.imageHeight, stride, s.raw10,
-                        g.cropTop, g.cropHeight, g.bin, s.raw10 ? 1024u : 65536u, false);
+                        g.cropTop, g.cropHeight, g.bin, s.raw10 ? 1024u : 65536u, false, path);
                 ++geoCases;
             }
         }
@@ -455,5 +683,8 @@ int main() {
     std::printf("%d format roundtrips + %d Java-geometry cases passed; "
                 "packing modes exercised: %d/9 (16-bit literal: %s)\n",
                 cases, geoCases, packingModesSeen, g_seen[16] ? "yes" : "no");
+    inspectRecording(path.c_str(), true);
+    const int closed = std::fclose(temporary);
+    assert(closed == 0);
     return 0;
 }

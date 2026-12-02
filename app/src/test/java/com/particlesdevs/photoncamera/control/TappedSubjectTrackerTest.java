@@ -70,4 +70,29 @@ public class TappedSubjectTrackerTest {
         assertTrue(mapping.valid()); // The draw snapshot owns its matrix copy.
         assertFalse(new SubjectFrameMapping(1,1,1000,2000,0,0,1000,2000,180,false,transform).valid());
     }
+
+    @Test public void automaticAcquisitionRequiresOneValidUnambiguousFace() {
+        TappedSubjectTracker tracker = new TappedSubjectTracker();
+        tracker.setTargetPolicy(SubjectFocusPolicy.Target.AUTO_FACE);
+        assertTrue(tracker.selectAutomatic(List.of(face(7,100)), true,
+                1,1_000_000_000L));
+        assertEquals(TappedSubjectTracker.State.FACE, tracker.state());
+        tracker.reset();
+        assertFalse(tracker.selectAutomatic(List.of(face(7,100),face(8,400)), true,
+                2,1_033_000_000L));
+        assertFalse(tracker.active());
+        assertFalse(tracker.selectAutomatic(List.of(), true,3,1_066_000_000L));
+    }
+
+    @Test public void automaticEyeKeepsTransientFaceFallbackWithoutIdentityState() {
+        TappedSubjectTracker tracker = new TappedSubjectTracker();
+        tracker.setTargetPolicy(SubjectFocusPolicy.Target.AUTO_EYE);
+        TappedSubjectTracker.Face noEyes = new TappedSubjectTracker.Face(
+                new TappedSubjectTracker.Box(100,100,300,400),7,90,null,null);
+        assertTrue(tracker.selectAutomatic(List.of(noEyes), true,
+                1,1_000_000_000L));
+        assertEquals(TappedSubjectTracker.State.FACE,tracker.state());
+        assertEquals(new TappedSubjectTracker.Box(100,100,300,400).area(),
+                tracker.region().area(),0);
+    }
 }

@@ -541,8 +541,12 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 if ("custom".equals(value)) return false;
                 try {
                     new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                            "1920x1080", fps ? value.toString() : "30",
-                            fps ? "50" : value.toString(), "sdr8", true);
+                            PreferenceKeys.getVideoResolution(),
+                            fps ? value.toString() : PreferenceKeys.getVideoLabFps(),
+                            fps ? PreferenceKeys.getVideoLabBitrate() : value.toString(),
+                            PreferenceKeys.getVideoLabColor(), PreferenceKeys.isVideoHevc(),
+                            PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
+                            PreferenceKeys.isVideoLabRegularSlowMotion());
                     mSettingsManager.set(SettingsManager.SCOPE_GLOBAL, fps
                             ? PreferenceKeys.Key.KEY_VIDEO_LAB_FPS
                             : PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE, value.toString());
@@ -566,7 +570,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 androidx.preference.SwitchPreferenceCompat recordOnlySwitch =
                         findPreference(mContext.getString(R.string.pref_video_lab_record_only_hdr_key));
                 if (recordOnlySwitch != null) {
-                    recordOnlySwitch.setVisible(lab);
+                    recordOnlySwitch.setVisible(lab && !PreferenceKeys.isVideoLabSlowMotion());
                     recordOnlySwitch.setChecked(PreferenceKeys.isVideoLabRecordOnlyHdr());
                 }
                 androidx.preference.ListPreference preset = findPreference("pref_video_lab_preset");
@@ -574,7 +578,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     String current = PreferenceKeys.getVideoLabPresetValue();
                     preset.setValue(preset.findIndexOfValue(current) >= 0 ? current : "custom");
                     preset.setSummary(preset.getEntry() + "\n"
-                            + mContext.getString(R.string.video_lab_preset_summary));
+                            + mContext.getString(PreferenceKeys.isVideoLabSlowMotion()
+                                    ? R.string.video_lab_slow_motion_detail : R.string.video_lab_preset_summary));
                     preset.setOnPreferenceChangeListener((preference, value) -> {
                         if ("custom".equals(value)) return false;
                         try {
@@ -607,7 +612,10 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     labBitrate.setOnPreferenceChangeListener((preference, value) -> {
                         try {
                             new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                                    "1920x1080", "30", value.toString(), "sdr8", true);
+                                    PreferenceKeys.getVideoResolution(), PreferenceKeys.getVideoLabFps(),
+                                    value.toString(), PreferenceKeys.getVideoLabColor(), PreferenceKeys.isVideoHevc(),
+                                    PreferenceKeys.isVideoLabRecordOnlyHdr(), PreferenceKeys.isVideoLabSlowMotion(),
+                                    PreferenceKeys.isVideoLabRegularSlowMotion());
                             return true;
                         } catch (IllegalArgumentException e) {
                             PhotonCamera.showToast(e.getMessage());
@@ -626,7 +634,10 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     labFps.setOnPreferenceChangeListener((preference, value) -> {
                         try {
                             new com.particlesdevs.photoncamera.processing.encoder.VideoLab.Request(
-                                    "1920x1080", value.toString(), "50", "sdr8", true);
+                                    PreferenceKeys.getVideoResolution(), value.toString(),
+                                    PreferenceKeys.getVideoLabBitrate(), PreferenceKeys.getVideoLabColor(),
+                                    PreferenceKeys.isVideoHevc(), PreferenceKeys.isVideoLabRecordOnlyHdr(),
+                                    PreferenceKeys.isVideoLabSlowMotion(), PreferenceKeys.isVideoLabRegularSlowMotion());
                             return true;
                         } catch (IllegalArgumentException e) {
                             PhotonCamera.showToast(e.getMessage());

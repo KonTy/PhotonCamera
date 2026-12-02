@@ -93,6 +93,7 @@ public class PreviewImageAdmissionTest {
         when(provenance.qualifies(any(), any(), any(), anyInt(), any(), any(), any(), anyBoolean())).thenReturn(true);
         admit(session, request);
         verify(preview).admitPreviewImageTimestamp(2L, 100L);
+        verify(preview).admitCurrentPreviewImage(2L);
     }
 
     @Test public void absentInvalidTimestampOrAlreadyCompletedGateCannotAdmitAnImage() throws Exception {

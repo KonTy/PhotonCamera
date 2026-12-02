@@ -59,6 +59,8 @@ public class PreviewTransformDispatchTest {
 
     @Before public void setUp() {
         app = mockStatic(PhotonCamera.class);
+        app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(call ->
+                org.robolectric.RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
         preferences = mockStatic(PreferenceKeys.class);
         app.when(PhotonCamera::getSettings).thenReturn(mock(Settings.class));
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));

@@ -2,9 +2,12 @@ package com.particlesdevs.photoncamera.capture;
 
 
 import android.util.Size;
+import android.hardware.camera2.CaptureRequest;
 
 import com.particlesdevs.photoncamera.api.Settings;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -18,6 +21,27 @@ import java.lang.reflect.Method;
 import static org.junit.Assert.*;
 
 public class CaptureControllerTest {
+
+    @Test
+    public void apvReaderCapacityLeavesOneAcquisitionSlotWithoutChangingOtherRawContainers() {
+        assertEquals(3, CaptureController.rawVideoReaderCapacity(
+                PreferenceKeys.CONTAINER_APV));
+        assertEquals(RawVideoProcessor.APV_MAX_PENDING_IMAGES + 1,
+                CaptureController.rawVideoReaderCapacity(PreferenceKeys.CONTAINER_APV));
+        for (String container : new String[]{PreferenceKeys.CONTAINER_MCRAW,
+                PreferenceKeys.CONTAINER_DNG, PreferenceKeys.CONTAINER_ZIP}) {
+            assertEquals(16, CaptureController.rawVideoReaderCapacity(container));
+        }
+    }
+
+    @Test public void hyperlapseAdmissionRequiresAdvertisedVideoStabilization() {
+        assertFalse(CaptureController.hyperlapseStabilizationAvailable(null));
+        assertFalse(CaptureController.hyperlapseStabilizationAvailable(
+                new int[]{CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF}));
+        assertTrue(CaptureController.hyperlapseStabilizationAvailable(
+                new int[]{CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON}));
+    }
 
     @Before
     public void setUp() throws Exception {

@@ -3,8 +3,10 @@ package com.particlesdevs.photoncamera.capture;
 import android.app.Activity;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.TotalCaptureResult;
+import android.os.Handler;
 
 import com.particlesdevs.photoncamera.api.CameraEventsListener;
 import com.particlesdevs.photoncamera.api.CameraManager2;
@@ -22,6 +24,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -42,6 +45,7 @@ public class PreviewAutoFocusTest {
     private CaptureRequest.Builder builder;
     private CameraCaptureSession session;
     private Settings settings;
+    private CameraEventsListener events;
     private final List<Integer> singles = new ArrayList<>();
     private final List<Integer> repeats = new ArrayList<>();
     private final Map<CaptureRequest, Integer> snapshots = new IdentityHashMap<>();
@@ -59,8 +63,8 @@ public class PreviewAutoFocusTest {
         preferences.when(PreferenceKeys::getAeMode).thenReturn(CONTROL_AE_MODE_ON);
         managers = mockConstruction(CameraManager2.class, (manager, context) ->
                 when(manager.getCameraIdList()).thenReturn(new String[0]));
-        controller = new CaptureController(mock(Activity.class), mock(ExecutorService.class),
-                mock(CameraEventsListener.class));
+        events = mock(CameraEventsListener.class);
+        controller = new CaptureController(mock(Activity.class), mock(ExecutorService.class), events);
         builder = mock(CaptureRequest.Builder.class);
         session = mock(CameraCaptureSession.class);
         controller.mPreviewRequestBuilder = builder;
@@ -113,6 +117,206 @@ public class PreviewAutoFocusTest {
         return (CameraCaptureSession.CaptureCallback) field.get(controller);
     }
 
+    private AtomicInteger recoveryAttempts() throws Exception {
+        Field field = CaptureController.class.getDeclaredField("disconnectRecoveries");
+        field.setAccessible(true);
+        return (AtomicInteger) field.get(controller);
+    }
+
+    private void ownRecoveryPreview() throws Exception {
+        setField(controller, "isCameraResumed", true);
+        setField(controller, "mSubjectClosing", false);
+        setField(controller, "mSubjectSessionToken", 0);
+        controller.mCameraDevice = mock(CameraDevice.class);
+        when(session.getDevice()).thenReturn(controller.mCameraDevice);
+        controller.mPreviewInputRequest = mock(CaptureRequest.class);
+        recoveryAttempts().set(3);
+    }
+
+    private TotalCaptureResult recoveryFrame(Long timestamp) {
+        TotalCaptureResult result = mock(TotalCaptureResult.class);
+        AtomicInteger reads = new AtomicInteger();
+        // Local-test keys are null; recovery reads the timestamp after preview metadata.
+        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 11 ? timestamp : null);
+        return result;
+    }
+
+    @Test public void configuringWithoutFramesDoesNotResetRecoveryBudget() throws Exception {
+        Handler handler = mock(Handler.class);
+        when(handler.post(any())).thenAnswer(call -> {
+            ((Runnable) call.getArgument(0)).run();
+            return true;
+        });
+        setField(controller, "mMainHandler", handler);
+        recoveryAttempts().set(3);
+        controller.onPreviewConfigured(0);
+        assertEquals(3, recoveryAttempts().get());
+        verify(events).onPreviewSessionReady();
+    }
+
+    @Test public void openingWithoutFramesDoesNotResetRecoveryBudget() throws Exception {
+        CaptureController owner = spy(controller);
+        doNothing().when(owner).createCameraPreviewSession(false);
+        setField(owner, "isCameraResumed", true);
+        recoveryAttempts().set(3);
+        Method factory = CaptureController.class.getDeclaredMethod("makeStateCallback", int.class);
+        factory.setAccessible(true);
+        try (MockedConstruction<com.particlesdevs.photoncamera.processing.ImageSaver> ignored =
+                     mockConstruction(com.particlesdevs.photoncamera.processing.ImageSaver.class)) {
+            ((CameraDevice.StateCallback) factory.invoke(owner, 0)).onOpened(mock(CameraDevice.class));
+        }
+        assertEquals(3, recoveryAttempts().get());
+    }
+
+    @Test public void onlyPositiveOwnedPreviewTimestampsResetRecoveryBudget() throws Exception {
+        ownRecoveryPreview();
+        for (Long timestamp : new Long[]{null, 0L, -1L, 123L}) {
+            recoveryAttempts().set(3);
+            callback().onCaptureCompleted(session, controller.mPreviewInputRequest, recoveryFrame(timestamp));
+            assertEquals(timestamp != null && timestamp > 0 ? 0 : 3, recoveryAttempts().get());
+        }
+    }
+
+    @Test public void staleAndBackgroundFramesCannotResetRecoveryBudget() throws Exception {
+        ownRecoveryPreview();
+        callback().onCaptureCompleted(mock(CameraCaptureSession.class),
+                controller.mPreviewInputRequest, recoveryFrame(123L));
+        callback().onCaptureCompleted(session, mock(CaptureRequest.class), recoveryFrame(123L));
+        setField(controller, "mSubjectSessionToken", -1);
+        callback().onCaptureCompleted(session, controller.mPreviewInputRequest, recoveryFrame(123L));
+        setField(controller, "mSubjectSessionToken", 0);
+        setField(controller, "isCameraResumed", false);
+        callback().onCaptureCompleted(session, controller.mPreviewInputRequest, recoveryFrame(123L));
+        setField(controller, "isCameraResumed", true);
+        setField(controller, "mSubjectClosing", true);
+        callback().onCaptureCompleted(session, controller.mPreviewInputRequest, recoveryFrame(123L));
+        assertEquals(3, recoveryAttempts().get());
+    }
+
+    @Test public void supersededSessionCannotPublishPreviewMetadataOrUiCompletion() throws Exception {
+        ownRecoveryPreview();
+        android.hardware.camera2.CaptureResult retained = controller.mPreviewCaptureResult;
+        long retainedExposure = controller.mPreviewExposureTime;
+        clearInvocations(events);
+        CameraCaptureSession foreign = mock(CameraCaptureSession.class);
+        TotalCaptureResult completed = mock(TotalCaptureResult.class);
+        android.hardware.camera2.CaptureResult partial =
+                mock(android.hardware.camera2.CaptureResult.class);
+        CameraCaptureSession.CaptureCallback callback = callback();
+
+        callback.onCaptureProgressed(foreign, controller.mPreviewInputRequest, partial);
+        callback.onCaptureCompleted(foreign, controller.mPreviewInputRequest, completed);
+
+        assertSame(retained, controller.mPreviewCaptureResult);
+        assertEquals(retainedExposure, controller.mPreviewExposureTime);
+        verifyNoInteractions(events);
+        assertEquals(3, recoveryAttempts().get());
+    }
+
+    @Test public void fatalCameraErrorSchedulesOneRecoveryAndIgnoresDuplicateTerminal() throws Exception {
+        Handler handler = mock(Handler.class);
+        setField(controller, "mMainHandler", handler);
+        setField(controller, "isCameraResumed", true);
+        controller.mCameraDevice = mock(CameraDevice.class);
+        when(controller.mCameraDevice.getId()).thenReturn("2");
+        CameraDevice device = controller.mCameraDevice;
+        settings.mCameraID = "2";
+        Field schedulerField = CaptureController.class.getDeclaredField("lensSwitchScheduler");
+        schedulerField.setAccessible(true);
+        LensSwitchScheduler scheduler = (LensSwitchScheduler) schedulerField.get(controller);
+        assertTrue(scheduler.request("2", false));
+        assertNotNull(scheduler.beginNext());
+        assertTrue(scheduler.isActive());
+        CameraDevice.StateCallback callback =
+                (CameraDevice.StateCallback) factory().invoke(controller, 0);
+
+        callback.onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        callback.onError(device, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+
+        verify(handler, times(1)).postDelayed(any(), eq(DEVICE_RECOVERY_BASE_MS()));
+        assertEquals(1, recoveryAttempts().get());
+        assertFalse(scheduler.isActive());
+    }
+
+    @Test public void exhaustedProviderRecoveryBlocksOnlyThatCameraAcrossResume() throws Exception {
+        Handler handler = mock(Handler.class);
+        setField(controller, "mMainHandler", handler);
+        setField(controller, "isCameraResumed", true);
+        settings.mCameraID = "2";
+
+        CameraDevice initial = mock(CameraDevice.class);
+        controller.mCameraDevice = initial;
+        ((CameraDevice.StateCallback) factory().invoke(controller, 0))
+                .onError(initial, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        assertTrue(controller.isRawlessProviderRecovery());
+        assertEquals(1, recoveryAttempts().get());
+
+        CameraDevice rawless = mock(CameraDevice.class);
+        controller.mCameraDevice = rawless;
+        ((CameraDevice.StateCallback) factory().invoke(controller, 0))
+                .onError(rawless, CameraDevice.StateCallback.ERROR_CAMERA_DEVICE);
+        assertEquals(2, recoveryAttempts().get());
+        verify(handler, times(1)).postDelayed(any(), eq(DEVICE_RECOVERY_BASE_MS()));
+
+        assertFalse(controller.allowCameraChange("2"));
+        assertTrue(controller.allowCameraChange("3"));
+
+        controller.resumeCamera();
+        assertTrue(controller.isRawlessProviderRecovery());
+        controller.openCamera(640, 480);
+        assertFalse(((java.util.concurrent.atomic.AtomicBoolean)
+                getField(controller, "mCameraOpening")).get());
+
+        settings.mCameraID = "3";
+        controller.openCamera(640, 480);
+        assertFalse(controller.isRawlessProviderRecovery());
+        assertTrue(((java.util.concurrent.atomic.AtomicBoolean)
+                getField(controller, "mCameraOpening")).get());
+    }
+
+    @Test public void repeatedRawlessConfigureFailureBlocksProviderCamera() throws Exception {
+        Handler handler = mock(Handler.class);
+        setField(controller, "mMainHandler", handler);
+        setField(controller, "isCameraResumed", true);
+        settings.mCameraID = "2";
+
+        controller.onPreviewConfigureFailed(0);
+        assertTrue(controller.isRawlessProviderRecovery());
+        assertEquals(1, recoveryAttempts().get());
+
+        controller.onPreviewConfigureFailed(0);
+        assertEquals(1, recoveryAttempts().get());
+        assertFalse(controller.allowCameraChange("2"));
+        assertTrue(controller.allowCameraChange("3"));
+    }
+
+    @Test public void activePanoramaOwnsLensSelectionUntilFinishOrCancel() throws Exception {
+        settings.mCameraID = "3";
+        setField(controller, "panoramaCapture",
+                mock(PanoramaCaptureSession.class));
+
+        assertFalse(controller.allowCameraChange("2"));
+        assertFalse(controller.allowCameraChange("3"));
+    }
+
+    private static Object getField(Object owner, String name) throws Exception {
+        Field field = CaptureController.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+
+    private static long DEVICE_RECOVERY_BASE_MS() throws Exception {
+        Field field = CaptureController.class.getDeclaredField("DEVICE_RECOVERY_BASE_MS");
+        field.setAccessible(true);
+        return field.getLong(null);
+    }
+
+    private static Method factory() throws Exception {
+        Method method = CaptureController.class.getDeclaredMethod("makeStateCallback", int.class);
+        method.setAccessible(true);
+        return method;
+    }
+
     @Test public void initialAutoAcquiresOnceAndCompletionsNeverResubmit() throws Exception {
         when(builder.get(any())).thenReturn(CONTROL_AF_MODE_AUTO, CONTROL_AF_MODE_AUTO,
                 null, null, CONTROL_AF_MODE_AUTO);
@@ -122,12 +326,44 @@ public class PreviewAutoFocusTest {
         assertEquals(CONTROL_AF_TRIGGER_IDLE, lastWrite);
         TotalCaptureResult result = mock(TotalCaptureResult.class);
         AtomicInteger reads = new AtomicInteger();
-        // Only FLASH_STATE must be nonnull; the callback reads eleven metadata
-        // values per completion, whose keys are all null in the local-test jar.
+        // Supply present FLASH_STATE metadata; keys are all null in the local-test jar.
         when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() % 11 == 5 ? 0 : null);
         CameraCaptureSession.CaptureCallback callback = callback();
         for (int i = 0; i < 120; i++)
             callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
+        assertEquals(2, singles.size());
+        assertEquals(1, repeats.size());
+    }
+
+    @Test public void previewCompletionsWithoutFlashMetadataStillReachUi() throws Exception {
+        when(builder.get(any())).thenReturn(CONTROL_AF_MODE_AUTO, CONTROL_AF_MODE_AUTO,
+                null, null, CONTROL_AF_MODE_AUTO);
+        controller.unlockFocus();
+        controller.mFlashed = true;
+        TotalCaptureResult result = mock(TotalCaptureResult.class);
+        CameraCaptureSession.CaptureCallback callback = callback();
+        for (int i = 0; i < 120; i++)
+            callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
+        verify(events, times(120)).onPreviewCaptureCompleted(result);
+        assertFalse(controller.mFlashed);
+        assertEquals(2, singles.size());
+        assertEquals(1, repeats.size());
+    }
+
+    @Test public void presentFlashMetadataRetainsFiredAndPartialSemantics() throws Exception {
+        when(builder.get(any())).thenReturn(CONTROL_AF_MODE_AUTO, CONTROL_AF_MODE_AUTO,
+                null, null, CONTROL_AF_MODE_AUTO);
+        controller.unlockFocus();
+        CameraCaptureSession.CaptureCallback callback = callback();
+        for (int state : new int[]{FLASH_STATE_UNAVAILABLE, FLASH_STATE_CHARGING,
+                FLASH_STATE_READY, FLASH_STATE_FIRED, FLASH_STATE_PARTIAL}) {
+            TotalCaptureResult result = mock(TotalCaptureResult.class);
+            AtomicInteger reads = new AtomicInteger();
+            when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 5 ? state : null);
+            callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
+            assertEquals(state == FLASH_STATE_FIRED || state == FLASH_STATE_PARTIAL, controller.mFlashed);
+            verify(events).onPreviewCaptureCompleted(result);
+        }
         assertEquals(2, singles.size());
         assertEquals(1, repeats.size());
     }

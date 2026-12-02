@@ -8,13 +8,18 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 
 import androidx.core.content.ContextCompat;
 
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileDescriptor;
@@ -61,6 +66,20 @@ public class FlacAudioRecorder {
     private long nativeCtx = 0;
     private int actualChannels = 2;
     private volatile PcmSink pcmSink;
+    private boolean captureClock;
+    private long pcmFramesWritten;
+    private long firstClockFramePosition = -1;
+    private long firstClockBootTimeNs;
+    private long firstClockPcmFramesWritten;
+    private long lastClockFramePosition = -1;
+    private long lastClockBootTimeNs;
+    private long lastClockPcmFramesWritten;
+    private long clockPolls;
+    private long unavailableClockPolls;
+    private int lastClockStatus = AudioRecord.ERROR_INVALID_OPERATION;
+    private boolean fileSampleZeroClockAvailable;
+    private long fileSampleZeroFramePosition;
+    private long fileSampleZeroBootTimeNs;
     private final java.util.concurrent.atomic.AtomicReference<RuntimeException> workerFailure =
             new java.util.concurrent.atomic.AtomicReference<>();
 
@@ -79,6 +98,7 @@ public class FlacAudioRecorder {
      */
     public synchronized boolean start(PcmSink sink) {
         if (recording || recordThread != null || sink == null) return false;
+        resetClock(false);
         audioRecord = createAudioRecord();
         if (audioRecord == null || audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
             if (audioRecord != null) {
@@ -98,10 +118,15 @@ public class FlacAudioRecorder {
      * @return true if recording started successfully
      */
     public synchronized boolean start(String outputPath) {
+        return start(outputPath, false);
+    }
+
+    public synchronized boolean start(String outputPath, boolean captureClock) {
         if (recording || recordThread != null) {
             Log.w(TAG, "Already recording");
             return false;
         }
+        resetClock(captureClock);
 
         audioRecord = createAudioRecord();
         if (audioRecord == null || audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
@@ -138,6 +163,111 @@ public class FlacAudioRecorder {
         Log.d(TAG, "Started [" + dirLabel + "]: " + outputPath
                 + " (" + actualChannels + "ch, " + SAMPLE_RATE + "Hz)");
         return true;
+    }
+
+    private void resetClock(boolean enabled) {
+        workerFailure.set(null);
+        captureClock = enabled;
+        pcmFramesWritten = 0;
+        firstClockFramePosition = lastClockFramePosition = -1;
+        firstClockBootTimeNs = lastClockBootTimeNs = 0;
+        firstClockPcmFramesWritten = lastClockPcmFramesWritten = 0;
+        clockPolls = unavailableClockPolls = 0;
+        lastClockStatus = AudioRecord.ERROR_INVALID_OPERATION;
+        fileSampleZeroClockAvailable = false;
+        fileSampleZeroFramePosition = -1;
+        fileSampleZeroBootTimeNs = 0;
+    }
+
+    public synchronized JSONObject getClockMetadata() throws JSONException {
+        if (recording || recordThread != null) {
+            throw new IllegalStateException("Audio clock metadata requires complete reader retirement");
+        }
+        JSONObject metadata = new JSONObject();
+        metadata.put("timebase", "CLOCK_BOOTTIME");
+        metadata.put("sampleRate", SAMPLE_RATE);
+        metadata.put("channels", actualChannels);
+        metadata.put("pcmFramesWritten", pcmFramesWritten);
+        metadata.put("clockPollingEnabled", captureClock);
+        metadata.put("clockPolls", clockPolls);
+        metadata.put("unavailableClockPolls", unavailableClockPolls);
+        metadata.put("lastClockStatus", lastClockStatus);
+        metadata.put("recordingFailed", workerFailure.get() != null);
+        metadata.put("hardwareClockAnchorsAvailable",
+                firstClockFramePosition >= 0 && workerFailure.get() == null);
+        if (firstClockFramePosition >= 0) {
+            metadata.put("firstHardwareFramePosition", firstClockFramePosition);
+            metadata.put("firstHardwareBootTimeNs", firstClockBootTimeNs);
+            metadata.put("pcmFramesWrittenAtFirstObservation", firstClockPcmFramesWritten);
+            metadata.put("lastHardwareFramePosition", lastClockFramePosition);
+            metadata.put("lastHardwareBootTimeNs", lastClockBootTimeNs);
+            metadata.put("pcmFramesWrittenAtLastObservation", lastClockPcmFramesWritten);
+        }
+        boolean fileSampleZeroVerified = fileSampleZeroClockAvailable && pcmFramesWritten > 0
+                && workerFailure.get() == null;
+        metadata.put("fileSampleZeroMappingVerified", fileSampleZeroVerified);
+        if (fileSampleZeroVerified) {
+            metadata.put("fileSampleZeroFramePosition", fileSampleZeroFramePosition);
+            metadata.put("fileSampleZeroBootTimeNs", fileSampleZeroBootTimeNs);
+        }
+        return metadata;
+    }
+
+    private void captureFileSampleZeroClock() {
+        if (!captureClock || audioRecord == null || pcmFramesWritten != 0) return;
+        AudioTimestamp timestamp = new AudioTimestamp();
+        int status;
+        clockPolls++;
+        try {
+            status = audioRecord.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_BOOTTIME);
+        } catch (IllegalStateException | IllegalArgumentException error) {
+            lastClockStatus = AudioRecord.ERROR_INVALID_OPERATION;
+            unavailableClockPolls++;
+            Log.w(TAG, "Pre-read hardware audio timestamp unavailable", error);
+            return;
+        }
+        lastClockStatus = status;
+        if (status == AudioRecord.ERROR_INVALID_OPERATION) unavailableClockPolls++;
+        if (status == AudioRecord.SUCCESS && timestamp.framePosition == 0
+                && timestamp.nanoTime > 0) {
+            fileSampleZeroClockAvailable = true;
+            fileSampleZeroFramePosition = timestamp.framePosition;
+            fileSampleZeroBootTimeNs = timestamp.nanoTime;
+        }
+    }
+
+    private void captureClock(AudioTimestamp timestamp) {
+        clockPolls++;
+        try {
+            lastClockStatus = audioRecord.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_BOOTTIME);
+        } catch (IllegalStateException | IllegalArgumentException error) {
+            lastClockStatus = AudioRecord.ERROR_INVALID_OPERATION;
+            unavailableClockPolls++;
+            Log.w(TAG, "Hardware audio timestamp polling unavailable", error);
+            return;
+        }
+        if (lastClockStatus == AudioRecord.ERROR_INVALID_OPERATION) {
+            if (unavailableClockPolls++ == 0) {
+                Log.w(TAG, "Hardware audio timestamp unavailable; AV clock remains unqualified");
+            }
+            return;
+        }
+        if (lastClockStatus != AudioRecord.SUCCESS
+                || timestamp.framePosition < 0 || timestamp.nanoTime <= 0
+                || timestamp.framePosition < lastClockFramePosition
+                || timestamp.nanoTime < lastClockBootTimeNs) {
+            throw new IllegalStateException("Invalid or discontinuous hardware audio clock: status="
+                    + lastClockStatus + " frame=" + timestamp.framePosition
+                    + " bootTimeNs=" + timestamp.nanoTime);
+        }
+        if (firstClockFramePosition < 0) {
+            firstClockFramePosition = timestamp.framePosition;
+            firstClockBootTimeNs = timestamp.nanoTime;
+            firstClockPcmFramesWritten = pcmFramesWritten;
+        }
+        lastClockFramePosition = timestamp.framePosition;
+        lastClockBootTimeNs = timestamp.nanoTime;
+        lastClockPcmFramesWritten = pcmFramesWritten;
     }
 
     /**
@@ -211,6 +341,7 @@ public class FlacAudioRecorder {
             return false;
         }
         recording = true;
+        captureFileSampleZeroClock();
         recordThread = new Thread(this::recordLoop, name);
         recordThread.setDaemon(true);
         recordThread.start();
@@ -227,7 +358,11 @@ public class FlacAudioRecorder {
      */
     private int openOutputFile(String path) {
         int fd = SimpleStorageHelper.openFdForWrite(path);
-        if (fd >= 0) return fd;
+        if (fd >= 0) {
+            outputFos = new ParcelFileDescriptor.AutoCloseOutputStream(
+                    ParcelFileDescriptor.adoptFd(fd));
+            return fd;
+        }
 
         Log.w(TAG, "SAF open failed for " + path + ", falling back to FileOutputStream");
         try {
@@ -257,6 +392,7 @@ public class FlacAudioRecorder {
 
     private void recordLoop() {
         short[] buffer = new short[BLOCK_SAMPLES * actualChannels];
+        AudioTimestamp timestamp = captureClock ? new AudioTimestamp() : null;
         try {
             while (recording) {
                 int read = audioRecord.read(buffer, 0, buffer.length);
@@ -266,6 +402,8 @@ public class FlacAudioRecorder {
                 }
                 if (nativeCtx != 0) {
                     nativeWriteFrame(nativeCtx, buffer, read / actualChannels, actualChannels);
+                    pcmFramesWritten = Math.addExact(pcmFramesWritten, read / actualChannels);
+                    if (timestamp != null) captureClock(timestamp);
                 } else if (pcmSink != null) {
                     long durationNs = (long) (read / actualChannels) * 1_000_000_000L / SAMPLE_RATE;
                     pcmSink.onPcm(System.nanoTime() - durationNs, java.util.Arrays.copyOf(buffer, read), actualChannels);

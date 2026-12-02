@@ -18,10 +18,21 @@ public class JPEGSaver extends DefaultSaver {
     public void addImage(Image image) {
         ByteBuffer buffer = image.getPlanes()[0].getBuffer();
         try {
+            if (frameCount == 1) {
+                byte[] bytes = new byte[buffer.remaining()];
+                Path jpgPath = stillJpegOutputPath();
+                IMAGE_BUFFER.clear();
+                buffer.get(bytes);
+                Files.write(jpgPath, bytes);
+                image.close();
+                processingEventsListener.onProcessingFinished("JPEG: Single Frame, Not Processed!");
+                processingEventsListener.notifyImageSavedStatus(true, jpgPath);
+                return;
+            }
             IMAGE_BUFFER.add(getFrame(image));
             byte[] bytes = new byte[buffer.remaining()];
-            if (IMAGE_BUFFER.size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt && PhotonCamera.getSettings().frameCount != 1) {
-                Path jpgPath = ImagePath.newImageFilePath();
+            if (IMAGE_BUFFER.size() == PhotonCamera.getCaptureController().mMeasuredFrameCnt) {
+                Path jpgPath = stillJpegOutputPath();
                 buffer.duplicate().get(bytes);
                 Files.write(jpgPath, bytes);
 
@@ -31,17 +42,10 @@ public class JPEGSaver extends DefaultSaver {
 
                 IMAGE_BUFFER.clear();
             }
-            if (PhotonCamera.getSettings().frameCount == 1) {
-                Path jpgPath = ImagePath.newImageFilePath();
-                IMAGE_BUFFER.clear();
-                buffer.get(bytes);
-                Files.write(jpgPath, bytes);
-                image.close();
-                processingEventsListener.onProcessingFinished("JPEG: Single Frame, Not Processed!");
-                processingEventsListener.notifyImageSavedStatus(true, jpgPath);
-            }
         } catch (IOException | NullPointerException e) {
-            e.printStackTrace();
+            image.close();
+            processingEventsListener.onProcessingError("JPEG save failed");
+            processingEventsListener.notifyImageSavedStatus(false, null);
         }
     }
 }

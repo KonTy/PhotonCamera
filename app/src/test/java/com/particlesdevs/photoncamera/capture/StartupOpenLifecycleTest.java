@@ -2,13 +2,16 @@ package com.particlesdevs.photoncamera.capture;
 
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CaptureRequest;
+import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.view.Surface;
 
 import androidx.core.content.ContextCompat;
 
@@ -20,8 +23,11 @@ import com.particlesdevs.photoncamera.BuildConfig;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.manual.ParamController;
+import com.particlesdevs.photoncamera.processing.ImageSaver;
+import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.ui.camera.CameraFragment;
+import com.particlesdevs.photoncamera.ui.camera.CameraActivity;
 import com.particlesdevs.photoncamera.ui.camera.views.AuxButtonsLayout;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview;
 import com.particlesdevs.photoncamera.util.CameraStartupTiming;
@@ -33,6 +39,7 @@ import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -42,12 +49,36 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 public class StartupOpenLifecycleTest {
+    @Test public void persistedDeadRouteRedirectsBeforeResumeRefusal() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            PhotonCamera.getSettings().mCameraID = "4";
+            GLPreview preview = mock(GLPreview.class);
+            when(preview.isAvailable()).thenReturn(false);
+            set(controller, "mTextureView", preview);
+
+            try (MockedStatic<CameraProviderRouteGuard> guard =
+                         mockStatic(CameraProviderRouteGuard.class)) {
+                guard.when(() -> CameraProviderRouteGuard.safeColdOpenFallback(
+                                nullable(String.class), eq("4")))
+                        .thenReturn("3");
+                controller.resumeCamera();
+            }
+
+            assertEquals("3", PhotonCamera.getSettings().mCameraID);
+            preferences.verify(() -> PreferenceKeys.setCameraID("3"));
+            assertEquals(1, queued.size());
+            assertFalse(((AtomicBoolean) get(controller, "mCameraOpening")).get());
+        });
+    }
+
     @Test public void staleDepthSelectionColdOpenKeepsLensUiButNeverSetsUpOutputsOrOpensDevice() throws Exception {
         withSelectionController((controller, executor, events, queued, preferences) -> {
             CameraManager2 roster = (CameraManager2) get(controller, "mCameraManager2");
@@ -231,6 +262,74 @@ public class StartupOpenLifecycleTest {
         });
     }
 
+    @Test public void ordinaryCallbackRetirementNeverJoinsTheCameraSwitcher() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            CountDownLatch entered = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            CountDownLatch returned = new CountDownLatch(1);
+            assertFalse(RawCaptureOwner.busy());
+            HandlerThread callbacks = new HandlerThread("FixtureOrdinaryCallbacks") {
+                @Override public void run() {
+                    entered.countDown();
+                    try {
+                        if (!release.await(5, TimeUnit.SECONDS))
+                            throw new AssertionError("fixture callback not released");
+                    } catch (InterruptedException error) {
+                        throw new AssertionError(error);
+                    }
+                }
+
+                @Override public boolean quitSafely() {
+                    return true;
+                }
+            };
+            set(controller, "mBackgroundThread", callbacks);
+            set(controller, "mBackgroundHandler", mock(Handler.class));
+            callbacks.start();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Thread switcher = new Thread(() -> {
+                controller.stopBackgroundThread();
+                returned.countDown();
+            }, "FixtureCameraSwitcher");
+            HandlerThread replacement = null;
+            switcher.start();
+            try {
+                assertTrue("ordinary callback join must stay off the lens-switch caller",
+                        returned.await(1, TimeUnit.SECONDS));
+                assertTrue(callbacks.isAlive());
+                assertNull(get(controller, "mBackgroundThread"));
+                assertNull(get(controller, "mBackgroundHandler"));
+                assertFalse(Thread.getAllStackTraces().keySet().stream()
+                        .anyMatch(thread -> "CameraCallbackRetirement".equals(thread.getName())));
+                controller.startBackgroundThread();
+                replacement = (HandlerThread) get(controller, "mBackgroundThread");
+                assertNotSame(callbacks, replacement);
+                assertNotNull(get(controller, "mBackgroundHandler"));
+                Method makeStateCallback = CaptureController.class.getDeclaredMethod(
+                        "makeStateCallback", int.class);
+                makeStateCallback.setAccessible(true);
+                CameraDevice.StateCallback stale =
+                        (CameraDevice.StateCallback) makeStateCallback.invoke(controller, -1);
+                CameraDevice staleDevice = mock(CameraDevice.class);
+                stale.onOpened(staleDevice);
+                verify(staleDevice).close();
+                assertSame(replacement, get(controller, "mBackgroundThread"));
+                assertNotNull(get(controller, "mBackgroundHandler"));
+            } finally {
+                release.countDown();
+                callbacks.join(5000);
+                switcher.join(5000);
+                if (replacement != null) {
+                    replacement.quitSafely();
+                    replacement.join(5000);
+                }
+            }
+            assertFalse(callbacks.isAlive());
+            assertFalse(switcher.isAlive());
+            assertTrue(replacement == null || !replacement.isAlive());
+        });
+    }
+
     @Test public void mainDispatchOutsidePreviewMonitorRemainsInline() throws Exception {
         withController((controller, executor, events, queued) -> {
             Handler main = mock(Handler.class);
@@ -323,6 +422,27 @@ public class StartupOpenLifecycleTest {
         });
     }
 
+    @Test public void missingCharacteristicsNeverReachCameraManagerOpen() throws Exception {
+        withSelectionController((controller, executor, events, queued, preferences) -> {
+            CameraManager cameras = mock(CameraManager.class);
+            set(controller, "mCameraManager", cameras);
+            set(controller, "mCameraCharacteristics", null);
+            ((Map<?, ?>) get(controller, "mCameraCharacteristicsMap")).clear();
+            set(controller, "isCameraResumed", true);
+            PhotonCamera.getSettings().mCameraID = "2";
+            controller.openCamera(1080, 1920);
+            try (MockedStatic<ContextCompat> permission = mockStatic(ContextCompat.class)) {
+                permission.when(() -> ContextCompat.checkSelfPermission(any(), anyString()))
+                        .thenReturn(PackageManager.PERMISSION_GRANTED);
+                queued.get(0).run();
+            }
+            verify(cameras, never()).openCamera(anyString(),
+                    any(CameraDevice.StateCallback.class), any(Handler.class));
+            assertFalse(((AtomicBoolean) get(controller, "mCameraOpening")).get());
+            assertEquals(1, ((AtomicInteger) get(controller, "disconnectRecoveries")).get());
+        });
+    }
+
     @Test public void lateOpenedDeviceIsClosedAndActualOpenPermitReturned() throws Exception {
         withController((controller, executor, events, queued) -> {
             Semaphore permit = (Semaphore) get(controller, "mCameraOpenCloseLock");
@@ -352,6 +472,179 @@ public class StartupOpenLifecycleTest {
                 assertNull(get(controller, "mCaptureSession"));
                 assertEquals(1, ((Semaphore) get(controller, "mCameraOpenCloseLock")).availablePermits());
             }
+        });
+    }
+
+    @Test public void safeCaptureSessionAndRequestUsePreviewReaderAndNeverRaw() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            Settings settings = PhotonCamera.getSettings();
+            settings.selectedMode = CameraMode.PHOTO;
+            settings.previewFormat = 0;
+            ImageReader preview = mock(ImageReader.class);
+            ImageReader raw = mock(ImageReader.class);
+            Surface textureSurface = mock(Surface.class);
+            Surface previewSurface = mock(Surface.class);
+            Surface rawSurface = mock(Surface.class);
+            when(preview.getSurface()).thenReturn(previewSurface);
+            when(preview.getImageFormat()).thenReturn(ImageFormat.JPEG);
+            when(raw.getSurface()).thenReturn(rawSurface);
+            set(controller, "surface", textureSurface);
+            set(controller, "mImageReaderPreview", preview);
+            set(controller, "mImageReaderRaw", raw);
+            set(controller, "mPreviewTargetFormat", ImageFormat.JPEG);
+            set(controller, "mTargetFormat", ImageFormat.RAW_SENSOR);
+            set(controller, "safePreviewWithoutRaw", true);
+
+            Method configureSurfaces = CaptureController.class.getDeclaredMethod(
+                    "configureSurfaces", boolean.class);
+            configureSurfaces.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            List<Surface> idle = (List<Surface>) configureSurfaces.invoke(controller, false);
+            @SuppressWarnings("unchecked")
+            List<Surface> capture = (List<Surface>) configureSurfaces.invoke(controller, true);
+            assertEquals(List.of(textureSurface), idle);
+            assertEquals(List.of(textureSurface, previewSurface), capture);
+            assertFalse(capture.contains(rawSurface));
+
+            Method addTargets = CaptureController.class.getDeclaredMethod(
+                    "addStillCaptureTargets", CaptureRequest.Builder.class,
+                    double.class, CameraMode.class);
+            addTargets.setAccessible(true);
+            List<Surface> safeTargets = new ArrayList<>();
+            CaptureRequest.Builder safeBuilder = mock(CaptureRequest.Builder.class);
+            doAnswer(call -> {
+                safeTargets.add(call.getArgument(0));
+                return null;
+            }).when(safeBuilder).addTarget(any(Surface.class));
+            addTargets.invoke(controller, safeBuilder, 0.001, CameraMode.PHOTO);
+            assertEquals(List.of(previewSurface), safeTargets);
+            assertFalse(safeTargets.contains(rawSurface));
+
+            Method applySafeAf = CaptureController.class.getDeclaredMethod(
+                    "applyRawlessProviderAutofocus", CaptureRequest.Builder.class);
+            applySafeAf.setAccessible(true);
+            CaptureRequest.Builder safeStillBuilder = mock(CaptureRequest.Builder.class);
+            applySafeAf.invoke(controller, safeStillBuilder);
+            org.mockito.ArgumentCaptor<Object> safeAfValues =
+                    org.mockito.ArgumentCaptor.forClass(Object.class);
+            verify(safeStillBuilder, times(4)).set(isNull(), safeAfValues.capture());
+            assertEquals(Arrays.asList(
+                    CaptureRequest.CONTROL_AF_MODE_OFF,
+                    CaptureRequest.CONTROL_AF_TRIGGER_IDLE,
+                    null,
+                    CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF), safeAfValues.getAllValues());
+
+            when(preview.getImageFormat()).thenReturn(ImageFormat.YUV_420_888);
+            List<Surface> yuvTargets = new ArrayList<>();
+            CaptureRequest.Builder yuvBuilder = mock(CaptureRequest.Builder.class);
+            doAnswer(call -> {
+                yuvTargets.add(call.getArgument(0));
+                return null;
+            }).when(yuvBuilder).addTarget(any(Surface.class));
+            addTargets.invoke(controller, yuvBuilder, 0.001, CameraMode.PHOTO);
+            assertEquals(List.of(previewSurface), yuvTargets);
+
+            set(controller, "mImageReaderRaw", null);
+            @SuppressWarnings("unchecked")
+            List<Surface> rawReaderFree = (List<Surface>) configureSurfaces.invoke(
+                    controller, true);
+            assertEquals(List.of(textureSurface, previewSurface), rawReaderFree);
+            set(controller, "mImageReaderRaw", raw);
+            set(controller, "safePreviewWithoutRaw", false);
+            CaptureRequest.Builder normalAfBuilder = mock(CaptureRequest.Builder.class);
+            applySafeAf.invoke(controller, normalAfBuilder);
+            verifyNoInteractions(normalAfBuilder);
+            @SuppressWarnings("unchecked")
+            List<Surface> normal = (List<Surface>) configureSurfaces.invoke(controller, false);
+            assertTrue(normal.contains(rawSurface));
+            List<Surface> normalTargets = new ArrayList<>();
+            CaptureRequest.Builder normalBuilder = mock(CaptureRequest.Builder.class);
+            doAnswer(call -> {
+                normalTargets.add(call.getArgument(0));
+                return null;
+            }).when(normalBuilder).addTarget(any(Surface.class));
+            boolean hdr = IsoExpoSelector.HDR;
+            try {
+                IsoExpoSelector.HDR = true;
+                addTargets.invoke(controller, normalBuilder, 0.001, CameraMode.PHOTO);
+            } finally {
+                IsoExpoSelector.HDR = hdr;
+            }
+            assertEquals(List.of(rawSurface), normalTargets);
+        });
+    }
+
+    @Test public void safeCaptureArmingIsTokenOwnedAndConsumedOnce() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            CameraDevice device = mock(CameraDevice.class);
+            ImageReader preview = mock(ImageReader.class);
+            ImageSaver saver = mock(ImageSaver.class);
+            set(controller, "mCameraDevice", device);
+            set(controller, "mImageReaderPreview", preview);
+            set(controller, "mImageSaver", saver);
+            Method arm = CaptureController.class.getDeclaredMethod(
+                    "armSafePreviewCapture", ImageSaver.class, int.class,
+                    CameraDevice.class, int.class);
+            arm.setAccessible(true);
+            arm.invoke(controller, saver, ImageFormat.JPEG, device,
+                    ((AtomicInteger) get(controller, "openToken")).get());
+            assertNotNull(get(controller, "safePreviewCapture"));
+
+            Field listener = CaptureController.class.getDeclaredField(
+                    "mOnYuvImageAvailableListener");
+            listener.setAccessible(true);
+            ImageReader.OnImageAvailableListener callback =
+                    (ImageReader.OnImageAvailableListener) listener.get(controller);
+            callback.onImageAvailable(preview);
+
+            verify(saver).initProcess(preview);
+            assertNull(get(controller, "safePreviewCapture"));
+
+            int staleToken = ((AtomicInteger) get(controller, "openToken")).get() + 1;
+            arm.invoke(controller, saver, ImageFormat.JPEG, device, staleToken);
+            callback.onImageAvailable(preview);
+            verify(saver, times(1)).initProcess(preview);
+            verify(preview).acquireNextImage();
+            assertNull(get(controller, "safePreviewCapture"));
+        });
+    }
+
+    @Test public void externalCaptureArmsSaverWithActivityOwnedPrivateBase() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            CameraActivity activity = mock(CameraActivity.class);
+            ImageSaver saver = mock(ImageSaver.class);
+            Path base = Paths.get("private-cache", "external-capture");
+            when(activity.isExternalImageCaptureRequest()).thenReturn(true);
+            when(activity.beginExternalStillCapture()).thenReturn(base);
+            set(controller, "activity", activity);
+            Method prepare = CaptureController.class.getDeclaredMethod(
+                    "prepareExternalStillSaver", ImageSaver.class, CameraActivity.class);
+            prepare.setAccessible(true);
+
+            assertEquals(true, prepare.invoke(controller, saver, activity));
+            verify(saver).prepareExternalStill(base);
+            assertEquals(true, prepare.invoke(controller, saver, null));
+            verifyNoMoreInteractions(saver);
+        });
+    }
+
+    @Test public void coldConfigureFailureSchedulesOneRawlessProviderRecovery() throws Exception {
+        withController((controller, executor, events, queued) -> {
+            set(controller, "isCameraResumed", true);
+            PhotonCamera.getSettings().mCameraID = "2";
+            controller.onPreviewConfigureFailed(
+                    ((AtomicInteger) get(controller, "openToken")).get());
+
+            assertEquals(true, get(controller, "safePreviewWithoutRaw"));
+            assertEquals(1, ((AtomicInteger) get(controller, "disconnectRecoveries")).get());
+            Handler main = (Handler) get(controller, "mMainHandler");
+            verify(main, times(1)).postDelayed(any(Runnable.class),
+                    eq((long) getStatic(CaptureController.class, "DEVICE_RECOVERY_BASE_MS")));
+            assertFalse(((LensSwitchScheduler) get(controller, "lensSwitchScheduler")).isActive());
+
+            controller.onPreviewConfigureFailed(
+                    ((AtomicInteger) get(controller, "openToken")).get());
+            verify(main, times(1)).postDelayed(any(Runnable.class), anyLong());
         });
     }
 
@@ -526,6 +819,12 @@ public class StartupOpenLifecycleTest {
         Field field = CaptureController.class.getDeclaredField(name);
         field.setAccessible(true);
         return field.get(owner);
+    }
+
+    private static Object getStatic(Class<?> owner, String name) throws Exception {
+        Field field = owner.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(null);
     }
 
     private static void set(Object owner, String name, Object value) throws Exception {

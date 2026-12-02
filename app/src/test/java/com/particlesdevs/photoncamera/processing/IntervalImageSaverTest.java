@@ -5,6 +5,7 @@ import android.media.Image;
 import android.media.ImageReader;
 
 import com.particlesdevs.photoncamera.settings.TunableInjector;
+import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
 
 import org.junit.After;
 import org.junit.Before;
@@ -86,6 +87,14 @@ public class IntervalImageSaverTest {
         saver.intervalCaptureStarted(200);
         deliver(image(200));
         assertEquals(2, saver.bufferSize());
+    }
+
+    @Test public void panoramaForcesTheResolvedRenderedJpegRecipeOnTheSelectedSaver() {
+        saver.forceRenderedJpegStill();
+        saver.selectImplementation(ImageFormat.RAW_SENSOR);
+
+        assertEquals(Integer.valueOf(ImageFormatConfig.SAVE_JPEG),
+                backend.forcedStillSaveMode);
     }
 
     @Test public void abortClosesUnmatchedImagesAndOwnedFramesBeforeReplacementCanUseTheBuffer() {
