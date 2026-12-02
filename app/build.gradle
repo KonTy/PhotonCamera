@@ -2,14 +2,56 @@ apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 //apply plugin: "io.github.wurensen.android-aspectjx"
 Properties versionProps = new Properties()
+def unsignedVerificationValue = providers.gradleProperty('cameraUnsignedVerification').getOrElse('false')
+if (!(unsignedVerificationValue in ['true', 'false'])) {
+    throw new GradleException('cameraUnsignedVerification must be true or false')
+}
+def unsignedVerification = unsignedVerificationValue == 'true'
+if (unsignedVerification) {
+    def requestedTasks = gradle.startParameter.taskNames
+    boolean packageDebugOnly = requestedTasks.size() == 1
+            && (requestedTasks[0] == ':app:packageDebug'
+            || requestedTasks[0] == 'app:packageDebug'
+            || requestedTasks[0] == 'packageDebug')
+    if (!packageDebugOnly) {
+        throw new GradleException(
+                'cameraUnsignedVerification allows only :app:packageDebug; assembly/release tasks are rejected')
+    }
+    def signingPropertyNames = [
+            'android.injected.signing.store.file',
+            'android.injected.signing.store.password',
+            'android.injected.signing.store.type',
+            'android.injected.signing.key.alias',
+            'android.injected.signing.key.password',
+            'android.injected.signing.v1-enabled',
+            'android.injected.signing.v2-enabled'
+    ]
+    boolean injectedSigning = project.properties.keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+    } || gradle.startParameter.projectProperties.keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+    } || System.getProperties().keySet().any {
+        it.toString().startsWith('android.injected.signing.')
+                || it.toString().startsWith('org.gradle.project.android.injected.signing.')
+    } || System.getenv().keySet().any {
+        it.toString().startsWith('ORG_GRADLE_PROJECT_android.injected.signing.')
+    } || signingPropertyNames.any {
+        providers.gradleProperty(it).isPresent()
+    }
+    if (injectedSigning) {
+        throw new GradleException('cameraUnsignedVerification rejects injected signing configuration')
+    }
+}
 android {
     ndkVersion '27.0.12077973'
     signingConfigs {
-        debug {
-            storeFile file('../key/PcamLeak.jks')
-            storePassword 'photoncamera'
-            keyPassword 'photoncamera'
-            keyAlias 'key0'
+        if (!unsignedVerification) {
+            debug {
+                storeFile file('../key/PcamLeak.jks')
+                storePassword 'photoncamera'
+                keyPassword 'photoncamera'
+                keyAlias 'key0'
+            }
         }
     }
     def versionPropsFile = file('version.properties')
@@ -62,6 +104,15 @@ android {
     }
 
     gradle.taskGraph.whenReady { taskGraph ->
+        if (unsignedVerification) {
+            if (!taskGraph.hasTask(packageDebug)
+                    || taskGraph.hasTask(assembleDebug)
+                    || taskGraph.hasTask(assembleRelease)) {
+                throw new GradleException(
+                        'cameraUnsignedVerification task graph must contain only packageDebug, not assembly')
+            }
+            return
+        }
         if (taskGraph.hasTask(assembleDebug)) {
             autoIncrementBuildNumber()
         } else if (taskGraph.hasTask(assembleRelease)) {
@@ -76,7 +127,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             jniDebuggable = false
             zipAlignEnabled = true
-            signingConfig signingConfigs.debug
+            if (!unsignedVerification) signingConfig signingConfigs.debug
         }
         debug {
             minifyEnabled false
@@ -84,12 +135,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             jniDebuggable = true
             zipAlignEnabled = false
+            if (unsignedVerification) signingConfig null
         }
         manualPhoto {
             initWith debug
             matchingFallbacks = ['debug']
             applicationIdSuffix '.videotest'
-            signingConfig signingConfigs.debug
+            if (!unsignedVerification) signingConfig signingConfigs.debug
             resValue 'string', 'app_name', 'Photon Camera'
         }
     }
@@ -114,7 +166,9 @@ android {
             if (variant.buildType.name == 'manualPhoto') {
                 versionCodeOverride = Math.max(versionBuild, 27181)
             }
-            outputFileName = "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
+            outputFileName = unsignedVerification && variant.buildType.name == 'debug'
+                    ? "PhotonCamera-${versionName}${versionBuild}-debug-unsigned-verification.apk"
+                    : "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
         }
     }
     sourceSets {
@@ -125,9 +179,6 @@ android {
         unitTests.includeAndroidResources = true
     }
 }
-
-
-
 
 tasks.register('prepareOpenCvLicense', Copy) {
     from 'src/main/cpp/opencv/arm64-v8a/LICENSE'
