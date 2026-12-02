@@ -208,6 +208,7 @@ public final class SimpleStorageHelper {
         String root = Environment.getExternalStorageDirectory().getAbsolutePath();
         String parent = target.getParent();
         if (parent == null || !parent.startsWith(root + File.separator)) return -1;
+        DocumentFile created = null;
         try {
             DocumentFile directory = DocumentFileCompat.fromSimplePath(sContext, StorageId.PRIMARY,
                     parent.substring(root.length()).replaceAll("^/+", ""), DocumentFileType.FOLDER, true);
@@ -224,7 +225,7 @@ public final class SimpleStorageHelper {
                         throw new java.nio.file.FileAlreadyExistsException(absolutePath);
                 }
             }
-            DocumentFile created = directory.createFile(guessMime(target.getName()), target.getName());
+            created = directory.createFile(guessMime(target.getName()), target.getName());
             if (created == null || !target.getName().equals(created.getName()))
                 throw new IOException("RAW output could not be exclusively named");
             ParcelFileDescriptor fd = sContext.getContentResolver().openFileDescriptor(created.getUri(), "w");
@@ -233,9 +234,61 @@ public final class SimpleStorageHelper {
                 return owned.detachFd();
             }
         } catch (IOException error) {
+            if (created != null) {
+                try {
+                    if (!created.delete())
+                        error.addSuppressed(
+                                new IOException(
+                                        "RAW output reservation cleanup failed"));
+                } catch (RuntimeException cleanup) {
+                    error.addSuppressed(cleanup);
+                }
+            }
             throw error;
         } catch (RuntimeException error) {
-            throw new IOException("RAW output reservation failed", error);
+            IOException failure = new IOException(
+                    "RAW output reservation failed", error);
+            if (created != null) {
+                try {
+                    if (!created.delete())
+                        failure.addSuppressed(
+                                new IOException(
+                                        "RAW output reservation cleanup failed"));
+                } catch (RuntimeException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+            throw failure;
+        }
+    }
+
+    /** Deletes one exact SAF-owned file without resolving or deleting any sibling. */
+    public static void deleteFileByAbsPath(String absolutePath) throws IOException {
+        if (sContext == null || absolutePath == null)
+            throw new IOException("Storage helper is unavailable");
+        File target = new File(absolutePath);
+        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+        String parent = target.getParent();
+        if (parent == null || !parent.startsWith(root + File.separator))
+            throw new IOException("Output is outside shared storage: " + absolutePath);
+        DocumentFile directory;
+        try {
+            directory = DocumentFileCompat.fromSimplePath(
+                    sContext,
+                    StorageId.PRIMARY,
+                    parent.substring(root.length()).replaceAll("^/+", ""),
+                    DocumentFileType.FOLDER,
+                    true);
+            if (directory == null || !directory.exists())
+                throw new IOException("Output directory unavailable");
+            DocumentFile owned = directory.findFile(target.getName());
+            if (owned == null) return;
+            if (!owned.delete())
+                throw new IOException("Owned output could not be deleted: " + absolutePath);
+        } catch (IOException error) {
+            throw error;
+        } catch (RuntimeException error) {
+            throw new IOException("Owned output lookup failed: " + absolutePath, error);
         }
     }
 
@@ -299,8 +352,9 @@ public final class SimpleStorageHelper {
         if (lower.endsWith(".png"))              return "image/png";
         if (lower.endsWith(".jpg")
                 || lower.endsWith(".jpeg"))      return "image/jpeg";
-        if (lower.endsWith(".csv")
-                || lower.endsWith(".gcsv"))      return "text/csv";
+        if (lower.endsWith(".mp4"))              return "video/mp4";
+        // SAF appends ".csv" to the unregistered ".gcsv" suffix for text/csv.
+        if (lower.endsWith(".csv"))              return "text/csv";
         if (lower.endsWith(".txt"))              return "text/plain";
         if (lower.endsWith(".json"))             return "application/json";
         return "application/octet-stream";
