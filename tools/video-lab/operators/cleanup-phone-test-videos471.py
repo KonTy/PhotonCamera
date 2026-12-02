@@ -14,6 +14,15 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from report_io import write_json
 
+
+REMOVABLE_SUFFIXES = {".mp4", ".mcraw", ".flac", ".json", ".gcsv"}
+
+
+def eligible_cleanup_output(record):
+    return (record.get("scope") == "shared"
+            and Path(record.get("path", "")).suffix.lower() in REMOVABLE_SUFFIXES)
+
+
 out = evidence_root()
 parser = argparse.ArgumentParser()
 parser.add_argument("--apply", action="store_true")
@@ -47,13 +56,24 @@ def device(*argv):
     return subprocess.check_output(adb + ["shell", shlex.join(argv)], text=True, timeout=300)
 
 
+def idle_foreground(activities, windows):
+    launcher = any("com.android.launcher3/" in line and re.search(
+        r"mResumedActivity=|Resumed:|ResumedActivity:|topResumedActivity=", line)
+                   for line in activities.splitlines())
+    keyguard_shade = re.search(
+        r"mCurrentFocus=Window\{[^}\n]*\sNotificationShade\}",
+        activities + "\n" + windows) is not None
+    return launcher or keyguard_shade
+
+
 def idle():
     assert device("getprop", "ro.serialno").strip() == manifest["device"]
     assert "Active Camera Clients:\n[]" in device("dumpsys", "media.camera")
     assert re.search(r"^\s*Inputs \(0\):\s*$", device("dumpsys", "media.audio_policy"), re.M)
     activities = device("dumpsys", "activity", "activities")
-    assert any("com.android.launcher3/" in line and re.search(
-        r"Resumed:|ResumedActivity:|topResumedActivity=", line) for line in activities.splitlines())
+    windows = device("dumpsys", "window", "windows")
+    assert idle_foreground(activities, windows), \
+        "Cleanup requires launcher or exact SystemUI NotificationShade foreground"
     process = subprocess.run(adb + ["shell", "pidof", package], text=True, capture_output=True, timeout=30)
     assert process.returncode == 1 and not process.stdout.strip() and not process.stderr.strip(), \
         "Canonical process must have naturally retired before deleting test outputs"
@@ -64,8 +84,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-videos = {r["path"]: r for r in manifest["records"]
-          if r["scope"] == "shared" and Path(r["path"]).suffix in (".mp4", ".mcraw")}
+videos = {r["path"]: r for r in manifest["records"] if eligible_cleanup_output(r)}
 if not args.apply:
     assert not plan_path.exists()
     proofs = {}

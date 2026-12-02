@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 PACKAGE = "com.particlesdevs.photoncamera"
 SERIAL = "3B164H00N0900000"
 PREFS = "shared_prefs/" + PACKAGE + "_preferences.xml"
+PER_LENS_PREFS = "shared_prefs/" + PACKAGE + "_per_lens.xml"
 CONTAINER = "pref_rawvideo_container_key"
 P210 = "pref_rawvideo_apv_p210_input_key"
 KEYS = {CONTAINER, P210}
@@ -66,6 +67,46 @@ def changed_settings(source, desired):
     return result
 
 
+def changed_per_lens_settings(source, baseline):
+    before = settings(source)
+    original = settings(baseline)
+    before_lenses = {key for key in before if key.startswith("settings_for_camera_")}
+    original_lenses = {key for key in original if key.startswith("settings_for_camera_")}
+    if before_lenses != original_lenses:
+        raise ValueError("Per-lens preference inventory differs from the baseline")
+    text = source.decode("utf-8")
+    for key, (_, _, current, _) in before.items():
+        if not key.startswith("settings_for_camera_") or key not in original:
+            continue
+        current_values = json.loads(current)
+        original_values = json.loads(original[key][2])
+        for setting in KEYS:
+            if setting in original_values:
+                current_values[setting] = original_values[setting]
+            else:
+                current_values.pop(setting, None)
+        node = ET.Element("string", name=key)
+        node.text = json.dumps(current_values, indent=2)
+        pattern = r'<string name="' + re.escape(key) + r'">[^<]*</string>'
+        text, count = re.subn(pattern, lambda _: ET.tostring(
+            node, encoding="unicode"), text)
+        if count != 1:
+            raise ValueError("Per-lens APV setting has unexpected XML representation")
+    result = text.encode("utf-8")
+    after = settings(result)
+    assert before.keys() == after.keys(), "Per-lens preference presence changed"
+    for key in before:
+        if key.startswith("settings_for_camera_"):
+            current = json.loads(before[key][2])
+            restored = json.loads(after[key][2])
+            for setting in current.keys() | restored.keys():
+                if setting not in KEYS:
+                    assert current.get(setting) == restored.get(setting), setting
+        else:
+            assert before[key] == after[key], key
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("rgb10", "p210", "restore"), required=True)
@@ -79,8 +120,14 @@ def main():
                if r["scope"] == "private" and r["path"] == PREFS]
     assert len(records) == 1 and manifest["readback_and_device_bookends_verified"]
     record = records[0]
+    per_lens_records = [r for r in manifest["records"]
+                        if r["scope"] == "private" and r["path"] == PER_LENS_PREFS]
+    assert len(per_lens_records) == 1
     baseline = Path(record["preserved_object"]).read_bytes()
     assert hashlib.sha256(baseline).hexdigest() == record["sha256"]
+    per_lens_record = per_lens_records[0]
+    per_lens_baseline = Path(per_lens_record["preserved_object"]).read_bytes()
+    assert hashlib.sha256(per_lens_baseline).hexdigest() == per_lens_record["sha256"]
     original = settings(baseline)
     desired = ({key: original[key][2] if key in original else None for key in KEYS}
                if args.mode == "restore"
@@ -131,13 +178,37 @@ def main():
                    input=after, check=True, timeout=40)
     readback = device("run-as", PACKAGE, "cat", PREFS)
     assert readback == after
+    per_lens_preserved = None
+    if args.mode == "restore":
+        per_lens_before = device("run-as", PACKAGE, "cat", PER_LENS_PREFS)
+        per_lens_preserved = args.output / "per-lens-before.xml"
+        per_lens_preserved.write_bytes(per_lens_before)
+        per_lens_after = changed_per_lens_settings(per_lens_before, per_lens_baseline)
+        (args.output / "per-lens-intended.xml").write_bytes(per_lens_after)
+        per_lens_expected = hashlib.sha256(per_lens_before).hexdigest()
+        per_lens_stage = "cache/apv-per-lens-settings-" + uuid.uuid4().hex + ".xml"
+        per_lens_script = (
+            "set -eu; set -C; test -z \"$(pidof " + PACKAGE + " || true)\""
+            + "; cat > " + shlex.quote(per_lens_stage)
+            + "; test \"$(sha256sum " + shlex.quote(PER_LENS_PREFS)
+            + " | cut -d ' ' -f1)\" = " + shlex.quote(per_lens_expected)
+            + "; test -z \"$(pidof " + PACKAGE + " || true)\""
+            + "; chmod 600 " + shlex.quote(per_lens_stage)
+            + "; mv " + shlex.quote(per_lens_stage) + " " + shlex.quote(PER_LENS_PREFS))
+        subprocess.run(adb + [
+            "shell", shlex.join(["run-as", PACKAGE, "sh", "-c", per_lens_script])],
+            input=per_lens_after, check=True, timeout=40)
+        assert device("run-as", PACKAGE, "cat", PER_LENS_PREFS) == per_lens_after
     require_idle()
     report = {"mode": args.mode, "version": args.version,
               "onlyKeys": sorted(KEYS), "previousSha256": expected,
               "currentSha256": hashlib.sha256(readback).hexdigest(),
               "baselineManifest": str(args.manifest), "verifiedCopy": str(preserved),
               "unchangedOtherPreferences": True, "appStopped": True,
-              "cameraAudioIdle": True, "readbackVerified": True}
+              "cameraAudioIdle": True, "readbackVerified": True,
+              "perLensRestored": per_lens_preserved is not None,
+              "perLensVerifiedCopy": str(per_lens_preserved)
+              if per_lens_preserved is not None else None}
     (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

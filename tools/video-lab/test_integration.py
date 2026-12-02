@@ -1,8 +1,10 @@
 from fractions import Fraction
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -28,6 +30,76 @@ class LocalDecodeTests(unittest.TestCase):
         ])
         output.mkdir()
         return A.analyze(args, output)
+
+    def test_bitrate_cli_links_real_decode_packets_and_media_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "moving.mkv"
+            self.generate(source, "testsrc2=s=160x90:r=30", ["-pix_fmt", "yuv420p"])
+            analysis = root / "analysis"
+            subprocess.run(
+                [sys.executable, "-B", str(Path(__file__).with_name("analyze.py")), str(source),
+                 "--output", str(analysis), "--target-fps", "30", "--timeout", "30"],
+                check=True, capture_output=True, timeout=45,
+            )
+            output = root / "bitrate"
+            command = [
+                sys.executable, "-B", str(Path(__file__).with_name("bitrate.py")),
+                "--analysis", str(analysis / "report.json"), "--output", str(output),
+            ]
+            result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
+            raw_report = (output / "report.json").read_bytes()
+            report = json.loads(raw_report)
+            self.assertEqual(json.loads(result.stdout), report)
+            self.assertEqual(report["status"], "LOCAL_PACKET_BITRATE_ANALYSIS_COMPLETE")
+            self.assertEqual(report["video_packets"], 30)
+            for key, path in (
+                    ("capture_sha256", source),
+                    ("full_decode_report_sha256", analysis / "report.json"),
+                    ("decoded_frame_report_sha256", analysis / "video-frames.json"),
+                    ("packet_report_sha256", output / "video-packets.json")):
+                self.assertEqual(report[key], hashlib.sha256(path.read_bytes()).hexdigest())
+            repeated = subprocess.run(command, capture_output=True, timeout=30)
+            self.assertNotEqual(repeated.returncode, 0)
+            self.assertEqual((output / "report.json").read_bytes(), raw_report)
+
+    def test_bitrate_cli_rejects_changed_media_frames_and_failed_decode_with_receipts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "moving.mkv"
+            self.generate(source, "testsrc2=s=160x90:r=30", ["-pix_fmt", "yuv420p"])
+            original_media = source.read_bytes()
+            analysis = root / "analysis"
+            original_report = self.analyze(source, analysis)
+            frame_path = analysis / "video-frames.json"
+            original_frames = frame_path.read_bytes()
+            for failure in (
+                    "changed-media", "changed-frame-pts", "fractional-frame-pts", "failed-decode"):
+                with self.subTest(failure=failure):
+                    source.write_bytes(original_media)
+                    frame_path.write_bytes(original_frames)
+                    report = dict(original_report)
+                    if failure == "changed-media":
+                        source.write_bytes(b"no longer the analyzed recording")
+                    elif failure in ("changed-frame-pts", "fractional-frame-pts"):
+                        frames = json.loads(original_frames)
+                        frames["frames"][0]["pts"] += (
+                            0.5 if failure == "fractional-frame-pts" else 1)
+                        frame_path.write_text(json.dumps(frames))
+                    else:
+                        report["full_video_audio_decode"] = "FAILED"
+                    (analysis / "report.json").write_text(json.dumps(report))
+                    output = root / failure
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(Path(__file__).with_name("bitrate.py")),
+                         "--analysis", str(analysis / "report.json"), "--output", str(output)],
+                        capture_output=True, timeout=30,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    failure_report = json.loads((output / "report.json").read_text())
+                    self.assertEqual(failure_report["status"], "FAILED_NO_QUALIFICATION")
+                    self.assertEqual(failure_report["error_type"], "ValueError")
+                    self.assertNotIn("capture_sha256", failure_report)
 
     def test_lossless_static_scene_has_repeats_but_no_timing_gaps(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -70,6 +142,23 @@ class LocalDecodeTests(unittest.TestCase):
             self.assertEqual(report["decoded_timing"]["decoded_frames"], 28)
             self.assertEqual(report["decoded_timing"]["estimated_missing_frame_intervals"], 2)
             self.assertEqual(report["decoded_timing"]["gaps_over_1_5_requested_periods"], 2)
+
+    def test_sustained_missing_frames_fail_budget_despite_passing_average_rate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "sustained-gapped.mkv"
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1",
+                 "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30", "-t", "61", "-an",
+                 "-vf", "select=not(between(n\\,10\\,12))", "-fps_mode", "passthrough",
+                 "-c:v", "ffv1", "-threads", "1", "-pix_fmt", "yuv420p", str(source)],
+                check=True, timeout=30,
+            )
+            report = self.analyze(source, root / "result")
+            self.assertEqual(report["request_mismatches"], [])
+            self.assertEqual(report["decoded_timing"]["estimated_missing_frame_intervals"], 3)
+            self.assertEqual(report["decoded_timing"]["encoded_delivery_budget"]["status"],
+                             "EXCEEDS_TIMING_BUDGET")
 
     def test_close_distinct_source_pts_are_not_rounded_into_duplicate_dts(self):
         with tempfile.TemporaryDirectory() as temp:

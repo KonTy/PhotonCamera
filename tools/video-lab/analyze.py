@@ -9,14 +9,37 @@ import argparse
 from fractions import Fraction
 import hashlib
 import json
+import math
 from pathlib import Path
 import statistics
 import subprocess
 import tempfile
 
+from report_io import write_json
+
 
 THUMB_WIDTH = 160
 THUMB_HEIGHT = 90
+MAX_REQUESTED_BITRATE_MBPS = 2147
+
+
+def require_requested_bitrate_mbps(value):
+    if value is None:
+        return None
+    if (type(value) not in (int, float) or not math.isfinite(value)
+            or value <= 0 or value > MAX_REQUESTED_BITRATE_MBPS):
+        raise ValueError(
+            f"Requested bitrate must be finite and within 1-{MAX_REQUESTED_BITRATE_MBPS} Mbit/s")
+    return value
+
+
+def color_range_mismatch(requested, actual):
+    if requested is None:
+        return None
+    expected = {"limited": "tv", "full": "pc"}[requested]
+    if actual == expected:
+        return None
+    return {"field": "color_range", "requested": expected, "actual": actual}
 
 
 def video_timing(frames, time_base, target_fps, fps_probe=False):
@@ -48,6 +71,14 @@ def video_timing(frames, time_base, target_fps, fps_probe=False):
                 "estimated_missing_intervals": missing,
             })
     span = (points[-1] - points[0]) * tick
+    missing_per_minute = estimated_missing * 60 / span
+    sustained = span >= 60
+    budget_status = (
+        "UNQUALIFIED_FPS_PROBE" if fps_probe else
+        "UNQUALIFIED_SHORT_CLIP" if not sustained else
+        "EXCEEDS_TIMING_BUDGET" if missing_per_minute > 2 else
+        "WITHIN_OBSERVED_TIMING_BUDGET"
+    )
     return {
         "decoded_frames": len(points),
         "raw_pts_strictly_monotonic": True,
@@ -65,6 +96,14 @@ def video_timing(frames, time_base, target_fps, fps_probe=False):
         "gaps_over_1_5_requested_periods": sum(gap * rate > Fraction(3, 2) for gap in gaps),
         "gaps_over_1_5_reference_periods": len(events),
         "estimated_missing_frame_intervals": estimated_missing,
+        "encoded_delivery_budget": {
+            "status": budget_status,
+            "estimated_missing_intervals_per_minute": float(missing_per_minute),
+            "maximum_intervals_per_minute": 2,
+            "minimum_span_seconds": 60,
+            "limitation": "A sustained requested-cadence timing screen, not proof of exact "
+                          "sensor-drop counts or absence of repeated frame content.",
+        },
         "largest_gap_events": sorted(events, key=lambda e: e["gap_seconds"], reverse=True)[:20],
         "limitation": "Gap estimates are not exact sensor-drop counts; jitter/VFR can also cause gaps. "
                      "In FPS-probe mode, requested-cadence differences are not skipped-frame estimates; "
@@ -188,6 +227,7 @@ def command_json(argv, path, error_log, timeout):
 
 
 def analyze(args, output):
+    requested_bitrate = require_requested_bitrate_mbps(args.requested_bitrate_mbps)
     source = args.input.resolve(strict=True)
     if not source.is_file():
         raise ValueError("Input must be a local regular file")
@@ -288,6 +328,9 @@ def analyze(args, output):
                     "field": "hdr_matrix", "requested": "bt2020nc or bt2020c",
                     "actual": pixels["color_space"],
                 })
+    color_range = color_range_mismatch(args.expect_color_range, pixels["color_range"])
+    if color_range is not None:
+        mismatches.append(color_range)
     requested_fps = float(Fraction(args.target_fps))
     fps_deviation = None
     if abs(timing["observed_fps_first_to_last"] / requested_fps - 1) > args.fps_tolerance:
@@ -312,7 +355,7 @@ def analyze(args, output):
             "codec": video["codec_name"], "width": video["width"], "height": video["height"],
             "duration_seconds": video.get("duration"), "pixels_and_color": pixels,
             "average_stream_mbps": average_mbps,
-            "requested_bitrate_mbps": args.requested_bitrate_mbps,
+            "requested_bitrate_mbps": requested_bitrate,
             "bitrate_note": "VBR can undershoot a requested bitrate; this alone is not proof of a forced fallback.",
         },
         "decoded_timing": timing,
@@ -346,6 +389,7 @@ def parser():
     result.add_argument("--expect-bit-depth", type=int, choices=(8, 10, 12))
     result.add_argument("--expect-chroma", choices=("4:2:0", "4:2:2", "4:4:4"))
     result.add_argument("--expect-transfer", choices=("sdr", "hlg", "pq"))
+    result.add_argument("--expect-color-range", choices=("limited", "full"))
     result.add_argument("--require-audio", action="store_true")
     result.add_argument("--expect-audio-channels", type=int)
     result.add_argument("--expect-audio-sample-rate", type=int)
@@ -357,6 +401,7 @@ def parser():
 
 def main():
     args = parser().parse_args()
+    require_requested_bitrate_mbps(args.requested_bitrate_mbps)
     if Fraction(args.target_fps) <= 0 or args.timeout <= 0 or not 0 <= args.fps_tolerance < 1:
         raise ValueError("Target FPS and timeout must be positive")
     output = args.output.resolve()
@@ -369,9 +414,9 @@ def main():
             "error_type": type(error).__name__, "error": str(error),
             "analysis_local_only": True,
         }
-        (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        write_json(output / "report.json", report)
         raise
-    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    write_json(output / "report.json", report)
     print(json.dumps(report, indent=2))
     if report["request_mismatches"]:
         raise SystemExit(2)

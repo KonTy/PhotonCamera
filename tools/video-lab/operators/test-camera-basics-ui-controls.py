@@ -4,16 +4,405 @@ import contextlib
 import io
 import itertools
 import json
+import os
 from pathlib import Path
 import re
+import runpy
+import subprocess
 import tempfile
 import sys
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from operators import operator_paths
+from operators.operator_paths import (
+    OWNERSHIP_FILE_ENV,
+    RESERVATION_DEADLINE_ENV,
+    OperatorOwnershipLost,
+    OperatorRunOwnership,
+    run_owned_subprocess,
+)
 from record import acknowledge_preview_warning
+import record as record_operator
+
+
+class OperatorOwnershipBoundaryTest(unittest.TestCase):
+    def test_parent_and_descendant_share_fail_closed_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = [1_000_000_000]
+            marker = Path(directory) / "operator-revoked.json"
+            admitted = {
+                OWNERSHIP_FILE_ENV: str(marker),
+                RESERVATION_DEADLINE_ENV: str(now[0] + 60_000_000_000),
+            }
+            with patch.dict(os.environ, admitted, clear=True):
+                parent = OperatorRunOwnership.from_environment(
+                    clock=lambda: now[0])
+            child_environment = parent.export_environment({})
+            with patch.dict(os.environ, child_environment, clear=True):
+                descendant = OperatorRunOwnership.from_environment(
+                    clock=lambda: now[0])
+            self.assertEqual(parent.marker, descendant.marker)
+            self.assertEqual(
+                parent.reservation_deadline_ns,
+                descendant.reservation_deadline_ns)
+
+            device = Mock(return_value="ok")
+            self.assertEqual(
+                descendant.run_device("active probe", device, "serial"),
+                "ok")
+            parent.revoke("operator handback")
+
+            with self.assertRaises(OperatorOwnershipLost):
+                descendant.run_device("post-handback probe", device, "serial")
+            device.assert_called_once_with("serial")
+            self.assertEqual(parent.receipt()["payload"]["reason"],
+                             "operator handback")
+
+    def test_expiry_between_commands_blocks_parent_cleanup_and_descendant_adb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = [100_000_000_000]
+            ownership = OperatorRunOwnership(
+                Path(directory) / "operator-revoked.json",
+                now[0] + 10_000_000_000, lambda: now[0])
+            inherited = ownership.export_environment({})
+            device = Mock(return_value="ok")
+            self.assertEqual(
+                ownership.run_device("authorized probe", device), "ok")
+
+            now[0] = ownership.reservation_deadline_ns + 1
+            with patch.object(operator_paths.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(
+                        OperatorOwnershipLost, "reservation expired"):
+                    run_owned_subprocess(
+                        ownership, ["adb", "shell", "input", "keyevent", "KEYCODE_HOME"],
+                        operation="parent Home cleanup", timeout=30)
+                popen.assert_not_called()
+
+            with patch.dict(os.environ, inherited, clear=True):
+                descendant = OperatorRunOwnership.from_environment()
+            with self.assertRaisesRegex(
+                    OperatorOwnershipLost, "ownership lost|reservation expired"):
+                descendant.run_device("descendant probe", device)
+            device.assert_called_once_with()
+
+            source = Path(__file__).with_name("camera-ui.py")
+            search_path = [str(source.parent), *sys.path]
+            with patch.dict(os.environ, inherited, clear=True), \
+                    patch.object(sys, "path", search_path), \
+                    patch.object(subprocess, "Popen") as popen, \
+                    patch.object(operator_paths.signal, "signal"):
+                with self.assertRaises(RuntimeError):
+                    runpy.run_path(str(source), run_name="camera-ui-expired")
+                popen.assert_not_called()
+
+    def test_inherited_chain_rejects_missing_or_invalid_reservation_bound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "operator-revoked.json"
+            for environment in (
+                    {OWNERSHIP_FILE_ENV: str(marker)},
+                    {RESERVATION_DEADLINE_ENV: "10"},
+                    {OWNERSHIP_FILE_ENV: str(marker),
+                     RESERVATION_DEADLINE_ENV: "not-a-deadline"}):
+                with self.subTest(environment=environment), \
+                        patch.dict(os.environ, environment, clear=True):
+                    with self.assertRaises(OperatorOwnershipLost):
+                        OperatorRunOwnership.from_environment()
+
+    def test_device_entrypoints_without_complete_external_admission_dispatch_nothing(self):
+        operators = Path(__file__).resolve().parent
+        repository = Path(__file__).resolve().parents[3]
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "external-revocation.json"
+            admissions = (
+                {},
+                {OWNERSHIP_FILE_ENV: str(marker)},
+                {RESERVATION_DEADLINE_ENV: str(time.time_ns() + 60_000_000_000)},
+                {OWNERSHIP_FILE_ENV: "relative-marker.json",
+                 RESERVATION_DEADLINE_ENV: str(time.time_ns() + 60_000_000_000)},
+            )
+            entrypoints = (
+                ("camera-ui.py", ["camera-ui"]),
+                ("run-camera-basics-sdr-matrix.py",
+                 ["matrix", "--version", "27286"]),
+                ("run-camera-color-bitrate-boundaries.py",
+                 ["batch", "--version", "27286"]),
+                ("run-internal-apv-control.py",
+                 ["apv", "--version", "27286", "--input", "p210"]),
+            )
+            for admission_index, admission in enumerate(admissions):
+                for entry_index, (name, argv) in enumerate(entrypoints):
+                    output = Path(directory) / (
+                        f"entry-{admission_index}-{entry_index}")
+                    arguments = list(argv)
+                    if name != "camera-ui.py":
+                        arguments += ["--output", str(output)]
+                    search_path = [str(operators), *sys.path]
+                    with self.subTest(entrypoint=name, admission=admission), \
+                            patch.dict(os.environ, admission, clear=True), \
+                            patch.object(sys, "path", search_path), \
+                            patch.object(sys, "argv", arguments), \
+                            patch.object(
+                                operator_paths.subprocess, "Popen") as popen:
+                        with self.assertRaisesRegex(
+                                RuntimeError, "externally admitted|ownership"):
+                            runpy.run_path(
+                                str(operators / name), run_name="admission-offline")
+                        popen.assert_not_called()
+
+            for admission_index, admission in enumerate(admissions):
+                output = Path(directory) / f"record-{admission_index}"
+                argv = [
+                    "record", "--adb", "/offline/adb", "--serial", "serial",
+                    "--ui-helper", str(operators / "camera-ui.py"),
+                    "--output", str(output), "--expected-hud", "hud",
+                ]
+                with self.subTest(entrypoint="record.py", admission=admission), \
+                        patch.dict(os.environ, admission, clear=True), \
+                        patch.object(sys, "argv", argv), \
+                        patch.object(
+                            record_operator, "run_owned_subprocess") as child, \
+                        patch.object(
+                            operator_paths.subprocess, "Popen") as popen:
+                    with self.assertRaisesRegex(
+                            RuntimeError, "externally admitted|ownership"):
+                        record_operator.main()
+                    child.assert_not_called()
+                    popen.assert_not_called()
+
+    def test_apv_foreign_client_preflight_never_launches_or_cleans_up(self):
+        operators = Path(__file__).resolve().parent
+        source = operators / "run-internal-apv-control.py"
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "admitted-revocation.json"
+            admission = {
+                OWNERSHIP_FILE_ENV: str(marker),
+                RESERVATION_DEADLINE_ENV: str(
+                    time.time_ns() + 60_000_000_000),
+            }
+            process = Mock(pid=1234, returncode=0)
+            process.communicate.side_effect = [
+                ("versionCode=27286 ", ""),
+                ("Active Camera Clients:\n"
+                 "  Foreground Camera Client: "
+                 "com.example.foreign/camera\n", ""),
+            ]
+
+            argv = [
+                "apv", "--version", "27286", "--input", "p210",
+                "--output", str(Path(directory) / "capture"),
+            ]
+            with patch.dict(os.environ, admission), \
+                    patch.object(sys, "argv", argv), \
+                    patch.object(sys, "path",
+                                 [str(operators), *sys.path]), \
+                    patch.object(
+                        operator_paths.subprocess, "Popen",
+                        return_value=process) as popen, \
+                    patch.object(operator_paths.signal, "signal"):
+                with self.assertRaises(AssertionError):
+                    runpy.run_path(
+                        str(source), run_name="apv-foreign-client-offline")
+
+            calls = [call.args[0] for call in popen.call_args_list]
+            self.assertEqual(2, len(calls))
+            self.assertTrue(any("dumpsys package" in argument
+                                for argument in calls[0]))
+            self.assertTrue(any("media.camera" in argument
+                                for argument in calls[1]))
+            joined = "\n".join(" ".join(command) for command in calls)
+            self.assertNotIn("am start", joined)
+            self.assertNotIn("KEYCODE_HOME", joined)
+            self.assertNotIn("camera-ui.py", joined)
+            self.assertNotIn("record.py", joined)
+            self.assertFalse(marker.exists())
+
+    def test_dispatched_completion_after_expiry_revokes_without_killing_new_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = [1_000_000_000]
+            ownership = OperatorRunOwnership(
+                Path(directory) / "operator-revoked.json",
+                now[0] + 10_000_000_000, lambda: now[0])
+            process = Mock(pid=1234, returncode=0)
+
+            def completed(*, timeout):
+                self.assertLessEqual(timeout, 10)
+                now[0] = ownership.reservation_deadline_ns + 1
+                return b"receipt", b""
+
+            process.communicate.side_effect = completed
+            with patch.object(
+                    operator_paths.subprocess, "Popen",
+                    return_value=process) as popen, \
+                    patch.object(operator_paths.os, "killpg") as kill:
+                with self.assertRaisesRegex(
+                        OperatorOwnershipLost,
+                        "expired after an already-dispatched.*completed"):
+                    run_owned_subprocess(
+                        ownership, ["adb", "shell", "dumpsys"],
+                        operation="probe", timeout=30)
+                popen.assert_called_once()
+                kill.assert_not_called()
+
+            with patch.object(operator_paths.subprocess, "Popen") as cleanup:
+                with self.assertRaises(OperatorOwnershipLost):
+                    run_owned_subprocess(
+                        ownership, ["adb", "shell", "input"],
+                        operation="new cleanup", timeout=30)
+                cleanup.assert_not_called()
+
+    def test_authorized_cleanup_starts_while_reservation_remains(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = [1_000_000_000]
+            ownership = OperatorRunOwnership(
+                Path(directory) / "operator-revoked.json",
+                now[0] + 60_000_000_000, lambda: now[0])
+            process = Mock(pid=1234, returncode=0)
+            process.communicate.return_value = (b"home", b"")
+            with patch.object(
+                    operator_paths.subprocess, "Popen",
+                    return_value=process) as popen:
+                completed = run_owned_subprocess(
+                    ownership, ["adb", "shell", "input", "keyevent", "KEYCODE_HOME"],
+                    operation="authorized Home cleanup", timeout=30)
+            self.assertEqual(0, completed.returncode)
+            popen.assert_called_once()
+            self.assertTrue(ownership.active)
+
+    def test_owned_timeout_revokes_before_terminating_descendants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clock = lambda: 100_000_000_000
+            ownership = OperatorRunOwnership(
+                Path(directory) / "operator-revoked.json",
+                160_000_000_000, clock)
+            process = Mock(pid=1234, returncode=1)
+            process.poll.return_value = None
+            process.communicate.side_effect = subprocess.TimeoutExpired(
+                ["child"], 10)
+
+            def terminated(_pid, _signal):
+                self.assertTrue(ownership.marker.is_file())
+
+            with patch.object(operator_paths.subprocess, "Popen",
+                              return_value=process), \
+                    patch.object(operator_paths.os, "killpg",
+                                 side_effect=terminated) as kill:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    run_owned_subprocess(
+                        ownership, ["child"], operation="matrix child",
+                        timeout=10)
+            kill.assert_called_once()
+            self.assertFalse(ownership.receipt()["ownershipActive"])
+            device = Mock()
+            with self.assertRaises(OperatorOwnershipLost):
+                ownership.run_device("probe after deadline", device)
+            device.assert_not_called()
+
+    def test_revoked_camera_ui_launches_no_adb_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "operator-revoked.json"
+            marker.write_text('{"revoked": true}')
+            source = Path(__file__).with_name("camera-ui.py")
+            search_path = [str(source.parent), *sys.path]
+            with patch.dict(os.environ, {
+                    OWNERSHIP_FILE_ENV: str(marker),
+                    RESERVATION_DEADLINE_ENV: str(time.time_ns() + 60_000_000_000),
+            }), \
+                    patch.object(sys, "path", search_path), \
+                    patch.object(subprocess, "Popen") as popen, \
+                    patch.object(operator_paths.signal, "signal"):
+                with self.assertRaisesRegex(
+                        RuntimeError, "ownership lost before UI dump"):
+                    runpy.run_path(str(source), run_name="camera-ui-offline")
+            popen.assert_not_called()
+
+    def test_revoked_record_preflight_launches_no_device_or_ui_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "operator-revoked.json"
+            marker.write_text('{"revoked": true}')
+            output = Path(directory) / "capture"
+            argv = [
+                "record", "--adb", "/offline/adb", "--serial", "serial",
+                "--ui-helper", str(Path(directory) / "camera-ui.py"),
+                "--output", str(output), "--expected-hud", "hud",
+            ]
+            with patch.dict(os.environ, {
+                    OWNERSHIP_FILE_ENV: str(marker),
+                    RESERVATION_DEADLINE_ENV: str(time.time_ns() + 60_000_000_000),
+            }), \
+                    patch.object(sys, "argv", argv), \
+                    patch.object(operator_paths.signal, "signal"), \
+                    patch.object(record_operator,
+                                 "run_owned_subprocess") as process:
+                with self.assertRaisesRegex(
+                        OperatorOwnershipLost,
+                        "ownership lost before child environment export"):
+                    record_operator.main()
+            process.assert_not_called()
+
+    def test_nested_matrix_timeout_is_rethrown_after_revocation(self):
+        source = Path(__file__).with_name(
+            "run-camera-color-bitrate-boundaries.py")
+        matrix = next(
+            node for node in ast.parse(source.read_text()).body
+            if isinstance(node, ast.FunctionDef) and node.name == "matrix")
+        with tempfile.TemporaryDirectory() as directory:
+            clock = lambda: 100_000_000_000
+            ownership = OperatorRunOwnership(
+                Path(directory) / "operator-revoked.json",
+                160_000_000_000, clock)
+            process = Mock(pid=4321, returncode=1)
+            process.poll.return_value = None
+            process.communicate.side_effect = subprocess.TimeoutExpired(
+                ["matrix"], 20)
+            namespace = dict(
+                SOURCE_DIRECTORY=Path(__file__).parent,
+                args=SimpleNamespace(
+                    version=1, continuous_endurance_seconds=None),
+                env={}, ownership=ownership,
+                run_owned_subprocess=run_owned_subprocess,
+                subprocess=subprocess)
+            exec(compile(
+                ast.Module(body=[matrix], type_ignores=[]),
+                str(source), "exec"), namespace)
+            with patch.object(operator_paths.subprocess, "Popen",
+                              return_value=process), \
+                    patch.object(operator_paths.os, "killpg") as kill:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    namespace["matrix"](Path(directory) / "matrix", [])
+            kill.assert_called_once()
+            self.assertFalse(ownership.receipt()["ownershipActive"])
+
+    def test_revoked_parent_finalization_issues_no_device_cleanup(self):
+        source = Path(__file__).with_name(
+            "run-camera-color-bitrate-boundaries.py")
+        outer, = [
+            node for node in ast.parse(source.read_text()).body
+            if isinstance(node, ast.Try)]
+        home, device, matrix, stabilization = (Mock(), Mock(), Mock(), Mock())
+        report = {}
+        ownership = Mock(active=False)
+        ownership.receipt.return_value = {
+            "ownershipActive": False, "marker": "/revoked"}
+        namespace = dict(
+            report=report, ownership=ownership,
+            args=SimpleNamespace(output=Path("/unused")),
+            home=home, device=device, matrix=matrix,
+            stabilization=stabilization, save=Mock(), print=Mock(),
+            package="example.camera", subprocess=subprocess,
+            OperatorOwnershipLost=OperatorOwnershipLost)
+        exec(compile(
+            ast.Module(body=outer.finalbody, type_ignores=[]),
+            str(source), "exec"), namespace)
+        home.assert_not_called()
+        device.assert_not_called()
+        matrix.assert_not_called()
+        stabilization.assert_not_called()
+        self.assertTrue(report["restorationPending"])
+        namespace["save"].assert_called_once()
 
 
 class WarningObservationTest(unittest.TestCase):
@@ -30,17 +419,21 @@ class WarningObservationTest(unittest.TestCase):
             namespace = {"subprocess": Mock(), "OUT": Path(directory), "ENV": {},
                          "args": SimpleNamespace(output=Path(directory)), "ui_sequence": 0,
                          "ast": ast, "PACKAGE": "com.particlesdevs.photoncamera", "tap": Mock(),
-                         "acknowledge_preview_warning": acknowledge_preview_warning}
+                         "acknowledge_preview_warning": acknowledge_preview_warning,
+                         "ownership": Mock(active=True),
+                         "run_owned_subprocess": Mock()}
             exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), "exec"), namespace)
-            namespace["subprocess"].check_output.side_effect = [
-                "\n".join(map(repr, rows)).encode() for rows in (warning, controls)]
+            namespace["run_owned_subprocess"].side_effect = [
+                SimpleNamespace(stdout="\n".join(map(repr, rows)).encode())
+                for rows in (warning, controls)]
             self.assertEqual(namespace["ui"](), controls)
             namespace["tap"].assert_called_once_with(warning[1])
             self.assertIn("eight_k_preview_warning_hide",
                           (Path(directory) / "ui-000.txt").read_text())
             self.assertIn("Fn", (Path(directory) / "ui-001.txt").read_text())
-            namespace["subprocess"].check_output.return_value = "\n".join(map(repr, warning)).encode()
-            namespace["subprocess"].check_output.side_effect = None
+            namespace["run_owned_subprocess"].return_value = SimpleNamespace(
+                stdout="\n".join(map(repr, warning)).encode())
+            namespace["run_owned_subprocess"].side_effect = None
             with self.assertRaisesRegex(RuntimeError, "remained"):
                 namespace["ui"]()
             self.assertEqual(namespace["tap"].call_count, 2)
@@ -69,8 +462,9 @@ class WarningPersistenceTest(unittest.TestCase):
                      "select_lab_preset": Mock(),
                      "acknowledge_preview_warning": Mock(return_value=True),
                      "report": {}, "save": Mock(), "ADB": ["adb", "-s", "serial"],
-                     "subprocess": Mock()}
-        namespace["subprocess"].run.return_value = SimpleNamespace(
+                     "subprocess": Mock(), "ownership": Mock(active=True),
+                     "run_owned_subprocess": Mock()}
+        namespace["run_owned_subprocess"].return_value = SimpleNamespace(
             returncode=1, stdout="", stderr="")
         pids = iter(("100", "101"))
         def device(*args):
@@ -124,11 +518,11 @@ class WarningPersistenceTest(unittest.TestCase):
 
     def test_background_process_that_cannot_retire_is_not_force_stopped(self):
         namespace, _ = self.namespace()
-        namespace["subprocess"].run.return_value = SimpleNamespace(
+        namespace["run_owned_subprocess"].return_value = SimpleNamespace(
             returncode=0, stdout="100", stderr="")
         with self.assertRaisesRegex(RuntimeError, "no forced stop"):
             namespace["verify_preview_warning_persistence"]("HLG10")
-        self.assertEqual(namespace["subprocess"].run.call_count, 20)
+        self.assertEqual(namespace["run_owned_subprocess"].call_count, 20)
         self.assertFalse(any("force-stop" in call.args
                              for call in namespace["device"].call_args_list))
 
@@ -748,15 +1142,20 @@ class ColorRateRosterTest(unittest.TestCase):
         self.assertTrue(namespace["args"].endurance_until_limit)
         self.assertTrue(namespace["args"].sample_resources)
         capture = next(node for node in ast.walk(ast.Module(body=nodes, type_ignores=[]))
-                       if isinstance(node, ast.Call) and ast.unparse(node.func) == "subprocess.run"
+                       if isinstance(node, ast.Call)
+                       and ast.unparse(node.func) == "run_owned_subprocess"
                        and any(isinstance(value, ast.Constant)
                                and value.value == "tools/video-lab/record.py" for value in ast.walk(node)))
-        namespace.update(subprocess=Mock(), ADB=["adb", "-s", "serial"], ENV={},
-                         OUT=Path("/observer"), capture_dir=Path("/capture"), hud="actual verified HUD")
+        owned = Mock()
+        namespace.update(
+            subprocess=Mock(), ADB=["adb", "-s", "serial"], ENV={},
+            OUT=Path("/observer"), capture_dir=Path("/capture"),
+            hud="actual verified HUD", ownership=Mock(active=True),
+            run_owned_subprocess=owned)
         exec(compile(ast.fix_missing_locations(
                          ast.Module(body=[ast.Expr(value=capture)], type_ignores=[])),
                      str(child), "exec"), namespace)
-        command = namespace["subprocess"].run.call_args.args[0]
+        command = owned.call_args.args[1]
         self.assertIn("--endurance-until-limit", command)
         self.assertIn("--sample-resources", command)
         self.assertEqual(command[command.index("--seconds") + 1], "61")
@@ -1191,7 +1590,8 @@ class StabilizationRestorationTest(unittest.TestCase):
             report=report, args=SimpleNamespace(output=Path("/unused")),
             home=Mock(), device=Mock(), matrix=Mock(return_value=1),
             stabilization=Mock(side_effect=[None, original]), save=Mock(), print=Mock(),
-            package="example.camera")
+            package="example.camera", ownership=Mock(active=True),
+            subprocess=subprocess, OperatorOwnershipLost=OperatorOwnershipLost)
         block = compile(ast.Module(body=[helper] + outer.finalbody, type_ignores=[]), str(source), "exec")
         with self.assertRaisesRegex(AssertionError, "Normal all-rear settings restoration failed"):
             exec(block, namespace)
@@ -1221,7 +1621,8 @@ class PerLensEisTest(unittest.TestCase):
                        and node.name in ("eis_state", "restore_slow_motion_stabilization")]
         self.namespace = dict(close=Mock(), tap=Mock(), unique=Mock(), ui=Mock(),
                               choose=Mock(), ensure_camera_ui=Mock(), lens=Mock(), report={},
-                              device=Mock(), print=Mock(), PACKAGE="example.camera")
+                              device=Mock(), print=Mock(), PACKAGE="example.camera",
+                              ownership=Mock(active=True))
         exec(compile(ast.Module(body=definitions, type_ignores=[]), str(source), "exec"),
              self.namespace)
 

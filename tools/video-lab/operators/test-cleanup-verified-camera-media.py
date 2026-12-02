@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import importlib.util
 import os
@@ -5,6 +6,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 import sys
+import re
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -131,6 +133,72 @@ class PhoneCleanupArtifactIsolationTest(unittest.TestCase):
                 self.rejected("reconcile-phone-cleanup472.py",
                               ["--receipt", str(out / name)],
                               "Cleanup receipt must not overwrite the plan or journal")
+
+
+class PhoneCleanupOutputSelectionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = Path(__file__).with_name("cleanup-phone-test-videos471.py")
+        tree = ast.parse(source.read_text())
+        nodes = [
+            node for node in tree.body
+            if isinstance(node, (ast.Assign, ast.FunctionDef))
+            and (not isinstance(node, ast.FunctionDef)
+                 or node.name == "eligible_cleanup_output")
+        ]
+        selected = []
+        for node in nodes:
+            names = [target.id for target in node.targets
+                     if isinstance(target, ast.Name)] if isinstance(node, ast.Assign) else []
+            if "REMOVABLE_SUFFIXES" in names or isinstance(node, ast.FunctionDef):
+                selected.append(node)
+        namespace = {"Path": Path}
+        exec(compile(ast.Module(body=selected, type_ignores=[]),
+                     str(source), "exec"), namespace)
+        cls.eligible = staticmethod(namespace["eligible_cleanup_output"])
+
+    def test_admitted_apv_companions_are_eligible_only_when_shared(self):
+        for suffix in (".mp4", ".mcraw", ".flac", ".json", ".gcsv"):
+            with self.subTest(suffix=suffix):
+                path = "DCIM/PhotonCamera/Raw/run/" + (
+                    "RAW_AV_SYNC" + suffix if suffix == ".json" else "output" + suffix)
+                self.assertTrue(self.eligible({"scope": "shared", "path": path}))
+                self.assertFalse(self.eligible({"scope": "private", "path": path}))
+
+    def test_unrelated_capture_suffixes_remain_excluded(self):
+        for suffix in (".jpg", ".dng", ".zip", ".txt"):
+            with self.subTest(suffix=suffix):
+                self.assertFalse(self.eligible({
+                    "scope": "shared",
+                    "path": "DCIM/PhotonCamera/Raw/output" + suffix}))
+
+
+class PhoneCleanupForegroundAdmissionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = Path(__file__).with_name("cleanup-phone-test-videos471.py")
+        tree = ast.parse(source.read_text())
+        function = next(node for node in tree.body
+                        if isinstance(node, ast.FunctionDef)
+                        and node.name == "idle_foreground")
+        namespace = {"re": re}
+        exec(compile(ast.Module(body=[function], type_ignores=[]),
+                     str(source), "exec"), namespace)
+        cls.idle = staticmethod(namespace["idle_foreground"])
+
+    def test_launcher_and_exact_notification_shade_are_safe_when_process_is_absent(self):
+        self.assertTrue(self.idle(
+            "mResumedActivity=ActivityRecord{1 u0 com.android.launcher3/.Launcher}", ""))
+        self.assertTrue(self.idle(
+            "", "mCurrentFocus=Window{fe44f59 u0 NotificationShade}"))
+        self.assertTrue(self.idle(
+            "mCurrentFocus=Window{fe44f59 u0 NotificationShade}", ""))
+
+    def test_other_foreground_apps_and_unqualified_systemui_are_rejected(self):
+        self.assertFalse(self.idle(
+            "mResumedActivity=ActivityRecord{1 u0 com.example.other/.Activity}", ""))
+        self.assertFalse(self.idle(
+            "", "mCurrentFocus=Window{1 u0 com.android.systemui/.SomeOtherSurface}"))
 
 
 if __name__ == "__main__":

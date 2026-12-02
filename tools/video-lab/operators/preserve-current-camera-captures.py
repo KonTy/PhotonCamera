@@ -3,17 +3,49 @@ from operator_paths import evidence_root
 
 SOURCE_DIRECTORY = Path(__file__).resolve().parent
 import argparse
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from report_io import write_json
+
+
+def hash_file(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def materialize_capture_object(original, target, expected_sha256, linker=None):
+    if linker is None:
+        linker = os.link
+    try:
+        linker(original, target)
+        method = "hard-link"
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        with tempfile.NamedTemporaryFile(prefix=target.name + ".copying-",
+                                         dir=target.parent, delete=False) as output:
+            pending = Path(output.name)
+            with original.open("rb") as source:
+                shutil.copyfileobj(source, output)
+        try:
+            assert hash_file(pending) == expected_sha256, "Copied capture changed"
+            linker(pending, target)
+            method = "verified-copy"
+        finally:
+            pending.unlink(missing_ok=True)
+    assert hash_file(target) == expected_sha256, "Preserved capture changed"
+    return method
 
 
 parser = argparse.ArgumentParser()
@@ -73,18 +105,22 @@ for volume in ("/", "/mnt/code"):
     assert stat.f_bavail * stat.f_frsize >= 25 * 1024**3
 objects = args.destination / "objects"
 objects.mkdir(parents=True, exist_ok=False)
+capture_objects = []
 for entry in outputs:
     if not entry["transferred"]:
         continue
     original = Path(entry["localPath"])
     assert original.is_relative_to(out)
-    with original.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    digest = hash_file(original)
     assert digest == entry["sha256"]
     target = objects / digest
+    method = "existing"
     if not target.exists():
-        os.link(original, target)
-print("Verified and hard-linked fresh capture objects; every original retained", flush=True)
+        method = materialize_capture_object(original, target, digest)
+    assert hash_file(target) == digest
+    capture_objects.append({"original": str(original), "preserved": str(target),
+                            "sha256": digest, "method": method})
+print("Verified and materialized fresh capture objects; every original retained", flush=True)
 command = ["python3", "-B", str(SOURCE_DIRECTORY / "preserve-camera-data.py"),
            "--destination", str(args.destination)]
 subprocess.run(command, check=True, timeout=600)
@@ -116,6 +152,7 @@ report = {
     "previousPathsRetained": True, "previousMediaUnchanged": True,
     "newCaptureObjectsHashMatch": True, "independentReadback": True,
     "manifest": str(current_path), "exactAlias": str(args.alias),
+    "captureObjects": capture_objects,
     "changedPreviousPaths": [list(key) for key in changed],
     "newPaths": [list(key) for key in after.keys() - before.keys()],
     "homeCameraAudioIdle": True,

@@ -1,11 +1,49 @@
 import importlib.util
+import errno
+import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
+
+import report_io
 
 
 SPEC = importlib.util.spec_from_file_location("analyzer", Path(__file__).with_name("analyze.py"))
 A = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(A)
+
+
+class ReportPersistenceTests(unittest.TestCase):
+    def test_out_of_space_never_publishes_partial_or_truncates_previous_receipt(self):
+        def partial_write(value, stream, **kwargs):
+            stream.write('{"incomplete":')
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        for existing in (False, True):
+            for operation in ("write", "fsync", "replace"):
+                with self.subTest(existing=existing, operation=operation):
+                    with tempfile.TemporaryDirectory() as directory:
+                        target = Path(directory) / "report.json"
+                        if existing:
+                            report_io.write_json(target, {"status": "PENDING"})
+                        before = target.read_bytes() if existing else None
+                        failed = {
+                            "write": ("json.dump", partial_write),
+                            "fsync": ("os.fsync", OSError(errno.ENOSPC, "No space left")),
+                            "replace": ("os.replace", OSError(errno.ENOSPC, "No space left")),
+                        }[operation]
+                        with patch("report_io." + failed[0], side_effect=failed[1]):
+                            with self.assertRaises(OSError) as raised:
+                                report_io.write_json(target, {"status": "COMPLETE"})
+                        self.assertEqual(raised.exception.errno, errno.ENOSPC)
+                        if existing:
+                            self.assertEqual(target.read_bytes(), before)
+                            self.assertEqual(json.loads(target.read_text()), {"status": "PENDING"})
+                        else:
+                            self.assertFalse(target.exists())
+                        self.assertEqual(list(Path(directory).iterdir()),
+                                         [target] if existing else [])
 
 
 class VideoTimingTests(unittest.TestCase):
@@ -24,6 +62,36 @@ class VideoTimingTests(unittest.TestCase):
 
     def test_several_missing_intervals(self):
         self.assertEqual(self.timing([0, 3000, 15000])["estimated_missing_frame_intervals"], 3)
+
+    def test_sustained_two_per_minute_budget_uses_missing_intervals_not_events(self):
+        for missing, status in ((2, "WITHIN_OBSERVED_TIMING_BUDGET"),
+                                (3, "EXCEEDS_TIMING_BUDGET")):
+            points = [i * 3000 for i in range(1801) if i not in range(10, 10 + missing)]
+            result = self.timing(points)
+            self.assertEqual(result["gaps_over_1_5_requested_periods"], 1)
+            self.assertEqual(result["estimated_missing_frame_intervals"], missing)
+            self.assertEqual(result["encoded_delivery_budget"]["status"], status)
+            self.assertEqual(
+                result["encoded_delivery_budget"]["estimated_missing_intervals_per_minute"],
+                missing,
+            )
+
+    def test_delivery_budget_normalizes_actual_span_and_does_not_round_up(self):
+        points = [i * 3000 for i in range(2701) if i not in (10, 11, 12)]
+        budget = self.timing(points)["encoded_delivery_budget"]
+        self.assertEqual(budget["estimated_missing_intervals_per_minute"], 2)
+        self.assertEqual(budget["status"], "WITHIN_OBSERVED_TIMING_BUDGET")
+        points[-1] -= 1
+        self.assertEqual(self.timing(points)["encoded_delivery_budget"]["status"],
+                         "EXCEEDS_TIMING_BUDGET")
+
+    def test_short_zero_gap_clip_and_sustained_probe_cannot_qualify_budget(self):
+        self.assertEqual(self.timing([i * 3000 for i in range(1800)])
+                         ["encoded_delivery_budget"]["status"], "UNQUALIFIED_SHORT_CLIP")
+        result = A.video_timing([{"pts": i * 3000} for i in range(1801)],
+                                "1/90000", "240", fps_probe=True)
+        self.assertEqual(result["estimated_missing_frame_intervals"], 0)
+        self.assertEqual(result["encoded_delivery_budget"]["status"], "UNQUALIFIED_FPS_PROBE")
 
     def test_boundary_and_just_above(self):
         self.assertEqual(self.timing([0, 4500])["gaps_over_1_5_requested_periods"], 0)
@@ -127,6 +195,14 @@ class PixelTests(unittest.TestCase):
         self.assertEqual(result["component_bit_depths"], [10])
         self.assertEqual(result["chroma_subsampling"], "4:2:0")
         self.assertEqual(result["hdr_transfer_signalling"], "HLG")
+
+    def test_requested_color_range_requires_exact_ffprobe_domain(self):
+        self.assertIsNone(A.color_range_mismatch("limited", "tv"))
+        self.assertIsNone(A.color_range_mismatch("full", "pc"))
+        self.assertEqual(A.color_range_mismatch("limited", "pc"), {
+            "field": "color_range", "requested": "tv", "actual": "pc",
+        })
+        self.assertIsNone(A.color_range_mismatch(None, "unknown"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,10 @@
 from pathlib import Path
-from operator_paths import evidence_root
+from operator_paths import (
+    OperatorOwnershipLost,
+    OperatorRunOwnership,
+    evidence_root,
+    run_owned_subprocess,
+)
 
 SOURCE_DIRECTORY = Path(__file__).resolve().parent
 import argparse
@@ -10,7 +15,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import time
@@ -136,11 +140,13 @@ if args.continuous_endurance_seconds is not None and (
         or not selected_cells.issubset({("1x", "sdr10"), ("0.6x", "sdr10"), ("9.8x", "sdr10")})):
     parser.error("Continuous endurance requires one previously demonstrated27286 normal-Fn SDR10 8K60/200M cell, resource sampling and a61-3600second cap")
 args.output.mkdir(exist_ok=False)
+ownership = OperatorRunOwnership.from_environment().install_cancellation_handlers()
 out = evidence_root()
 adb = ["/home/blin/Android/Sdk/platform-tools/adb", "-s", "3B164H00N0900000"]
 package = "com.particlesdevs.photoncamera"
 fingerprint = "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys"
-env = dict(os.environ, PATH="/home/blin/Android/Sdk/platform-tools:" + os.environ["PATH"])
+env = ownership.export_environment(
+    dict(os.environ, PATH="/home/blin/Android/Sdk/platform-tools:" + os.environ["PATH"]))
 baseline_path = args.baseline or out / "camera-basics-27266-apv-preservation.json"
 baseline = json.loads(baseline_path.read_text())
 assert baseline["version"] == args.version and baseline["dataRecords"] > 0
@@ -181,6 +187,7 @@ report["continuousEnduranceSecondsCap"] = args.continuous_endurance_seconds
 report["previewWarningUiOnly"] = args.preview_warning_ui_only
 report["frameLossPolicyQualified"] = False
 report["explicitSubset"] = sorted(selected_cells)
+report["operatorOwnership"] = ownership.receipt()
 if args.slow_motion_resolution:
     report["scope"] = ("EXPLICIT_REAR_AVC_REGULAR240_SILENT30_PLAYBACK_TRIAL_NO_FN_PROMOTION"
                        if args.slow_motion_regular_session else
@@ -234,8 +241,10 @@ def warning_restoration_options(report):
     return options
 
 def device(*argv):
-    return subprocess.check_output(adb + ["shell", shlex.join(argv)],
-                                   text=True, timeout=40)
+    return run_owned_subprocess(
+        ownership, adb + ["shell", shlex.join(argv)],
+        operation="batch device command", timeout=40, check=True,
+        text=True, stdout=subprocess.PIPE).stdout
 
 
 def idle():
@@ -246,12 +255,18 @@ def idle():
 
 
 def home():
+    if not ownership.active:
+        report["homeRetirementPending"] = True
+        ownership.require_active("owned camera Home retirement")
     device("input", "keyevent", "KEYCODE_HOME")
     for _ in range(60):
         if idle():
             return
         time.sleep(.5)
-    raise RuntimeError("Owned camera/audio failed bounded Home retirement")
+    ownership.revoke("owned camera or audio failed bounded Home retirement")
+    report["homeRetirementPending"] = True
+    raise OperatorOwnershipLost(
+        "Owned camera/audio failed bounded Home retirement")
 
 
 def guard():
@@ -271,21 +286,14 @@ def matrix(path, options):
     command = ["python3", "-B", str(SOURCE_DIRECTORY / "run-camera-basics-sdr-matrix.py"),
                "--version", str(args.version), "--output", str(path)] + options
     with path.with_suffix(".log").open("xb") as log:
-        process = subprocess.Popen(command, env=env, stdout=log,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            deadline = (args.continuous_endurance_seconds + 5500 + 3 * 86400 + 900
-                        if "--endurance-until-limit" in options
-                        else 2400 if "7680x4320" in options else 1500)
-            return process.wait(timeout=deadline)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=30)
-            raise
+        deadline = (args.continuous_endurance_seconds + 5500 + 3 * 86400 + 900
+                    if "--endurance-until-limit" in options
+                    else 2400 if "7680x4320" in options else 1500)
+        completed = run_owned_subprocess(
+            ownership, command, operation="nested matrix",
+            timeout=deadline, env=env, stdout=log,
+            stderr=subprocess.STDOUT)
+        return completed.returncode
 
 
 def stabilization(eis=None, ois=None):
@@ -298,7 +306,8 @@ def stabilization(eis=None, ois=None):
     definitions = [node for node in ast.parse(source.read_text()).body
                    if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names]
     namespace = dict(ast=ast, re=re, subprocess=subprocess, OUT=SOURCE_DIRECTORY,
-                     ENV=env, PACKAGE=package,
+                     ENV=env, PACKAGE=package, ownership=ownership,
+                     run_owned_subprocess=run_owned_subprocess,
                      args=SimpleNamespace(output=folder), device=device,
                      ui_sequence=len(list(folder.glob("ui-*.txt"))))
     exec(compile(ast.Module(body=definitions, type_ignores=[]), str(source), "exec"), namespace)
@@ -406,35 +415,64 @@ try:
                 case["status"] = "RETAINED_SETUP_FAILURE"
                 if args.slow_motion_resolution:
                     raise RuntimeError("Slow-motion matrix receipt missing; not a hardware failure")
-        except (json.JSONDecodeError, KeyError, subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired as error:
+            ownership.revoke("nested matrix timeout: " + str(error))
+            case.update(status="RETAINED_OPERATOR_FAILURE",
+                        failureType=type(error).__name__, failure=str(error))
+            raise
+        except (json.JSONDecodeError, KeyError) as error:
             case.update(status="RETAINED_OPERATOR_FAILURE",
                         failureType=type(error).__name__, failure=str(error))
         finally:
-            home()
+            if ownership.active:
+                home()
             save()
         print(json.dumps(case), flush=True)
     report["result"] = "ALL_ENDPOINTS_ATTEMPTED_WITH_ORIGINAL_OUTCOMES_RETAINED"
+except (KeyboardInterrupt, subprocess.TimeoutExpired, OperatorOwnershipLost) as error:
+    ownership.revoke("batch operator interrupted or revoked: " + type(error).__name__)
+    report["operatorOwnership"] = ownership.receipt()
+    raise
 finally:
     try:
-        home()
-        device("input", "keyevent", "KEYCODE_WAKEUP")
-        print(device("am", "start", "-W", "-n", package + "/.ui.SplashActivity"),
-              flush=True)
-        report["restoreExit"] = matrix(args.output / "restore", warning_restoration_options(report))
-        assert report["restoreExit"] == 0, "Normal all-rear settings restoration failed"
-        report["normalSettingsRestored"] = True
-    finally:
-        try:
-            if "stabilizationBefore" in report:
+        if ownership.active:
+            try:
                 home()
                 device("input", "keyevent", "KEYCODE_WAKEUP")
                 print(device("am", "start", "-W", "-n", package + "/.ui.SplashActivity"),
                       flush=True)
-                stabilization(**report["stabilizationBefore"])
-                report["originalStabilizationRestored"] = (
-                    stabilization() == report["stabilizationBefore"])
-                assert report["originalStabilizationRestored"], "Original stabilization readback failed"
-        finally:
-            home()
-            report["homeCameraAudioIdle"] = True
-            save()
+                report["restoreExit"] = matrix(
+                    args.output / "restore", warning_restoration_options(report))
+                assert report["restoreExit"] == 0, "Normal all-rear settings restoration failed"
+                report["normalSettingsRestored"] = True
+            finally:
+                try:
+                    if ownership.active and "stabilizationBefore" in report:
+                        home()
+                        device("input", "keyevent", "KEYCODE_WAKEUP")
+                        print(device("am", "start", "-W", "-n", package + "/.ui.SplashActivity"),
+                              flush=True)
+                        stabilization(**report["stabilizationBefore"])
+                        report["originalStabilizationRestored"] = (
+                            stabilization() == report["stabilizationBefore"])
+                        assert report["originalStabilizationRestored"], \
+                            "Original stabilization readback failed"
+                finally:
+                    if ownership.active:
+                        home()
+                        report["homeCameraAudioIdle"] = True
+                    else:
+                        report["restorationPending"] = True
+        else:
+            report["restorationPending"] = True
+    except (KeyboardInterrupt, subprocess.TimeoutExpired, OperatorOwnershipLost) as error:
+        ownership.revoke(
+            "batch finalization interrupted or revoked: "
+            + type(error).__name__)
+        report["restorationPending"] = True
+        raise
+    finally:
+        if not ownership.active:
+            report["restorationPending"] = True
+        report["operatorOwnership"] = ownership.receipt()
+        save()

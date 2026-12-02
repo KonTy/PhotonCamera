@@ -1,6 +1,11 @@
 from pathlib import Path
 from pathlib import Path
-from operator_paths import evidence_root
+from operator_paths import (
+    OperatorOwnershipLost,
+    OperatorRunOwnership,
+    evidence_root,
+    run_owned_subprocess,
+)
 
 SOURCE_DIRECTORY = Path(__file__).resolve().parent
 import argparse
@@ -148,18 +153,27 @@ if args.case:
 args.output.mkdir(exist_ok=False)
 OUT = SOURCE_DIRECTORY
 ADB = ["/home/blin/Android/Sdk/platform-tools/adb", "-s", "3B164H00N0900000"]
-ENV = dict(os.environ, PATH="/home/blin/Android/Sdk/platform-tools:" + os.environ["PATH"])
+ownership = OperatorRunOwnership.from_environment().install_cancellation_handlers()
+ENV = ownership.export_environment(
+    dict(os.environ, PATH="/home/blin/Android/Sdk/platform-tools:" + os.environ["PATH"]))
 PACKAGE = "com.particlesdevs.photoncamera"
 ui_sequence = 0
 
 def device(*argv):
-    return subprocess.check_output(ADB + ["shell", shlex.join(argv)], timeout=40).decode()
+    completed = run_owned_subprocess(
+        ownership, ADB + ["shell", shlex.join(argv)],
+        operation="matrix device command", timeout=40, check=True,
+        stdout=subprocess.PIPE)
+    return completed.stdout.decode()
 
 def ui(acknowledge_warning=True):
     global ui_sequence
+    ownership.require_active("matrix UI observer child")
     for attempt in range(2):
-        text = subprocess.check_output(["python3", "-B", str(OUT / "camera-ui.py")],
-                                       env=ENV, timeout=40).decode()
+        text = run_owned_subprocess(
+            ownership, ["python3", "-B", str(OUT / "camera-ui.py")],
+            operation="matrix UI observer child", timeout=40, check=True,
+            env=ENV, stdout=subprocess.PIPE).stdout.decode()
         (args.output / ("ui-%03d.txt" % ui_sequence)).write_text(text)
         ui_sequence += 1
         rows = [ast.literal_eval(line) for line in text.splitlines() if line.startswith("{")]
@@ -487,8 +501,10 @@ def verify_preview_warning_persistence(color, evidence=None):
             raise RuntimeError("Warning UI trial did not retire camera/audio before resume")
         device("run-as", PACKAGE, "kill", "-TERM", before_pid)
         for _ in range(20):
-            current = subprocess.run(ADB + ["shell", "pidof", PACKAGE],
-                                     text=True, capture_output=True, timeout=40)
+            current = run_owned_subprocess(
+                ownership, ADB + ["shell", "pidof", PACKAGE],
+                operation="warning-trial process probe", timeout=40,
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             assert current.returncode in (0, 1), current.stderr
             if current.returncode == 1:
                 assert not current.stdout.strip()
@@ -597,6 +613,10 @@ def eis_state(wanted=None):
 def restore_slow_motion_stabilization():
     original = report.get("stabilizationBefore")
     if original is not None:
+        if not ownership.active:
+            report["originalStabilizationRestorationPending"] = True
+            report["operatorOwnership"] = ownership.receipt()
+            ownership.require_active("slow-motion stabilization restoration")
         device("input", "keyevent", "KEYCODE_WAKEUP")
         print(device("am", "start", "-W", "-n", PACKAGE + "/.ui.SplashActivity"), flush=True)
         ensure_camera_ui()
@@ -620,6 +640,7 @@ def guard():
 report = {"version": args.version, "scope": "ADVERTISED_COLOR_HEVC_REAR_UI_MATRIX" if args.color_matrix
           else "NORMAL_SDR_" + args.format.upper() + "_REAR_UI_MATRIX",
           "secondsRequestedPerCase": args.seconds, "cases": [], "result": "INCOMPLETE"}
+report["operatorOwnership"] = ownership.receipt()
 if args.lab_preset_trial:
     report["scope"] = "EXPLICIT_REGULAR_SESSION_HIGH_RESOLUTION_RATE_LAB_TRIAL"
 elif args.slow_motion_trial:
@@ -825,13 +846,24 @@ try:
             case.update(requestedPlaybackFps=30, intentionallySilent=True,
                         physicalSensorRateQualified=False)
         capture_dir = args.output / name
-        capture = subprocess.run([
-            "python3", "-B", "tools/video-lab/record.py", "--adb", ADB[0], "--serial", ADB[2],
-            "--ui-helper", str(OUT / "camera-ui.py"), "--output", str(capture_dir),
-            "--expected-hud", hud, "--seconds", str(args.seconds),
-        ] + (["--sample-resources"] if args.sample_resources else [])
-          + (["--endurance-until-limit"] if args.endurance_until_limit else []),
-            env=ENV, capture_output=True, timeout=capture_timeout)
+        try:
+            capture = run_owned_subprocess(ownership, [
+                "python3", "-B", "tools/video-lab/record.py",
+                "--adb", ADB[0], "--serial", ADB[2],
+                "--ui-helper", str(OUT / "camera-ui.py"),
+                "--output", str(capture_dir),
+                "--expected-hud", hud, "--seconds", str(args.seconds),
+            ] + (["--sample-resources"] if args.sample_resources else [])
+              + (["--endurance-until-limit"] if args.endurance_until_limit else []),
+                operation="record operator child", timeout=capture_timeout,
+                env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except subprocess.TimeoutExpired as error:
+            (args.output / (name + "-capture.log")).write_bytes(
+                (error.stdout or b"") + (error.stderr or b""))
+            case.update(result="CAPTURE_TIMEOUT",
+                        failureType=type(error).__name__, failure=str(error))
+            save()
+            raise
         (args.output / (name + "-capture.log")).write_bytes(capture.stdout + capture.stderr)
         case["captureExit"] = capture.returncode
         capture_path = capture_dir / "capture.json"
@@ -880,7 +912,11 @@ try:
                     break
                 time.sleep(.5)
             else:
-                raise RuntimeError("Retired recording left camera/audio active before host decode")
+                ownership.revoke(
+                    "retired recording left camera or audio active before host decode")
+                report["restorationPending"] = True
+                raise OperatorOwnershipLost(
+                    "Retired recording left camera/audio active before host decode")
             case["homeCameraAudioIdleDuringHostDecode"] = True
         save()
         width, height = resolution.split("x")
@@ -936,10 +972,26 @@ try:
                         "COMPLETED_WITH_FPS_MISMATCHES"
                         if any(case["result"] == "DECODE_OR_REQUEST_FAILED" for case in report["cases"])
                         else "ALL_AVAILABLE_CASES_DECODE_REQUEST_CADENCE_PASS")
+except (KeyboardInterrupt, subprocess.TimeoutExpired, OperatorOwnershipLost) as error:
+    ownership.revoke("matrix interrupted or revoked: " + type(error).__name__)
+    report["operatorOwnership"] = ownership.receipt()
+    raise
 finally:
     try:
-        restore_slow_motion_stabilization()
+        if ownership.active:
+            restore_slow_motion_stabilization()
+        else:
+            report["restorationPending"] = True
+    except (KeyboardInterrupt, subprocess.TimeoutExpired, OperatorOwnershipLost) as error:
+        ownership.revoke(
+            "matrix finalization interrupted or revoked: "
+            + type(error).__name__)
+        report["restorationPending"] = True
+        raise
     finally:
+        if not ownership.active:
+            report["restorationPending"] = True
+        report["operatorOwnership"] = ownership.receipt()
         save()
 if report["result"] in ("COMPLETED_WITH_FPS_MISMATCHES", "SLOW_MOTION_REQUIRES_INDEPENDENT_SENSOR_QUALIFICATION"):
     raise SystemExit(2)

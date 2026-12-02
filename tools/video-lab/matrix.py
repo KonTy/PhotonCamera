@@ -7,6 +7,8 @@ import itertools
 import json
 from pathlib import Path
 
+from report_io import write_json
+
 
 COLORS = {
     "sdr8": {"bit_depth": 8, "transfer": "sdr", "camera_input": "STANDARD"},
@@ -78,7 +80,7 @@ def main():
         ],
         "cases": rows,
     }
-    (args.output / "matrix.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    write_json(args.output / "matrix.json", manifest)
     write_csv(rows, args.output / "matrix.csv")
     print(json.dumps({key: value for key, value in manifest.items() if key != "cases"}, indent=2))
 
