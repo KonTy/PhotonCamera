@@ -9,33 +9,45 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_link_options("-Wl,-z,max-page-size=16384")
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../version.properties")
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../../../version.properties ver)
 string(REGEX MATCH "VERSION_BUILD=([0-9]*)" _ ${ver})
 set(VERSION_BUILD ${CMAKE_MATCH_1})
 string(REGEX MATCH "VERSION_NAME=([0-9,.]*)" _ ${ver})
 set(VERSION_NAME ${CMAKE_MATCH_1})
 
-file(DOWNLOAD
-        https://raw.githubusercontent.com/ParticlesDevs/tinydng/refs/heads/master/tiny_dng_writer.h
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps/tiny_dng_writer.h)
+function(require_native_file path expected_sha256 display_name)
+    if(NOT EXISTS "${path}")
+        message(FATAL_ERROR
+                "Missing native input ${display_name}. Restore the pinned source; configuration never downloads dependencies.")
+    endif()
+    file(SHA256 "${path}" actual_sha256)
+    if(NOT "${actual_sha256}" STREQUAL "${expected_sha256}")
+        message(FATAL_ERROR
+                "Native input ${display_name} has SHA256 ${actual_sha256}; expected ${expected_sha256}.")
+    endif()
+endfunction()
 
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deps/technicallyflac.h)
-    file(DOWNLOAD
-            https://raw.githubusercontent.com/ParticlesDevs/technicallyflac/main/technicallyflac.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/deps/technicallyflac.h)
-endif()
+function(require_native_header filename expected_sha256)
+    require_native_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/deps/${filename}"
+            "${expected_sha256}"
+            "header ${filename}")
+endfunction()
 
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deps/archive.h)
-    file(DOWNLOAD
-            https://raw.githubusercontent.com/libarchive/libarchive/master/libarchive/archive.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/deps/archive.h)
-endif()
-
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deps/archive_entry.h)
-    file(DOWNLOAD
-            https://raw.githubusercontent.com/libarchive/libarchive/master/libarchive/archive_entry.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/deps/archive_entry.h)
-endif()
+# https://github.com/ParticlesDevs/tinydng/blob/d900fe53bf27fe84379e0f6b56ed105ff2c66b3c/tiny_dng_writer.h
+require_native_header(tiny_dng_writer.h
+        0c68ee68914b949eaf194a20d83505d4debee9272d991e68e538e25611f289cc)
+# https://github.com/ParticlesDevs/technicallyflac/blob/68f95c983413de3ee245538e1c17b75e201d721b/technicallyflac.h
+require_native_header(technicallyflac.h
+        7877dfd21152cd383812a860e18feab667ac8543c55a6b80118b9c1a5f654449)
+# https://github.com/libarchive/libarchive/blob/9a57df90fc8dfb8640c02a81effc36fb40e355d5/libarchive/archive.h
+require_native_header(archive.h
+        ea01da96b4c5e3a0e7b07e70c5b1ea8cb73bb14075056a008dbb92cba31209a5)
+# https://github.com/libarchive/libarchive/blob/89928859324fe2dd2108a9426bbe482dda564595/libarchive/archive_entry.h
+require_native_header(archive_entry.h
+        a8d2e0f18bf9b2ebd9eace883616e481cd5c6ea4f437b23640f90a3331b4506f)
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/deps)
 
@@ -58,6 +70,34 @@ find_program(PYTHON3_EXECUTABLE python3)
 set(NCNN_ABI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ncnn/${ANDROID_ABI}")
 set(NCNN_INC_DIR "${NCNN_ABI_DIR}/include/ncnn")
 set(NCNN_LIB_DIR "${NCNN_ABI_DIR}/lib")
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    require_native_file("${NCNN_LIB_DIR}/libncnn.a"
+            dbd181a2616944ed59523ad67e457a1584aad4c6272a5e075175407c19f2a341
+            "arm64 ncnn")
+    require_native_file("${NCNN_LIB_DIR}/libglslang.a"
+            d5cf7d8f46bde57358bd9aedd737136d60f0445ccd7a5380ac6bac71b811fa27
+            "arm64 glslang")
+    require_native_file("${NCNN_LIB_DIR}/libMachineIndependent.a"
+            ff93753ce70c69ca7fc44ac1f72adc5c7ec19c30af04c73cc353d9445395518e
+            "arm64 glslang MachineIndependent")
+    require_native_file("${NCNN_LIB_DIR}/libGenericCodeGen.a"
+            ff93753ce70c69ca7fc44ac1f72adc5c7ec19c30af04c73cc353d9445395518e
+            "arm64 glslang GenericCodeGen")
+    require_native_file("${NCNN_LIB_DIR}/libglslang-default-resource-limits.a"
+            fe13e96e516a7f30a1c60d93664eef63da95d0e71801a467374db207bff3ab1f
+            "arm64 glslang resource limits")
+    require_native_file("${NCNN_LIB_DIR}/libOSDependent.a"
+            6347c04e21950ef05bc240a0125a868774ab69053249f3059d474b4edbf97deb
+            "arm64 glslang OSDependent")
+    require_native_file("${NCNN_LIB_DIR}/libSPIRV.a"
+            7aaa4e7f4ccb7ce2111d1bbd26706e24b4ded9e8f0c829d90bb827bffbabc356
+            "arm64 glslang SPIRV")
+elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+    require_native_file("${NCNN_LIB_DIR}/libncnn.a"
+            437470f6f036275b62c1927785b72576c85f0f73eb705fab024de966eacf4230
+            "armeabi-v7a ncnn")
+endif()
 
 if(EXISTS "${NCNN_LIB_DIR}/libncnn.a")
     # --- generate shader headers from .comp files (configure-time) ---
@@ -142,6 +182,15 @@ if(EXISTS "${NCNN_LIB_DIR}/libncnn.a")
 
     if(NCNN_OMP_ARCH AND EXISTS "${NCNN_CLANG_RESOURCE_DIR}/lib/linux/${NCNN_OMP_ARCH}/libomp.a")
         set(NCNN_OMP_LIB "${NCNN_CLANG_RESOURCE_DIR}/lib/linux/${NCNN_OMP_ARCH}/libomp.a")
+        if(ANDROID_ABI STREQUAL "arm64-v8a")
+            require_native_file("${NCNN_OMP_LIB}"
+                    4507579479e625983afe59d93b6f44d168aaac11359250ba4cd8fc808ca5e8ed
+                    "arm64 OpenMP runtime")
+        else()
+            require_native_file("${NCNN_OMP_LIB}"
+                    2a6063707458b833354b8f5e46641c91bea2499abe9bb8d8320f39fe92667e62
+                    "armeabi-v7a OpenMP runtime")
+        endif()
     else()
         set(NCNN_OMP_LIB "")
         message(WARNING "OpenMP static library (libomp.a) not found for ${ANDROID_ABI}")
@@ -203,6 +252,57 @@ add_library(flacRecorder SHARED
     ${SRC_DIR}/flacRecorder.cpp
 )
 
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(OPENCV_PANORAMA_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/opencv/arm64-v8a")
+    require_native_file("${OPENCV_PANORAMA_DIR}/OPENCV_MANIFEST.txt"
+            5781bae9e39b6497dc70aa3d06c71e91d3f44a09f3671dca7c37518b7b115fcb
+            "OpenCV panorama package manifest")
+    set(OPENCV_REQUIRED_ARCHIVES
+            "libopencv_stitching.a:d8757eaad4d476e7ebd66ab299341438376ba2823461b0371e5b506409c05573"
+            "libopencv_imgcodecs.a:b9e0c17924952084456eac8125c811dccf6d15296ee7171695f57e79eb159f98"
+            "libopencv_calib3d.a:e25fad8856b35a543e7b75c287796add95fb7f11834fd6e41f5cde0d9cb4deab"
+            "libopencv_features2d.a:d42bc92165a865acc970fa2e7e1ceab46cb2a7e117b8d8df74f6776ff5e2a776"
+            "libopencv_flann.a:602e23c9e00b1cd2261c90bd2163a5d4d1ec30189d8e3792036f179353b50603"
+            "libopencv_imgproc.a:2abd447563de5962574ae22d76871f1ca406bc7df7f6675af956b5631940a441"
+            "libopencv_core.a:0405b02c5db396331552605b992b38580317bcffd8ed417ca18c8061abc73223"
+            "liblibjpeg-turbo.a:ce812d799d48b2253ebe25057b9bfe8d0b90ca10ebf35f61c36f9989bac6c007"
+            "libcpufeatures.a:8f2eeb856c92cde0d8cccd4287de82c19eb17e01400ec1b05a0ddf1b218c1689"
+            "libtegra_hal.a:601cb5447b74108cfc67378669f4df82f588ee6217d6c73df844d7399f612191")
+    foreach(opencv_archive IN LISTS OPENCV_REQUIRED_ARCHIVES)
+        string(REPLACE ":" ";" opencv_archive_parts "${opencv_archive}")
+        list(GET opencv_archive_parts 0 opencv_archive_name)
+        list(GET opencv_archive_parts 1 opencv_archive_sha256)
+        require_native_file("${OPENCV_PANORAMA_DIR}/lib/${opencv_archive_name}"
+                "${opencv_archive_sha256}" "OpenCV ${opencv_archive_name}")
+    endforeach()
+    require_native_file("${OPENCV_PANORAMA_DIR}/include/opencv2/opencv.hpp"
+            37df4ccc15f8a6ed06e2099910c63e486841ddbd5bc2d303405bc34f8fd44b66
+            "OpenCV root header")
+    add_library(photonPanorama SHARED "${SRC_DIR}/panorama.cpp")
+    target_include_directories(photonPanorama PRIVATE "${OPENCV_PANORAMA_DIR}/include")
+    target_compile_options(photonPanorama PRIVATE -fexceptions -frtti)
+    target_link_libraries(photonPanorama PRIVATE
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_stitching.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_imgcodecs.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_calib3d.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_features2d.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_flann.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_imgproc.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libopencv_core.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libcpufeatures.a"
+            "${OPENCV_PANORAMA_DIR}/lib/libtegra_hal.a"
+            "${OPENCV_PANORAMA_DIR}/lib/liblibjpeg-turbo.a"
+            android log z dl m atomic)
+    set_target_properties(photonPanorama PROPERTIES
+            CXX_STANDARD 14
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
+else()
+    add_library(photonPanorama SHARED "${SRC_DIR}/panorama_stub.cpp")
+    target_link_libraries(photonPanorama PRIVATE log)
+endif()
+
 # --- MediaCinemaRAW (.mcraw) lossless raw-video encoder ---------------------
 # Sources are globbed: dropping additional .cpp/.h files into
 # src/main/cpp/mediacinemaraw/{,src} adds them to the build automatically.
@@ -259,6 +359,21 @@ target_link_libraries(
 # the GL pyramid path when it is absent.
 if (${ANDROID_ABI} STREQUAL "arm64-v8a"
         AND EXISTS ${SRC_DIR}/halide/arm64-v8a/libhalide_runtime_android.a)
+    require_native_file("${SRC_DIR}/halide/arm64-v8a/alignburst_base_f16.a"
+            e63b4277e7512c49b1359c0637e6ebb4b175e3723a40556ce2f8f4e0967bca5e
+            "Halide burst base")
+    require_native_file("${SRC_DIR}/halide/arm64-v8a/alignburst_f16.a"
+            a4ccb59eec26bc89f2c0d2589e482c9652c586682a58e0760c4413d3b09297fc
+            "Halide burst")
+    require_native_file("${SRC_DIR}/halide/arm64-v8a/alignflow_base.a"
+            da6e31dad04960fb4e8d74540c4ef3dc63f32966c5f623c04340eb2e09e59130
+            "Halide flow base")
+    require_native_file("${SRC_DIR}/halide/arm64-v8a/alignflow_f16.a"
+            ffe509641229dd9c308b204300ab34faadbfbdd2d6134e1ac1cb74641a7c037d
+            "Halide flow")
+    require_native_file("${SRC_DIR}/halide/arm64-v8a/libhalide_runtime_android.a"
+            dc375f7e1ecca66df0a14ce6fa93a383da49fd1c86a3043a09a05d8ab227a5c0
+            "Halide Android runtime")
     add_library(halidealign SHARED ${SRC_DIR}/halide/align_jni.cpp)
     target_include_directories(halidealign PRIVATE
             ${SRC_DIR}/halide/include

@@ -3,6 +3,7 @@ apply plugin: 'kotlin-android'
 //apply plugin: "io.github.wurensen.android-aspectjx"
 Properties versionProps = new Properties()
 android {
+    ndkVersion '27.0.12077973'
     signingConfigs {
         debug {
             storeFile file('../key/PcamLeak.jks')
@@ -116,6 +117,9 @@ android {
             outputFileName = "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
         }
     }
+    sourceSets {
+        main.assets.srcDir "$buildDir/generated/opencv-license-assets"
+    }
     testOptions {
         unitTests.returnDefaultValues = true
         unitTests.includeAndroidResources = true
@@ -124,6 +128,14 @@ android {
 
 
 
+
+tasks.register('prepareOpenCvLicense', Copy) {
+    from 'src/main/cpp/opencv/arm64-v8a/LICENSE'
+    into "$buildDir/generated/opencv-license-assets/native_notices"
+    rename { 'opencv-LICENSE.txt' }
+}
+
+preBuild.dependsOn tasks.named('prepareOpenCvLicense')
 
 dependencies {
 
