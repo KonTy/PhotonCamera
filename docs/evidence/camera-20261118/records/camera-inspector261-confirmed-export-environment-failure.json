@@ -1,0 +1,22 @@
+{
+  "actualEnvironmentRejections": [
+    {
+      "actualExportedUnderscoreSha256": "dd09d8f696badc67c7ea5566efe3f24ec1dcc6a9ea883ec21e7d356280745cf9",
+      "cwd": "/mnt/code/sources/PhotonCamera",
+      "exe": "/home/blin/Android/Sdk/build-tools/36.0.0/aapt2",
+      "matchesExactReviewedAapt2Path": true,
+      "pid": 2267254,
+      "probe": false,
+      "reason": "unreviewed-exported-command",
+      "starttime": "127393025"
+    }
+  ],
+  "exactReviewedAapt2Path": "/home/blin/Android/Sdk/build-tools/36.0.0/aapt2",
+  "exactReviewedAapt2PathSha256": "dd09d8f696badc67c7ea5566efe3f24ec1dcc6a9ea883ec21e7d356280745cf9",
+  "missingFromActualFrozenUnderscoreAllowlist": true,
+  "noReplayOrRuntimeQualification": true,
+  "noSourceArtifactReceiptOrFlagRewrite": true,
+  "priorPartialInferenceSuperseded": "environmentRejections DOES retain actual failed exe and SHA256 of exported underscore; initial observedProcesses-only inference omitted that evidence",
+  "raw81Sha256": "211af3b7b1ee276224961e65c0d9fc1eb11fb7c7549fd05813b93a88525fba19",
+  "scope": "CORRECTED actual saved rejection forensics; hash-bound exact exported underscore and executable, no plaintext env dump or new execution"
+}

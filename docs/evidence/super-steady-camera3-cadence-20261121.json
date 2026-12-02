@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "kind": "super-steady-source-sequence-repro",
+  "build": {
+    "reproductionCandidate": 27326,
+    "reproductionApkSha256": "a8ea692f266b5567cc7337b9557e86d8a980a6513014e436648240bcc42de67e",
+    "admissionGateCandidate": 27327,
+    "admissionGateApk": "app/build/outputs/apk/release/PhotonCamera-0.9727327-release.apk",
+    "admissionGateApkSha256": "4db0e7912560b77d983cc88522e0b1e16e4b6010947db4614143affb55557134",
+    "sourceAnchor": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+    "trackedApkInputSha256": "31ae4802f86dce362b35ae0979ec866e111733eb46e5bfafbcb58e5eede7b9ca",
+    "untrackedApkInputSha256": "b49a6f6214b5a3001647c5d2f2d84615c73f055002c196fedc020bd5efd6d2ac"
+  },
+  "device": {
+    "fingerprint": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+    "packageUid": 10194,
+    "thermalStatus": 0,
+    "batteryPercent": 73,
+    "chargingDuringRetries": false,
+    "powerSaver": false
+  },
+  "admission": {
+    "captureMode": "camera-super-steady",
+    "cameraId": "3",
+    "physicalCameraId": "3",
+    "zoom": "0.6x",
+    "source": "3840x2160",
+    "codec": "HEVC",
+    "requestedFps": 30,
+    "requestedVideoBitrateBps": 50000000,
+    "eis": false,
+    "ois": false,
+    "timestampDomain": "ANDROID_ELAPSED_REALTIME_NANOS",
+    "sensorAxisMap": "android-camera-axis-v1/facing=1/sensor-orientation=90",
+    "foregroundWatchdog": true
+  },
+  "commonResult": {
+    "activeCaptureResults": 77,
+    "drainingCaptureResults": 5,
+    "sourceSequenceGap": {
+      "sourceSequence": 1,
+      "sensorGapNs": 67650000,
+      "nominalFramePeriodNs": 33333333
+    },
+    "minimumSensorGapNs": 33824948,
+    "invalidTimestamps": 0,
+    "nonIncreasingTimestamps": 0,
+    "invalidFrameNumbers": 0,
+    "nonIncreasingFrameNumbers": 0,
+    "captureFailures": 0,
+    "bufferLosses": 0,
+    "readoutNs": 19692308,
+    "decodedPictures": 80,
+    "decodedDurationS": 2.706,
+    "decodedAverageFps": 29.56393,
+    "decodedWidth": 3840,
+    "decodedHeight": 2160,
+    "stabilizedArtifact": null,
+    "stabilizedManifest": null,
+    "admissionOutcome": "REJECTED_EXACT_SENSOR_TO_RECORDER_SEQUENCE"
+  },
+  "runs": [
+    {
+      "run": 1,
+      "source": "/storage/emulated/0/DCIM/Camera/VID_20261121_194959_8681867833646082992.mp4",
+      "sha256": "91ebdc33f92aa5f4508530bc1b81035c19b5ff275ff7c440751687763f22a99c",
+      "bytes": 17550066,
+      "firstSensorTimestampNs": 157256184895923,
+      "firstCameraFrame": 1685,
+      "sensorSpanNs": 2604525000,
+      "decodedStartS": 0.0169
+    },
+    {
+      "run": 2,
+      "source": "/storage/emulated/0/DCIM/Camera/VID_20261121_195009_9010399103082247274.mp4",
+      "sha256": "566205742268d5699a0384cebc0cb97340dbeb963d4674961b4866421828e1b6",
+      "bytes": 17335266,
+      "firstSensorTimestampNs": 157266293751652,
+      "firstCameraFrame": 1958,
+      "sensorSpanNs": 2604525000,
+      "decodedStartS": 0.0152
+    },
+    {
+      "run": 3,
+      "source": "/storage/emulated/0/DCIM/Camera/VID_20261121_195020_4698750609064071995.mp4",
+      "sha256": "33d17c66479e71bf619185b912322278808b42920a444ca17851b7741726ff97",
+      "bytes": 17406128,
+      "firstSensorTimestampNs": 157276413977798,
+      "firstCameraFrame": 2231,
+      "sensorSpanNs": 2604525000,
+      "decodedStartS": 0.0223
+    },
+    {
+      "run": 4,
+      "source": "/storage/emulated/0/DCIM/Camera/VID_20261121_195030_7785325657060019776.mp4",
+      "sha256": "1fa5b617927ebb95d01bb5f302fac330b9e5271a2733c65d9ceeadbff59527d5",
+      "bytes": 17459978,
+      "firstSensorTimestampNs": 157286526855142,
+      "firstCameraFrame": 2504,
+      "sensorSpanNs": 2604524948,
+      "decodedStartS": 0.0121
+    }
+  ],
+  "perFrameReceipt": "docs/evidence/super-steady-camera3-cadence-20261121.log",
+  "causalConclusion": "4/4 identical runs reproduced one 66.650ms sensor gap after sequence 0 while frame numbers remained continuous; MediaRecorder emitted 80 pictures from 77 active plus 3 of 5 draining callbacks. Exact equality could not be established, so the Super Steady estimator/sequence contract correctly refused a final. Release27327 now rejects this exact device/fingerprint/camera/size/FPS combination before recorder creation and preserves ordinary Video as the fallback.",
+  "qualification": "FAILED_CLOSED_PHYSICAL_PRODUCER_CADENCE",
+  "notProven": [
+    "moving-scene stabilization",
+    "jitter or horizon reduction",
+    "paired identity/stabilized output",
+    "8K physical production",
+    "moving AF/Astro/Night/tripod behavior"
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "selectedTestClasses": [
+    "com.particlesdevs.photoncamera.capture.ContinuousCaptureAdmissionTest",
+    "com.particlesdevs.photoncamera.capture.RawCaptureOwnerTest",
+    "com.particlesdevs.photoncamera.processing.processor.RawVideoStartTest",
+    "com.particlesdevs.photoncamera.processing.processor.RawVideoDrainTest",
+    "com.particlesdevs.photoncamera.processing.processor.RawVideoOutputTest",
+    "com.particlesdevs.photoncamera.processing.encoder.RawVideoColorTransformTest",
+    "com.particlesdevs.photoncamera.processing.processor.RawVideoApvTest",
+    "com.particlesdevs.photoncamera.capture.VideoCaptureCadenceTest",
+    "com.particlesdevs.photoncamera.capture.VideoRecordingOwnershipTest",
+    "com.particlesdevs.photoncamera.capture.VideoRouteGuardTest",
+    "com.particlesdevs.photoncamera.capture.VideoLabRecorderTest",
+    "com.particlesdevs.photoncamera.processing.encoder.VideoLabTest",
+    "com.particlesdevs.photoncamera.processing.encoder.VideoLabRecordOnlyTest",
+    "com.particlesdevs.photoncamera.processing.encoder.VideoOutputAdmissionTest"
+  ],
+  "expectedTestCount": 171,
+  "completedTestCount": 171,
+  "junitOutputBytes": 32234,
+  "junitOutputSha256": "9d0ea40a1f4ae9f905fefc3a00d5d267f48ca15bae15537b05abccd9de032723",
+  "acceptedCompileInput": "native-build-70",
+  "acceptedCompileIndependentHandbackSha256": "9be2fafc623d6cad90e71e08e08ecd8763b364f548b2f62bb1b32bb0fc0614c3",
+  "actualQualifiedCompileOutputs": {
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$1.class": {
+      "bytes": 1375,
+      "sha256": "cc9a2750d5a09568d4adc7b4520d7db97022efd296b025b9c4affe366bb70d5c"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$10.class": {
+      "bytes": 24226,
+      "sha256": "e3dd2e41a79b518a3ea35ba99bac523525c3518723f1dc8d7108ac98a7d2b698"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$11.class": {
+      "bytes": 1129,
+      "sha256": "db29cd8336933c3ad09e5a005ab3cb8ccd78b3c9e9db559a0abee10bb639e4a7"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$12.class": {
+      "bytes": 1907,
+      "sha256": "ae72c37dcb5aea5d1948ed9208223c37437ef515db2a6c58b16cb3cda8bb97ef"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$2.class": {
+      "bytes": 5014,
+      "sha256": "7530251fa121c0e599ad7cc23b83f0581237b325afb64bdee21336121bd62f0a"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$3.class": {
+      "bytes": 17334,
+      "sha256": "06b422370f1bceab3722300d7b0af6460d99275e9d37df5ce641549e07689b9a"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$4.class": {
+      "bytes": 6293,
+      "sha256": "d94a62a71b93c10ed59a3ee9822d8e71cd7241f82e2704b941fa6a8588a169d0"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$5.class": {
+      "bytes": 5428,
+      "sha256": "d8add3416c3f823aac4b2678058b6a1dc97cb5d2cff3d6cae93501b4cbf9aaab"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$6.class": {
+      "bytes": 17002,
+      "sha256": "c703f2a447745a5b1fcc265237b802668a247d1da6c2eb17f8b9e60f93c159a9"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$7.class": {
+      "bytes": 2552,
+      "sha256": "9f23b4b7ef1930ccb0d50c00aab6b5163c7ecbdd35c1bd8237a49c0b4f2799e6"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$8.class": {
+      "bytes": 2267,
+      "sha256": "f0cc30552027dad6bfefc7c38dcb215c593a13002ba2afe169a740a13d1f7e5e"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$9.class": {
+      "bytes": 7844,
+      "sha256": "8b1e78ecf6c78db80f2a651d9221c88cead61f60e4f7415d5789af7178ca93d2"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$CameraProperties.class": {
+      "bytes": 3486,
+      "sha256": "2618ec469f1ab2f8f3e3785715044fdeb8bca2510ddbe24002e31a794ee3b4b8"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$CompareSizesByArea.class": {
+      "bytes": 1075,
+      "sha256": "bd739058aca4f057a9e6f92f8ee060ecc42f65cbf1b50814adce204b861c128c"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$InitialVideoRequestBatch.class": {
+      "bytes": 1396,
+      "sha256": "6b85850e81bfa8bfb2736af7f3f1d556b04f89bd51c1203ed1bb391bdd3983cc"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$RawFrameCallback.class": {
+      "bytes": 485,
+      "sha256": "cd5b8a6d3c2d97adce51ee5686158f168a594a547c42d3291bb2682178e038b7"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$RawStartOwnership.class": {
+      "bytes": 1594,
+      "sha256": "d2e2cddc6dee7ae6dae199afc84c65e1940d0b480190d0bd8027eff3719df2f7"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$StillCaptureCallback.class": {
+      "bytes": 708,
+      "sha256": "feefb4c3b303c1d0a05776389097cfff05b5c0341f3fc06a9d42231d34d0426a"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$VideoAttempt.class": {
+      "bytes": 2337,
+      "sha256": "d7890ad1ce3f964b98c85bc92a15379b9aac57f3ba68e454e89f884ad3a1ffd0"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$VideoInput.class": {
+      "bytes": 8352,
+      "sha256": "50037db76e35fbfc407a61fa45fc970196939551dc40bce6d5e8297410b6c6d0"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController.class": {
+      "bytes": 241836,
+      "sha256": "77c379861327e78e67bbb9231af48856fba1601a92f64d460816f2be190de35b"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoCaptureCadence.class": {
+      "bytes": 5154,
+      "sha256": "065e96a30dde53893bf7b294b1cac5bf94d76a03cfe018c743e12b08e0809cd6"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawApvEncoder.class": {
+      "bytes": 32811,
+      "sha256": "812f6c65ce24f6f3528f21bea526f17568a29b163696d9f0a5254a997c9376a0"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawVideoColorTransform.class": {
+      "bytes": 7025,
+      "sha256": "4ead76c7d1dd9a813ea0f7b26c379afd8092c1a9829176b1d34a9ad59fc656cb"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoProcessor.class": {
+      "bytes": 46224,
+      "sha256": "b55be1600f88aad950506818b657ad4885d26c642a17cc48d5cf7e7ada0f7043"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/settings/PreferenceKeys$Key.class": {
+      "bytes": 9600,
+      "sha256": "6e92cff588258015baccfece9a3dd5ad5210c98c46a98829e8a06456ec5b24c2"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/settings/PreferenceKeys.class": {
+      "bytes": 28479,
+      "sha256": "e326b9635504cdb3b759380c85811834e2e5a22fa69a5e58b583cfd819b97daa"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/util/FlacAudioRecorder.class": {
+      "bytes": 13335,
+      "sha256": "5237502bbd7cd64d5d2c315aee1b5f2337032268001cc6e236fd203412b39bed"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/ContinuousCaptureAdmissionTest.class": {
+      "bytes": 24800,
+      "sha256": "fbc36b094397fb5773f91bb9d41ab8e7c4c51eefd876504f51913dac66439a65"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoCaptureCadenceTest.class": {
+      "bytes": 6781,
+      "sha256": "f23b003d0d1b0c65ed77ba14b7600e188e0bdb8c1fa52662020a0a9415afbde8"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoRecordingOwnershipTest.class": {
+      "bytes": 37955,
+      "sha256": "2296325c96649ce59e10cb3263a716cbd39137ee6e0415994b23d428416b689a"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawVideoColorTransformTest.class": {
+      "bytes": 12450,
+      "sha256": "caba62db44e83967ab2503f6af9dc8dd6b607f4a42cbed24371cc7f9d6cbe06a"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoApvTest$EncoderBoundary.class": {
+      "bytes": 3788,
+      "sha256": "9e9b3694ed9ecd05baab18943e0c222eb0213ba91e242595fffb8b11e42cea2f"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoApvTest.class": {
+      "bytes": 19414,
+      "sha256": "5a6081017afe10d3a9f49370319e3040b8cf26c413cd7b5da4faac2195a29ed6"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoStartTest$AudioBoundary.class": {
+      "bytes": 2667,
+      "sha256": "32c53a1e143a70d981bef036ae2f55b2bc1d6855b066f1d3b1f5c61a8ee5f4c1"
+    },
+    "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoStartTest.class": {
+      "bytes": 12916,
+      "sha256": "4a1a5f8abf2278d681bedb9369d87f629e993fad3c0a31a46dd390796017275a"
+    }
+  },
+  "boundaryTestExecutionQualified": true,
+  "candidateOnly": true,
+  "functionalAcceptanceQualified": false,
+  "evidenceLimit": "Integrated Java processor/capture/color boundary regressions only; not real GPU, codec, audio, optical, runtime or performance acceptance"
+}

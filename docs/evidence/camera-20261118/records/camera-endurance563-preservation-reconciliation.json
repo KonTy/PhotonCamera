@@ -1,0 +1,60 @@
+{
+  "version": 27290,
+  "dataRecords": 483,
+  "previousDataRecords": 482,
+  "previousPathsRetained": false,
+  "previousMediaUnchanged": true,
+  "allOtherPreviousPathsRetained": true,
+  "newCaptureObjectsHashMatch": true,
+  "independentReadback": true,
+  "homeCameraAudioIdle": true,
+  "previousManifest": "/home/blin/PhotonCamera-user-data/device-data-20261116-hdr-minimum-test-video-cleanup-27290-postqa/manifest.json",
+  "previousManifestSha256": "bb2bd03f4162a328000c67127c2d3aaead83cf2aa3ea5629f8dfca19b0593233",
+  "manifest": "/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa/manifest.json",
+  "manifestSha256": "254718b4d61acc28f65b4bd58ad06b6c78e3632da4024cc0ad0ba2ec89d2cba5",
+  "exactAlias": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261116-main-8k60-200M-continuous-27290-postqa",
+  "changedPreviousPaths": [
+    [
+      "private",
+      "files/profileInstalled"
+    ],
+    [
+      "private",
+      "shared_prefs/com.particlesdevs.photoncamera_per_lens.xml"
+    ],
+    [
+      "shared",
+      "DCIM/PhotonCamera/PhotonLog/log-2026-11-16.txt"
+    ]
+  ],
+  "newPaths": [
+    [
+      "shared",
+      "DCIM/Camera/VID_20261116_013604_5499976297166435896.mp4"
+    ],
+    [
+      "shared",
+      "DCIM/PhotonCamera/PhotonLog/log-2026-11-17.txt"
+    ]
+  ],
+  "missingPreviousPaths": [
+    [
+      "shared",
+      "DCIM/PhotonCamera/PhotonLog/log-2026-11-06.txt"
+    ]
+  ],
+  "missingPreviousContentIndependentlyRetained": [
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PhotonLog/log-2026-11-06.txt",
+      "sha256": "f2899118d019d2a2e885e99a6a180d4117be77188620133825bfff310d64f643",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/f2899118d019d2a2e885e99a6a180d4117be77188620133825bfff310d64f643",
+      "bytes": 873335
+    }
+  ],
+  "originalPreservationFailureRetained": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance544-continuous-and-preservation.log",
+  "originalPreservationFailureSha256": "31af6c2a79c11f207a378bcb14912bd3dcfe624a673cc516de03039a93f89b8f",
+  "logRetentionSource": "app/src/main/java/com/particlesdevs/photoncamera/util/Log.java:143-183",
+  "logRetentionAttribution": "Consistent with existing ten-day retention; no deletion event independently captured.",
+  "dataRestoredOrDeletedByOperator": false
+}

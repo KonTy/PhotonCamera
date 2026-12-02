@@ -1,0 +1,32 @@
+{
+  "version": 27290,
+  "apk": "app/build/outputs/apk/debug/PhotonCamera-0.9727290-debug.apk",
+  "sha256": "f5e02ab58e4b65da45ea45c5d2805c48d934b1e8d2daf2d6f68f1fbdbd01a3c0",
+  "bytes": 71037726,
+  "zipCRC": true,
+  "native15Equality": {
+    "lib/arm64-v8a/liballocator.so": "366868ebd74f7c735e5cc4044bd7b8a2948361ed2ae95944fcc9c1f5fa904b03",
+    "lib/arm64-v8a/libarchive-jni.so": "92332de41e661c2a5ce05df65c8a0a6367a99a2cb201e3b3eec7039c9cbc669e",
+    "lib/arm64-v8a/libcamera2native.so": "db92edf26e84d2771998efb2f8cea23784ae4761571d5a21ced22e5144f2b8ce",
+    "lib/arm64-v8a/libdngCreator.so": "a59dd8d2a7906955e27856c25550218a46bd593090dcceca5420501c4c627cfc",
+    "lib/arm64-v8a/libflacRecorder.so": "1c0556b1fff555f83293474171aa44aade5bfe6878c4fde5778e510ef61be008",
+    "lib/arm64-v8a/libhalidealign.so": "c0ca7899ec0f7b594be764fa0d219a9191583c52ecc1fd0442c1fa2cd3009826",
+    "lib/arm64-v8a/libmcraw.so": "666ebd580cacb73841bc5737a3bae108e009511a79d45996145a65cd8b333de0",
+    "lib/arm64-v8a/libncnnMl.so": "a6beafa3195e6e31e6752e0300bbb703e14d13b55cf97c48e7f68a61e5222c83",
+    "lib/armeabi-v7a/liballocator.so": "61640ca58863ed80bac2d30e175acd6fe00a5e196c74f23e369880c90661ed70",
+    "lib/armeabi-v7a/libarchive-jni.so": "d8168c8e2e82fd7795ba8e0631fd3ca6a7614dec36e9e168c77eac0e38628cb9",
+    "lib/armeabi-v7a/libcamera2native.so": "1c28379961db92441549d2ac0b38256f17a8af40806e1838f9ccd585bd829a36",
+    "lib/armeabi-v7a/libdngCreator.so": "608d7237f5c76710699bea06e1e0e21d429be806075bcbe61ba1ba1bef692795",
+    "lib/armeabi-v7a/libflacRecorder.so": "ab384dacc4c5d597ea94574259ec31a59e803e8ce2cb879c0886310f427a0c2e",
+    "lib/armeabi-v7a/libmcraw.so": "cde2f4996ba92dd6a29891873e61a87559ff254b4cc055c021aa4464ebb30d13",
+    "lib/armeabi-v7a/libncnnMl.so": "d6bfdc1fd3134a76115d5fb02334909abde8a3e63bbfe67d07995a23b34d1f8d"
+  },
+  "noticeEquality": true,
+  "signerSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+  "testCounts": {
+    "tests": 1131,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 16
+  }
+}

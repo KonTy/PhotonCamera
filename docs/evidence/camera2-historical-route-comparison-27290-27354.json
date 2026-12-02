@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "kind": "historical-camera2-request-shape-comparison",
+  "status": "REFRESH_OMD_PARSER_OMISSION_IDENTIFIED_PLUS_MODE_SPECIFIC_CONTAINMENT_GAP",
+  "historical": {
+    "candidate": 27290,
+    "date": "2026-11-16",
+    "apkSha256": "f5e02ab58e4b65da45ea45c5d2805c48d934b1e8d2daf2d6f68f1fbdbd01a3c0",
+    "deviceFingerprint": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+    "kernel": "6.12.58-android16-6-g7704a1ae279b-ab15213644-4k",
+    "cameraId": "2",
+    "logicalId": "2",
+    "mode": "Video Lab exact SDR Main10 recording",
+    "preview": {
+      "textureBuffer": "1080x1920",
+      "previewSize": "2560x1440",
+      "includedDuringRecord": true
+    },
+    "recorder": {
+      "surfaceIncluded": true,
+      "resolution": "7680x4320",
+      "fps": 60,
+      "playbackFps": 60,
+      "bitrateBps": 200000000,
+      "encoderProfile": 2,
+      "encoderLevel": 33554432,
+      "color": "sdr10",
+      "recordOnlyHdr": false
+    },
+    "session": {
+      "cameraId": "2",
+      "surfaces": [
+        "preview SurfaceTexture",
+        "MediaRecorder surface"
+      ],
+      "captureTemplateExpected": "TEMPLATE_RECORD",
+      "fpsRange": [
+        60,
+        60
+      ],
+      "sessionType": 0,
+      "ois": "ON",
+      "focus": "AF-C",
+      "aperture": 1.6
+    },
+    "result": {
+      "decodedFrames": 186742,
+      "durationSeconds": 3126.438233,
+      "observedFps": 59.729950040325654,
+      "outputSha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "outputBytes": 70403107036,
+      "conclusion": "camera2 was usable for this exact recording route"
+    },
+    "evidence": [
+      "docs/evidence/camera-20261118/records/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)/startup-logcat.txt",
+      "docs/evidence/camera-20261118/records/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/matrix.json",
+      "docs/evidence/camera-20261118/records/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)-analysis/report.json",
+      "docs/evidence/camera-20261118/records/camera-basics-install-27290.json"
+    ]
+  },
+  "current": {
+    "candidate": 27354,
+    "deviceFingerprint": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+    "sameFingerprintAsRetainedRevision": true,
+    "guard": {
+      "file": "app/src/main/java/com/particlesdevs/photoncamera/capture/CameraProviderRouteGuard.java",
+      "blockedPhysicalIds": [
+        "0",
+        "2",
+        "4"
+      ],
+      "requestShapeAware": false,
+      "calledBeforeCameraManagerOpen": true
+    },
+    "requestSupport": {
+      "videoLabStillBuildsExactRequest": true,
+      "regularSession0Required": true,
+      "recordingOutputs": [
+        "preview",
+        "recorder"
+      ],
+      "recordTemplateForVideoMode": true,
+      "fpsSessionParameterSupported": true,
+      "captureControllerFiles": [
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java:1526-1588",
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java:6907-7013",
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java:7057-7160",
+        "app/src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java:7505-7560",
+        "app/src/main/java/com/particlesdevs/photoncamera/processing/encoder/VideoLab.java:313-322"
+      ]
+    },
+    "currentFailureEvidence": {
+      "candidate": 27330,
+      "date": "2026-11-22",
+      "requestClassification": "ordinary 0.6x-to-1x preview request; not the historical 8K60 Video Lab recorder route",
+      "providerFailures": 4,
+      "symbol": "libOplusPDCore.so/camPDInit",
+      "signal": "SIGSEGV",
+      "evidence": "docs/evidence/camera-lens-switch-27331.json"
+    }
+  },
+  "comparison": {
+    "concreteRegression": "Current CameraProviderRouteGuard denies camera2 before it can distinguish the recorded, exact Video Lab fixed-60fps recorder route from the ordinary preview request that currently crashes.",
+    "notProven": [
+      "camera2 ordinary preview is currently safe",
+      "the same historical recording will work now",
+      "the provider/PDAF code is byte-identical because the retained module hashes were unreadable",
+      "any camera2 request should be globally re-enabled"
+    ],
+    "firmwareFinding": "A retained Nov 18 build snapshot matches the exact current Android/vendor fingerprint and kernel; current evidence therefore does not show an OTA fingerprint change. This does not authenticate the unreadable vendor module bytes.",
+    "safeCodeShape": "A future guard decision must receive an explicit request context and permit only the exact historical Video Lab shape if separately requalified; ordinary preview and generic logical/member camera2 remain fail-closed."
+  },
+  "rootCauseClassification": {
+    "appVersionChangedAcrossFailureBracket": false,
+    "romChangedAcrossFailureBracket": true,
+    "refreshedOdmMissingPdafParser": true,
+    "sameRequestFamilyFailureReproducedAfterRefresh": false,
+    "ordinaryPreviewFailureAfterRefresh": true,
+    "historicalRecorderRouteBlockedByCurrentGuard": true,
+    "qualifiedConclusion": "The strongest available cause is the Nov19 ROM refresh omitting libPDParamParser.so on a handset where the same app had just configured camera2; the current request-blind guard additionally prevents the historical exact recorder route from being distinguished.",
+    "notQualified": "Restoring the parser is not runtime-proven, the successful pre-refresh ODM bytes were not hashed, and no camera2 route may be reopened without a separately authorized repaired-image comparison."
+  },
+  "romBracket": {
+    "applicationVersionUnchanged": 27300,
+    "successfulPreRefresh": [
+      "2026-11-19 18:03:59 PST camera ID 2 configured",
+      "2026-11-19 18:05:25 PST camera ID 2 configured"
+    ],
+    "refreshBootCompleted": "2026-11-19 20:26:22 PST",
+    "firstRetainedPostRefreshFailure": "2026-11-19 22:01:49 PST",
+    "refreshedSparseSuperSha256": "94d7443efe36b56089fe12914c0220ffef5ac0b931e3e82df2e2d9fbd5e04647",
+    "refreshedOdmSha256": "e9d0923522a85512983b98b973be716c4c1b9833790031951ea2355a215479dd",
+    "missingFile": "/odm/lib64/libPDParamParser.so",
+    "missingFileExpectedSha256": "a7ad9d4fbaafae2ed3b1bd8bb09ed8deb1d87981181741254ad55706753a51e6",
+    "matchingPdafMembers": [
+      "/odm/lib64/libOplusPDCore.so",
+      "/odm/lib64/libcam.oplus.3a.v4.so",
+      "/odm/lib64/libocce3a.so",
+      "/odm/lib64/camera/components/com.oplus.stats.pdlib.so"
+    ],
+    "repairedOctoberOdmSha256": "219b9b8dafce9dbc0602d7dcc7187d80d567cee21f282f97f265fdcbd06e05e3",
+    "correctedCandidateSuperSha256": "4ab7bbc2e38c102258e791ea8a8d0f76c0c9bff6837a0204599f7625afdc9df6",
+    "correctedCandidateVbmetaVendorSha256": "58476bfa2acb4f618e4b2d2103327f941068011ba467925f0feab041dcc10d91",
+    "correctedPairReviewed": true,
+    "correctedCandidateRuntimeQualified": false,
+    "lastSuccessfulId2OdmDigestRecorded": false,
+    "conclusion": "The same-app camera2 success-to-failure transition brackets the Nov 19 ROM refresh, and the refreshed ODM is proven to omit the PDAF parser while retaining the other checked PD members. This is a concrete firmware-side lead, not runtime proof that the parser alone restores camera2."
+  },
+  "requestedAction": "Offline analysis only. Do not replay27290, install an old APK, or open camera2/4."
+}

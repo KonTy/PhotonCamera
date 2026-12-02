@@ -1,0 +1,71 @@
+{
+  "version": 27290,
+  "installed": {
+    "package": "com.particlesdevs.photoncamera",
+    "installed_apk_sha256": "f5e02ab58e4b65da45ea45c5d2805c48d934b1e8d2daf2d6f68f1fbdbd01a3c0",
+    "installed_signer_sha256": [
+      "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956"
+    ]
+  },
+  "appId": 10194,
+  "permissionStates": [
+    [
+      "android.permission.CAMERA",
+      "true"
+    ],
+    [
+      "android.permission.FOREGROUND_SERVICE",
+      "true"
+    ],
+    [
+      "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+      "true"
+    ],
+    [
+      "android.permission.HIGH_SAMPLING_RATE_SENSORS",
+      "true"
+    ],
+    [
+      "android.permission.INTERNET",
+      "true"
+    ],
+    [
+      "android.permission.POST_NOTIFICATIONS",
+      "false"
+    ],
+    [
+      "android.permission.READ_MEDIA_IMAGES",
+      "true"
+    ],
+    [
+      "android.permission.READ_MEDIA_VIDEO",
+      "true"
+    ],
+    [
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      "true"
+    ],
+    [
+      "android.permission.RECORD_AUDIO",
+      "true"
+    ],
+    [
+      "android.permission.REORDER_TASKS",
+      "true"
+    ],
+    [
+      "android.permission.VIBRATE",
+      "true"
+    ],
+    [
+      "android.permission.WAKE_LOCK",
+      "true"
+    ]
+  ],
+  "dataPreserved": true,
+  "dataManifest": "/home/blin/PhotonCamera-user-data/device-data-20261115-hdr-8k30-15M-27289-postqa/manifest.json",
+  "ownedVideoDeviceFailureNotification": true,
+  "optionalFlashMetadataHandled": true,
+  "dataRecordsVerified": 494,
+  "sensorModeFixClaimed": false
+}

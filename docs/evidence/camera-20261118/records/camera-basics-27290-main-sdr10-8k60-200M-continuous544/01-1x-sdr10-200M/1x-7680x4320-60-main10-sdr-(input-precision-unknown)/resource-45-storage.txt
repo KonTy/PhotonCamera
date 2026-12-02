@@ -1,0 +1,2 @@
+Filesystem       1K-blocks     Used Available Use% Mounted on
+/dev/block/dm-46 475528252 58564956 416832224  13% /system_ext/priv-app/RemovableEUICCSettings/RemovableEUICCSettings.apk

@@ -1,0 +1,231 @@
+{
+  "status": "LOCAL_DECODE_ANALYSIS_COMPLETE",
+  "input": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)/VID_20261116_013604_5499976297166435896.mp4",
+  "capture_sha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+  "capture_bytes": 70403107036,
+  "analysis_local_only": true,
+  "video": {
+    "codec": "hevc",
+    "width": 7680,
+    "height": 4320,
+    "duration_seconds": "3126.438233",
+    "pixels_and_color": {
+      "pixel_format": "yuv420p10le",
+      "component_bit_depths": [
+        10
+      ],
+      "chroma_subsampling": "4:2:0",
+      "profile": "Main 10",
+      "color_range": "pc",
+      "color_space": "smpte170m",
+      "color_transfer": "bt709",
+      "color_primaries": "bt470bg",
+      "hdr_transfer_signalling": null,
+      "limitation": "Encoded depth/HDR tags do not establish native sensor depth, HDR capture or color accuracy."
+    },
+    "average_stream_mbps": 180.017062,
+    "requested_bitrate_mbps": 200.0,
+    "bitrate_note": "VBR can undershoot a requested bitrate; this alone is not proof of a forced fallback."
+  },
+  "decoded_timing": {
+    "decoded_frames": 186742,
+    "raw_pts_strictly_monotonic": true,
+    "time_base": "1/90000",
+    "requested_fps": "60",
+    "observed_fps_first_to_last": 59.729950040325654,
+    "first_pts_seconds": 0.0043,
+    "last_pts_seconds": 3126.4258,
+    "first_to_last_span_seconds": 3126.4215,
+    "min_gap_seconds": 0.016644444444444444,
+    "median_gap_seconds": 0.016744444444444444,
+    "max_gap_seconds": 0.033577777777777776,
+    "gap_reference": "REQUESTED_FPS",
+    "gap_reference_fps": 60.0,
+    "gaps_over_1_5_requested_periods": 9,
+    "gaps_over_1_5_reference_periods": 9,
+    "estimated_missing_frame_intervals": 9,
+    "encoded_delivery_budget": {
+      "status": "WITHIN_OBSERVED_TIMING_BUDGET",
+      "estimated_missing_intervals_per_minute": 0.17272143247479588,
+      "maximum_intervals_per_minute": 2,
+      "minimum_span_seconds": 60,
+      "limitation": "A sustained requested-cadence timing screen, not proof of exact sensor-drop counts or absence of repeated frame content."
+    },
+    "largest_gap_events": [
+      {
+        "after_frame_index": 138961,
+        "gap_seconds": 0.033577777777777776,
+        "requested_frame_periods": 2.014666666666667,
+        "reference_frame_periods": 2.014666666666667,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 241,
+        "gap_seconds": 0.033544444444444446,
+        "requested_frame_periods": 2.0126666666666666,
+        "reference_frame_periods": 2.0126666666666666,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 162299,
+        "gap_seconds": 0.03347777777777778,
+        "requested_frame_periods": 2.0086666666666666,
+        "reference_frame_periods": 2.0086666666666666,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 10325,
+        "gap_seconds": 0.033466666666666665,
+        "requested_frame_periods": 2.008,
+        "reference_frame_periods": 2.008,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 158283,
+        "gap_seconds": 0.033466666666666665,
+        "requested_frame_periods": 2.008,
+        "reference_frame_periods": 2.008,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 115,
+        "gap_seconds": 0.03345555555555556,
+        "requested_frame_periods": 2.0073333333333334,
+        "reference_frame_periods": 2.0073333333333334,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 114363,
+        "gap_seconds": 0.03344444444444444,
+        "requested_frame_periods": 2.006666666666667,
+        "reference_frame_periods": 2.006666666666667,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 105139,
+        "gap_seconds": 0.03342222222222222,
+        "requested_frame_periods": 2.005333333333333,
+        "reference_frame_periods": 2.005333333333333,
+        "estimated_missing_intervals": 1
+      },
+      {
+        "after_frame_index": 136543,
+        "gap_seconds": 0.0334,
+        "requested_frame_periods": 2.004,
+        "reference_frame_periods": 2.004,
+        "estimated_missing_intervals": 1
+      }
+    ],
+    "limitation": "Gap estimates are not exact sensor-drop counts; jitter/VFR can also cause gaps. In FPS-probe mode, requested-cadence differences are not skipped-frame estimates; irregular gaps are assessed against median delivered cadence."
+  },
+  "repeated_frame_candidates": {
+    "frames_compared": 186742,
+    "exact_native_decoded_repeat_pairs": 0,
+    "first_exact_repeat_frame_indices": [],
+    "near_repeat_candidate_pairs": 186741,
+    "first_near_repeat_frame_indices": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "longest_near_repeat_run_intervals": 186741,
+    "median_adjacent_luma_mean_absolute_difference": 0.0033333333333333335,
+    "comparison": {
+      "thumbnail": "160x90 grayscale8",
+      "mean_absolute_difference_max": 0.5,
+      "fraction_pixels_differing_by_more_than_2_max": 0.01,
+      "exact_hash": "SHA256 of native-format decoded frames"
+    },
+    "limitation": "Repeated imagery is not proof of dropped sensor frames. Static scenes can legitimately match; lossy encoding can hide repeated source images. Use a continuously moving scene/counter to assess freezes. Downscaled comparisons do not measure sensor bit precision."
+  },
+  "audio_stream": {
+    "index": 1,
+    "codec_name": "aac",
+    "codec_long_name": "AAC (Advanced Audio Coding)",
+    "profile": "LC",
+    "codec_type": "audio",
+    "codec_tag_string": "mp4a",
+    "codec_tag": "0x6134706d",
+    "mime_codec_string": "mp4a.40.2",
+    "sample_fmt": "fltp",
+    "sample_rate": "48000",
+    "channels": 2,
+    "channel_layout": "stereo",
+    "bits_per_sample": 0,
+    "initial_padding": 0,
+    "id": "0x2",
+    "r_frame_rate": "0/0",
+    "avg_frame_rate": "0/0",
+    "time_base": "1/48000",
+    "start_pts": 0,
+    "start_time": "0.000000",
+    "duration_ts": 150070272,
+    "duration": "3126.464000",
+    "bit_rate": "128000",
+    "nb_frames": "146553",
+    "extradata_size": 2,
+    "disposition": {
+      "default": 1,
+      "dub": 0,
+      "original": 0,
+      "comment": 0,
+      "lyrics": 0,
+      "karaoke": 0,
+      "forced": 0,
+      "hearing_impaired": 0,
+      "visual_impaired": 0,
+      "clean_effects": 0,
+      "attached_pic": 0,
+      "timed_thumbnails": 0,
+      "non_diegetic": 0,
+      "captions": 0,
+      "descriptions": 0,
+      "metadata": 0,
+      "dependent": 0,
+      "still_image": 0,
+      "multilayer": 0
+    },
+    "tags": {
+      "creation_time": "2026-11-16T10:28:11.000000Z",
+      "language": "eng",
+      "handler_name": "SoundHandle"
+    }
+  },
+  "decoded_audio": {
+    "decoded_frames": 146553,
+    "samples_per_channel": 150070272,
+    "decoded_sample_duration_seconds": 3126.464,
+    "raw_pts_strictly_monotonic": true,
+    "first_pts_seconds": 0.0,
+    "last_frame_end_seconds": 3126.464,
+    "gaps_above_one_timebase_tick": 0,
+    "overlaps_above_one_timebase_tick": 0,
+    "max_absolute_continuity_error_seconds": 0.0
+  },
+  "fps_policy": "STRICT_REQUESTED_FPS",
+  "fps_request_deviation": null,
+  "request_mismatches": [],
+  "full_video_audio_decode": "PASS",
+  "limits": [
+    "No AI inference, upload, external server or network request is used.",
+    "No endurance claim from a short clip; nominal container FPS is not observed FPS.",
+    "Native sensor resolution and the exact capture/encoder stage of any loss remain unknown."
+  ]
+}

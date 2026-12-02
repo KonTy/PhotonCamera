@@ -1,0 +1,128 @@
+{
+  "scope": "RETAINED_HASH_BOUND_METADATA_REGRESSION_NOT_FRESH_MEDIA_HASH_OR_NEW_DEVICE_ACCEPTANCE",
+  "cases": [
+    {
+      "lens": "1x",
+      "color": "hlg10",
+      "requestedMbps": 15,
+      "packets": 2041,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "0.6x",
+      "color": "hlg10",
+      "requestedMbps": 15,
+      "packets": 2015,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "3x",
+      "color": "hlg10",
+      "requestedMbps": 15,
+      "packets": 2067,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "9.8x",
+      "color": "hlg10",
+      "requestedMbps": 15,
+      "packets": 2038,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "1x",
+      "color": "hdr10",
+      "requestedMbps": 15,
+      "packets": 2041,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "0.6x",
+      "color": "hdr10",
+      "requestedMbps": 15,
+      "packets": 2015,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "3x",
+      "color": "hdr10",
+      "requestedMbps": 15,
+      "packets": 2035,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "9.8x",
+      "color": "hdr10",
+      "requestedMbps": 15,
+      "packets": 2038,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "1x",
+      "color": "sdr10",
+      "requestedMbps": 15,
+      "packets": 3952,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "0.6x",
+      "color": "sdr10",
+      "requestedMbps": 15,
+      "packets": 3898,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "3x",
+      "color": "sdr10",
+      "requestedMbps": 15,
+      "packets": 3930,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "9.8x",
+      "color": "sdr10",
+      "requestedMbps": 15,
+      "packets": 3962,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "1x",
+      "color": "sdr10",
+      "requestedMbps": 200,
+      "packets": 3948,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "0.6x",
+      "color": "sdr10",
+      "requestedMbps": 200,
+      "packets": 3894,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    },
+    {
+      "lens": "9.8x",
+      "color": "sdr10",
+      "requestedMbps": 200,
+      "packets": 3955,
+      "allCoreFieldsExactlyReproduced": true,
+      "rawReportPacketFrameAndAnalysisHashesVerified": true
+    }
+  ],
+  "casesPassed": 15,
+  "totalPacketFrameJoins": 43829,
+  "historicalUncapturedCasesNotRetried": []
+}

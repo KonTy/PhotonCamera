@@ -1,0 +1,37 @@
+{
+  "actualApk": {
+    "path": "/mnt/code/sources/PhotonCamera/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk",
+    "bytes": 71395393,
+    "sha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654"
+  },
+  "actualMetadata": {
+    "version": 3,
+    "artifactType": {
+      "type": "APK",
+      "kind": "Directory"
+    },
+    "applicationId": "com.particlesdevs.photoncamera",
+    "variantName": "debug",
+    "elements": [
+      {
+        "type": "SINGLE",
+        "filters": [],
+        "attributes": [],
+        "versionCode": 27235,
+        "versionName": "0.97",
+        "outputFile": "PhotonCamera-0.9727235-debug.apk"
+      }
+    ],
+    "elementType": "File",
+    "minSdkVersionForDexing": 26
+  },
+  "compiledClassHashesUnchanged": true,
+  "actualPreviousApkAdmission": {
+    "path": "/mnt/code/sources/PhotonCamera/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk",
+    "bytes": 71177147,
+    "sha256": "4ac23c8d90dcaa5b9b2d148e3a0f2c3faed536ed4d616e3249d1208a7617da4c"
+  },
+  "inspectionQualified": false,
+  "candidateOnly": true,
+  "functionalAcceptanceQualified": false
+}

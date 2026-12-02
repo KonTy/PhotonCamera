@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "kind": "camera3-oes-producer-and-shader-diagnostic",
+  "status": "SOURCE_AND_PACKAGE_PASS_CAMERA_TEXTURE_SAMPLE_BLACK",
+  "build": {
+    "candidate": 27352,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727352-release.apk",
+    "apkSha256": "d4549ed965de8022fbef0660a9d0b6acb1f5340049611f2cc8bf170c4ecc6337",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "tests": {
+      "debug": 1420,
+      "release": 1420,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "routePolicy": {
+    "visibleRearControls": [
+      {
+        "label": "0.6x",
+        "cameraId": "3"
+      },
+      {
+        "label": "9.8x",
+        "cameraId": "5"
+      }
+    ],
+    "hiddenRoutes": [
+      "1x/physical2",
+      "3x/physical4",
+      "bare logical0"
+    ]
+  },
+  "frameHandoff": {
+    "cameraId": "3",
+    "mode": "RAWVIDEO cold and PHOTO",
+    "captureResultPresent": true,
+    "surfaceTexturePresent": true,
+    "surfaceMatrixCapturedOnSameBuffer": true,
+    "sampler": {
+      "name": "sTexture",
+      "textureTarget": "GL_TEXTURE_EXTERNAL_OES",
+      "textureUnit": 0
+    },
+    "surfaceMatrix": [
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0
+    ],
+    "sharpProgram": 3,
+    "ownedGenerationAdmitted": true,
+    "glDrawCompleted": true,
+    "photoFramebufferSample": {
+      "viewport": [
+        1584,
+        1188
+      ],
+      "lumaMin": 4,
+      "lumaMax": 10,
+      "mean": 5.75,
+      "variance": 0.69921875
+    },
+    "classification": "The owned SurfaceTexture buffer, CaptureResult and OES transform reach a completed GL sharp draw, but the sampled OES pixels are near-uniform black. The remaining fault is before/during OES producer import or texture sampling, not CameraManager routing, timestamp admission or draw scheduling."
+  },
+  "screenshots": [
+    {
+      "mode": "RAWVIDEO",
+      "path": "session-state/files/photon27352-camera3.png",
+      "sha256": "5bc742169e382f6a464fbf254b7780ea05d57916930788c4a1fd6558425b53fd",
+      "visibleCameraFrame": false
+    },
+    {
+      "mode": "PHOTO",
+      "path": "session-state/files/photon27352-photo3.png",
+      "sha256": "d1e19c3255120e36dc17b4c040e39fde1812491b8ba0fcf5d6a89291d375cd59",
+      "visibleCameraFrame": false
+    }
+  ],
+  "install": {
+    "method": "adb install -r -d -t",
+    "performed": true,
+    "installedApkSha256": "d4549ed965de8022fbef0660a9d0b6acb1f5340049611f2cc8bf170c4ecc6337",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "dataDirectoryRetained": true
+  },
+  "handback": {
+    "photonPid": null,
+    "activeCameraClients": 0,
+    "oledWakefulness": "Asleep",
+    "thermalStatus": 0
+  },
+  "acceptance": {
+    "camera3VisibleFrame": false,
+    "camera5Retested": false,
+    "route2Or4Opened": 0,
+    "movingSuperSteady": "unqualified",
+    "result": "FAILED"
+  }
+}

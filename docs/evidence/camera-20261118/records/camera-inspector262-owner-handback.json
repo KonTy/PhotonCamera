@@ -1,0 +1,937 @@
+{
+  "ownerPid": 2300825,
+  "ownerProgramSha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6",
+  "actualOwnerArgv": [
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/run-camera-inspection-complete.py",
+    "--artifact",
+    "apv-helper-controller-262.json",
+    "--artifact-sha256",
+    "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+    "--entry-sha256",
+    "327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da",
+    "--driver-sha256",
+    "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e",
+    "--proof",
+    "camera-inspector262-source-proof.json",
+    "--proof-sha256",
+    "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+  ],
+  "driverObservations": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-c",
+        "\nimport ast, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time, zipfile\nassert len(sys.argv) == 4\nartifact_path = pathlib.Path(sys.argv[1])\nexpected_artifact, expected_driver = sys.argv[2:]\nraw = artifact_path.read_bytes()\nartifact = json.loads(raw)\nout = artifact_path.parent\nroot = pathlib.Path(artifact[\"frozenInputs\"][\"configuration\"][\"root\"])\nplan = artifact[\"frozenInputs\"][\"plan\"]\nspec = plan[\"completeInspection\"]\nstem = artifact[\"durablePaths\"][\"receipt\"].removesuffix(\".json\")\nlabel = \"camera-inspector\" + artifact_path.stem.rsplit(\"-\", 1)[1]\nunit = next(arg.removeprefix(\"--unit=\") for arg in artifact[\"exactCommand\"] if arg.startswith(\"--unit=\"))\ncaller = [sys.executable, \"-B\", \"-c\", artifact[\"exactInvocationSource\"], expected_artifact]\nverifier = out / \"verify-configure-handback.py\"\nstrict_cli = [sys.executable, \"-B\", str(verifier), stem, artifact_path.name, expected_artifact]\ncompile(artifact[\"exactInvocationSource\"], \"<ready-pinned-inspector-invocation>\", \"exec\")\ncompile(verifier.read_bytes(), str(verifier), \"exec\")\ncompile(artifact[\"completeOuterDriverSource\"], \"<ready-complete-inspector-driver>\", \"exec\")\ndef sha(path):\n    return hashlib.sha256(path.read_bytes()).hexdigest()\ndef persist(path, value):\n    encoded = (json.dumps(value, indent=2) + \"\\n\").encode()\n    with path.open(\"xb\", buffering=0) as stream:\n        assert stream.write(encoded) == len(encoded)\n        os.fsync(stream.fileno())\n    assert path.read_bytes() == encoded\n    return hashlib.sha256(encoded).hexdigest()\ndef remaining(limit=5):\n    left = anchor + 240 - time.monotonic()\n    if left <= 0:\n        raise TimeoutError(\"Original complete-inspection deadline expired\")\n    return min(limit, left)\ndef live():\n    remaining()\n    memory = pathlib.Path(\"/proc/meminfo\").read_text()\n    assert int(re.search(r\"^MemAvailable:\\s+(\\d+)\", memory, re.M)[1]) * 1024 >= 6 * 1024**3\n    assert all(shutil.disk_usage(path).free >= 25 * 1024**3 for path in (root, pathlib.Path(\"/\")))\ndef unit_state():\n    value = subprocess.check_output(\n        [\"systemctl\", \"--user\", \"show\", unit, \"-p\", \"LoadState\", \"-p\", \"ActiveState\",\n         \"-p\", \"MainPID\", \"-p\", \"ControlGroup\"], text=True, timeout=remaining())\n    pairs = [row.split(\"=\", 1) for row in value.splitlines()]\n    assert len(pairs) == 4 and len({key for key, value in pairs}) == 4\n    return dict(pairs)\ndef exact_actual_line(stdout, actual_exit):\n    lines = [line for line in stdout.decode(\"utf-8\", \"strict\").splitlines()\n             if line.startswith(\"PHOTON_CONFIGURE_FINALIZATION=\")]\n    assert len(lines) == 1, \"Missing or duplicate actual original finalization line\"\n    value = json.loads(lines[0].split(\"=\", 1)[1])\n    assert value == json.loads((out / (stem + \".completion.json\")).read_bytes())\n    assert value[\"receiptSha256\"] == sha(out / (stem + \".json\"))\n    assert value[\"controllerSha256\"] == artifact[\"entrypointSha256\"]\n    assert value[\"unit\"] == unit and value[\"actualCallerExitRequired\"] == actual_exit\n    return lines\ndef complete_apk_inspection():\n    live()\n    apk = pathlib.Path(spec[\"apk\"])\n    assert sha(apk) == spec[\"apkSha256\"] and apk.stat().st_size == spec[\"apkBytes\"]\n    directory = pathlib.Path(artifact[\"frozenInputs\"][\"configuration\"][\"helperStage\"][\"directory\"])\n    signer_bytes = (directory / \"signer.txt\").read_bytes()\n    signer_text = signer_bytes.decode(\"utf-8\", \"strict\")\n    signers = re.findall(r\"^Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})$\", signer_text, re.M)\n    assert signers == [spec[\"signerSha256\"]]\n    assert re.findall(r\"^Number of signers: ([0-9]+)$\", signer_text, re.M) == [\"1\"]\n    assert \"Verified using v2 scheme (APK Signature Scheme v2): true\" in signer_text\n    badging_bytes = (directory / \"badging.txt\").read_bytes()\n    badging = badging_bytes.decode(\"utf-8\", \"strict\")\n    assert badging.startswith(\"package: name='com.particlesdevs.photoncamera' versionCode='27235'\")\n    assert re.findall(r\"\\bversionName='([^']*)'\", badging.splitlines()[0]) == [\"0.97\"]\n    assert re.findall(r\"^native-code: (.+)$\", badging, re.M) == [\"'arm64-v8a' 'armeabi-v7a'\"]\n    assert sha(pathlib.Path(spec[\"aar\"])) == spec[\"aarSha256\"]\n    entries, proofs = {}, []\n    with zipfile.ZipFile(apk) as archive, zipfile.ZipFile(spec[\"aar\"]) as aar:\n        names = archive.namelist()\n        assert len(names) == len(set(names))\n        assert sum(info.file_size for info in archive.infolist()) <= 512 * 1024**2\n        assert archive.testzip() is None\n        live()\n        actual_native = sorted(name for name in names if name.startswith(\"lib/\") and name.endswith(\".so\"))\n        assert actual_native == sorted(spec[\"nativeSources\"]) and len(actual_native) == 15\n        for entry in actual_native:\n            live()\n            source = spec[\"nativeSources\"][entry]\n            merged = pathlib.Path(spec[\"mergedRoot\"]) / entry.removeprefix(\"lib/\")\n            stripped = pathlib.Path(spec[\"strippedRoot\"]) / entry.removeprefix(\"lib/\")\n            if source[\"kind\"] == \"aar\":\n                assert aar.getinfo(source[\"entry\"]).file_size <= 128 * 1024**2\n                source_bytes = aar.read(source[\"entry\"])\n            else:\n                path = pathlib.Path(source[\"path\"])\n                assert path.stat().st_size == spec[\"inputByteCounts\"][str(path)]\n                assert 0 < path.stat().st_size <= 128 * 1024**2\n                source_bytes = path.read_bytes()\n            assert source_bytes == merged.read_bytes(), \"Native source/AAR differs from merged: \" + entry\n            assert 0 < archive.getinfo(entry).file_size <= 128 * 1024**2\n            packaged = archive.read(entry)\n            assert packaged == stripped.read_bytes(), \"Stripped native differs from packaged: \" + entry\n            source_hash = hashlib.sha256(source_bytes).hexdigest()\n            packaged_hash = hashlib.sha256(packaged).hexdigest()\n            entries[entry] = packaged_hash\n            proofs.append({\"entry\": entry, \"sourceAndMergedSha256\": source_hash,\n                           \"strippedAndPackagedSha256\": packaged_hash})\n        notice = archive.read(\"assets/third_party_native_notices.txt\")\n        assert notice == (root / \"app/src/main/assets/third_party_native_notices.txt\").read_bytes()\n        notice_hash = hashlib.sha256(notice).hexdigest()\n    live()\n    return {\"version\": 27235, \"revision\": spec[\"revision\"], \"sha256\": spec[\"apkSha256\"],\n            \"bytes\": spec[\"apkBytes\"], \"signer\": signers, \"zipCRC\": True,\n            \"nativeEntries\": entries, \"nativeProofs\": proofs,\n            \"nativeSourceMergedStrippedProofs\": len(proofs), \"noticeSha256\": notice_hash,\n            \"actualNativeAbis\": [\"arm64-v8a\", \"armeabi-v7a\"], \"qualifiedInspector\": stem,\n            \"qualifiedPackage\": spec[\"acceptedPackageStem\"], \"acceptedCompileInput\": spec[\"acceptedCompileStem\"],\n            \"qualifiedBoundaryTests\": spec[\"acceptedBoundaryStem\"],\n            \"signerTextSha256\": hashlib.sha256(signer_bytes).hexdigest(),\n            \"badgingTextSha256\": hashlib.sha256(badging_bytes).hexdigest(),\n            \"original225FalseRecordsUnchanged\": True, \"candidateOnly\": True,\n            \"functionalAcceptanceQualified\": False, \"p210DefaultOff\": True,\n            \"liveDeviceDescriptorClosureQualified\": False, \"comprehensiveNativeLicenseClosure\": False}\npaths = [out / (stem + suffix) for suffix in\n         (\".json\", \".completion.json\", \".pending.json\", \".log\", \"-handback.json\",\n          \".actual.stdout\", \".actual.stderr\", \".strict-verifier.stdout\", \".strict-verifier.stderr\")]\npaths += [out / (label + \"-original-anchor.json\"), out / (label + \"-independent-handback.json\"),\n          out / \"camera-inspector262-inspection.json\"]\nassert not any(path.exists() for path in paths)\n# All invocation, verification, ZIP/native/notices and handback code is ready before this sole anchor.\nanchor = time.monotonic()\npersist(out / (label + \"-original-anchor.json\"),\n        {\"originalWindowStartMonotonic\": anchor, \"fullDriverAndExistingStrictCliReadyBeforeAnchor\": True,\n         \"artifactSha256\": expected_artifact, \"completeOuterDriverSha256\": expected_driver,\n         \"entrypointSha256\": artifact[\"entrypointSha256\"]})\nassert hashlib.sha256(raw).hexdigest() == expected_artifact and artifact_path.read_bytes() == raw\nassert hashlib.sha256(artifact[\"completeOuterDriverSource\"].encode()).hexdigest() == expected_driver\nassert artifact[\"completeOuterDriverSha256\"] == expected_driver\nassert hashlib.sha256(artifact[\"entrypointSource\"].encode()).hexdigest() == artifact[\"entrypointSha256\"]\nassert time.monotonic() - anchor < 30\nactual_exit, verifier_exit, strict, inspection, inspection_hash = None, None, None, None, None\nphase_error, emitted = None, []\ntry:\n    result = subprocess.run(caller + [repr(anchor)], capture_output=True, timeout=remaining(220))\n    actual_exit = result.returncode\n    for suffix, data in ((\".actual.stdout\", result.stdout), (\".actual.stderr\", result.stderr)):\n        with (out / (stem + suffix)).open(\"xb\") as stream:\n            stream.write(data)\n    emitted = exact_actual_line(result.stdout, actual_exit)\n    checked = subprocess.run(strict_cli + [str(actual_exit)] + emitted,\n                             capture_output=True, timeout=remaining(15))\n    verifier_exit = checked.returncode\n    for suffix, data in ((\".strict-verifier.stdout\", checked.stdout), (\".strict-verifier.stderr\", checked.stderr)):\n        with (out / (stem + suffix)).open(\"xb\") as stream:\n            stream.write(data)\n    strict = json.loads((out / (stem + \"-handback.json\")).read_bytes())\n    assert actual_exit == verifier_exit == 0 and strict[\"qualified\"] is True\n    inspection = complete_apk_inspection()\nexcept Exception as error:\n    phase_error = repr(error)\n    print(\"ACTUAL_COMPLETE_INSPECTION_ERROR\", phase_error, flush=True)\nreceipt_path = out / (stem + \".json\")\nreceipt = json.loads(receipt_path.read_bytes()) if receipt_path.is_file() else None\nstates = [unit_state()]\ncgroup = pathlib.Path(\"/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice\") / unit\npresent = [str(pid) for pid in (receipt or {}).get(\"observedPids\", [])\n           if pathlib.Path(\"/proc\", str(pid)).exists()]\nexcluded, parent = {os.getpid()}, os.getppid()\nwhile parent > 0 and parent not in excluded:\n    excluded.add(parent)\n    try:\n        parent = int(pathlib.Path(\"/proc\", str(parent), \"stat\").read_text().rsplit(\")\", 1)[1].split()[1])\n    except FileNotFoundError:\n        break\nmatching = []\nfor process in pathlib.Path(\"/proc\").iterdir():\n    if not process.name.isdigit() or int(process.name) in excluded:\n        continue\n    try:\n        if process.stat().st_uid != os.getuid():\n            continue\n        command = (process / \"cmdline\").read_bytes().replace(b\"\\0\", b\" \").decode(\"utf-8\", \"replace\")\n    except (FileNotFoundError, ProcessLookupError, PermissionError):\n        continue\n    if any(token in command for token in (unit, artifact_path.name, stem + \".json\", stem + \"-handback.json\")):\n        matching.append({\"pid\": int(process.name), \"cmdline\": command})\ninputs = {**plan[\"dirtySourceBookends\"], **plan[\"sourceFreeze\"], **plan[\"archiveSha256Bookends\"],\n          plan[\"declaredAar\"][\"path\"]: plan[\"declaredAar\"][\"sha256\"]}\nmatches = {}\nfor name, digest in inputs.items():\n    live()\n    matches[name] = sha(root / name) == digest\nnative = {}\nfor folder in (root / \"app/.cxx\", root / \"app/build/intermediates/cxx\"):\n    for path in folder.rglob(\"*\"):\n        if path.is_file():\n            live()\n            native[str(path.relative_to(root))] = {\"bytes\": path.stat().st_size, \"sha256\": sha(path)}\nstates.append(unit_state())\nretired = (all(state == dict(LoadState=\"not-found\", ActiveState=\"inactive\", MainPID=\"0\", ControlGroup=\"\")\n               for state in states) and not cgroup.exists() and not present and not matching)\nnative_match = bool(strict and receipt and\n                    native == artifact[\"partialBaseline\"] == strict[\"finalGeneratedBaseline\"]\n                    == receipt[\"finalRetiredOutputBaseline\"])\nqualified = bool(not phase_error and inspection and actual_exit == verifier_exit == 0\n                 and strict and strict[\"qualified\"] is True and retired and native_match and all(matches.values()))\nif qualified:\n    inspection_hash = persist(out / \"camera-inspector262-inspection.json\", inspection)\nevidence_paths = [receipt_path, out / (stem + \".completion.json\"), out / (stem + \"-handback.json\"),\n                  out / (stem + \".actual.stdout\"), out / (stem + \".actual.stderr\")]\nrecord = {\"controllerArtifactSha256\": expected_artifact, \"completeOuterDriverSha256\": expected_driver,\n          \"entrypointSha256\": artifact[\"entrypointSha256\"], \"originalWindowStartMonotonic\": anchor,\n          \"actualCallerExitCode\": actual_exit, \"ordinaryVerifierExit\": verifier_exit,\n          \"ordinaryVerifierQualifiedBoolean\": strict[\"qualified\"] if strict else None,\n          \"actualOriginalFinalizationLines\": emitted, \"qualified\": qualified, \"phaseError\": phase_error,\n          \"completeInspectionQualified\": qualified, \"actualInspection\": inspection,\n          \"actualInspectionSha256\": inspection_hash, \"actualUnitStates\": states,\n          \"exactCgroup\": str(cgroup), \"exactCgroupAbsent\": not cgroup.exists(),\n          \"observedPidsStillPresent\": present, \"matchingOwnedInvocationMonitorReaderProcesses\": matching,\n          \"fullOwnedRetirementConfirmed\": retired, \"sourceBookendMatches\": matches,\n          \"nativeBaselineMatches\": native_match, \"actualNativeFileCount\": len(native),\n          \"actualNativeByteCount\": sum(row[\"bytes\"] for row in native.values()),\n          \"allZipAarNativeNoticeReadersClosed\": inspection is not None,\n          \"original227NarrowTrueReceiptsUnchanged\": True, \"original225And214FalseRecordsUnchanged\": True,\n          \"candidateOnly\": True, \"functionalAcceptanceQualified\": False,\n          \"evidenceSha256\": {path.name: sha(path) for path in evidence_paths if path.is_file()},\n          \"elapsedBeforeIndependentHandbackPersistence\": time.monotonic() - anchor}\nremaining()\ndigest = persist(out / (label + \"-independent-handback.json\"), record)\nremaining()\nprint(json.dumps({\"qualified\": qualified, \"completeInspectionQualified\": qualified,\n                  \"actualCallerExit\": actual_exit, \"strictVerifierExit\": verifier_exit,\n                  \"strictQualifiedBoolean\": strict[\"qualified\"] if strict else None,\n                  \"fullOwnedRetirementConfirmed\": retired, \"sourceInputsMatch\": all(matches.values()),\n                  \"nativeMatches\": native_match, \"nativeFiles\": len(native),\n                  \"nativeBytes\": record[\"actualNativeByteCount\"], \"actualInspection\": inspection,\n                  \"evidenceSha256\": record[\"evidenceSha256\"], \"independentHandbackSha256\": digest,\n                  \"fullElapsedSeconds\": time.monotonic() - anchor}, indent=2))\nsys.exit(0 if qualified else 1)\n",
+        "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-controller-262.json",
+        "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+        "5bb31948acdc6398628ecb0fd1794bbb3022dba34e04fa30e54d094c74a1e50e"
+      ],
+      "maximumCombinedOutputBytes": 8388608,
+      "acquiredBytes": 7951,
+      "retainedBytes": 7951,
+      "terminateSent": false,
+      "killSent": false,
+      "reaped": true,
+      "pipesClosed": true,
+      "pid": 2300826,
+      "returncode": 0,
+      "elapsedSeconds": 27.359085736097768
+    }
+  ],
+  "driverError": null,
+  "actualDriverExit": 0,
+  "foreignADBProcOnlyBefore": {
+    "exe": "/home/blin/Android/Sdk/platform-tools/adb",
+    "starttime": "26816064"
+  },
+  "artifactSha256": "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c",
+  "originalWindowStartMonotonic": 1276243.382854836,
+  "candidateCompleteInspectionQualified": true,
+  "preservationAndRetirementVerified": true,
+  "pendingActualOwnerOrAuditExitAndIndependentDisposition": true,
+  "noJUnitGradleCompilationPackagingSDKADBPhoneDecoderOrCleanup": true,
+  "inputFailures": [],
+  "commonChecks": {
+    "unitBefore": {
+      "LoadState": "not-found",
+      "ActiveState": "inactive",
+      "MainPID": "0",
+      "ControlGroup": ""
+    },
+    "currentInputs": {
+      "lexical": 1204,
+      "resolved": 1194,
+      "dirty": 62,
+      "headIndexStagedAndAllDuplicateHashesMatch": true
+    },
+    "native": {
+      "app/.cxx/tools/manualPhoto/arm64-v8a/compile_commands.json": {
+        "bytes": 16496,
+        "sha256": "a29486ab07ed8b8e48ea155ebb8336f087d3c0b481bcf33c1e78138c5eb693c6"
+      },
+      "app/.cxx/tools/manualPhoto/armeabi-v7a/compile_commands.json": {
+        "bytes": 12049,
+        "sha256": "75f45c15764ace21ea30af845e90e3db5cae0464c14522b57aff5969daa6b71b"
+      },
+      "app/.cxx/Debug/1f6z5v94/hash_key.txt": {
+        "bytes": 1083,
+        "sha256": "f0073c2ba19212362247a422332c2dbfc242fb50dbd44c0acbe64a76ee7b0b28"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/cmake_install.cmake": {
+        "bytes": 1764,
+        "sha256": "27de987d9c5542bb6e6633ef94b55e5a0fe5a27662a020af8bb37d71f491a2e9"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/metadata_generation_command.txt": {
+        "bytes": 961,
+        "sha256": "47b5e4491dc3341a1ab99ebefd3786c77e3fbdcee02b2d3b2b34b47cfd98732c"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/android_gradle_build.json": {
+        "bytes": 2957,
+        "sha256": "740a1ea5a7e81470d70ff78e72f7f44ab6feb4aba6842fa27ca8118b4c606578"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/additional_project_files.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/android_gradle_build_mini.json": {
+        "bytes": 2367,
+        "sha256": "af7e0a694f2c5f0258647b69e56c2cca348fec19c55f8d253cc30719d3a9fe24"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/prefab_config.json": {
+        "bytes": 40,
+        "sha256": "49d9b46541d1200043f62d4db4020feed6336d9c0778630f5e33a0c260206a5e"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/build.ninja": {
+        "bytes": 57499,
+        "sha256": "b3399366da2d2089b2e4084f044ff22727ea2ebb1ba5d169f676100e1dcd7bf5"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/symbol_folder_index.txt": {
+        "bytes": 87,
+        "sha256": "2b89d4d745542a9d7a379c670f8813aeb6ef5fc1378eec59995f0a7ca77f8943"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.ninja_deps": {
+        "bytes": 186576,
+        "sha256": "3ae674d2dd77c8503f158c74d78d6948b898af8e9199d9e4a4cdeca23a046465"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/compile_commands.json": {
+        "bytes": 16496,
+        "sha256": "a29486ab07ed8b8e48ea155ebb8336f087d3c0b481bcf33c1e78138c5eb693c6"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.ninja_log": {
+        "bytes": 2686,
+        "sha256": "c2a98d42750f3717cfdd8f257c15b4075a49193d72d705902888dec60c024b93"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/build_file_index.txt": {
+        "bytes": 62,
+        "sha256": "4f02cb3fca2c56a7400e7dd4c203989ae1acbc3fbbd1b3ab86561f0594f9e67e"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/configure_fingerprint.bin": {
+        "bytes": 1481,
+        "sha256": "8767174054e3d4e11f02de052930bad2815d4f36c9b5ab1f62669ed14f183ca8"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/compile_commands.json.bin": {
+        "bytes": 4650,
+        "sha256": "f30a6a722c691a48251990a80c719abd267550bd429f5840ddd0fa99aed4cef2"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeCache.txt": {
+        "bytes": 17546,
+        "sha256": "bd7b56f3669c3f6bafe2ec0b455cda02c7694ec1c228c61f6affb40c42f32020"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/cmake_install.cmake": {
+        "bytes": 1766,
+        "sha256": "071e2422a21ab0134dcddb070e3c7254dd846ba01746a86907044511b5646ad3"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/metadata_generation_command.txt": {
+        "bytes": 971,
+        "sha256": "db430a7621cadcc28ef6bfcb76533dc40b446e5bb92b93e93f899406505c7a2c"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/android_gradle_build.json": {
+        "bytes": 2689,
+        "sha256": "9b20d956de6623eabeee51a9f19e43852cb92d96c7b5b7bcbdf9d6662dacc1c5"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/additional_project_files.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/android_gradle_build_mini.json": {
+        "bytes": 2131,
+        "sha256": "2ebff90eece1b9278f2436149efb9905ece5e9c8416a24c38b936392f2de1098"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/prefab_config.json": {
+        "bytes": 40,
+        "sha256": "49d9b46541d1200043f62d4db4020feed6336d9c0778630f5e33a0c260206a5e"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/build.ninja": {
+        "bytes": 31545,
+        "sha256": "abf8759d9545593281d2d5aa79157538e96aa04f6cfbd5bbdbff09cff058308a"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/symbol_folder_index.txt": {
+        "bytes": 89,
+        "sha256": "a1fb48da49df293e8747a61e92cb4a0739fcb66cd9ce248d6d1c9856abc2f5df"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.ninja_deps": {
+        "bytes": 172468,
+        "sha256": "6a9736660607bf1768016213a1979f1d1fb3e42ab1bfb5dab73e9839bfd7abe6"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/compile_commands.json": {
+        "bytes": 12049,
+        "sha256": "75f45c15764ace21ea30af845e90e3db5cae0464c14522b57aff5969daa6b71b"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.ninja_log": {
+        "bytes": 2329,
+        "sha256": "3c68a5d97c12363526f73f980d39751b2d87c6656581b93b780b15c23586d9bb"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/build_file_index.txt": {
+        "bytes": 62,
+        "sha256": "4f02cb3fca2c56a7400e7dd4c203989ae1acbc3fbbd1b3ab86561f0594f9e67e"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/configure_fingerprint.bin": {
+        "bytes": 1502,
+        "sha256": "dc7342570ddbacaf59533febed80cd80186d9ef7d775313ad31aa85676327bcc"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/compile_commands.json.bin": {
+        "bytes": 3771,
+        "sha256": "71d32e77fc416ad8916af06739c596580b481651c879d6bad161d13b7f76df64"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeCache.txt": {
+        "bytes": 16802,
+        "sha256": "d8646d43840704d207bc1c2b31c3ddcc47a61c83d377a2bc9899038a021b1fb6"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/cmake.check_cache": {
+        "bytes": 85,
+        "sha256": "a26189e394421da57f45706a07713c5720acd200a41711b0c0c590c3c63371c4"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/rules.ninja": {
+        "bytes": 8118,
+        "sha256": "0d0f18c8ff13e5019abecdaa7344b092d6570426b5bea91b290424c03709bd22"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/TargetDirectories.txt": {
+        "bytes": 742,
+        "sha256": "c09b24538b98a336043b63fa4aab73b84054013c730cd7f00c6bcc43481ab7d1"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/CMakeOutput.log": {
+        "bytes": 43131,
+        "sha256": "ba7cb76a95b9ecb6157406a95492abf4c0ee926df1c911cbc807135dcf7b0184"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/flacRecorder.dir/flacRecorder.cpp.o": {
+        "bytes": 89504,
+        "sha256": "76a0ba099480a299ebd83af6e14dc539c690bc13df59b77a004512b60f893895"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/ncnnMl.dir/ncnnMl.cpp.o": {
+        "bytes": 266172,
+        "sha256": "9a9f526782ca2755fc1340eaddbe8b482402ca8a0afaed8bf2e4b0b7f4439b26"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/camera2native.dir/native-engine.cpp.o": {
+        "bytes": 510704,
+        "sha256": "65344256fe2872ff73fdea2702909cb56a74809b920ded688a12c3505d588672"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CMakeDetermineCompilerABI_CXX.bin": {
+        "bytes": 6000,
+        "sha256": "854e4867049b478683991f072437e59e0eecdfb78129779a41b5a544f4785b4f"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake": {
+        "bytes": 3446,
+        "sha256": "534752b8bc9ff5534ce00d53f2d68ddee8acdee181937f0f6f9d5884444e980f"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CMakeDetermineCompilerABI_C.bin": {
+        "bytes": 5856,
+        "sha256": "0548e5d692cd57eed9ae65b33661c3bb4387800b08280d0c75fad7781de0104e"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CMakeCXXCompiler.cmake": {
+        "bytes": 6462,
+        "sha256": "de723782b2db49423f2be0bf2965f1b8f069ba586ae225f7c8ab797a80b7f9c9"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake": {
+        "bytes": 453,
+        "sha256": "22397abf536d031f19f54c8eec9989d94e48e21c23588114730e349d81ebff2c"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/dngCreator.dir/dngCreator.cpp.o": {
+        "bytes": 1408476,
+        "sha256": "d6d0b628e821b2c2c38451d0b6f0dc60806c521375c049cf9c4ad6c61d111e49"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/allocator.dir/rawF16.cpp.o": {
+        "bytes": 66616,
+        "sha256": "24a1b39ea20b0c826eaf4d339df4b914a938930767da24a1528782d2d5665c57"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/allocator.dir/allocator.cpp.o": {
+        "bytes": 92208,
+        "sha256": "796ab13c103b89ae8d24dac63124b1f79d9e592d92c0bcd563185546e1814bb4"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/mcraw.dir/mediacinemaraw/mcraw_jni.cpp.o": {
+        "bytes": 289364,
+        "sha256": "fc9c1a82c0fb54caf2ef0acd25154684769967e052792b8b6eddc94ee37ce46b"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/mcraw.dir/mediacinemaraw/src/ContainerWriter.cpp.o": {
+        "bytes": 390120,
+        "sha256": "32b71a17a9fc86a8ea7b9bace8c41d1ca84e56ba62199863a383d6c2aecfb8eb"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/mcraw.dir/mediacinemaraw/src/Encoder.cpp.o": {
+        "bytes": 247156,
+        "sha256": "3bae2e58744271833cc0858e9c5c8775dab392f691cae881720a63f1919e183e"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX/CMakeCXXCompilerId.o": {
+        "bytes": 4164,
+        "sha256": "b4b7264c586ceed9eb588906713cc30b1a7d42db1292a27f0664e7e9885dfe76"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX/CMakeCXXCompilerId.cpp": {
+        "bytes": 24597,
+        "sha256": "bd1f2250416e16ed26d6db1890f822a01d487df29d20e87407ef4ce72c314ba0"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.o": {
+        "bytes": 4124,
+        "sha256": "23d1bed84200221f93a0496d7a4ec63fecefce7630811b611ae21b7f6e4215f4"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.c": {
+        "bytes": 24853,
+        "sha256": "f88399a39d56b310a14aa58ca95c614022a5899dc39317b98006d9f8dc71cbee"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetcorrlookup.cpp.o": {
+        "bytes": 169628,
+        "sha256": "d05fe1a08923a693aea92e30ef6dcba687291532b7b57544f1884032734ce0a3"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetcorrfused.cpp.o": {
+        "bytes": 169640,
+        "sha256": "78c603255fd07b60140117b47d3c387b05e21d191aa23d6196b733d2a7f332e8"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetupsample.cpp.o": {
+        "bytes": 173148,
+        "sha256": "b74cf4d386a7fd9444fc366f75db22de0baf5744f318e16f11ebd0a3381606b6"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/cache-v2-c58abd652951fa889eb2.json": {
+        "bytes": 27320,
+        "sha256": "989e40af89d82969547d88a0f48ebbe00496a8c24c8b732bceb6da1697f8689a"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/cmakeFiles-v1-9366bd3bdbc64e727b90.json": {
+        "bytes": 5766,
+        "sha256": "58c64daa392f3d0947f3dcf57ad10f6faf6a72e6cfc2066312ec8ab23e29c7f5"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-mcraw-Debug-f50a85b90c587a1e19f1.json": {
+        "bytes": 3349,
+        "sha256": "4ccb57c2ca5143caf9eab6cd8b8781e0af38885867557845b29e98129b60eb7a"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/directory-.-Debug-f5ebdc15457944623624.json": {
+        "bytes": 154,
+        "sha256": "86e7a30b8b63ba3392582621985aeef407bddffc28967e4e9f1ebcf80cb8b8a0"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/codemodel-v2-2628ec027f84d339d861.json": {
+        "bytes": 2123,
+        "sha256": "baebc7eec246ab5a0a8a2ac6787ef539c5168c434f5dc570a09906b13eedbc91"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-camera2native-Debug-8d463efa4b89cd56c015.json": {
+        "bytes": 2679,
+        "sha256": "a8c1532240a3a194fea3568a42dcae4e41e442c841f60c9f0049f5a35d86dc36"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-flacRecorder-Debug-5e6198179a194dc5da2c.json": {
+        "bytes": 2673,
+        "sha256": "d61794ce789b2f1fe3906c45949db7df12eb7f160bbea1cc54a68801a308bb24"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-allocator-Debug-583737470693b3bf3feb.json": {
+        "bytes": 2869,
+        "sha256": "49e69a8543946f0834be2ad0e6f126909d9b62f3db192779b69dbabbad71bc72"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/index-2026-11-10T12-39-12-0014.json": {
+        "bytes": 1566,
+        "sha256": "3c3c42a121c40e3f34941f759e9000c6edb29d108b2fc37c92c66f3606bdb568"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-ncnnMl-Debug-545532d83396baa119ec.json": {
+        "bytes": 4643,
+        "sha256": "bf4ba7d419159dac90727b5910edcd81670747a8df1adb4fd3a318945b38a769"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/reply/target-dngCreator-Debug-de925a8fe5c00257a926.json": {
+        "bytes": 3009,
+        "sha256": "ccfe3603c1632c0c04326efd7bac517be8d4aa485d42a84397e22660b9936f75"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/query/client-agp/cache-v2": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/query/client-agp/cmakeFiles-v1": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/armeabi-v7a/.cmake/api/v1/query/client-agp/codemodel-v2": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/generated/flownetcorrfused_comp.h": {
+        "bytes": 44484,
+        "sha256": "b82edb4dd0dffee3abb287c7e481b139f1e9f12697c9695cd97a1581eacf7b9b"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/generated/flownetcorrlookup_comp.h": {
+        "bytes": 14074,
+        "sha256": "eefe456aaad875b6b98612ddd2e4b7fa47b36496f1ddd667e71f1c1ad02ba73e"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/generated/flownetupsample_comp.h": {
+        "bytes": 14146,
+        "sha256": "e638b444c342ba59cdf4b1d6893da8decc337b67358b5f468da5ffe618212547"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/cmake.check_cache": {
+        "bytes": 85,
+        "sha256": "a26189e394421da57f45706a07713c5720acd200a41711b0c0c590c3c63371c4"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/rules.ninja": {
+        "bytes": 9200,
+        "sha256": "8ca989dc9a88d1143a6b2809070a92e1196c1c31bca6e7217848b869fd26442d"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/TargetDirectories.txt": {
+        "bytes": 818,
+        "sha256": "d577e3fed6821b490e39ced4a9056302e1f0ef4a0842198d8078d0fe7bc5032d"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/CMakeOutput.log": {
+        "bytes": 40101,
+        "sha256": "1bbe7d5932c57c7c8c4e9945848aef1f3a24b05bd276c47becf8853e6055d0e7"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/flacRecorder.dir/flacRecorder.cpp.o": {
+        "bytes": 118240,
+        "sha256": "19acc8a01138f319a7f3926f36ce2a97996ad1d7d65892ca763d646171f63ce7"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/ncnnMl.cpp.o": {
+        "bytes": 495960,
+        "sha256": "aac066d8dc4c35329051289a59601f61b22e6196dd3105396de6c17a14d0caaa"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/camera2native.dir/native-engine.cpp.o": {
+        "bytes": 602616,
+        "sha256": "caf104da8da2d0cefa69081b22b613533135753cd1b75eb5d3c1a33c528ebdbd"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CMakeDetermineCompilerABI_CXX.bin": {
+        "bytes": 7896,
+        "sha256": "763e8c07af886e519022acc00b6a25e13662b3d057ef71977874a395ec538583"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake": {
+        "bytes": 3450,
+        "sha256": "dc71a904bf932a30bc6f55951bd929a04ed20e5e9f908c3b87c4ff5b6d46b278"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CMakeDetermineCompilerABI_C.bin": {
+        "bytes": 7760,
+        "sha256": "d58c8a3e072e0cb569bad80bea78dad144c8ecb0d4e5912933b38728665c7ac6"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CMakeCXXCompiler.cmake": {
+        "bytes": 6466,
+        "sha256": "3bb8cdfd086c33f664b15d2869efc2a75975475724602afd4f6cd3401032127e"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake": {
+        "bytes": 453,
+        "sha256": "9d503d7aaba174ad0049dc8fd30156ca4db3fb6399e7bf7bdc0646bcd2223f84"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/dngCreator.dir/dngCreator.cpp.o": {
+        "bytes": 1757168,
+        "sha256": "085cb102dce9e9e066796e234fa49f5c5100b95d1e3867cef407df2378b9540a"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/allocator.dir/rawF16.cpp.o": {
+        "bytes": 91944,
+        "sha256": "d2982ea90da876631839873335e757deac94ba22cc0d8772a6079c5bcf05b25a"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/allocator.dir/allocator.cpp.o": {
+        "bytes": 122032,
+        "sha256": "893c0a382f61c194e563eeffedc9b45f11a8c14e118da5589b22544bb744067f"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/mcraw.dir/mediacinemaraw/mcraw_jni.cpp.o": {
+        "bytes": 402648,
+        "sha256": "8eaa1ac3a6173f7d24ad4e697cf3c9cb49b8fd69f8a99e670e036d65a454dc9a"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/mcraw.dir/mediacinemaraw/src/ContainerWriter.cpp.o": {
+        "bytes": 673944,
+        "sha256": "0abc6e7b36eb415526d514d39e662b7360da5bc953aceb175ea2398afd10c8ed"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/mcraw.dir/mediacinemaraw/src/Encoder.cpp.o": {
+        "bytes": 384320,
+        "sha256": "919fe0742774752d8164319f4f3082368b979639fed3b18677c057fe81e12c5c"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX/CMakeCXXCompilerId.o": {
+        "bytes": 6040,
+        "sha256": "77cac540552f10e16424426b44ddaa29c021b9fae9cce0b9daa1692468082b1d"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX/CMakeCXXCompilerId.cpp": {
+        "bytes": 24597,
+        "sha256": "bd1f2250416e16ed26d6db1890f822a01d487df29d20e87407ef4ce72c314ba0"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.o": {
+        "bytes": 6032,
+        "sha256": "2f26bc2662ec0e933f92a15fba4318a28940152a40f3e723c51c7875df9660a5"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.c": {
+        "bytes": 24853,
+        "sha256": "f88399a39d56b310a14aa58ca95c614022a5899dc39317b98006d9f8dc71cbee"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetcorrlookup.cpp.o": {
+        "bytes": 366136,
+        "sha256": "c5755320ae4baa68bce1f76aeabbe484921b9c9b5a5ed67706c474be4df8e63c"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetcorrfused.cpp.o": {
+        "bytes": 365816,
+        "sha256": "5b72ac200b0b803361307a2b0e8228f2b287a1a2650c99535b7a366f6b535fcb"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/flownetupsample.cpp.o": {
+        "bytes": 371216,
+        "sha256": "0369c6cb4fc4d8705b3556d474f4f4636ea4cea95304610956328783b4dc0a8b"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/vulkan/flownetupsample_vulkan.cpp.o": {
+        "bytes": 631120,
+        "sha256": "6dfb6e06bcdc1161295acf8402b0cb016843aa14a3af7f83704605e615b56ebb"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/vulkan/flownetcorrlookup_vulkan.cpp.o": {
+        "bytes": 631624,
+        "sha256": "7bd452dc9307f074984714efdc9371542d61f576dd8fde12ea2a1c3b637d14cd"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/ncnnMl.dir/flownet/layer/vulkan/flownetcorrfused_vulkan.cpp.o": {
+        "bytes": 636432,
+        "sha256": "df57b98012ec1ac3f26631b6896aab379e42fd12e33053981321a6bcf15abae4"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/CMakeFiles/halidealign.dir/halide/align_jni.cpp.o": {
+        "bytes": 675968,
+        "sha256": "35d3d3ad8829f1059ae58f512de4438de1a7ae42eef5be611c3f1fd4956f05af"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-camera2native-Debug-ed430e2aaf96d34abc96.json": {
+        "bytes": 2654,
+        "sha256": "bbfb2eba623298b85a54f9adeb4685c79e3c15eb05f2097d328776c8b6f3d1ce"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-mcraw-Debug-dffd027e59b6a5ba21de.json": {
+        "bytes": 3324,
+        "sha256": "7b773883c7dc47546cc75efa2ead2b5f8eddfbc4f373b98749dca088b66738ae"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/codemodel-v2-4fe0de9e5d4eedffef1a.json": {
+        "bytes": 2354,
+        "sha256": "19d87e4b917d4a51844f3e1b06cd97afc1edba3afc2e73808fe8ec60edeec1d5"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/directory-.-Debug-f5ebdc15457944623624.json": {
+        "bytes": 154,
+        "sha256": "86e7a30b8b63ba3392582621985aeef407bddffc28967e4e9f1ebcf80cb8b8a0"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-halidealign-Debug-eff45e7ef42258039df5.json": {
+        "bytes": 3992,
+        "sha256": "6a55d0c38a127752f87c2977ee0393d88380d499e1d9115c83007c781fa25281"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/cmakeFiles-v1-18964979c81964401f6f.json": {
+        "bytes": 26314,
+        "sha256": "53a070e4109260f3aa656928a5840e6e4b1efc6e3d33be6c835787aa3a2a0413"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/index-2026-11-10T12-39-11-0735.json": {
+        "bytes": 1566,
+        "sha256": "6275c2ec5918aeba338d1c3112331a3dd49597f2a2206c8771fc3456e26d23db"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-dngCreator-Debug-ce36a2fdcaab03be1a26.json": {
+        "bytes": 2984,
+        "sha256": "359328ceef1857ecc33e516169c93ee5edd3b0415e11389ed9f46958c3f1eef1"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-ncnnMl-Debug-4f57671f8100b7daa141.json": {
+        "bytes": 6085,
+        "sha256": "88626d5ff0d181520c4c570e597f1c032c07bce5d557d2c80dcde6a18f4b76ec"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/cache-v2-9cbc91b88d3678e6c261.json": {
+        "bytes": 28776,
+        "sha256": "c77556dbad67d440c5d078f2cd4cf99b44980f05fd2379c6c48b0881bbbf8f5c"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-flacRecorder-Debug-6b010d116061fff45b6e.json": {
+        "bytes": 2648,
+        "sha256": "133b467c9126fc3fb35fa8bab118f0ed736fcf89a4e502dae8f742ea1dc6cbb9"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/reply/target-allocator-Debug-b11631c4b9ec94f290c8.json": {
+        "bytes": 2844,
+        "sha256": "e83ac6b69de6bedaa29abd7bd40db3f62fd1756ac1e73e01f49392e20bea75d6"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/query/client-agp/cache-v2": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/query/client-agp/cmakeFiles-v1": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/.cxx/Debug/1f6z5v94/arm64-v8a/.cmake/api/v1/query/client-agp/codemodel-v2": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libflacRecorder.so": {
+        "bytes": 534488,
+        "sha256": "37903008eb6154b78abdfb73eda7d8476a796e9cfee0c0ccead5c7299a988388"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libmcraw.so": {
+        "bytes": 1321504,
+        "sha256": "a5cefb7ea116f7806cbcd2919f697bde56228a86815391d08faf49adfd3d6e07"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/liballocator.so": {
+        "bytes": 122200,
+        "sha256": "1174f2fdab29135174fa212d57cb8a37c1993f79e857894e1187429d8a18c340"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libhalidealign.so": {
+        "bytes": 1270264,
+        "sha256": "1119691ad5ffcf752d66d0a5372fd51c0c66b16eedf05d2beb9393847586127a"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libcamera2native.so": {
+        "bytes": 1006872,
+        "sha256": "bc0f29fabb66ae0702983c39a613f40c73833ef283fc77e68536699d2456ada8"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libdngCreator.so": {
+        "bytes": 2382168,
+        "sha256": "a4206e13afc5e7b2fe172dce70547a6570d6d6eb7c31384c8cdf1c21219f1c13"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/arm64-v8a/libncnnMl.so": {
+        "bytes": 78266376,
+        "sha256": "29395600ab1f57f247525374074014265c3bcedf9b478cec9dc9e6844c9e6642"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/libflacRecorder.so": {
+        "bytes": 375648,
+        "sha256": "4209258b91146fde6d6205b12a2355a32f82753997393f0f1426f5d2747ca14b"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/libmcraw.so": {
+        "bytes": 997204,
+        "sha256": "5b136914e5c7a7d5e7dc7388a23c7aa81f41d49f31029b87e0d53be2296b8a7c"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/liballocator.so": {
+        "bytes": 111060,
+        "sha256": "6b482f7327a378666485aaf1d0527da62448f035b6bb2fa7e21797811001afd1"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/libcamera2native.so": {
+        "bytes": 781580,
+        "sha256": "9248dcc7ccd4f19695b3408a4fb455809c82fd3f0f54c4af2465e876aa46ccf1"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/libdngCreator.so": {
+        "bytes": 1838056,
+        "sha256": "7da6b4a2a92ce32f4394d4c6227b6d8a4b698e4551a10688d95e1660ada606a1"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/obj/armeabi-v7a/libncnnMl.so": {
+        "bytes": 17552628,
+        "sha256": "552157b2633cf9038a4afdd57a38ed97e37f301f0e8c3433c99a3957999450cc"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/configure_stdout.txt": {
+        "bytes": 848,
+        "sha256": "250f9105d79dec17c77276de65b859941c56fa4ce37306d535b3b4756060f75c"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/configure_command": {
+        "bytes": 963,
+        "sha256": "044abdb7f507b6ae502c97846ff97439681e3e2a18e33ce8e3aec22123176243"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/generate_cxx_metadata_43_timing.txt": {
+        "bytes": 4447,
+        "sha256": "903ff7ceceded3cd3053427034eff1b45df44f00a78720ea433a14e03c14ae49"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/configure_stderr.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/build_model.json": {
+        "bytes": 8423,
+        "sha256": "b29fdcc3fe2fed4a10241333acc01d29390135b4c38498888f3850dcbe2b6e37"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/build_stderr_targets.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/metadata_generation_record.json": {
+        "bytes": 1193,
+        "sha256": "1aa43bd508dbda6a2a10b075e04e83714b84a1af7285127831b6aadbd970785e"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/build_command_targets": {
+        "bytes": 231,
+        "sha256": "8102588e332bf62ee46d731bffeeb886ae304ee72de0aa07f486caa9d7cfb70d"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/arm64-v8a/build_stdout_targets.txt": {
+        "bytes": 115,
+        "sha256": "04faaecf2db5f42c7613b8e2ee25c2d46ae4dc71a6f0efa1927bb96bb7529194"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/configure_stdout.txt": {
+        "bytes": 189,
+        "sha256": "4014454e36c768fb96f69604d72ef74cbc066a32e7ca76b7a399cdb24cf73b95"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/configure_command": {
+        "bytes": 973,
+        "sha256": "ded189086482fc5d2a1159eeb1f266f020fb3e56e05ddbeae958a5c39ac0efb9"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/generate_cxx_metadata_43_timing.txt": {
+        "bytes": 1336,
+        "sha256": "58fa14fd2eaaaf4997349edba2da1170befc423fbbcdb08e8f39f94f8e9584fb"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/configure_stderr.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/build_model.json": {
+        "bytes": 8443,
+        "sha256": "9ba3c6889641d4b6d30df37ac1e0eb3e22279956d76c2d9861b89033767ebff8"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/build_stderr_targets.txt": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/metadata_generation_record.json": {
+        "bytes": 1203,
+        "sha256": "9077f1219a847e84b06a6fa1cc4f006869410d26aeb5ca702a2a7556be58bc7e"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/build_command_targets": {
+        "bytes": 217,
+        "sha256": "607bd71a3b3088a78411a7f4393344f13670dd4e1750a25f459d354227b81b6e"
+      },
+      "app/build/intermediates/cxx/Debug/1f6z5v94/logs/armeabi-v7a/build_stdout_targets.txt": {
+        "bytes": 117,
+        "sha256": "069cea0eec9ea8ce2a9f15c3683f6115720d525f3cee676e4a42b593ba905059"
+      }
+    },
+    "classpathAndClasses": {
+      "currentQualifiedCompileOutputs": {
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$1.class": {
+          "bytes": 1375,
+          "sha256": "cc9a2750d5a09568d4adc7b4520d7db97022efd296b025b9c4affe366bb70d5c"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$10.class": {
+          "bytes": 24226,
+          "sha256": "e3dd2e41a79b518a3ea35ba99bac523525c3518723f1dc8d7108ac98a7d2b698"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$11.class": {
+          "bytes": 1129,
+          "sha256": "db29cd8336933c3ad09e5a005ab3cb8ccd78b3c9e9db559a0abee10bb639e4a7"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$12.class": {
+          "bytes": 1907,
+          "sha256": "ae72c37dcb5aea5d1948ed9208223c37437ef515db2a6c58b16cb3cda8bb97ef"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$2.class": {
+          "bytes": 5014,
+          "sha256": "7530251fa121c0e599ad7cc23b83f0581237b325afb64bdee21336121bd62f0a"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$3.class": {
+          "bytes": 17334,
+          "sha256": "06b422370f1bceab3722300d7b0af6460d99275e9d37df5ce641549e07689b9a"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$4.class": {
+          "bytes": 6293,
+          "sha256": "d94a62a71b93c10ed59a3ee9822d8e71cd7241f82e2704b941fa6a8588a169d0"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$5.class": {
+          "bytes": 5428,
+          "sha256": "d8add3416c3f823aac4b2678058b6a1dc97cb5d2cff3d6cae93501b4cbf9aaab"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$6.class": {
+          "bytes": 17002,
+          "sha256": "c703f2a447745a5b1fcc265237b802668a247d1da6c2eb17f8b9e60f93c159a9"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$7.class": {
+          "bytes": 2552,
+          "sha256": "9f23b4b7ef1930ccb0d50c00aab6b5163c7ecbdd35c1bd8237a49c0b4f2799e6"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$8.class": {
+          "bytes": 2267,
+          "sha256": "f0cc30552027dad6bfefc7c38dcb215c593a13002ba2afe169a740a13d1f7e5e"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$9.class": {
+          "bytes": 7844,
+          "sha256": "8b1e78ecf6c78db80f2a651d9221c88cead61f60e4f7415d5789af7178ca93d2"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$CameraProperties.class": {
+          "bytes": 3486,
+          "sha256": "2618ec469f1ab2f8f3e3785715044fdeb8bca2510ddbe24002e31a794ee3b4b8"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$CompareSizesByArea.class": {
+          "bytes": 1075,
+          "sha256": "bd739058aca4f057a9e6f92f8ee060ecc42f65cbf1b50814adce204b861c128c"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$InitialVideoRequestBatch.class": {
+          "bytes": 1396,
+          "sha256": "6b85850e81bfa8bfb2736af7f3f1d556b04f89bd51c1203ed1bb391bdd3983cc"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$RawFrameCallback.class": {
+          "bytes": 485,
+          "sha256": "cd5b8a6d3c2d97adce51ee5686158f168a594a547c42d3291bb2682178e038b7"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$RawStartOwnership.class": {
+          "bytes": 1594,
+          "sha256": "d2e2cddc6dee7ae6dae199afc84c65e1940d0b480190d0bd8027eff3719df2f7"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$StillCaptureCallback.class": {
+          "bytes": 708,
+          "sha256": "feefb4c3b303c1d0a05776389097cfff05b5c0341f3fc06a9d42231d34d0426a"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$VideoAttempt.class": {
+          "bytes": 2337,
+          "sha256": "d7890ad1ce3f964b98c85bc92a15379b9aac57f3ba68e454e89f884ad3a1ffd0"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController$VideoInput.class": {
+          "bytes": 8352,
+          "sha256": "50037db76e35fbfc407a61fa45fc970196939551dc40bce6d5e8297410b6c6d0"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/CaptureController.class": {
+          "bytes": 241836,
+          "sha256": "77c379861327e78e67bbb9231af48856fba1601a92f64d460816f2be190de35b"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoCaptureCadence.class": {
+          "bytes": 5154,
+          "sha256": "065e96a30dde53893bf7b294b1cac5bf94d76a03cfe018c743e12b08e0809cd6"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawApvEncoder.class": {
+          "bytes": 32811,
+          "sha256": "812f6c65ce24f6f3528f21bea526f17568a29b163696d9f0a5254a997c9376a0"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawVideoColorTransform.class": {
+          "bytes": 7025,
+          "sha256": "4ead76c7d1dd9a813ea0f7b26c379afd8092c1a9829176b1d34a9ad59fc656cb"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoProcessor.class": {
+          "bytes": 46224,
+          "sha256": "b55be1600f88aad950506818b657ad4885d26c642a17cc48d5cf7e7ada0f7043"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/settings/PreferenceKeys$Key.class": {
+          "bytes": 9600,
+          "sha256": "6e92cff588258015baccfece9a3dd5ad5210c98c46a98829e8a06456ec5b24c2"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/settings/PreferenceKeys.class": {
+          "bytes": 28479,
+          "sha256": "e326b9635504cdb3b759380c85811834e2e5a22fa69a5e58b583cfd819b97daa"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/particlesdevs/photoncamera/util/FlacAudioRecorder.class": {
+          "bytes": 13335,
+          "sha256": "5237502bbd7cd64d5d2c315aee1b5f2337032268001cc6e236fd203412b39bed"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/ContinuousCaptureAdmissionTest.class": {
+          "bytes": 24800,
+          "sha256": "fbc36b094397fb5773f91bb9d41ab8e7c4c51eefd876504f51913dac66439a65"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoCaptureCadenceTest.class": {
+          "bytes": 6781,
+          "sha256": "f23b003d0d1b0c65ed77ba14b7600e188e0bdb8c1fa52662020a0a9415afbde8"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/capture/VideoRecordingOwnershipTest.class": {
+          "bytes": 37955,
+          "sha256": "2296325c96649ce59e10cb3263a716cbd39137ee6e0415994b23d428416b689a"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/encoder/RawVideoColorTransformTest.class": {
+          "bytes": 12450,
+          "sha256": "caba62db44e83967ab2503f6af9dc8dd6b607f4a42cbed24371cc7f9d6cbe06a"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoApvTest$EncoderBoundary.class": {
+          "bytes": 3788,
+          "sha256": "9e9b3694ed9ecd05baab18943e0c222eb0213ba91e242595fffb8b11e42cea2f"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoApvTest.class": {
+          "bytes": 19414,
+          "sha256": "5a6081017afe10d3a9f49370319e3040b8cf26c413cd7b5da4faac2195a29ed6"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoStartTest$AudioBoundary.class": {
+          "bytes": 2667,
+          "sha256": "32c53a1e143a70d981bef036ae2f55b2bc1d6855b066f1d3b1f5c61a8ee5f4c1"
+        },
+        "/mnt/code/sources/PhotonCamera/app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes/com/particlesdevs/photoncamera/processing/processor/RawVideoStartTest.class": {
+          "bytes": 12916,
+          "sha256": "4a1a5f8abf2278d681bedb9369d87f629e993fad3c0a31a46dd390796017275a"
+        }
+      },
+      "currentApk": {
+        "path": "/mnt/code/sources/PhotonCamera/app/build/outputs/apk/debug/PhotonCamera-0.9727235-debug.apk",
+        "bytes": 71395393,
+        "sha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654"
+      },
+      "exactClasspathDirectoryInventoriesAndAbsentInputsMatch": true
+    },
+    "ownedReader": {
+      "reaped": true,
+      "pipesClosed": true,
+      "acquiredBytes": 7951,
+      "retainedBytes": 7951,
+      "preservedStreamBytesMatch": true
+    },
+    "currentProcesses": {
+      "observedPidsAndDriverAbsent": [
+        "2300893",
+        "2300922",
+        "2301007",
+        2300826
+      ],
+      "readableMatchingOwnedProcesses": [],
+      "unreadableCmdlinePids": [],
+      "notGlobalProcessClearance": true
+    },
+    "exactCgroup": {
+      "path": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/photon-apv-compile-ca36eff3-82.service",
+      "absent": true
+    },
+    "driverEvidenceLinks": {
+      "apv-helper-compile-82.json": "f3716c33eaa2bf5ade0995630b909677d5b3358daa75dbd91093f2952914e5c6",
+      "apv-helper-compile-82.completion.json": "4a3ef45d314fe827836fba78662806b78b162081a553c1793185e33e0d756ee2",
+      "apv-helper-compile-82-handback.json": "ee34954f263c034b628b6a909e704486fea15e95c40a15d617c331dcc5680f1f",
+      "apv-helper-compile-82.actual.stdout": "83c5b0ddb27b48140df5bce370360e9af5ff0ef46c0a89b3d0d37a666806f347",
+      "apv-helper-compile-82.actual.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "unitAfter": {
+      "LoadState": "not-found",
+      "ActiveState": "inactive",
+      "MainPID": "0",
+      "ControlGroup": ""
+    },
+    "foreignADBProcOnly": {
+      "exe": "/home/blin/Android/Sdk/platform-tools/adb",
+      "starttime": "26816064"
+    }
+  },
+  "commonFailures": [],
+  "exactCgroupAbsent": true,
+  "successfulInspectionEvidence": {
+    "actualCallerExit": 0,
+    "actualStrictCLIExit": 0,
+    "strictTRUE": true,
+    "actualOriginalTuple": [
+      "PHOTON_CONFIGURE_FINALIZATION={\"actualCallerExitRequired\":0,\"controllerSha256\":\"327fc3fee597024c3edb871d4c98cf2587f2d57199ee0e452a5a6c6de6a2e2da\",\"deadlineMonotonic\":1276483.382854836,\"failureGuards\":[],\"preparedMonotonic\":1276255.315180364,\"qualificationCandidate\":true,\"receiptSha256\":\"f3716c33eaa2bf5ade0995630b909677d5b3358daa75dbd91093f2952914e5c6\",\"schema\":\"photon-configure-finalization-v1\",\"status\":\"COMPLETE\",\"unit\":\"photon-apv-compile-ca36eff3-82.service\"}"
+    ],
+    "actualInspectionSha256": "e7585d0ebfcfb2cbf53d0f9c2069fdc6ad7daca6252d476bb876ca26e0f20cf9",
+    "actualApkSha256": "03d962d58297ba870c7e6ea72530082dc14ea1627438fa7ee712a9ff0d23b654",
+    "actualApkBytes": 71395393,
+    "compiledClasses": 36,
+    "signerManifestZipCRCNativeInspectionOnly": true,
+    "functionalOrDeviceAcceptance": false
+  },
+  "evidence": {
+    "apv-helper-compile-82-handback.json": {
+      "bytes": 200467,
+      "sha256": "ee34954f263c034b628b6a909e704486fea15e95c40a15d617c331dcc5680f1f"
+    },
+    "apv-helper-compile-82.actual.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "apv-helper-compile-82.actual.stdout": {
+      "bytes": 467,
+      "sha256": "83c5b0ddb27b48140df5bce370360e9af5ff0ef46c0a89b3d0d37a666806f347"
+    },
+    "apv-helper-compile-82.completion.json": {
+      "bytes": 437,
+      "sha256": "4a3ef45d314fe827836fba78662806b78b162081a553c1793185e33e0d756ee2"
+    },
+    "apv-helper-compile-82.json": {
+      "bytes": 176397,
+      "sha256": "f3716c33eaa2bf5ade0995630b909677d5b3358daa75dbd91093f2952914e5c6"
+    },
+    "apv-helper-controller-262.json": {
+      "bytes": 1005995,
+      "sha256": "84f23b43a3d41441271193c7d0935c9be681a259ac6180a22e1f7c2efa3b8d9c"
+    },
+    "camera-inspector262-full-driver.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "camera-inspector262-full-driver.stdout": {
+      "bytes": 7951,
+      "sha256": "ebc68a93e264bc6e938398f05035c432d990042b1a17ec9fd92f3343aa81cfdf"
+    },
+    "camera-inspector262-independent-handback.json": {
+      "bytes": 177683,
+      "sha256": "9e19bbae0b587dfcacd14aca7572be32bbff32a133516be9ae3b43f3dc826ac0"
+    },
+    "camera-inspector262-inspection.json": {
+      "bytes": 6676,
+      "sha256": "e7585d0ebfcfb2cbf53d0f9c2069fdc6ad7daca6252d476bb876ca26e0f20cf9"
+    },
+    "camera-inspector262-original-anchor.json": {
+      "bytes": 392,
+      "sha256": "62ea2c5e21bd1db94147f12803ae2b0a295f6619ab2dfbc5cd488f4fa9904a6a"
+    },
+    "camera-inspector262-source-proof.json": {
+      "bytes": 287766,
+      "sha256": "8a9e692cb7496c25cb28cf3fc950203eea8d506dd55cb39d1d5925ef8aedcc46"
+    },
+    "run-camera-inspection-complete.py": {
+      "bytes": 8601,
+      "sha256": "acaa49d471f3d1f7c74430834716041e4ed4e49ed543622b5d43316fd9840ae6"
+    }
+  },
+  "evidenceFailures": [],
+  "postReturnPreservationAuditQualified": false,
+  "elapsedBeforePersistence": 31.756177925970405
+}

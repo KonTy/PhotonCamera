@@ -1,0 +1,1024 @@
+{
+  "operation": "DRY_RUN_ONLY",
+  "manifest": "/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa/manifest.json",
+  "manifestSha256": "254718b4d61acc28f65b4bd58ad06b6c78e3632da4024cc0ad0ba2ec89d2cba5",
+  "files": [
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261116_013604_5499976297166435896.mp4",
+      "sha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "preserved_object": "/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa/objects/ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "bytes": 70403107036,
+      "captureReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)/capture.json",
+      "captureReceiptSha256": "3174d7053886a710a71b6e34bc03ebdfa7f3032b26fa69436d7921dfb7b1a5b3"
+    }
+  ],
+  "untouchedUnprovenVideos": [
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/2026-08-13-11-32-39-176.mp4",
+      "sha256": "9a9b5b24b34c64aa21b062edcda63f62ddf8f9e74f80632f14bf1d6c404f85e0",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/9a9b5b24b34c64aa21b062edcda63f62ddf8f9e74f80632f14bf1d6c404f85e0",
+      "bytes": 14435565
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/2026-08-14-03-20-07-474.mp4",
+      "sha256": "fc39af011b37735e6999f3c0d4d88230d31ac94a3f5e0394418fdab78013cd09",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/fc39af011b37735e6999f3c0d4d88230d31ac94a3f5e0394418fdab78013cd09",
+      "bytes": 31725598
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_082923_1897223728515605857.mp4",
+      "sha256": "06b61ae2cb88f328f8400e4893a3f4629b10284785656b93908e6d4ceaa1ea10",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/06b61ae2cb88f328f8400e4893a3f4629b10284785656b93908e6d4ceaa1ea10",
+      "bytes": 115338260
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_084359_1319647847295202374.mp4",
+      "sha256": "af362a29bb374a270b014dbbe23978def4f2e65ffea1db77891c7337331f1a26",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/af362a29bb374a270b014dbbe23978def4f2e65ffea1db77891c7337331f1a26",
+      "bytes": 131473934
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_091155_3568927638500717468.mp4",
+      "sha256": "a108388fc6619eef566fb2e877defb0efdb61a516c83796151e2a3bc518ea7aa",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/a108388fc6619eef566fb2e877defb0efdb61a516c83796151e2a3bc518ea7aa",
+      "bytes": 55246194
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_095510_25302316540811661.mp4",
+      "sha256": "9ca7c036e4e5294b9df794a51a2d41cb0bd53d726e1fe8f00eb516a4f4df60e6",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/9ca7c036e4e5294b9df794a51a2d41cb0bd53d726e1fe8f00eb516a4f4df60e6",
+      "bytes": 68837617
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_100340_6650015889047864013.mp4",
+      "sha256": "00119a4c4bfc2c7f8478bad2780b9ad588fdc24f1ce0bbcb27d5727fab6fa624",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/00119a4c4bfc2c7f8478bad2780b9ad588fdc24f1ce0bbcb27d5727fab6fa624",
+      "bytes": 139077126
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_100838_469921633125039033.mp4",
+      "sha256": "f856415fa74c8e7d317ca0907d80f4a60d3988fd346f23583d34e9261b825fc6",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/f856415fa74c8e7d317ca0907d80f4a60d3988fd346f23583d34e9261b825fc6",
+      "bytes": 181649651
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_101907_1468264011897622844.mp4",
+      "sha256": "56ca76c2a4529dc3ebf490f66c50f58c0c7370ad77ede309e0fb63e0d2e5fc0f",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/56ca76c2a4529dc3ebf490f66c50f58c0c7370ad77ede309e0fb63e0d2e5fc0f",
+      "bytes": 222429710
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_102343_4176284494685721969.mp4",
+      "sha256": "188e1aac81f73e95030a603baf55c3384ff9a96ae592292467c82d49c8bf208a",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/188e1aac81f73e95030a603baf55c3384ff9a96ae592292467c82d49c8bf208a",
+      "bytes": 249320581
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_103612_7445392997161159202.mp4",
+      "sha256": "5ca4d085139795ab7d80bb2f5facd567804a60125b6b91d69b248552866175c3",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/5ca4d085139795ab7d80bb2f5facd567804a60125b6b91d69b248552866175c3",
+      "bytes": 69219205
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_103947_8264580692444597962.mp4",
+      "sha256": "732938cdd11cd1729bb138fe0c933486abc63c5d36698197122b2b0ade81a293",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/732938cdd11cd1729bb138fe0c933486abc63c5d36698197122b2b0ade81a293",
+      "bytes": 68904014
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_104504_421065300219966341.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_104626_2171645211537248143.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_104747_8973035587170073349.mp4",
+      "sha256": "62444214de080681cc63709e0d7f33b915fc264507109091e8669780457b95a7",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/62444214de080681cc63709e0d7f33b915fc264507109091e8669780457b95a7",
+      "bytes": 70231055
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_105218_7836776854357038845.mp4",
+      "sha256": "4503307cc026f1650e2b457607f9cf59d23f65d2435ac4c9c293155fd91de007",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/4503307cc026f1650e2b457607f9cf59d23f65d2435ac4c9c293155fd91de007",
+      "bytes": 71122197
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_105942_4479015124347993021.mp4",
+      "sha256": "645fe19a3ef3074b8c14ac554aad66c9c65b436fb0a743691c6e9bda871ce2db",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/645fe19a3ef3074b8c14ac554aad66c9c65b436fb0a743691c6e9bda871ce2db",
+      "bytes": 138171124
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_110544_8838603913700279231.mp4",
+      "sha256": "93fecea55f5180e9efce062a562b23ee459a038854806e2c24a7f04bd1d5695e",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/93fecea55f5180e9efce062a562b23ee459a038854806e2c24a7f04bd1d5695e",
+      "bytes": 181154783
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_111158_4983218380084589346.mp4",
+      "sha256": "68c597640e4cb70bac3a1042af547056e6a67bd44c4d3bca0f222417f11b979e",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/68c597640e4cb70bac3a1042af547056e6a67bd44c4d3bca0f222417f11b979e",
+      "bytes": 225605071
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_111825_2197114074893983571.mp4",
+      "sha256": "87af73d35fdfdcb5966d4e159c5e7afe9005e782a6e46e383ac4f2f1e9eb0913",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/87af73d35fdfdcb5966d4e159c5e7afe9005e782a6e46e383ac4f2f1e9eb0913",
+      "bytes": 274870117
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_112531_671612174399610780.mp4",
+      "sha256": "5ee423697d433c3112f2bd63d2d5f9893acbe3cae9372e9ea5b3f42d70dc6932",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/5ee423697d433c3112f2bd63d2d5f9893acbe3cae9372e9ea5b3f42d70dc6932",
+      "bytes": 69134725
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_113338_7358928436861088934.mp4",
+      "sha256": "3d7b7622b0f8f832aefcd4f50222a5b3f3024476c13472c9a2763ce16aa0b6f8",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/3d7b7622b0f8f832aefcd4f50222a5b3f3024476c13472c9a2763ce16aa0b6f8",
+      "bytes": 138082109
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_125405_7505294145531831254.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_130018_2399015383481256886.mp4",
+      "sha256": "4a3772f198ffcf64088fc41226eae9b09af304fac89992bf89dec18012ad115a",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/4a3772f198ffcf64088fc41226eae9b09af304fac89992bf89dec18012ad115a",
+      "bytes": 69401055
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_130248_5893613335713540847.mp4",
+      "sha256": "e6107130d7ff8c31cc0dbf476e4c83dbfd8bf78109b209e9423d6ee84f19492f",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/e6107130d7ff8c31cc0dbf476e4c83dbfd8bf78109b209e9423d6ee84f19492f",
+      "bytes": 150496344
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_132601_4468799707999435581.mp4",
+      "sha256": "68e4685c622989e624ac427dd957cf7a904bb8add92239735ab89160126dd15c",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/68e4685c622989e624ac427dd957cf7a904bb8add92239735ab89160126dd15c",
+      "bytes": 280788081
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_141452_6286882315809598954.mp4",
+      "sha256": "cd649a4b15d3e5cca828965ed695d911e94a7798109e4db16263e33aa440ea4f",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/cd649a4b15d3e5cca828965ed695d911e94a7798109e4db16263e33aa440ea4f",
+      "bytes": 275736461
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_142016_6161140529975256608.mp4",
+      "sha256": "863a5fd62669b32c423bb80b0fbd204e5819a8f0d2854fc7cd2fe6d93ad23889",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/863a5fd62669b32c423bb80b0fbd204e5819a8f0d2854fc7cd2fe6d93ad23889",
+      "bytes": 177916222
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_142324_3689214938735936348.mp4",
+      "sha256": "38c3be6b7f77a6e3cb922a638bb590df346a87616228813c26f9be19123307aa",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/38c3be6b7f77a6e3cb922a638bb590df346a87616228813c26f9be19123307aa",
+      "bytes": 185034583
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_144543_1014908562721102649.mp4",
+      "sha256": "e0051fc27760cc6a12090380af38701c8f4eeff51399be5baf0e9a38067190c7",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/e0051fc27760cc6a12090380af38701c8f4eeff51399be5baf0e9a38067190c7",
+      "bytes": 112656971
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20260813_172732_8412636733268130568.mp4",
+      "sha256": "2871fe18d16436ea063c42d8db95f1495a9524a22a393f4dd3420fe9b607489c",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/2871fe18d16436ea063c42d8db95f1495a9524a22a393f4dd3420fe9b607489c",
+      "bytes": 71163883
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_112059_4841719737484945019.mp4",
+      "sha256": "d430869196b9df35efb73d3880a973f4b486cdfb6f0c1418297afbc108a26d82",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/d430869196b9df35efb73d3880a973f4b486cdfb6f0c1418297afbc108a26d82",
+      "bytes": 59258745
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_112312_6573703573509817876.mp4",
+      "sha256": "74d61649011fc07af2c0a71a36f75fb14d543f85180b43ab835b4d1602304fe8",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/74d61649011fc07af2c0a71a36f75fb14d543f85180b43ab835b4d1602304fe8",
+      "bytes": 44075534
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_113045_4262208302196189438.mp4",
+      "sha256": "0c60bb88b81f983e2f12cbc51c64459ff692959774b4c72aa0260882f51d203d",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/0c60bb88b81f983e2f12cbc51c64459ff692959774b4c72aa0260882f51d203d",
+      "bytes": 23128421
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_113111_6522296394687332232.mp4",
+      "sha256": "60f0b91ab691d43492c8c8bbf8ece013bbfe3278a61ded40b141c76f0cf9c4b8",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/60f0b91ab691d43492c8c8bbf8ece013bbfe3278a61ded40b141c76f0cf9c4b8",
+      "bytes": 25650074
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_113136_6100775991603307974.mp4",
+      "sha256": "846da487c8947bc37936abe8350ef16b5a08348e40a0494da44c9701f921324d",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/846da487c8947bc37936abe8350ef16b5a08348e40a0494da44c9701f921324d",
+      "bytes": 23738834
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261102_113849_1307904047081917019.mp4",
+      "sha256": "8df2696cc68fc70c420910fff8c86fde7e7dfa0033930c3c2f4334aba9f6f5b1",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/8df2696cc68fc70c420910fff8c86fde7e7dfa0033930c3c2f4334aba9f6f5b1",
+      "bytes": 35068871
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261103_235505_7571017078478680595.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261103_235507_3561648273863812915.mp4",
+      "sha256": "3b857062aa0043d364b1a80c56743007ca677fff864d080d98602b1ef99bbfe1",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/3b857062aa0043d364b1a80c56743007ca677fff864d080d98602b1ef99bbfe1",
+      "bytes": 109689439
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261104_010952_5799852729891247597.mp4",
+      "sha256": "92b127f52579ae44907f2fbf840443cdbf458d15ab893b86a899448a7ea50278",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/92b127f52579ae44907f2fbf840443cdbf458d15ab893b86a899448a7ea50278",
+      "bytes": 21267606
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261104_143922_5161136443955348637.mp4",
+      "sha256": "5f5d8824a0aca653ef5f4592b70de6bb39d790d06f0bb3f33e4ddb2991fd3253",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/5f5d8824a0aca653ef5f4592b70de6bb39d790d06f0bb3f33e4ddb2991fd3253",
+      "bytes": 59793597
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261104_204452_979997938836852055.mp4",
+      "sha256": "ea92abc936c34f51052eda02e2e88f957fb86f69476e323889cb685341175de5",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/supplemental-source-and-data-20261107/objects/ea92abc936c34f51052eda02e2e88f957fb86f69476e323889cb685341175de5",
+      "bytes": 67276480
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_234836_2686336913584918265.mp4",
+      "sha256": "6a514fc46f7c3c467feaeb6b0791657932963b458084f472af8f71bcb02a7ff9",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/6a514fc46f7c3c467feaeb6b0791657932963b458084f472af8f71bcb02a7ff9",
+      "bytes": 24283045
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_234934_8218971492421624490.mp4",
+      "sha256": "e75e28cf0829a42cf390d6bb671c52d9b1907d582dc36f5f4901ce735bc7d399",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/e75e28cf0829a42cf390d6bb671c52d9b1907d582dc36f5f4901ce735bc7d399",
+      "bytes": 24248143
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235032_1624561540661843182.mp4",
+      "sha256": "389b7467d34c06389d6fd4ee7db972675788f7cddcbbdf19772609b2de226f69",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/389b7467d34c06389d6fd4ee7db972675788f7cddcbbdf19772609b2de226f69",
+      "bytes": 24421570
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235130_8617940108146339815.mp4",
+      "sha256": "24ffbe99f12063903f5a769294810772cbe47c4fa1624ac8323bcff8f56c2213",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/24ffbe99f12063903f5a769294810772cbe47c4fa1624ac8323bcff8f56c2213",
+      "bytes": 24408405
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235229_272058184552739976.mp4",
+      "sha256": "095d64293630352abae5b92720c27c14d6bae8e9a5aa3b302c161ec52f8d985b",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/095d64293630352abae5b92720c27c14d6bae8e9a5aa3b302c161ec52f8d985b",
+      "bytes": 18735759
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235326_3071038579384517642.mp4",
+      "sha256": "5c201c56668c1ecb3a86962a118d0125b856363c841e89ba48338f2dec2dd075",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/5c201c56668c1ecb3a86962a118d0125b856363c841e89ba48338f2dec2dd075",
+      "bytes": 25817253
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235426_3061690738160618238.mp4",
+      "sha256": "bde60106030fc6af6b37381e575008b2e41fbd7f0174afb96f68b5516b9d3644",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/bde60106030fc6af6b37381e575008b2e41fbd7f0174afb96f68b5516b9d3644",
+      "bytes": 26131325
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235525_318523841316858147.mp4",
+      "sha256": "1d1bea2d891e43f7f7bafc32e3250c419d01254518fd716d4dfca03c26b5406f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/1d1bea2d891e43f7f7bafc32e3250c419d01254518fd716d4dfca03c26b5406f",
+      "bytes": 25832389
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235625_34982466497340285.mp4",
+      "sha256": "bf7b021f28b05261fc7f441e4df7e99f7b1abdc8663e4a6c366f1a49ca83b5c7",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/bf7b021f28b05261fc7f441e4df7e99f7b1abdc8663e4a6c366f1a49ca83b5c7",
+      "bytes": 25652829
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235725_7261894695906353746.mp4",
+      "sha256": "68f83412bf679c29f8f7549a2326c0835d2f4c003c4e8d249662ab291d05a15e",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/68f83412bf679c29f8f7549a2326c0835d2f4c003c4e8d249662ab291d05a15e",
+      "bytes": 18812303
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261105_235821_3246695468742055350.mp4",
+      "sha256": "41637f46501809fc594da191eb1954247746900e317ff135fe1d28c3a12ed4f7",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/41637f46501809fc594da191eb1954247746900e317ff135fe1d28c3a12ed4f7",
+      "bytes": 18952706
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_001755_7643449509520596666.mp4",
+      "sha256": "c4517b79308cbfc860164b72f88bc2a8a862b0589b48112c87adcfe22671a659",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/c4517b79308cbfc860164b72f88bc2a8a862b0589b48112c87adcfe22671a659",
+      "bytes": 18829630
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_001852_6463937918120097834.mp4",
+      "sha256": "1693193a1b8d820229cba2713edc6022356fa75636aa2d28f5a54799586a46f2",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/1693193a1b8d820229cba2713edc6022356fa75636aa2d28f5a54799586a46f2",
+      "bytes": 18802063
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_001949_4017621902752604129.mp4",
+      "sha256": "8add59fa38bede4484c202bbaf85e1db4ff3c6642f9eb9dd563b51cb509cdd26",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/8add59fa38bede4484c202bbaf85e1db4ff3c6642f9eb9dd563b51cb509cdd26",
+      "bytes": 18635992
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002046_4205600171289096587.mp4",
+      "sha256": "2e7af93cecdde3dd8bcfc9950445425e82ba141800c46d79d2fe162fc3dcadcb",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/2e7af93cecdde3dd8bcfc9950445425e82ba141800c46d79d2fe162fc3dcadcb",
+      "bytes": 18554307
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002143_8975560754783122044.mp4",
+      "sha256": "1c0516a51bb30e34bad3fcc9005853bff7feb703d73d7e38899c8bfe8d568127",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/1c0516a51bb30e34bad3fcc9005853bff7feb703d73d7e38899c8bfe8d568127",
+      "bytes": 18892122
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002243_909795889459918573.mp4",
+      "sha256": "101515ee5b538c0e1b3a91ec3bce2f72135fb8eb194d96e8badfe42b188c83b1",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/101515ee5b538c0e1b3a91ec3bce2f72135fb8eb194d96e8badfe42b188c83b1",
+      "bytes": 18949726
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002340_4315724295811034314.mp4",
+      "sha256": "fd205c8232c6fe83710c5565d2647bd12e5b5d3588f338c1d85e12c8eb748fb1",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/fd205c8232c6fe83710c5565d2647bd12e5b5d3588f338c1d85e12c8eb748fb1",
+      "bytes": 18906120
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002437_101646729835577628.mp4",
+      "sha256": "aecc00d752b22c64ed6f8fc3f5f073fed90bad02f2a167460d7b8561480e3bbf",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/aecc00d752b22c64ed6f8fc3f5f073fed90bad02f2a167460d7b8561480e3bbf",
+      "bytes": 18934092
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002534_1417967783772162986.mp4",
+      "sha256": "334e66409ebe8320ae864d7da27022b2ce762bff9cf723754c03c8b2af419f1f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/334e66409ebe8320ae864d7da27022b2ce762bff9cf723754c03c8b2af419f1f",
+      "bytes": 18904056
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002634_8702690726459502569.mp4",
+      "sha256": "5180b712f7acacdc8ab65c51348027cee200ede9ce9367341525515ffd81b4ab",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/5180b712f7acacdc8ab65c51348027cee200ede9ce9367341525515ffd81b4ab",
+      "bytes": 18927409
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002732_1076667698235807042.mp4",
+      "sha256": "6e31e4706723db2a0a9aa3a7c5bee14f9d92ec3bfa8c9a6b8ffca3c843eaa06d",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/6e31e4706723db2a0a9aa3a7c5bee14f9d92ec3bfa8c9a6b8ffca3c843eaa06d",
+      "bytes": 18993666
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002829_2964446641146279659.mp4",
+      "sha256": "b92479515165e23a9e2580b3d3e8944f67d3da6e29602966c5a4f1651c3f3d3a",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/b92479515165e23a9e2580b3d3e8944f67d3da6e29602966c5a4f1651c3f3d3a",
+      "bytes": 19167166
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_002926_3335084345360102920.mp4",
+      "sha256": "8f30624a7eb3fbd983442dd1300620973d47362e26fb6f99840e97db8ca3f82f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/8f30624a7eb3fbd983442dd1300620973d47362e26fb6f99840e97db8ca3f82f",
+      "bytes": 18943347
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261106_011712_6053484060552251078.mp4",
+      "sha256": "a4cbe40f81cad7b878a41db020072239f275a9c14ed4aeb5e6cde25d04b1dbf7",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/a4cbe40f81cad7b878a41db020072239f275a9c14ed4aeb5e6cde25d04b1dbf7",
+      "bytes": 22432670
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_071616_4873001549248442556.mp4",
+      "sha256": "846dbc8ef85ffc04f02d31968c50e041e464f5ccab0e952fed4e689d36846f12",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261109-27230/objects/846dbc8ef85ffc04f02d31968c50e041e464f5ccab0e952fed4e689d36846f12",
+      "bytes": 34570918
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_073320_3960432416537248645.mp4",
+      "sha256": "2f7a7d57d73e2a1b432ff3075cbb99b692b89b0dcd5b3772bef8d1cf2654b2ce",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261109-27231-postqa/objects/2f7a7d57d73e2a1b432ff3075cbb99b692b89b0dcd5b3772bef8d1cf2654b2ce",
+      "bytes": 30840670
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_104841_5804060869521902398.mp4",
+      "sha256": "e3a615788c5082904b018497c24d12218a0166a677665a9221aca90ed172e101",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261109-followup-campaign/objects/e3a615788c5082904b018497c24d12218a0166a677665a9221aca90ed172e101",
+      "bytes": 373267765
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_221648_7144853383514212974.mp4",
+      "sha256": "4906a92d7b59f3e913f8be66effd4ff61121d23d9cce4b230407ef22ac9eea12",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27233-preinstall-user-report/objects/4906a92d7b59f3e913f8be66effd4ff61121d23d9cce4b230407ef22ac9eea12",
+      "bytes": 249226455
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_221844_1866053553653893665.mp4",
+      "sha256": "39c2f306ed0e5300534bb6bf4135a7a40f090d897404b4a28b0d27bade000ea6",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27233-preinstall-user-report/objects/39c2f306ed0e5300534bb6bf4135a7a40f090d897404b4a28b0d27bade000ea6",
+      "bytes": 269660614
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261109_222113_2627500723601492844.mp4",
+      "sha256": "c048d26917cec69bbe2976c7201e36834a08d990e28bc6f546e6cd8e3bf2fd54",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27233-preinstall-user-report/objects/c048d26917cec69bbe2976c7201e36834a08d990e28bc6f546e6cd8e3bf2fd54",
+      "bytes": 188638100
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261110_001016_1142390843766874325.mp4",
+      "sha256": "e697aa45836df6e4cf53fc5870c74e1724eb72308af586e5dcd398226982b53f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27234-post-sustained/objects/e697aa45836df6e4cf53fc5870c74e1724eb72308af586e5dcd398226982b53f",
+      "bytes": 374019503
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261111_152359_6334643976007414010.mp4",
+      "sha256": "6891dad7aa044c54d4f84ec77ed08aaf95061556a58b07b119865d546164d0a4",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261111-basics-27250-preinstall/objects/6891dad7aa044c54d4f84ec77ed08aaf95061556a58b07b119865d546164d0a4",
+      "bytes": 41935496
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261111_153651_5136162901365832506.mp4",
+      "sha256": "f6a93ca24e482633a88515706eeeab6e9a077ebbbbcc0f8978b80b10cbef92d8",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261111-basics-27250-qualified/objects/f6a93ca24e482633a88515706eeeab6e9a077ebbbbcc0f8978b80b10cbef92d8",
+      "bytes": 43398957
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261112_164418_1368445136804798995.mp4",
+      "sha256": "c7be00fe5d4ba934c22ca6d3acf346c1d657c52a498ccff5c8d078bedd8fefda",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261112-basics-27258-raw-retired-root/objects/c7be00fe5d4ba934c22ca6d3acf346c1d657c52a498ccff5c8d078bedd8fefda",
+      "bytes": 652513154
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/Camera/VID_20261112_164606_3014759058636207569.mp4",
+      "sha256": "e1c777abb691d87640eb725758a5c3f83a6b977de6bcf8f3e1ff442119382fd3",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261112-basics-27258-raw-retired-root/objects/e1c777abb691d87640eb725758a5c3f83a6b977de6bcf8f3e1ff442119382fd3",
+      "bytes": 440969089
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-30ea9bf53babb648a19969a3f6d8e7a2.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-39775399bd362703e707fb431ff0f2f5.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-593b61e05bc5b836de643841899609a8.mp4",
+      "sha256": "59effd5a0eceba961ddc106a7fda18925bd1c2a4a98138486a51187364581972",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/59effd5a0eceba961ddc106a7fda18925bd1c2a4a98138486a51187364581972",
+      "bytes": 52984311
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-5bc7689d7917376494a553987d7bcaf1.mp4",
+      "sha256": "ebfbbcf064d9a1bcc8caab5820ac17a8b0694dc7e935f070f8ac41fd4c5ee6cd",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/user-data-20261107/objects/ebfbbcf064d9a1bcc8caab5820ac17a8b0694dc7e935f070f8ac41fd4c5ee6cd",
+      "bytes": 65280746
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-85e28c08c714a3880e7170a969ae72bf.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-b48b87df3c06f6472f25623b92b4e60d.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/eightk-config-helper/files/eightk-record-c3be2632ce3009dddcd239a6b03ee413.mp4",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-forced-3840x2160-560-sdr8-27271-postqa-root/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_01c33288-30a1-4c6b-bd8d-c6266a6fa12a.mp4",
+      "sha256": "9290418f7d466b57cda0cd9f11a4ad0de2f33cd7e44b27d01e5fd482b6b0cee6",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/9290418f7d466b57cda0cd9f11a4ad0de2f33cd7e44b27d01e5fd482b6b0cee6",
+      "bytes": 25382784
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_20d2ccb1-88a9-4e9f-97c6-70b38d19294f.mp4",
+      "sha256": "59fc2ae38d1307cb57dae5a9eb493a5e6ed17326e287eba6e4d81f5b5c0bb7d3",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/59fc2ae38d1307cb57dae5a9eb493a5e6ed17326e287eba6e4d81f5b5c0bb7d3",
+      "bytes": 35542421
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_2526d7de-5a20-41e7-96b0-68f0ac79ff38.mp4",
+      "sha256": "e000c01719bedc26e36ec4040475aefcaa6108016235c2fc624ea5b9dd5d6a1d",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/e000c01719bedc26e36ec4040475aefcaa6108016235c2fc624ea5b9dd5d6a1d",
+      "bytes": 5751858
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_2b6d7463-589f-4565-87b7-856b20921400.mp4",
+      "sha256": "fa8676afb4f2ce5b2dfce6d6c2d45eb76385275a7a4a5a938fa36fcc51e2f355",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/fa8676afb4f2ce5b2dfce6d6c2d45eb76385275a7a4a5a938fa36fcc51e2f355",
+      "bytes": 5614278
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_5e58b032-6fcd-44fb-818f-f379280411f8.mp4",
+      "sha256": "7f05e152954a6c90750d09e3a4ca9c162001f08519dae8b185faa4e2745404d2",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/7f05e152954a6c90750d09e3a4ca9c162001f08519dae8b185faa4e2745404d2",
+      "bytes": 5581740
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_6c0cef34-b7f7-4ff7-81ec-6b1ad9d3c103.mp4",
+      "sha256": "d1ec428c00eee88671b2961481e96c75ce9a7081663ac6728b47a51a1bf217d6",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/d1ec428c00eee88671b2961481e96c75ce9a7081663ac6728b47a51a1bf217d6",
+      "bytes": 63575981
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_75a823f0-32cd-4f7b-8a0c-9cf499699b01.mp4",
+      "sha256": "39f41f9cff6278371f06a9c4c4ba4c12eb0ef52e1a0c5beec16b92c9f7058419",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/39f41f9cff6278371f06a9c4c4ba4c12eb0ef52e1a0c5beec16b92c9f7058419",
+      "bytes": 5026965
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_7e22f0b9-3c6e-477c-946d-74115fb3b4b4.mp4",
+      "sha256": "71d41802759c396168e34da793bc6c34c388fb94737f585b055ffeafce0d6fd5",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/71d41802759c396168e34da793bc6c34c388fb94737f585b055ffeafce0d6fd5",
+      "bytes": 6086126
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_8e6ad0ac-6cc7-4b5c-9819-5667fc0baa3f.mp4",
+      "sha256": "22dbde4d033e89d726e135fb9cf749ba31c401fa6d94a657402c88d9e287bd7b",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/22dbde4d033e89d726e135fb9cf749ba31c401fa6d94a657402c88d9e287bd7b",
+      "bytes": 52579470
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_9e92d30c-03a4-4968-bf52-a635e9c9ef56.mp4",
+      "sha256": "fd8192ffeae747a4a6af0bfb74dda9999389e09522793dd4a889426b80f3294a",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/fd8192ffeae747a4a6af0bfb74dda9999389e09522793dd4a889426b80f3294a",
+      "bytes": 6349157
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_d11652de-152f-4f3f-8f78-6dccc5ff647f.mp4",
+      "sha256": "210027abe746c921b1e69695c1733882f613d18d7b5edce430e1d8e53a8fe690",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/210027abe746c921b1e69695c1733882f613d18d7b5edce430e1d8e53a8fe690",
+      "bytes": 5140842
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_d2923f76-0f9b-46d4-80d8-fcbb2b383e75.mp4",
+      "sha256": "738c1fa52d4c5ebc62671cc95696dd70ada52c8794de45c664bc1f94450440af",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/738c1fa52d4c5ebc62671cc95696dd70ada52c8794de45c664bc1f94450440af",
+      "bytes": 6492783
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/PreservedImports/videotest/VideoQualification/new/VID_d3927722-d993-4ea0-8338-260049bde699.mp4",
+      "sha256": "a7917ce58240327d67d748e31f559167ba48febc948d222c38a7fcddaaff931e",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261108-27226/objects/a7917ce58240327d67d748e31f559167ba48febc948d222c38a7fcddaaff931e",
+      "bytes": 5119135
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261102_115804.mcraw",
+      "sha256": "6d88727aaaa6a2b697bd9d5340d52ad2350b4b112d05d38ce0cc9b88e7eb9e14",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/supplemental-source-and-data-20261107/objects/6d88727aaaa6a2b697bd9d5340d52ad2350b4b112d05d38ce0cc9b88e7eb9e14",
+      "bytes": 48314363
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261102_122531.mcraw",
+      "sha256": "29326abcca787a6078ebd03cbe520717c85919c94fdf973c73f1c2fd6f300156",
+      "preserved_object": "/mnt/code/copilot-preserved/OPPO/supplemental-source-and-data-20261107/objects/29326abcca787a6078ebd03cbe520717c85919c94fdf973c73f1c2fd6f300156",
+      "bytes": 46818847
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_103224.mcraw",
+      "sha256": "9212132b4b0c4e233ceff89041b29ff1d985c65eeff64225d0a042e84e1fe773",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261109-followup-raw/objects/9212132b4b0c4e233ceff89041b29ff1d985c65eeff64225d0a042e84e1fe773",
+      "bytes": 5754278242
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_103942.mcraw",
+      "sha256": "aeccab81de9f176714ce2547d50e142a493179e5bb7866fcbd9f523c779a8ac3",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261109-followup-campaign/objects/aeccab81de9f176714ce2547d50e142a493179e5bb7866fcbd9f523c779a8ac3",
+      "bytes": 622703608
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_210314.mcraw",
+      "sha256": "2d57d6e40af9b104229cd01fbb19f7e8173ec865c6c7fa61a40585c82f6080a4",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27232-postraw/objects/2d57d6e40af9b104229cd01fbb19f7e8173ec865c6c7fa61a40585c82f6080a4",
+      "bytes": 6439101177
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_210620.mcraw",
+      "sha256": "3e1a2f6bc664fe4c61f746d75c4a65bc183beef77d83776d63f2ca089bf0469f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27232-postraw/objects/3e1a2f6bc664fe4c61f746d75c4a65bc183beef77d83776d63f2ca089bf0469f",
+      "bytes": 501741758
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_223726.mcraw",
+      "sha256": "7afb3857014a37e23c84f5fce49d2867e6878a2e17a824bc7d519000c048242f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27233-post-raw/objects/7afb3857014a37e23c84f5fce49d2867e6878a2e17a824bc7d519000c048242f",
+      "bytes": 636578151
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_231714.mcraw",
+      "sha256": "f1aa7f07ec53c4382fea1a4d79d7087a0d1f9c3bbc980be11df5db9bcc5747e8",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27234-post-raw/objects/f1aa7f07ec53c4382fea1a4d79d7087a0d1f9c3bbc980be11df5db9bcc5747e8",
+      "bytes": 519893263
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261109_234557.mcraw",
+      "sha256": "e7020e9ab259d9ba9d5ba97336900b3fd100a604c8bf107dc9adf79e20dc69f9",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27234-post-lifecycle/objects/e7020e9ab259d9ba9d5ba97336900b3fd100a604c8bf107dc9adf79e20dc69f9",
+      "bytes": 475785879
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_053113/RAW_APV.mp4",
+      "sha256": "b608b4d858ea99eea6116bfd8dc41f5f258e4859e723ee3d01775b75d010bdca",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postapv/objects/b608b4d858ea99eea6116bfd8dc41f5f258e4859e723ee3d01775b75d010bdca",
+      "bytes": 3060925
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_053258/RAW_APV.mp4",
+      "sha256": "8192436b4ea65e26f83364876bbb0e14ccfb2b812fb9c05dced3f97e94a3a5b5",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postapv/objects/8192436b4ea65e26f83364876bbb0e14ccfb2b812fb9c05dced3f97e94a3a5b5",
+      "bytes": 21964512
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_053430/RAW_APV.mp4",
+      "sha256": "aa15503902071cdf917133ea4240e912896494aff00f67ce648304c1275d312f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postapv/objects/aa15503902071cdf917133ea4240e912896494aff00f67ce648304c1275d312f",
+      "bytes": 3454233
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_062032/RAW_APV.mp4",
+      "sha256": "c76af5bfc5ca8154d52c43d2ece895659cb5e122a2c33674583ccfc9267d7faf",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postlifecycle01/objects/c76af5bfc5ca8154d52c43d2ece895659cb5e122a2c33674583ccfc9267d7faf",
+      "bytes": 3071964
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_062043/RAW_APV.mp4",
+      "sha256": "97d63246363aa79bc9b6bf9c05b11b7efd834aa1702771a73f0be35228ecd834",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postlifecycle01/objects/97d63246363aa79bc9b6bf9c05b11b7efd834aa1702771a73f0be35228ecd834",
+      "bytes": 21534401
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_123313/RAW_APV.mp4",
+      "sha256": "a057c7a3c06f5383543b5b77b19515fa6c4bf4762f99831ab17f6e74d4377758",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postcandidate01/objects/a057c7a3c06f5383543b5b77b19515fa6c4bf4762f99831ab17f6e74d4377758",
+      "bytes": 22347890
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_123330/RAW_APV.mp4",
+      "sha256": "a5a6912ad3d38a4639454ab7ef183bd6ee8f7fa8d1fafe17e9775a77d75f5ecd",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postcandidate01/objects/a5a6912ad3d38a4639454ab7ef183bd6ee8f7fa8d1fafe17e9775a77d75f5ecd",
+      "bytes": 3488232
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_130459/RAW_APV.mp4",
+      "sha256": "d518a454e56082bee2bc719188a43781dbb36b85202d05b45d5522bdff497ffd",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-postprofile01/objects/d518a454e56082bee2bc719188a43781dbb36b85202d05b45d5522bdff497ffd",
+      "bytes": 20766929
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_141535/RAW_APV.mp4",
+      "sha256": "2368e3e519f98df81a39f6977878813524704940bbeda6c056435db5189494a9",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-clock01-failednormal-prerestore/objects/2368e3e519f98df81a39f6977878813524704940bbeda6c056435db5189494a9",
+      "bytes": 20808587
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_144321/RAW_APV.mp4",
+      "sha256": "8f2c4d16e5c5e38646d19309ff5bb063c9c6eed75ac0c914e5a591b39be35c30",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-clock02-handback/objects/8f2c4d16e5c5e38646d19309ff5bb063c9c6eed75ac0c914e5a591b39be35c30",
+      "bytes": 20821698
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_144337/RAW_APV.mp4",
+      "sha256": "34c2a5da672e16349c7680910506e84740fc6292f5604366dbd5bf07636fd71e",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-clock02-handback/objects/34c2a5da672e16349c7680910506e84740fc6292f5604366dbd5bf07636fd71e",
+      "bytes": 4393228
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_150808/RAW_APV.mp4",
+      "sha256": "c9d02fdc34fda1b073c74ec0f139ef8cd20450d84cb0e58dcd23454c518fb0c8",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-fd01-handback/objects/c9d02fdc34fda1b073c74ec0f139ef8cd20450d84cb0e58dcd23454c518fb0c8",
+      "bytes": 21207732
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_150824/RAW_APV.mp4",
+      "sha256": "184085a5424999da317779139b91f22929cd30b7db3d838186bf0514f58cdb5f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-fd01-handback/objects/184085a5424999da317779139b91f22929cd30b7db3d838186bf0514f58cdb5f",
+      "bytes": 3139440
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_161932/RAW_APV.mp4",
+      "sha256": "7a2fdd0e5ee4c6b271c63176d8286b9cc92487aa405270897daf36100feb4442",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21001-handback/objects/7a2fdd0e5ee4c6b271c63176d8286b9cc92487aa405270897daf36100feb4442",
+      "bytes": 20719328
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_161953/RAW_APV.mp4",
+      "sha256": "94781488308e1286115d6f4c1108508f3c1b77ef49e5114d82e64e302b89487d",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21001-handback/objects/94781488308e1286115d6f4c1108508f3c1b77ef49e5114d82e64e302b89487d",
+      "bytes": 21055922
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_162015/RAW_APV.mp4",
+      "sha256": "10d2b44f1911673cacb45abf35df8c3fd689fa5b014259664b868d14dfcd7cda",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21001-handback/objects/10d2b44f1911673cacb45abf35df8c3fd689fa5b014259664b868d14dfcd7cda",
+      "bytes": 4698380
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_171136/RAW_APV.mp4",
+      "sha256": "3e2d067385b5c828d3b7b756887431b306b4ebabfaa0e6cc382d90422840edda",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21002-handback/objects/3e2d067385b5c828d3b7b756887431b306b4ebabfaa0e6cc382d90422840edda",
+      "bytes": 21602279
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_171152/RAW_APV.mp4",
+      "sha256": "086b6641bb0f55ec675b4030bf7212f927fc57361673a477af05156eceadbfae",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21002-handback/objects/086b6641bb0f55ec675b4030bf7212f927fc57361673a477af05156eceadbfae",
+      "bytes": 21647657
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_171208/RAW_APV.mp4",
+      "sha256": "463025dc636a0b14780ddd5ddd8685f5e90e70f1712a74e8eca0537917b1583e",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21002-handback/objects/463025dc636a0b14780ddd5ddd8685f5e90e70f1712a74e8eca0537917b1583e",
+      "bytes": 4013014
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_184924/RAW_APV.mp4",
+      "sha256": "93b657a447287b585dc83491cf67cbba9a1a2aaabbfc67ec746d11ccf7374f8f",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21003-handback/objects/93b657a447287b585dc83491cf67cbba9a1a2aaabbfc67ec746d11ccf7374f8f",
+      "bytes": 21618246
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_184940/RAW_APV.mp4",
+      "sha256": "a35e7df6f42d150264c9ee5aae81ee6095436066cc9dc0a217ab4d9b3b74d644",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21003-handback/objects/a35e7df6f42d150264c9ee5aae81ee6095436066cc9dc0a217ab4d9b3b74d644",
+      "bytes": 20828074
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261110_184956/RAW_APV.mp4",
+      "sha256": "1ee33acfd326f5f5da6067d6874c0131552d0d46a0efb67fc588acadb7a31978",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-27235-p21003-handback/objects/1ee33acfd326f5f5da6067d6874c0131552d0d46a0efb67fc588acadb7a31978",
+      "bytes": 3983891
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261112_132735.mcraw",
+      "sha256": "2ce224ad574b98dc8e91078fb5b64b20277b48d49c6e33a8b3e81c7ef062d676",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261112-basics-27258-raw-retired-root/objects/2ce224ad574b98dc8e91078fb5b64b20277b48d49c6e33a8b3e81c7ef062d676",
+      "bytes": 5637130483
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261112_164151.mcraw",
+      "sha256": "8dd277aeb64eb3317a26ed6e326f5ecdae0d5a818c63ff446ed36a17c740c67e",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261112-basics-27258-raw-retired-root/objects/8dd277aeb64eb3317a26ed6e326f5ecdae0d5a818c63ff446ed36a17c740c67e",
+      "bytes": 5137031265
+    },
+    {
+      "scope": "shared",
+      "path": "DCIM/PhotonCamera/Raw/VID_20261113_041144/RAW_APV.mp4",
+      "sha256": "dac18931d384f11f5b11e855f520f7f060a02686339a39c4ed935268c87a2cc6",
+      "preserved_object": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261113-apv-rgb10-27265-preinstall-root/objects/dac18931d384f11f5b11e855f520f7f060a02686339a39c4ed935268c87a2cc6",
+      "bytes": 27386820
+    }
+  ],
+  "invalidReceiptsNotUsed": [
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-185-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-189-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-191-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-193-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-195-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-37-fake-cases-146.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-38-fake-cases-147.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-38-fake-cases-148.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-38-fake-cases-149.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-38-fake-cases-150.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-39-fake-cases-154.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-40-fake-cases-156.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-41-fake-cases-158.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-44-fake-cases-168.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-44-fake-cases-176.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-44-fake-cases-179.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-44-fake-cases-180.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-compile-35-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/apv-helper-compile-36-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-candidate01-device-admission.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-candidate01-device-handback.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-candidate01-profile-handback01.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-100-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-101-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-102-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-80-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-82-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-89-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-90-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-91-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-92-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-93-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-94-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-95-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-96-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-97-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-98-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/helper-controller-99-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-184-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-19-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-190-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-192-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-194-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-20-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-21-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-22-fake-cases-08.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-23-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-24-fake-cases-118.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-25-fake-cases-120.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-25-fake-cases-121.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-26-fake-cases-122.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-26-fake-cases-123.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-27-fake-cases-127.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-27-fake-cases-128.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-27-native-cases-126.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-28-fake-cases-130.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-28-fake-cases-131.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-28-fake-query-cases-131.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-29-fake-cases-134.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-29-fake-cases-135.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-29-fake-generation-cases-134.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-30-fake-cases-139.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-30-fake-link-cases-137.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-31-fake-cases-142.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-31-fake-cases-143.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-31-fake-cases-144.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-33-fake-cases-153.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-35-fake-cases-155.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-37-fake-cases-159.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-39-fake-cases-160.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-41-fake-cases-166.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-41-fake-cases-171.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-41-fake-cases-175.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-build-41-fake-cases-178.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-controller-81-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-controller-83-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-controller-85-fake-cases.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-package-32-fake-cases-145.json",
+    "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/native-package-36-fake-cases-157.json"
+  ],
+  "bytes": 70403107036
+}

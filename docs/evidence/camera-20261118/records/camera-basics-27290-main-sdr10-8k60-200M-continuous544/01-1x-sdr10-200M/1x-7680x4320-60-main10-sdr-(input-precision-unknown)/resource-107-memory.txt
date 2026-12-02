@@ -1,0 +1,61 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 852501268 Realtime: 878518185
+
+** MEMINFO in pid 2401 [com.particlesdevs.photoncamera] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap   237480   237372        0       32   240980   298168   232417    61406
+  Dalvik Heap    12893    12596       56       24    19604    31943     7367    24576
+ Dalvik Other    11196     3840        4        0    19124                           
+        Stack     1392     1392        0        0     1400                           
+       Ashmem      563        0        0        0     2428                           
+      Gfx dev   194924   194924        0        0   194928                           
+    Other dev       64        0       64        0      452                           
+     .so mmap     7890      680      944       15    66276                           
+    .jar mmap     3442        0        8        0    49504                           
+    .apk mmap     4543      180        4        0    10872                           
+    .ttf mmap      299        0      216        0      724                           
+    .dex mmap       25        0        0        0      860                           
+    .oat mmap       67        0        0        0     1836                           
+    .art mmap    10010     9140       36        0    33004                           
+   Other mmap     3877        4        0        0     8944                           
+   EGL mtrack   116732   116732        0        0   116732                           
+    GL mtrack     1940     1940        0        0     1940                           
+      Unknown    20181    20004      152       18    21548                           
+        TOTAL   627607   598804     1484       89   791156   330111   239784    85982
+ 
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:    21772                          52608
+         Native Heap:   237372                         240980
+                Code:     2276                         144984
+               Stack:     1392                           1400
+            Graphics:   313596                         313600
+       Private Other:    23880
+              System:    27319
+             Unknown:                                   37584
+ 
+           TOTAL PSS:   627607            TOTAL RSS:   791156       TOTAL SWAP PSS:       89
+ 
+ Objects
+               Views:      184         ViewRootImpl:        1
+         AppContexts:        5           Activities:        1
+              Assets:       33        AssetManagers:        0
+       Local Binders:      138        Proxy Binders:       80
+       Parcel memory:       17         Parcel count:       70
+    Death Recipients:        2             WebViews:        0
+ 
+ Native Allocations
+                         Count                       Total(kB)
+                        ------                         ------
+    Other (malloced):     3631                            345
+ Other (nonmalloced):      223                            132
+   Bitmap (malloced):        6                            252
+ 
+ SQL
+         MEMORY_USED:        0
+  PAGECACHE_OVERFLOW:        0          MALLOC_SIZE:        0
+ 
+ 

@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "kind": "camera3-camera5-controlled-light-route-anr-diagnostic",
+  "status": "CAMERA3_TORCH_LIT_CAMERA5_BLACK_RETURN_ANR_RECOVERED",
+  "build": {
+    "candidate": 27354,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727354-release.apk",
+    "apkSha256": "b3ac063f5b42b4187d164936490c7ada106a7457bf00d37f4bd36e7dd263316c",
+    "tests": {
+      "debug": 1420,
+      "release": 1420,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "routePolicy": {
+    "visibleRearControls": [
+      "0.6x/camera3",
+      "9.8x/camera5"
+    ],
+    "hiddenRoutes": [
+      "1x/camera2",
+      "3x/camera4",
+      "bare logical0"
+    ]
+  },
+  "camera3": {
+    "pid": 14766,
+    "captureResultTimestampNs": 8782825610614,
+    "latchedSurfaceTextureTimestampNs": 8782791785614,
+    "postTransitionTextureFrames": 3,
+    "texture": {
+      "id": 1,
+      "target": "GL_TEXTURE_EXTERNAL_OES",
+      "samplerLocation": 7,
+      "samplerUnit": 0
+    },
+    "transformLocation": 1,
+    "surfaceTransform": [
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0
+    ],
+    "gl": {
+      "program": 3,
+      "viewport": [
+        2112,
+        1188
+      ],
+      "error": 0,
+      "lumaMin": 4,
+      "lumaMax": 9,
+      "lumaMean": 5.720703125,
+      "lumaVariance": 0.6700401306152344
+    },
+    "postDrawListenerPresent": true,
+    "postDrawTimestampNs": 8782791785614,
+    "controllerRenderedPreviewCallback": true,
+    "renderedCameraFrame": false
+  },
+  "screenshot": {
+    "path": "session-state/files/photon27354-camera3.png",
+    "sha256": "5d77a9aca54a3b357bbfd1ce73c48152c7ab3396d851230fcc4ab0d331cde50e",
+    "result": "black viewfinder"
+  },
+  "controlledLightCheck": {
+    "mode": "PHOTO",
+    "initialCameraId": "3",
+    "initialFlashState": "off",
+    "mainFlashButtonTapPoint": [
+      2018,
+      84
+    ],
+    "expandedFlashEntryTapPoint": [
+      2018,
+      1000
+    ],
+    "torchSubControlTapPoint": [
+      1980,
+      970
+    ],
+    "torchSubControlVisibleTransition": false,
+    "camera3ControlChronology": {
+      "subControlTapScreenshot": {
+        "path": "session-state/files/photon-torch-subcontrol-on.png",
+        "sha256": "e868f67679e2c3ab86aaa0198abb06b7a1d7160d8529dfb50bca51ef22fff2b6",
+        "sceneOnlyMean8Bit": 5.01647,
+        "sceneOnlyStddev8Bit": 0.60893,
+        "stateEvidence": "near-black; filename suffix 'on' does not prove torch on"
+      },
+      "mainControlLitScreenshot": {
+        "path": "session-state/files/photon-torch-subcontrol-restored.png",
+        "sha256": "1ae05d5ccc0bb20fbc1114f0e11f88064c5c01c036d6d2f96370893d965b73e7",
+        "sceneOnlyMean8Bit": 84.85286,
+        "sceneOnlyStddev8Bit": 49.60444,
+        "stateEvidence": "visible camera3 scene after the subsequent main top-bar control; actual ON image"
+      },
+      "mainControlOffScreenshot": {
+        "path": "session-state/files/photon-torch-final-off.png",
+        "sha256": "91e1fa06c766397d100057bcac8cc6475d4277f64f10d9e7012b1f50b2e23294",
+        "sceneOnlyMean8Bit": 5.28473,
+        "sceneOnlyStddev8Bit": 0.66739,
+        "stateEvidence": "near-black after the later main top-bar tap; restored OFF cycle"
+      },
+      "sceneOnlyBoundsNormalized": {
+        "xMin": 0.3,
+        "xMax": 0.42,
+        "yMin": 0.28,
+        "yMax": 0.46
+      },
+      "result": "The sub-control filename 'on' was a dark/no-transition frame. The following main control produced the visible camera3 scene; a later main control returned the preview to near-black."
+    },
+    "routePass": {
+      "camera3ToCamera5TapPoint": [
+        1575,
+        960
+      ],
+      "camera5SessionId": 5,
+      "camera5Token": 3,
+      "camera5Gl": {
+        "program": 3,
+        "whiteSample8Bit": 255,
+        "sampleVariance": 0.0
+      },
+      "camera5Screenshot": {
+        "path": "session-state/files/photo-lit-camera5.png",
+        "sha256": "c6e00d10e297653a72fd47875db6fbdffc8d11e74ff47d9acdafc0e18bd31f93",
+        "visibleScene": false,
+        "scenePatchCount": 3,
+        "scenePatchesAllPixelsZero": true
+      },
+      "camera5ToCamera3Result": "PHOTON_ANR",
+      "returnScreenshot": {
+        "path": "session-state/files/photo-lit-camera3-return.png",
+        "sha256": "c70e3ebda44079b39afabaf66857aca87ef61a5bf30dd6310fc95714e7c5d093",
+        "anrDialogVisible": true
+      },
+      "anrTrace": {
+        "buildVersion": 27354,
+        "pid": 17388,
+        "timeLocal": "2026-11-23T04:26:24-08:00",
+        "motionEventX": 480.0,
+        "motionEventY": 1365.0,
+        "main": "holding controller mVideoLock while waiting for MainRenderer",
+        "glThread": "holding MainRenderer while waiting for the controller lock",
+        "cameraBackground": "waiting for the same controller lock",
+        "handlerJoinPresent": false
+      },
+      "routeCompleted": false
+    },
+    "result": "The corrected readback proves a real lit camera3 scene and a separate restored-off frame, while filenames alone did not. In the subsequent route pass, camera5 completed a live GL draw with three all-zero scene patches, and the return to camera3 hit the retained lock-inversion ANR. The ANR prevented a final UI-level off tap."
+  },
+  "retainedModeComparison": {
+    "build": 27352,
+    "rawVideoSceneCrop": {
+      "size": [
+        1000,
+        700
+      ],
+      "offset": [
+        350,
+        400
+      ],
+      "uniqueColors": 1,
+      "allPixelsBlack": true,
+      "screenshotSha256": "5bc742169e382f6a464fbf254b7780ea05d57916930788c4a1fd6558425b53fd"
+    },
+    "photoSceneCrop": {
+      "size": [
+        1000,
+        700
+      ],
+      "offset": [
+        350,
+        400
+      ],
+      "uniqueColors": 198,
+      "allPixelsBlack": false,
+      "meanLumaNormalized": 0.276008,
+      "sceneOnlyPeak8Bit": 215,
+      "screenshotSha256": "d1e19c3255120e36dc17b4c040e39fde1812491b8ba0fcf5d6a89291d375cd59"
+    },
+    "pixelComparisonRmse": 0.0322057,
+    "lightingControlled": false,
+    "result": "Mode-specific output is real, but without a known-lit target it cannot yet separate producer/session behavior from physical darkness."
+  },
+  "sourceFollowUp": {
+    "status": "HOST_ONLY_NOT_INSTALLED",
+    "change": "Ordinary Camera2 callback-thread retirement is detached with quitSafely and no ordinary join waiter; first-preview dispatch is snapshotted by listener generation and executed outside the MainRenderer monitor; stale listeners cannot clear replacements.",
+    "regressions": [
+      "ordinaryCallbackRetirementNeverJoinsTheCameraSwitcher",
+      "firstFrameNotificationCannotHoldRendererWhileControllerLockIsOwned",
+      "replacedFirstFrameListenerCannotBeClearedByAnOldDrawEvent"
+    ],
+    "tests": {
+      "debug": 1426,
+      "release": 1426,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    },
+    "installedBuildChanged": false,
+    "liveRetestPerformed": false
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "performed": true,
+    "installedApkSha256": "b3ac063f5b42b4187d164936490c7ada106a7457bf00d37f4bd36e7dd263316c",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "dataDirectoryRetained": true
+  },
+  "handback": {
+    "photonPid": null,
+    "allCameraDevicesClosed": true,
+    "activeCameraClients": 0,
+    "cameraOwnedTorchSessionClosed": true,
+    "preferencesCleared": false,
+    "oledState": "OFF"
+  },
+  "acceptance": {
+    "camera2Or4Opened": 0,
+    "camera3LitVisibleFrame": true,
+    "camera5VisibleFrame": false,
+    "camera5ToCamera3Completed": false,
+    "returnAnrObserved": true,
+    "sourceHostFixPresent": true,
+    "sourceFixInstalled": false,
+    "result": "FAILED_CAMERA5_BLACK_PREVIEW_AND_ROUTE_RETURN_ANR"
+  }
+}

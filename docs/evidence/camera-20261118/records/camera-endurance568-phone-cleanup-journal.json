@@ -1,0 +1,13 @@
+{
+  "operation": "REMOVAL_COMPLETE_REQUIRES_NEW_BASELINE",
+  "plan": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance568-phone-cleanup-plan.json",
+  "removed": [
+    {
+      "path": "DCIM/Camera/VID_20261116_013604_5499976297166435896.mp4",
+      "sha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "preserved_object": "/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa/objects/ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "mediaStoreId": "1134"
+    }
+  ],
+  "pending": 0
+}

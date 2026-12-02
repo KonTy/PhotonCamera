@@ -1,0 +1,428 @@
+{
+  "scope": "BOUNDED_SUSTAINED_FN_VIDEO_NOT_PHYSICAL_QUALITY",
+  "cases": [
+    {
+      "lens": "1x",
+      "color": "hlg10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2041,
+      "fps": 29.943762482683667,
+      "spanSeconds": 68.12771111111111,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 68061982084,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 14.977657,
+      "independentPacketVideoMbps": 14.97765757888297,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 573355,
+          "batteryTemperatureTenthsC": 257,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446816993280
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 572986,
+          "batteryTemperatureTenthsC": 257,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446779432960
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 570034,
+          "batteryTemperatureTenthsC": 257,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446741471232
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 569922,
+          "batteryTemperatureTenthsC": 260,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446703452160
+        }
+      ],
+      "mediaSha256": "0598e148ce976c3b6f94ea08f3a460766dab321612273df49a68799ea76daf99",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "0.6x",
+      "color": "hlg10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2015,
+      "fps": 29.563948879779797,
+      "spanSeconds": 68.12351111111111,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 68022075000,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.016997,
+      "independentPacketVideoMbps": 15.016997026487735,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 591300,
+          "batteryTemperatureTenthsC": 247,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446688067584
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 578207,
+          "batteryTemperatureTenthsC": 251,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446650286080
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 576051,
+          "batteryTemperatureTenthsC": 251,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446612488192
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 573431,
+          "batteryTemperatureTenthsC": 251,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446574501888
+        }
+      ],
+      "mediaSha256": "2d4f5edb183cb27148c34fba3cc2be658c73120ddfd9db23c793f2a4dea4f089",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "3x",
+      "color": "hlg10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2067,
+      "fps": 29.8854775769715,
+      "spanSeconds": 69.13056666666667,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 69031418334,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 27.615562,
+      "independentPacketVideoMbps": 27.615562117876955,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 551694,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446523486208
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 579941,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446463647744
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 580005,
+          "batteryTemperatureTenthsC": 249,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446401818624
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 579701,
+          "batteryTemperatureTenthsC": 251,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446338121728
+        }
+      ],
+      "mediaSha256": "2d920e9ecf03438d4d8a85cd9fce6d742d0384afb4c2e2f46d2c126d9732b9ad",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "9.8x",
+      "color": "hlg10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2038,
+      "fps": 29.90973241777434,
+      "spanSeconds": 68.10492222222223,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 67973460886,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.01381,
+      "independentPacketVideoMbps": 15.013810527991087,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 562999,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446318436352
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 577111,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446280634368
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 574663,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446242906112
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 574911,
+          "batteryTemperatureTenthsC": 251,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446204973056
+        }
+      ],
+      "mediaSha256": "2e0f1de3cd1e418bd63279c9f05dec21948f94a77a690f961623bbb371b475bd",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "1x",
+      "color": "hdr10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2041,
+      "fps": 29.932358738341296,
+      "spanSeconds": 68.15366666666667,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 68020215000,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.016758,
+      "independentPacketVideoMbps": 15.016758033495105,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 577129,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446189223936
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 578365,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446150795264
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 575873,
+          "batteryTemperatureTenthsC": 248,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446112976896
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 575685,
+          "batteryTemperatureTenthsC": 250,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446075142144
+        }
+      ],
+      "mediaSha256": "aa353fdfd28f3a7209e6b4362219f50c03a5e46bf8c34a73b3701a0d399bc953",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "0.6x",
+      "color": "hdr10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2015,
+      "fps": 29.563948879779797,
+      "spanSeconds": 68.12351111111111,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 67988250000,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 15.029125,
+      "independentPacketVideoMbps": 15.029125787393873,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 564869,
+          "batteryTemperatureTenthsC": 243,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446059360256
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 575917,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446021419008
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 575009,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445983645696
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 575077,
+          "batteryTemperatureTenthsC": 246,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445945622528
+        }
+      ],
+      "mediaSha256": "e444c6f69ed3e647a5f22414d6c4d4516ec3b0c7e51e5c639a8742a245c33e8c",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "3x",
+      "color": "hdr10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2035,
+      "fps": 29.854319531568017,
+      "spanSeconds": 68.13084444444445,
+      "estimatedMissingIntervals": 3,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 68032215000,
+      "callbackGapEvents": 4,
+      "sustainedDeliveryScreenPass": false,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 24.620289,
+      "independentPacketVideoMbps": 24.62028999870574,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 581390,
+          "batteryTemperatureTenthsC": 242,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445900492800
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 579618,
+          "batteryTemperatureTenthsC": 243,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445848113152
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 575598,
+          "batteryTemperatureTenthsC": 243,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445793570816
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 575466,
+          "batteryTemperatureTenthsC": 245,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445736845312
+        }
+      ],
+      "mediaSha256": "7100f28d2d8bd03334e9ca5ef2ba260fdab3ff9ae6912081998b7b8294bb3ad5",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    },
+    {
+      "lens": "9.8x",
+      "color": "hdr10",
+      "requestedFps": 30,
+      "requestedBitrateMbps": 15,
+      "frames": 2038,
+      "fps": 29.90973241777434,
+      "spanSeconds": 68.10492222222223,
+      "estimatedMissingIntervals": 0,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 67973460886,
+      "callbackGapEvents": 1,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": false,
+      "exactRecorderOnlyGraphVerified": true,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 14.949529,
+      "independentPacketVideoMbps": 14.949529434555705,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 591144,
+          "batteryTemperatureTenthsC": 241,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445717884928
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 581484,
+          "batteryTemperatureTenthsC": 241,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445680324608
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 574672,
+          "batteryTemperatureTenthsC": 242,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445642473472
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 573692,
+          "batteryTemperatureTenthsC": 243,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445604630528
+        }
+      ],
+      "mediaSha256": "cf33741a49f49eca999cdeb4d86b7f4018ff3e2aee06729dba359abbc51edf00",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr531-preservation.json"
+    }
+  ],
+  "uncapturedOrFailedCases": [],
+  "totalDecodedFrames": 16290,
+  "callbackGapsAreNotEncodedOrPhysicalLossCounts": true,
+  "physicalQualityQualified": false,
+  "widerBitratesQualified": false,
+  "dataRecords": 494,
+  "originalBatch": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27289-hdr-8k30-15M-fn-sustained530/batch.json"
+}

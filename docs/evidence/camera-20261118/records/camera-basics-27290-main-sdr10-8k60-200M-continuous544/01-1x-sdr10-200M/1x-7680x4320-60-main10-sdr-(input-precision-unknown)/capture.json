@@ -1,0 +1,5252 @@
+{
+  "canonicalPackage": "com.particlesdevs.photoncamera",
+  "requestedSeconds": 3600,
+  "settingsChangedByRecorder": false,
+  "container": "mp4",
+  "enduranceUntilLimit": true,
+  "result": "CAPTURE_RETIRED_REQUIRES_DECODE",
+  "pid": 2401,
+  "sinceDeviceTime": "11-16 01:36:01.000",
+  "newOutputs": [
+    {
+      "devicePath": "/sdcard/DCIM/Camera/VID_20261116_013604_5499976297166435896.mp4",
+      "localPath": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/1x-7680x4320-60-main10-sdr-(input-precision-unknown)/VID_20261116_013604_5499976297166435896.mp4",
+      "transferred": true,
+      "bytes": 70403107036,
+      "sha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071"
+    }
+  ],
+  "hud": "CFG 7680x4320 \u00b7 60 fps \u00b7 AF-C video FOCUS f/1.6",
+  "endurancePreflightSamples": [
+    {
+      "elapsedSeconds": 0.23406263900687918,
+      "targetOffsetSeconds": 0,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 272,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 447201820672,
+      "hostFreeBytes": {
+        "/": 171095044096,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "preflight-resource-00-battery.txt",
+          "sha256": "a5391e8d278755f4b28d6afdf26319668161c5423889699f26705a301d09ba54"
+        },
+        "thermal": {
+          "file": "preflight-resource-00-thermal.txt",
+          "sha256": "c9d50fa5da8e357fed054142985404cab2944446ecac5fe47c91c78145e3b237"
+        },
+        "memory": {
+          "file": "preflight-resource-00-memory.txt",
+          "sha256": "071a3509b50b4924099a66dc895ff9f99dafc9d31a2f165f6a26284b63fc8a38"
+        },
+        "storage": {
+          "file": "preflight-resource-00-storage.txt",
+          "sha256": "ff3f5753ff1015e7c7bb4710603e96882c2002b27ebe8bb30bc5d65b1bacde3d"
+        }
+      },
+      "recordedBytes": 0,
+      "transferFilesystemFreeBytes": 171095044096,
+      "safetyBoundary": null
+    }
+  ],
+  "uiRecordingObserved": true,
+  "startupCaptureLog": {
+    "file": "startup-logcat.txt",
+    "sha256": "294c705db23cac26bc0249376153f16c4259e50daf8e782eaaebeffb4bec81c9"
+  },
+  "recordingResourceSamples": [
+    {
+      "elapsedSeconds": 0.2398354029865004,
+      "targetOffsetSeconds": 0,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 272,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 447130517504,
+      "hostFreeBytes": {
+        "/": 171094999040,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-00-battery.txt",
+          "sha256": "a5391e8d278755f4b28d6afdf26319668161c5423889699f26705a301d09ba54"
+        },
+        "thermal": {
+          "file": "resource-00-thermal.txt",
+          "sha256": "193e26a6acfefe9eb2f596943ca931fa33f25de970e965a65db31538c6376d02"
+        },
+        "memory": {
+          "file": "resource-00-memory.txt",
+          "sha256": "4166b9d782e822ca1584a46aabaa67c0fba1a2a86cd624d05e4aaf8a46f78654"
+        },
+        "storage": {
+          "file": "resource-00-storage.txt",
+          "sha256": "807a1667666366f1681b6e398a9fa3a16cdfba0a4383195a1c4e3c716cc284ba"
+        }
+      },
+      "recordedBytes": 68281574,
+      "transferFilesystemFreeBytes": 171094999040,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 20.270711624005344,
+      "targetOffsetSeconds": 20,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 272,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 446679621632,
+      "hostFreeBytes": {
+        "/": 171094982656,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-01-battery.txt",
+          "sha256": "a5391e8d278755f4b28d6afdf26319668161c5423889699f26705a301d09ba54"
+        },
+        "thermal": {
+          "file": "resource-01-thermal.txt",
+          "sha256": "ae52820f03f93d47c8f94246656ca7b878e71c9fded4fd7cff01d95471fd6ac8"
+        },
+        "memory": {
+          "file": "resource-01-memory.txt",
+          "sha256": "6dea0445e5c987351dba6d8c508edc56d412062fccdc2f369b612adbf1f23e16"
+        },
+        "storage": {
+          "file": "resource-01-storage.txt",
+          "sha256": "3e05a25287d547087598323f11a573b1ffc52d1303d9c5554f6624ad1ef4268d"
+        }
+      },
+      "recordedBytes": 519769771,
+      "transferFilesystemFreeBytes": 171094982656,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 40.27229220798472,
+      "targetOffsetSeconds": 40,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 275,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 446229344256,
+      "hostFreeBytes": {
+        "/": 171094958080,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-02-battery.txt",
+          "sha256": "450d14bd62f6c26f3832dc4d7b39b0d8fcd2599a580915cff22373f147e35399"
+        },
+        "thermal": {
+          "file": "resource-02-thermal.txt",
+          "sha256": "a10bfd0318f23b4fc52a521989e6ea0c812c83dc4cca7f50c062034fc0ff9f71"
+        },
+        "memory": {
+          "file": "resource-02-memory.txt",
+          "sha256": "c1ce7bbda48cd42b2ff1618b9a9e727028789ae56cdf8999f907eb7e59c4082b"
+        },
+        "storage": {
+          "file": "resource-02-storage.txt",
+          "sha256": "5b3395a132ad3c69d0878d75ab898298353f22151552c728f0c72e7da351ec28"
+        }
+      },
+      "recordedBytes": 971834156,
+      "transferFilesystemFreeBytes": 171094958080,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 60.25707723398227,
+      "targetOffsetSeconds": 60,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 275,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 445778579456,
+      "hostFreeBytes": {
+        "/": 171094925312,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-03-battery.txt",
+          "sha256": "450d14bd62f6c26f3832dc4d7b39b0d8fcd2599a580915cff22373f147e35399"
+        },
+        "thermal": {
+          "file": "resource-03-thermal.txt",
+          "sha256": "13ff039f4a6e869e495cccf9ec1fb20077d78788a7c509ba2f5ac406849ead24"
+        },
+        "memory": {
+          "file": "resource-03-memory.txt",
+          "sha256": "3d6c0fa52f6f9e1c2b582649c5be2221be1923030bf23d558993a0fd070b4556"
+        },
+        "storage": {
+          "file": "resource-03-storage.txt",
+          "sha256": "ed7e08928cd1422972c5b35681ee451f2b580f1101cecff23f9ca9c580a98e3c"
+        }
+      },
+      "recordedBytes": 1401726590,
+      "transferFilesystemFreeBytes": 171094925312,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 80.3126231849892,
+      "targetOffsetSeconds": 80,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 275,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 445326475264,
+      "hostFreeBytes": {
+        "/": 171094872064,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-04-battery.txt",
+          "sha256": "450d14bd62f6c26f3832dc4d7b39b0d8fcd2599a580915cff22373f147e35399"
+        },
+        "thermal": {
+          "file": "resource-04-thermal.txt",
+          "sha256": "a9f0de9686a409d0a6e24bf534abfb61e794c3d8772fab7e0310b83cf199b403"
+        },
+        "memory": {
+          "file": "resource-04-memory.txt",
+          "sha256": "9592d7646b0e89df9a4985ca454950fe76e73d49e07ddaae732f21f883d942c2"
+        },
+        "storage": {
+          "file": "resource-04-storage.txt",
+          "sha256": "f1b683121e36de56745adb1eb42009504ce509592c6eb9e30eb847029b24f198"
+        }
+      },
+      "recordedBytes": 1854047093,
+      "transferFilesystemFreeBytes": 171094872064,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 100.27449192700442,
+      "targetOffsetSeconds": 100,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 279,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 444876857344,
+      "hostFreeBytes": {
+        "/": 171094863872,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-05-battery.txt",
+          "sha256": "b2b9b504c9707ce24c41e3853e60b627acace134e03dbf14e067697b405a68db"
+        },
+        "thermal": {
+          "file": "resource-05-thermal.txt",
+          "sha256": "626fe16a9d3bc9ff6ee1f794d9ac7c9b9c2977ae11007cb1eccdf368c38fceaf"
+        },
+        "memory": {
+          "file": "resource-05-memory.txt",
+          "sha256": "8c16ba121cb7a8340133720b7702ae78ffebe3ce180e1e01b76466152143b078"
+        },
+        "storage": {
+          "file": "resource-05-storage.txt",
+          "sha256": "eeaa40a5c349d41dc4253329bd734d59c5ae6505c01c6bd1d875e4bf649b8b7b"
+        }
+      },
+      "recordedBytes": 2306216811,
+      "transferFilesystemFreeBytes": 171094863872,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 120.27589457901195,
+      "targetOffsetSeconds": 120,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 279,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 444425863168,
+      "hostFreeBytes": {
+        "/": 171094724608,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-06-battery.txt",
+          "sha256": "b2b9b504c9707ce24c41e3853e60b627acace134e03dbf14e067697b405a68db"
+        },
+        "thermal": {
+          "file": "resource-06-thermal.txt",
+          "sha256": "7230a28096e35b5c433db495dc6d8733f43aa9c2758c14cdda8bfde4f5085592"
+        },
+        "memory": {
+          "file": "resource-06-memory.txt",
+          "sha256": "5d739fa66ea0490a7585e1db18117e916b4d6f4628b8a3b5dd4907101e811b05"
+        },
+        "storage": {
+          "file": "resource-06-storage.txt",
+          "sha256": "e4a3b7667bf71068158a07655b45776d11df311667b89d8171a47e96fe1efaf0"
+        }
+      },
+      "recordedBytes": 2758578372,
+      "transferFilesystemFreeBytes": 171094724608,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 140.25420353200752,
+      "targetOffsetSeconds": 140,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 279,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 443975372800,
+      "hostFreeBytes": {
+        "/": 171094691840,
+        "/mnt/code": 32584404992
+      },
+      "files": {
+        "battery": {
+          "file": "resource-07-battery.txt",
+          "sha256": "b2b9b504c9707ce24c41e3853e60b627acace134e03dbf14e067697b405a68db"
+        },
+        "thermal": {
+          "file": "resource-07-thermal.txt",
+          "sha256": "12574b148df20bcd2b75c28aebc1f32bcd37d58991f7e6f273feeade7bbd2a8b"
+        },
+        "memory": {
+          "file": "resource-07-memory.txt",
+          "sha256": "9122941dfa5ed24cf65cd526c8220d13272b5bff532c20c08cdabf530c2b8d71"
+        },
+        "storage": {
+          "file": "resource-07-storage.txt",
+          "sha256": "7c6ab9b1fac141fa52344e1b951075b345dd3fe444238aab1d35442a9f61e421"
+        }
+      },
+      "recordedBytes": 3211197529,
+      "transferFilesystemFreeBytes": 171094691840,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 160.27260451600887,
+      "targetOffsetSeconds": 160,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 284,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 443523366912,
+      "hostFreeBytes": {
+        "/": 171094491136,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-08-battery.txt",
+          "sha256": "083d8b8f61616c8cf91b22fcec1a83a79a79d1e45214d6fc7cd93c1f1a6e999d"
+        },
+        "thermal": {
+          "file": "resource-08-thermal.txt",
+          "sha256": "85da3df5192a907887d18ea8636ae3f974d1160715db624de841c9dc7ea745dc"
+        },
+        "memory": {
+          "file": "resource-08-memory.txt",
+          "sha256": "74cc2282d0dc1eb6efdb6115cad7872e8b1de68af43d76b4618f093b683dfe5b"
+        },
+        "storage": {
+          "file": "resource-08-storage.txt",
+          "sha256": "761a588b7467bbc87433813f2e5f79b7ba486e864a2b8ac24666440df591741e"
+        }
+      },
+      "recordedBytes": 3664255010,
+      "transferFilesystemFreeBytes": 171094491136,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 180.2569687149953,
+      "targetOffsetSeconds": 180,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 285,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 443072155648,
+      "hostFreeBytes": {
+        "/": 171094347776,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-09-battery.txt",
+          "sha256": "4f92b50e16ac0e6c84541a6fcc865bcf0b8e45ccf282f71895ae956f34bfe6ce"
+        },
+        "thermal": {
+          "file": "resource-09-thermal.txt",
+          "sha256": "5f998f9ba36eeff6b2e440c1e1ef528b20a531ce1d66e5ff9e9cc5c0a6b6c4c9"
+        },
+        "memory": {
+          "file": "resource-09-memory.txt",
+          "sha256": "fda172008d46326d523f02afb3bf3b2896a03fad8399be2dc7d2c81820739029"
+        },
+        "storage": {
+          "file": "resource-09-storage.txt",
+          "sha256": "d11303edfffca2840527780eb2cef2f97293be440f7bcc61ef934cbb050b8069"
+        }
+      },
+      "recordedBytes": 4117292403,
+      "transferFilesystemFreeBytes": 171094347776,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 200.26467023900477,
+      "targetOffsetSeconds": 200,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 285,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 442620219392,
+      "hostFreeBytes": {
+        "/": 171094310912,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-10-battery.txt",
+          "sha256": "4f92b50e16ac0e6c84541a6fcc865bcf0b8e45ccf282f71895ae956f34bfe6ce"
+        },
+        "thermal": {
+          "file": "resource-10-thermal.txt",
+          "sha256": "ffe415148d8b483c415df5009c3242924454fce78a843cdb9ab4d32cbddca410"
+        },
+        "memory": {
+          "file": "resource-10-memory.txt",
+          "sha256": "4c323069a0f4e8bec08f37bf91bb2233d7b0637a309b08414366fce0df0ea052"
+        },
+        "storage": {
+          "file": "resource-10-storage.txt",
+          "sha256": "fba994a62e3c14593bf4ff4c070bc581c28b1c1ab8e389a6d7d52cedb7905fba"
+        }
+      },
+      "recordedBytes": 4570640135,
+      "transferFilesystemFreeBytes": 171094310912,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 220.23789507703623,
+      "targetOffsetSeconds": 220,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 289,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 442168610816,
+      "hostFreeBytes": {
+        "/": 171094290432,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-11-battery.txt",
+          "sha256": "7a0e2cdb47bc10d562da3fe1ed837b0a060201ad6f6233cb3b126f0da7aae546"
+        },
+        "thermal": {
+          "file": "resource-11-thermal.txt",
+          "sha256": "9537d73f44d9a42f6499610c3569c194f19a7d042790c2e21083f5dca388db10"
+        },
+        "memory": {
+          "file": "resource-11-memory.txt",
+          "sha256": "62ac571ccbf5cdeb949e593cd50e68c24ab0257eb682b7b79a0bd1c02c35b494"
+        },
+        "storage": {
+          "file": "resource-11-storage.txt",
+          "sha256": "820d3e01df50f9fb6551a5407dae56a3c6f40c52727864e1b20737fb36c21915"
+        }
+      },
+      "recordedBytes": 5024371704,
+      "transferFilesystemFreeBytes": 171094290432,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 240.27403127000434,
+      "targetOffsetSeconds": 240,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 291,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 441715482624,
+      "hostFreeBytes": {
+        "/": 171094188032,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-12-battery.txt",
+          "sha256": "9a13b94cf24e20b9a2fbf89999f494ab4afe2bb8f8ea70df8b60c27c13ca34f8"
+        },
+        "thermal": {
+          "file": "resource-12-thermal.txt",
+          "sha256": "fb34598be14d8df432edd8fab30379cf3da8ad28315cc18a1d78ddf9eb1c990f"
+        },
+        "memory": {
+          "file": "resource-12-memory.txt",
+          "sha256": "99a1cf236ade508b3d1f21aa03429333b8b07fde4831e3b9323063d9005e95ec"
+        },
+        "storage": {
+          "file": "resource-12-storage.txt",
+          "sha256": "8a7c5a8ea5982008b578fdf5e9608fcd3655496da7d73962f7d86a809b972315"
+        }
+      },
+      "recordedBytes": 5478186267,
+      "transferFilesystemFreeBytes": 171094188032,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 260.28320738999173,
+      "targetOffsetSeconds": 260,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 291,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 441263112192,
+      "hostFreeBytes": {
+        "/": 171093540864,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-13-battery.txt",
+          "sha256": "9a13b94cf24e20b9a2fbf89999f494ab4afe2bb8f8ea70df8b60c27c13ca34f8"
+        },
+        "thermal": {
+          "file": "resource-13-thermal.txt",
+          "sha256": "28afc212ac4fcdbe8c4b0dc5179c58ea3e13256a3f3500b8fa553c763e553af3"
+        },
+        "memory": {
+          "file": "resource-13-memory.txt",
+          "sha256": "b9ff6adecba1c847e4e00c0f2df3314668f4f9dbd6f2c02384e248b8c0cebe18"
+        },
+        "storage": {
+          "file": "resource-13-storage.txt",
+          "sha256": "4e0332f8010cf4d37a00fece9802b47db78cfe22b8dafede4977963ff64b5f9a"
+        }
+      },
+      "recordedBytes": 5932358529,
+      "transferFilesystemFreeBytes": 171093540864,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 280.27857122401474,
+      "targetOffsetSeconds": 280,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 295,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 440811053056,
+      "hostFreeBytes": {
+        "/": 171093831680,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-14-battery.txt",
+          "sha256": "e2cac3f2db7a7f736239e2538b4b9e5f83b61f8e786176037d6159db7d6ae188"
+        },
+        "thermal": {
+          "file": "resource-14-thermal.txt",
+          "sha256": "948eb293a4f0383ac124605b8b934d290cfed16cf2ad1d386d4178ac71928746"
+        },
+        "memory": {
+          "file": "resource-14-memory.txt",
+          "sha256": "1d11ae8bc682ba3b71326f801195ea0c6e6d20dc2ead12b26a8acd6c994fa3cb"
+        },
+        "storage": {
+          "file": "resource-14-storage.txt",
+          "sha256": "e562e38632a4e216d76c1e0d9227bb8cf3c7ff48f98a0ca6e236ae137cdee3a2"
+        }
+      },
+      "recordedBytes": 6363444644,
+      "transferFilesystemFreeBytes": 171093831680,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 300.26567584002623,
+      "targetOffsetSeconds": 300,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 296,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 440359378944,
+      "hostFreeBytes": {
+        "/": 171093794816,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-15-battery.txt",
+          "sha256": "c9430f763c6c4bc4be625a2977b4c8b37a0812742c35793bfc5e04ea96cf02f4"
+        },
+        "thermal": {
+          "file": "resource-15-thermal.txt",
+          "sha256": "a2a7e0e7b0a5993c69384e14e2d37c38eff37d416283effbc96050ea670baebb"
+        },
+        "memory": {
+          "file": "resource-15-memory.txt",
+          "sha256": "95ad1853ae3014869da7f0c396456671e3ac3adaac979b79fd085ca79f4784e2"
+        },
+        "storage": {
+          "file": "resource-15-storage.txt",
+          "sha256": "007c4bc33beed061b9492f36b37fb29fbf6ec2b8e751adb21512228469d8428a"
+        }
+      },
+      "recordedBytes": 6816874631,
+      "transferFilesystemFreeBytes": 171093794816,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 320.277354372025,
+      "targetOffsetSeconds": 320,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 296,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 439907885056,
+      "hostFreeBytes": {
+        "/": 171093778432,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-16-battery.txt",
+          "sha256": "c9430f763c6c4bc4be625a2977b4c8b37a0812742c35793bfc5e04ea96cf02f4"
+        },
+        "thermal": {
+          "file": "resource-16-thermal.txt",
+          "sha256": "3f334d9292748f6c5570e53600b58ebd39d63a9be8caef6ddb87d29da7eb64dc"
+        },
+        "memory": {
+          "file": "resource-16-memory.txt",
+          "sha256": "de5907e1832c7d17ee4fde794fc671cb50414b1561445d3e85e78bba5ee7c908"
+        },
+        "storage": {
+          "file": "resource-16-storage.txt",
+          "sha256": "26b2089ee26111e951914ac7401692a25507cdf14c1ab66f38cc7fbd11e22687"
+        }
+      },
+      "recordedBytes": 7269522735,
+      "transferFilesystemFreeBytes": 171093778432,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 340.27833304402884,
+      "targetOffsetSeconds": 340,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 300,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 439457341440,
+      "hostFreeBytes": {
+        "/": 171093753856,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-17-battery.txt",
+          "sha256": "e5e450109ed3de217a1b6b174790caa3329921987c3529ba2d95d9ec815d3b09"
+        },
+        "thermal": {
+          "file": "resource-17-thermal.txt",
+          "sha256": "6cc31f8d419fa4955f7e3feae68051759a3b9519d699591c05049eb937543201"
+        },
+        "memory": {
+          "file": "resource-17-memory.txt",
+          "sha256": "659e23865ce07a840b3b25a2c908b8ff45a43870b1a13aa382748b9487b3f988"
+        },
+        "storage": {
+          "file": "resource-17-storage.txt",
+          "sha256": "34887e0b6e6a2ff09073525251837234a5754017ef94e90bb19cd98f279f49c0"
+        }
+      },
+      "recordedBytes": 7721810056,
+      "transferFilesystemFreeBytes": 171093753856,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 360.2818921820144,
+      "targetOffsetSeconds": 360,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 302,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 439006470144,
+      "hostFreeBytes": {
+        "/": 171093725184,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-18-battery.txt",
+          "sha256": "dc5255a5eae4cb841fb4fb993caa983ccd050f64827666f1f21c7167935882f2"
+        },
+        "thermal": {
+          "file": "resource-18-thermal.txt",
+          "sha256": "62077354093b39dcab8f2f9fbbfd6c9d1a6eca9719167309a6f27d05b38c8731"
+        },
+        "memory": {
+          "file": "resource-18-memory.txt",
+          "sha256": "22cb1a276b87c70a80d22eef2065e90551b47d92aaf610735bc96ea03f9b5bdf"
+        },
+        "storage": {
+          "file": "resource-18-storage.txt",
+          "sha256": "567fbf203bb296c53e912aa9ddab018363c5a42880e960743badd6771153078c"
+        }
+      },
+      "recordedBytes": 8174035661,
+      "transferFilesystemFreeBytes": 171093725184,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 380.27254670800176,
+      "targetOffsetSeconds": 380,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 302,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 438555979776,
+      "hostFreeBytes": {
+        "/": 171093684224,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-19-battery.txt",
+          "sha256": "dc5255a5eae4cb841fb4fb993caa983ccd050f64827666f1f21c7167935882f2"
+        },
+        "thermal": {
+          "file": "resource-19-thermal.txt",
+          "sha256": "65cdd2800a685adccf1a717d448ea1a7defed340a1a395afbb4b3a6d1ae80008"
+        },
+        "memory": {
+          "file": "resource-19-memory.txt",
+          "sha256": "bef10e94ee42e45e0c5db95baec686acef1425ff94fe44c28eba6bafdf011329"
+        },
+        "storage": {
+          "file": "resource-19-storage.txt",
+          "sha256": "7fc673d591aa84fbfb06c6702abb06dba7e9e97e2bb7aca2d9d164736e1b9faf"
+        }
+      },
+      "recordedBytes": 8626395502,
+      "transferFilesystemFreeBytes": 171093684224,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 400.27158637699904,
+      "targetOffsetSeconds": 400,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 306,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 438105042944,
+      "hostFreeBytes": {
+        "/": 171093671936,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-20-battery.txt",
+          "sha256": "a51d7f2a415e80574df64cb8a009e85489e16dde1083b48b769ada6936d4c9aa"
+        },
+        "thermal": {
+          "file": "resource-20-thermal.txt",
+          "sha256": "c80a6c095fbaea7e6a7ab9c3817e8db9098d75ddfea5f0a7282b726cbd5383d6"
+        },
+        "memory": {
+          "file": "resource-20-memory.txt",
+          "sha256": "7299e1d4ac9ef04ceba5e967909cd36b3a9558033f83b61702ae7b9959459d61"
+        },
+        "storage": {
+          "file": "resource-20-storage.txt",
+          "sha256": "268ac63afc4c15d34dfd4ee2c63e8c85d7a18091cde5f625e2f40545664177a2"
+        }
+      },
+      "recordedBytes": 9078690361,
+      "transferFilesystemFreeBytes": 171093671936,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 420.2572028550203,
+      "targetOffsetSeconds": 420,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 307,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 437654446080,
+      "hostFreeBytes": {
+        "/": 171093643264,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-21-battery.txt",
+          "sha256": "ebeb14540b243329e05c71515e9759812510fbfa078f4a04d1267f296538dfc5"
+        },
+        "thermal": {
+          "file": "resource-21-thermal.txt",
+          "sha256": "6babf030f4fc92c37eb90b0b8c9dc62a83f09e85f6604c8765ed51e915c6ebd3"
+        },
+        "memory": {
+          "file": "resource-21-memory.txt",
+          "sha256": "edc1eb0caee9e6e6ee7de26ba37f6d88ef318a25d10cd1f0877b2d2dcdec07ed"
+        },
+        "storage": {
+          "file": "resource-21-storage.txt",
+          "sha256": "68cae558d81251e2fd979387974ca92c4efcd4e510b3aa313055ab525a82129c"
+        }
+      },
+      "recordedBytes": 9531103859,
+      "transferFilesystemFreeBytes": 171093643264,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 440.2327104629949,
+      "targetOffsetSeconds": 440,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 307,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 437204504576,
+      "hostFreeBytes": {
+        "/": 171093606400,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-22-battery.txt",
+          "sha256": "ebeb14540b243329e05c71515e9759812510fbfa078f4a04d1267f296538dfc5"
+        },
+        "thermal": {
+          "file": "resource-22-thermal.txt",
+          "sha256": "99d37d7cbff4851fa2ac429e079c0a92d8a04d932b00fd5694d3a7b6e1c41c6f"
+        },
+        "memory": {
+          "file": "resource-22-memory.txt",
+          "sha256": "634f7a59e72401752ecd67887d03de5df6db08142035d2a406e64a1a987915ec"
+        },
+        "storage": {
+          "file": "resource-22-storage.txt",
+          "sha256": "22585d4672dd51813fe28cb36214c5b0ebbc8ece2fa19ee3449292e57d2ea5ea"
+        }
+      },
+      "recordedBytes": 9983162077,
+      "transferFilesystemFreeBytes": 171093606400,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 460.2748502010363,
+      "targetOffsetSeconds": 460,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 311,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 436752551936,
+      "hostFreeBytes": {
+        "/": 171093590016,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-23-battery.txt",
+          "sha256": "496e032053eb317ab0884c8783ec8538a0a91bafb158432b4e6851cd79ce2229"
+        },
+        "thermal": {
+          "file": "resource-23-thermal.txt",
+          "sha256": "6502871c477e38620321c1f1a9c59790061aff178f90ddb4de332e17e882df61"
+        },
+        "memory": {
+          "file": "resource-23-memory.txt",
+          "sha256": "5e9a9e5abf44039d5c6f91622f6923a796c3e8a9872963c665737ef87a61c46d"
+        },
+        "storage": {
+          "file": "resource-23-storage.txt",
+          "sha256": "dcfecac41c3d42fc6db7384642e40554e1ce1c097699ee25def4cbcf2d64ddac"
+        }
+      },
+      "recordedBytes": 10435740148,
+      "transferFilesystemFreeBytes": 171093590016,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 480.2285136830178,
+      "targetOffsetSeconds": 480,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 312,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 436303273984,
+      "hostFreeBytes": {
+        "/": 171093557248,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-24-battery.txt",
+          "sha256": "185c14a93b0bb217920442878662162dd246157ca71b62159fa55eb624fd61b3"
+        },
+        "thermal": {
+          "file": "resource-24-thermal.txt",
+          "sha256": "2f6951dd81ce56caa5ef7bfc5e1d49953fbd2faf28132d45a263f5cc5292ceb7"
+        },
+        "memory": {
+          "file": "resource-24-memory.txt",
+          "sha256": "1c38f4823e769754b7f884fee2ddffacaa3fc3ad5d63c9f1229659ab589a7fbf"
+        },
+        "storage": {
+          "file": "resource-24-storage.txt",
+          "sha256": "93eed17b99f386487f0f173d9c89a4c38bac0a24898c6d2a064f7ad3e81604d9"
+        }
+      },
+      "recordedBytes": 10879436279,
+      "transferFilesystemFreeBytes": 171093557248,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 500.28276939998614,
+      "targetOffsetSeconds": 500,
+      "batteryPercent": 74,
+      "batteryTemperatureTenthsC": 312,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 435851153408,
+      "hostFreeBytes": {
+        "/": 171093524480,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-25-battery.txt",
+          "sha256": "185c14a93b0bb217920442878662162dd246157ca71b62159fa55eb624fd61b3"
+        },
+        "thermal": {
+          "file": "resource-25-thermal.txt",
+          "sha256": "357a18a70deb7d39982ddc9f30630782566296d562b1e6cd41b2043c431e67c3"
+        },
+        "memory": {
+          "file": "resource-25-memory.txt",
+          "sha256": "890831cb4123d0d6bc58fdd33e7c9d684323d7720a780b04f3200bc4235c9539"
+        },
+        "storage": {
+          "file": "resource-25-storage.txt",
+          "sha256": "78c146b4668519613d39ec2d4f8eab2924f814c3e1be700007bda62f8c9858fe"
+        }
+      },
+      "recordedBytes": 11317704207,
+      "transferFilesystemFreeBytes": 171093524480,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 520.2714288689895,
+      "targetOffsetSeconds": 520,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 316,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 435400503296,
+      "hostFreeBytes": {
+        "/": 171093499904,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-26-battery.txt",
+          "sha256": "a654d4d4bbbf849382fcda0a014647100ba92d95f150e0e738ba49ad228f519e"
+        },
+        "thermal": {
+          "file": "resource-26-thermal.txt",
+          "sha256": "889e09364e9b8869f0de166ee77b3333f8aae0a592e61a06af1910713b1aa1ff"
+        },
+        "memory": {
+          "file": "resource-26-memory.txt",
+          "sha256": "4e2c835649aebe466ae8f49b1f0752e5cb7a67a2b051cc89b8ff175bd54a2be1"
+        },
+        "storage": {
+          "file": "resource-26-storage.txt",
+          "sha256": "11e0ce24830cecbf12cfa25e0ecf6efb5dc7285a907a5c2308890fa36c68486f"
+        }
+      },
+      "recordedBytes": 11770147585,
+      "transferFilesystemFreeBytes": 171093499904,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 540.2862597340136,
+      "targetOffsetSeconds": 540,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 316,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 434949754880,
+      "hostFreeBytes": {
+        "/": 171093397504,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-27-battery.txt",
+          "sha256": "c16c86b50695aa337871b3e4694f26162e97e0e3212ec90c26ceac65d6643087"
+        },
+        "thermal": {
+          "file": "resource-27-thermal.txt",
+          "sha256": "22551b05a4a73cde2dfb036e5206d26b000901dac056b8f165a31036d48dbcab"
+        },
+        "memory": {
+          "file": "resource-27-memory.txt",
+          "sha256": "934d8e9ec013bbac0e21433e0e37ec7756eead2e13f5dd8ca2092a5f97e47a3a"
+        },
+        "storage": {
+          "file": "resource-27-storage.txt",
+          "sha256": "8e208bbddddcf590add499a6fe66606c34afaea037ecb5cf1b1c28664f154bba"
+        }
+      },
+      "recordedBytes": 12222390393,
+      "transferFilesystemFreeBytes": 171093397504,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 560.2460233540041,
+      "targetOffsetSeconds": 560,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 316,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 434499579904,
+      "hostFreeBytes": {
+        "/": 171092819968,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-28-battery.txt",
+          "sha256": "c16c86b50695aa337871b3e4694f26162e97e0e3212ec90c26ceac65d6643087"
+        },
+        "thermal": {
+          "file": "resource-28-thermal.txt",
+          "sha256": "03c51e726317fb13aa39ebeba412e937d75a2a25e51c8620249621f2da4778d3"
+        },
+        "memory": {
+          "file": "resource-28-memory.txt",
+          "sha256": "29cc3effce104112ae049e3d5b6e4ad47c29facf38b9f9b8c22169db0b549a84"
+        },
+        "storage": {
+          "file": "resource-28-storage.txt",
+          "sha256": "e8f795595b8b572ad560d193d929045924b3615386e2d5251c05710a184d16e1"
+        }
+      },
+      "recordedBytes": 12674713593,
+      "transferFilesystemFreeBytes": 171092819968,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 580.3173316190368,
+      "targetOffsetSeconds": 580,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 319,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 434047160320,
+      "hostFreeBytes": {
+        "/": 171093020672,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-29-battery.txt",
+          "sha256": "54917477c979c897db478d5130373b63a8a814f44335cd8adffb1acce8278350"
+        },
+        "thermal": {
+          "file": "resource-29-thermal.txt",
+          "sha256": "31680aa6c89cbc1830383418039fedefe3583b2ece8df7fa484d738d5a86f948"
+        },
+        "memory": {
+          "file": "resource-29-memory.txt",
+          "sha256": "0e16ac4d46996ec59f5506ce5376bd1573397cad80eedc6d4598828f4e9783a6"
+        },
+        "storage": {
+          "file": "resource-29-storage.txt",
+          "sha256": "b259e4fdb802ee07a848e714ea4b14710a5c4ad17e763088bcfc8364164df811"
+        }
+      },
+      "recordedBytes": 13126839381,
+      "transferFilesystemFreeBytes": 171093020672,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 600.2451010470395,
+      "targetOffsetSeconds": 600,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 321,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 433598189568,
+      "hostFreeBytes": {
+        "/": 171092979712,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-30-battery.txt",
+          "sha256": "cdd672550c20d2b6253ffaad946948d6289170dc69c1fe3720da5ee22e318303"
+        },
+        "thermal": {
+          "file": "resource-30-thermal.txt",
+          "sha256": "9d3d8a1ee05f889b8822cf5aa94a74ef29e2e82bb9a46065941f999ae7045219"
+        },
+        "memory": {
+          "file": "resource-30-memory.txt",
+          "sha256": "0d530b349116c5e6bf7d602b5a78c95a897977ea8875c7e071f0d677030a7fae"
+        },
+        "storage": {
+          "file": "resource-30-storage.txt",
+          "sha256": "285ac649179da02243f65a974ed7eef77d6d0dcb2eb70ddae8fb6f5a0c443ea0"
+        }
+      },
+      "recordedBytes": 13579218623,
+      "transferFilesystemFreeBytes": 171092979712,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 620.2599116010242,
+      "targetOffsetSeconds": 620,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 321,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 433146691584,
+      "hostFreeBytes": {
+        "/": 171092963328,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-31-battery.txt",
+          "sha256": "cdd672550c20d2b6253ffaad946948d6289170dc69c1fe3720da5ee22e318303"
+        },
+        "thermal": {
+          "file": "resource-31-thermal.txt",
+          "sha256": "b5556f922e4fa922a19b017690217b922df930f14b38944418da9d5d34d6d0c5"
+        },
+        "memory": {
+          "file": "resource-31-memory.txt",
+          "sha256": "7afa1019d32a105a9a112fc59deed96e4b4e36f3f30fc9746bfb3e9f797492a3"
+        },
+        "storage": {
+          "file": "resource-31-storage.txt",
+          "sha256": "479925706d2c4efbef028819e3deaedb0b0ac40bc86fec3a4dda89c50c87bf52"
+        }
+      },
+      "recordedBytes": 14031653879,
+      "transferFilesystemFreeBytes": 171092963328,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 640.265192145016,
+      "targetOffsetSeconds": 640,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 323,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 432696463360,
+      "hostFreeBytes": {
+        "/": 171092934656,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-32-battery.txt",
+          "sha256": "7ebcf02218203d8d636879d1b8d82e34a1138cf45a9ef202775eee428da5f46f"
+        },
+        "thermal": {
+          "file": "resource-32-thermal.txt",
+          "sha256": "fb165d18d5a5fdbc3aee3159beb2be7c4f3d5aa76766916a3d74b6d0c7f1dca7"
+        },
+        "memory": {
+          "file": "resource-32-memory.txt",
+          "sha256": "e52ce8e15b86135c2cbe9bc02acac5a23f83e4d4eb4df9537801ac2117204725"
+        },
+        "storage": {
+          "file": "resource-32-storage.txt",
+          "sha256": "7dedb58ff62e0a8ff3e39133d42297511ad6f32e407e0e82766d34bf06f3e6c7"
+        }
+      },
+      "recordedBytes": 14483663288,
+      "transferFilesystemFreeBytes": 171092934656,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 660.2352004179847,
+      "targetOffsetSeconds": 660,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 325,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 432246267904,
+      "hostFreeBytes": {
+        "/": 171092910080,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-33-battery.txt",
+          "sha256": "2c4505c1c242c1b0c348640c88d05b0e937d4eba6666aa616b2e085243983a98"
+        },
+        "thermal": {
+          "file": "resource-33-thermal.txt",
+          "sha256": "1fc2e04943cd117001febf5bed8ba10fb5b9b8373353e2eefe5cd193ebbe33c5"
+        },
+        "memory": {
+          "file": "resource-33-memory.txt",
+          "sha256": "1b9d5796f3509a93bcaf34b60e46194c4de97ef27d006f7e941f729e1eeecce2"
+        },
+        "storage": {
+          "file": "resource-33-storage.txt",
+          "sha256": "cc3d7cea1ed3eff076406a094821dba6a231c180c8d8a53a0409292ae6c8b679"
+        }
+      },
+      "recordedBytes": 14936111458,
+      "transferFilesystemFreeBytes": 171092910080,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 680.268778253987,
+      "targetOffsetSeconds": 680,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 325,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 431794405376,
+      "hostFreeBytes": {
+        "/": 171092869120,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-34-battery.txt",
+          "sha256": "2c4505c1c242c1b0c348640c88d05b0e937d4eba6666aa616b2e085243983a98"
+        },
+        "thermal": {
+          "file": "resource-34-thermal.txt",
+          "sha256": "4d1633b8dea6a6ee1d7f250b6795dea9698dcd7ad456c01eff99bc344251aea2"
+        },
+        "memory": {
+          "file": "resource-34-memory.txt",
+          "sha256": "2589841cd340c065a95016fa8604329dc07235242f0653997271c5751747c5ec"
+        },
+        "storage": {
+          "file": "resource-34-storage.txt",
+          "sha256": "d2467c48029dbfd9ebadb41f689e98d069dc56da5e099397d4be6795e8e59352"
+        }
+      },
+      "recordedBytes": 15388518220,
+      "transferFilesystemFreeBytes": 171092869120,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 700.2526427030098,
+      "targetOffsetSeconds": 700,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 327,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 431344553984,
+      "hostFreeBytes": {
+        "/": 171092856832,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-35-battery.txt",
+          "sha256": "8ba880024287147378a57aab9ea67115875af88566c7e04b704008586e135da3"
+        },
+        "thermal": {
+          "file": "resource-35-thermal.txt",
+          "sha256": "a7847dc8a97bbb3e482e44db563874ad3f59bcc6b800f5408ca35ebd09dff152"
+        },
+        "memory": {
+          "file": "resource-35-memory.txt",
+          "sha256": "8484e0add420f01d695d6f13da7740d43c7ef98d31268a84d9b40739848ec970"
+        },
+        "storage": {
+          "file": "resource-35-storage.txt",
+          "sha256": "d9d5a030150a94416c129d946d950439a1491c2ea2f82c2c9fbbb2c696756e17"
+        }
+      },
+      "recordedBytes": 15840923788,
+      "transferFilesystemFreeBytes": 171092856832,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 720.2518644430093,
+      "targetOffsetSeconds": 720,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 329,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 430893817856,
+      "hostFreeBytes": {
+        "/": 171092824064,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-36-battery.txt",
+          "sha256": "c6e64b4e140a652ec76ad615600245b2d4ce19f6a14697258932090cd9f99d11"
+        },
+        "thermal": {
+          "file": "resource-36-thermal.txt",
+          "sha256": "c466ef2acd0c3ffbc7ad88b4090cbf35c4d82826d70466ce4057af1dad522de1"
+        },
+        "memory": {
+          "file": "resource-36-memory.txt",
+          "sha256": "985440b933cfcdfd4a9b2432a820702362294c7dd1122129f382b5333b6e00fa"
+        },
+        "storage": {
+          "file": "resource-36-storage.txt",
+          "sha256": "6b5714811288c78e2fa46910c21204d0e70fcc2b40eb3e4c11aa5e8510f657a1"
+        }
+      },
+      "recordedBytes": 16270400236,
+      "transferFilesystemFreeBytes": 171092824064,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 740.267460461997,
+      "targetOffsetSeconds": 740,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 329,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 430442328064,
+      "hostFreeBytes": {
+        "/": 171092783104,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-37-battery.txt",
+          "sha256": "c6e64b4e140a652ec76ad615600245b2d4ce19f6a14697258932090cd9f99d11"
+        },
+        "thermal": {
+          "file": "resource-37-thermal.txt",
+          "sha256": "b8d59560ac6de1b16f6a2e6005cd6678cd1f227687aaa8471f2b9c74e5f76e25"
+        },
+        "memory": {
+          "file": "resource-37-memory.txt",
+          "sha256": "63ccbb1fa727549750edea8e7d27a4823b261ab1846e2790b3665c09ffa83843"
+        },
+        "storage": {
+          "file": "resource-37-storage.txt",
+          "sha256": "c9bc8d72469822b3f48dbf1226b80c90130e600d6202789eb3df3688024a4a35"
+        }
+      },
+      "recordedBytes": 16722936499,
+      "transferFilesystemFreeBytes": 171092783104,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 760.2646392669994,
+      "targetOffsetSeconds": 760,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 331,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 429991976960,
+      "hostFreeBytes": {
+        "/": 171092774912,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-38-battery.txt",
+          "sha256": "58bdfbcc0ac54c178e5a48b548155660f88dc1b936ae0c8d364c12106d526f65"
+        },
+        "thermal": {
+          "file": "resource-38-thermal.txt",
+          "sha256": "6c686c3c4742882c5f49f236c42e72c3ff7bbb3973621aa9b704243e94f74adb"
+        },
+        "memory": {
+          "file": "resource-38-memory.txt",
+          "sha256": "cc133c08f7ec526ee0403f455f34b60783ae1568b17a0dd2f48b432796a1697d"
+        },
+        "storage": {
+          "file": "resource-38-storage.txt",
+          "sha256": "db2ebb0a6668f3dc83b73b40d457bdfca0c1a4716cd97c42fd3a6bdf5f5fb0ca"
+        }
+      },
+      "recordedBytes": 17175034439,
+      "transferFilesystemFreeBytes": 171092774912,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 780.2890947100241,
+      "targetOffsetSeconds": 780,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 333,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 429540626432,
+      "hostFreeBytes": {
+        "/": 171092746240,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-39-battery.txt",
+          "sha256": "4d9b705cb6095447ab98f23d426b59613e529e195fd31ad69a9e393fbf938180"
+        },
+        "thermal": {
+          "file": "resource-39-thermal.txt",
+          "sha256": "ae20fb6e668910ad9cc46bbc85519eb3106ae05dce3ced59a4a360712be4555a"
+        },
+        "memory": {
+          "file": "resource-39-memory.txt",
+          "sha256": "56f4499d9ee2454e6f366cd2b81a80919439a30551aa2f1eb1b150694f9ca075"
+        },
+        "storage": {
+          "file": "resource-39-storage.txt",
+          "sha256": "a93140f9d547bae3ad4cfa15057f304d462463598bd6325a00c7afebca1145d8"
+        }
+      },
+      "recordedBytes": 17627378619,
+      "transferFilesystemFreeBytes": 171092746240,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 800.2647649290157,
+      "targetOffsetSeconds": 800,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 333,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 429090426880,
+      "hostFreeBytes": {
+        "/": 171092709376,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-40-battery.txt",
+          "sha256": "4d9b705cb6095447ab98f23d426b59613e529e195fd31ad69a9e393fbf938180"
+        },
+        "thermal": {
+          "file": "resource-40-thermal.txt",
+          "sha256": "ae8809e0557714478cab7332fb0f5c09a996f8a66c614ae6374841c8426e1a08"
+        },
+        "memory": {
+          "file": "resource-40-memory.txt",
+          "sha256": "6e353c9dd4f022421a5fb57f02e9cacbdb8788f10ce7a505347a01b8d92a018b"
+        },
+        "storage": {
+          "file": "resource-40-storage.txt",
+          "sha256": "bb9b0a99eabb189ac3ed401c067d5f1191e7e5f3500c857f339a504bdb619372"
+        }
+      },
+      "recordedBytes": 18079939997,
+      "transferFilesystemFreeBytes": 171092709376,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 820.2421935290331,
+      "targetOffsetSeconds": 820,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 334,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 428640141312,
+      "hostFreeBytes": {
+        "/": 171092692992,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-41-battery.txt",
+          "sha256": "342ded6cafa8493de98f073d04aa7c6b25cdffece70f6f63ff166614327d26ef"
+        },
+        "thermal": {
+          "file": "resource-41-thermal.txt",
+          "sha256": "2cd2ed3823fea1145f556142fcce40b874cb23e026830022ac3f93087d2f4820"
+        },
+        "memory": {
+          "file": "resource-41-memory.txt",
+          "sha256": "fba35ab930aad3590bf7c46501ecb2ed5a7729b616b652b3399990d23e244bfa"
+        },
+        "storage": {
+          "file": "resource-41-storage.txt",
+          "sha256": "3e4e44a76a73a7d8133452b3ef7e6cb1f447f9a542e392bff3b5fb49043666dd"
+        }
+      },
+      "recordedBytes": 18532114602,
+      "transferFilesystemFreeBytes": 171092692992,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 840.2387249530293,
+      "targetOffsetSeconds": 840,
+      "batteryPercent": 73,
+      "batteryTemperatureTenthsC": 336,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 428189097984,
+      "hostFreeBytes": {
+        "/": 171092623360,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-42-battery.txt",
+          "sha256": "a3c8a87e7f62d4d52db1feaf335f07d61723916fb2f6dcdaf138b9237e4d0245"
+        },
+        "thermal": {
+          "file": "resource-42-thermal.txt",
+          "sha256": "c0dd003862ed6fd7bf96c86676569844d063bca54306f20108db54a1a7c23b96"
+        },
+        "memory": {
+          "file": "resource-42-memory.txt",
+          "sha256": "dac51a0d5afb20e5dd65cd6b3bed65a6bb8fa4e3f0b9d59ac6f05f386f83e3b5"
+        },
+        "storage": {
+          "file": "resource-42-storage.txt",
+          "sha256": "f02b256abe11c2d0fc0cb416b5a4f8ad8b3c1563f9e992587bfd648ed942946a"
+        }
+      },
+      "recordedBytes": 18984264905,
+      "transferFilesystemFreeBytes": 171092623360,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 860.1886709950049,
+      "targetOffsetSeconds": 860,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 337,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 427739639808,
+      "hostFreeBytes": {
+        "/": 171092168704,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-43-battery.txt",
+          "sha256": "0649ba49bf12596882b8b1ff1c524ae1ea160da04bd6801a301aa5135bb8cb3b"
+        },
+        "thermal": {
+          "file": "resource-43-thermal.txt",
+          "sha256": "370c397df546a3f9890316238ddeba6854768eb79e5e5949995f52a6b2fe80cb"
+        },
+        "memory": {
+          "file": "resource-43-memory.txt",
+          "sha256": "2756f724256499cf0bd3701daf13cf38f09f06efa4908d8cdf51173caa9fc914"
+        },
+        "storage": {
+          "file": "resource-43-storage.txt",
+          "sha256": "394f7840a6c5f6692631e807e75dab0d9b6297f9feb4aa271403eba9fb8ccede"
+        }
+      },
+      "recordedBytes": 19436735777,
+      "transferFilesystemFreeBytes": 171092168704,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 880.266795766016,
+      "targetOffsetSeconds": 880,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 338,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 427287158784,
+      "hostFreeBytes": {
+        "/": 171092295680,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-44-battery.txt",
+          "sha256": "8b7a0f70bb256e7fff40243526db05f2edbe4a78eb0d6a72ff4dca32175cebff"
+        },
+        "thermal": {
+          "file": "resource-44-thermal.txt",
+          "sha256": "b90983001dc71a9344831d0b21c585b771cdd2e1d6ac7506ba77079f0e4fdda0"
+        },
+        "memory": {
+          "file": "resource-44-memory.txt",
+          "sha256": "ee49c57181812d67f4b7aa91c124839d254f6047d528da242ac36042d73ee397"
+        },
+        "storage": {
+          "file": "resource-44-storage.txt",
+          "sha256": "1db3ad8da3be9634fa5e1ebb7c80336ce7320b7fe05e70db13863ce0344c15b6"
+        }
+      },
+      "recordedBytes": 19889031247,
+      "transferFilesystemFreeBytes": 171092295680,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 900.2565623850096,
+      "targetOffsetSeconds": 900,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 340,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 426836197376,
+      "hostFreeBytes": {
+        "/": 171092271104,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-45-battery.txt",
+          "sha256": "504e1f077e8c2322e78dea03086e7360676e53c978d8102f104a93150477111c"
+        },
+        "thermal": {
+          "file": "resource-45-thermal.txt",
+          "sha256": "72b3c9b097c025350bbd31ce95ffdf817d77a0ee847b9d8cf19ff2f3e8969993"
+        },
+        "memory": {
+          "file": "resource-45-memory.txt",
+          "sha256": "c038694b0f32dd096314f613138782e1bc1aa98d32b33c3eb2bf4e9ef124d411"
+        },
+        "storage": {
+          "file": "resource-45-storage.txt",
+          "sha256": "e52cd71c11d976fbec6f03269720662be5fb307130d8f459d449c128e3464e49"
+        }
+      },
+      "recordedBytes": 20341375726,
+      "transferFilesystemFreeBytes": 171092271104,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 920.2602156890207,
+      "targetOffsetSeconds": 920,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 340,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 426385608704,
+      "hostFreeBytes": {
+        "/": 171092250624,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-46-battery.txt",
+          "sha256": "504e1f077e8c2322e78dea03086e7360676e53c978d8102f104a93150477111c"
+        },
+        "thermal": {
+          "file": "resource-46-thermal.txt",
+          "sha256": "cdf14de48f692904807ca87e3901ec3135e52b2412daadd4109c31636526a1d4"
+        },
+        "memory": {
+          "file": "resource-46-memory.txt",
+          "sha256": "ff2610f5a34a3a16853b8f6454b3b3254011238277d5229e55f3eb3b0a501ec1"
+        },
+        "storage": {
+          "file": "resource-46-storage.txt",
+          "sha256": "04de7e1106ccd54e57ed119e8830f83db37da68ee620816e4cd10db2e14a5d92"
+        }
+      },
+      "recordedBytes": 20793707947,
+      "transferFilesystemFreeBytes": 171092250624,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 940.2676002040389,
+      "targetOffsetSeconds": 940,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 341,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 425935110144,
+      "hostFreeBytes": {
+        "/": 171092221952,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-47-battery.txt",
+          "sha256": "79a8db208a81cfc834892ffe0fd32eb7dde685ea43fbefca4e792d8a01cfab76"
+        },
+        "thermal": {
+          "file": "resource-47-thermal.txt",
+          "sha256": "dd3defbfd1c00ad3327961545119dcd20f6d5517e4a5e045bc59f7d7fa1669a3"
+        },
+        "memory": {
+          "file": "resource-47-memory.txt",
+          "sha256": "ef154aa11ebe13a45db18a517026afd11d2fdc341d5d1d7a15986da3faad6eb3"
+        },
+        "storage": {
+          "file": "resource-47-storage.txt",
+          "sha256": "548e52351f5755cd5e2b92cbbb0b1c8ce894abc573a3608472c8e98c5d3a60f8"
+        }
+      },
+      "recordedBytes": 21234031384,
+      "transferFilesystemFreeBytes": 171092221952,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 960.2496990410145,
+      "targetOffsetSeconds": 960,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 342,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 425484525568,
+      "hostFreeBytes": {
+        "/": 171092201472,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-48-battery.txt",
+          "sha256": "03fb1ca195f6470d3083dbf9e36fe73c8d7cedccbe7c881179a8eb9d2773b345"
+        },
+        "thermal": {
+          "file": "resource-48-thermal.txt",
+          "sha256": "c8fed21c015c518aa58628aaff17455b4be03144a626a464ea1d3da1c9fa3785"
+        },
+        "memory": {
+          "file": "resource-48-memory.txt",
+          "sha256": "f3f60bed9ae22f13adce6c054242a0fe41e1973e507edbf2d1d38e5087627a3d"
+        },
+        "storage": {
+          "file": "resource-48-storage.txt",
+          "sha256": "e56345ab5a2dbddd70e63ebe4e9140dbfbab6d743bd39700525fad5d6b180602"
+        }
+      },
+      "recordedBytes": 21675777714,
+      "transferFilesystemFreeBytes": 171092201472,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 980.2706138319918,
+      "targetOffsetSeconds": 980,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 342,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 425033338880,
+      "hostFreeBytes": {
+        "/": 171092156416,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-49-battery.txt",
+          "sha256": "03fb1ca195f6470d3083dbf9e36fe73c8d7cedccbe7c881179a8eb9d2773b345"
+        },
+        "thermal": {
+          "file": "resource-49-thermal.txt",
+          "sha256": "eaed1f6b9a83857cbc0014101c7b143c55d9ea28af9c62311268f06f500b9978"
+        },
+        "memory": {
+          "file": "resource-49-memory.txt",
+          "sha256": "436c258b8a9cb1f3b75ac79fc1757c63168fe14414b1e8d213067ae7df102ae6"
+        },
+        "storage": {
+          "file": "resource-49-storage.txt",
+          "sha256": "c8c346714f4e58ffbd7e22ca1b3c5ce8ff6dc51440e9e12107baed8185b3ba71"
+        }
+      },
+      "recordedBytes": 22128071087,
+      "transferFilesystemFreeBytes": 171092156416,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1000.2819295210065,
+      "targetOffsetSeconds": 1000,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 344,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 424582393856,
+      "hostFreeBytes": {
+        "/": 171092148224,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-50-battery.txt",
+          "sha256": "b72325aa87d03db6683878b2b69bb70b01833d6448231adef3a464a28e6a555c"
+        },
+        "thermal": {
+          "file": "resource-50-thermal.txt",
+          "sha256": "6881b67cdacc5ae29e3cb892ad445b104982496d6a9a19160369fdc5cd37045e"
+        },
+        "memory": {
+          "file": "resource-50-memory.txt",
+          "sha256": "e247416750a0c94a5be06bdd2c40a6061a1133d7377981679bf0c7872564b095"
+        },
+        "storage": {
+          "file": "resource-50-storage.txt",
+          "sha256": "03d5ef9983476632558299078e56f62491b1ad2396f8feadacbe012764300848"
+        }
+      },
+      "recordedBytes": 22580322767,
+      "transferFilesystemFreeBytes": 171092148224,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1020.2311852900311,
+      "targetOffsetSeconds": 1020,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 344,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 424132558848,
+      "hostFreeBytes": {
+        "/": 171092119552,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-51-battery.txt",
+          "sha256": "b72325aa87d03db6683878b2b69bb70b01833d6448231adef3a464a28e6a555c"
+        },
+        "thermal": {
+          "file": "resource-51-thermal.txt",
+          "sha256": "67d2629db1fcf4e2fe35f3452e88217ec87546e695d8c8d64051bc21a38aa582"
+        },
+        "memory": {
+          "file": "resource-51-memory.txt",
+          "sha256": "08a77576b4344ee729fde0e786ae51d67140ed2c93711e30266c1928ae18b35c"
+        },
+        "storage": {
+          "file": "resource-51-storage.txt",
+          "sha256": "4f5a3f3d614ef31b759f48d9bb52b2eae9f303fd65c8078423a48f071f66797e"
+        }
+      },
+      "recordedBytes": 23032625893,
+      "transferFilesystemFreeBytes": 171092119552,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1040.2608386430074,
+      "targetOffsetSeconds": 1040,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 345,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 423681388544,
+      "hostFreeBytes": {
+        "/": 171092078592,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-52-battery.txt",
+          "sha256": "a9c6b4b9858d9272fec441c8dbc8c20a562e1c75c96d4445f5c809797eefee6f"
+        },
+        "thermal": {
+          "file": "resource-52-thermal.txt",
+          "sha256": "7c77babd00663a8b37e8e559a4e7f86ea279f276c7ce682c015f4a37fc0e3521"
+        },
+        "memory": {
+          "file": "resource-52-memory.txt",
+          "sha256": "878137233300b059a031c479929e550d89ee587da48eda992a36fd70f0668e0f"
+        },
+        "storage": {
+          "file": "resource-52-storage.txt",
+          "sha256": "bbfd24051a0498fa2b66b3e9a6326887dc889d8876bbe0c28eee823d671e8560"
+        }
+      },
+      "recordedBytes": 23484867549,
+      "transferFilesystemFreeBytes": 171092078592,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1060.270367997,
+      "targetOffsetSeconds": 1060,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 347,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 423230504960,
+      "hostFreeBytes": {
+        "/": 171092066304,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-53-battery.txt",
+          "sha256": "8340205e6c773c7bfb1a347f22a7192dfc2bce6c7aaad2fe1c88237f661fedc7"
+        },
+        "thermal": {
+          "file": "resource-53-thermal.txt",
+          "sha256": "95b01834072daf2a934ab37ec1c16233558f54bcd1e26d4555f728bcfba81d45"
+        },
+        "memory": {
+          "file": "resource-53-memory.txt",
+          "sha256": "8ad551a9a93c55a321ee26850c37337bbedae60a2bf10eac31590c4162518bd8"
+        },
+        "storage": {
+          "file": "resource-53-storage.txt",
+          "sha256": "8ca96d973033e99ab1a886fa04fc67dd21b087042e935ff25fd7dca261c1e9fc"
+        }
+      },
+      "recordedBytes": 23937101771,
+      "transferFilesystemFreeBytes": 171092066304,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1080.2460955670103,
+      "targetOffsetSeconds": 1080,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 347,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 422780030976,
+      "hostFreeBytes": {
+        "/": 171092037632,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-54-battery.txt",
+          "sha256": "8340205e6c773c7bfb1a347f22a7192dfc2bce6c7aaad2fe1c88237f661fedc7"
+        },
+        "thermal": {
+          "file": "resource-54-thermal.txt",
+          "sha256": "88d6cc3b978682b8e58a0fdcc3bf05b457b300103135950aaf959e0557386aab"
+        },
+        "memory": {
+          "file": "resource-54-memory.txt",
+          "sha256": "683cd46411128b74fb1b1b21043c5ebb48523981ae71ca08eee188f50995f1c0"
+        },
+        "storage": {
+          "file": "resource-54-storage.txt",
+          "sha256": "2f09d24db43c78b6bef6a05764410fe4923b089de81a117be81812cc3cfd31c6"
+        }
+      },
+      "recordedBytes": 24389461367,
+      "transferFilesystemFreeBytes": 171092037632,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1100.2585100689903,
+      "targetOffsetSeconds": 1100,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 348,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 422328971264,
+      "hostFreeBytes": {
+        "/": 171092000768,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-55-battery.txt",
+          "sha256": "10dc2088cd126c656bf97b8d2c39abf0b70895242443eb9f1dea481c8b1fc94f"
+        },
+        "thermal": {
+          "file": "resource-55-thermal.txt",
+          "sha256": "18f9b98f8b192c71b2cb8e0b1ccafa5ebc3d593f067c936a4bb53f935d40e3a3"
+        },
+        "memory": {
+          "file": "resource-55-memory.txt",
+          "sha256": "e3a1b8d9263b4e777a4f66275dea9c696db641e2e538c3eaa2df98adbe0e3ab8"
+        },
+        "storage": {
+          "file": "resource-55-storage.txt",
+          "sha256": "35968344bef7042bfc514d48fba957acfe98bbd68af37512d60c3b0f470409cd"
+        }
+      },
+      "recordedBytes": 24842040446,
+      "transferFilesystemFreeBytes": 171092000768,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1120.2612416319898,
+      "targetOffsetSeconds": 1120,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 349,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 421878104064,
+      "hostFreeBytes": {
+        "/": 171091976192,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-56-battery.txt",
+          "sha256": "98d62210c7b8ac186cfdb2f6e8a4bcb38758127e10d5a0902ed224ef1c79922a"
+        },
+        "thermal": {
+          "file": "resource-56-thermal.txt",
+          "sha256": "00054844a346a538bf8713218da5d6951e01b9f9d658f6f5d5eb32358a2a6893"
+        },
+        "memory": {
+          "file": "resource-56-memory.txt",
+          "sha256": "7e702549460b6670560e8072ed0e2494b6c2ddc3abc3cea0d3e2556e7ae1ca59"
+        },
+        "storage": {
+          "file": "resource-56-storage.txt",
+          "sha256": "007970860202da02c09e780de42317c95892b46dfcec6245f50e2e3a38580e61"
+        }
+      },
+      "recordedBytes": 25294123383,
+      "transferFilesystemFreeBytes": 171091976192,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1140.2688780419994,
+      "targetOffsetSeconds": 1140,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 349,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 421427154944,
+      "hostFreeBytes": {
+        "/": 171091869696,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-57-battery.txt",
+          "sha256": "98d62210c7b8ac186cfdb2f6e8a4bcb38758127e10d5a0902ed224ef1c79922a"
+        },
+        "thermal": {
+          "file": "resource-57-thermal.txt",
+          "sha256": "df703d66b7b21e5f9f4d741e88bb1c3f917fc5dadddca9765dbd6ec5c1357a22"
+        },
+        "memory": {
+          "file": "resource-57-memory.txt",
+          "sha256": "e08b86a054b0c0d025efe65d7b1fc1f707acc9a62cd5d5219931cce275ae9ee5"
+        },
+        "storage": {
+          "file": "resource-57-storage.txt",
+          "sha256": "67950b5c0d69df2f96fe97f97b0b56aa749066f9d4ef72918f136ff113a7d9c2"
+        }
+      },
+      "recordedBytes": 25746501675,
+      "transferFilesystemFreeBytes": 171091869696,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1160.2624822829966,
+      "targetOffsetSeconds": 1160,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 351,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 420976951296,
+      "hostFreeBytes": {
+        "/": 171091460096,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-58-battery.txt",
+          "sha256": "1d7cccdb18397cab7dc28fca03a3fb1bb833c3d5bcb967fc8ad6cb71a8cf7c93"
+        },
+        "thermal": {
+          "file": "resource-58-thermal.txt",
+          "sha256": "88db75d357372ba93da44f7b1d66c80a2d706026e61b8b77a8d390411114dff7"
+        },
+        "memory": {
+          "file": "resource-58-memory.txt",
+          "sha256": "80993d22eb34541621b359f1dbe23b26b1bee9410eb70402c2696598d0786ef6"
+        },
+        "storage": {
+          "file": "resource-58-storage.txt",
+          "sha256": "211281271f53869126e4053352aa980852b06c8c0d35a970d6be288b84246fad"
+        }
+      },
+      "recordedBytes": 26194468181,
+      "transferFilesystemFreeBytes": 171091460096,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1180.2613524160115,
+      "targetOffsetSeconds": 1180,
+      "batteryPercent": 72,
+      "batteryTemperatureTenthsC": 352,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 420525809664,
+      "hostFreeBytes": {
+        "/": 171091599360,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-59-battery.txt",
+          "sha256": "b564179a7e44bc4a83abb33bba187deaad0cdc3910bf9b55054c934420a0dc6a"
+        },
+        "thermal": {
+          "file": "resource-59-thermal.txt",
+          "sha256": "11f3d4a70186178e57a1ee52ee9919b2ff45babf7b60f91ec98ed74b256800a1"
+        },
+        "memory": {
+          "file": "resource-59-memory.txt",
+          "sha256": "5a3abc809daab4ed309ab699ab26e9b5fb6a73072aae425135d906cca862b66b"
+        },
+        "storage": {
+          "file": "resource-59-storage.txt",
+          "sha256": "0161c51ce74e7248f42049d9defcc62af7b80488994d28577dd2cfb6ea57a86a"
+        }
+      },
+      "recordedBytes": 26628503553,
+      "transferFilesystemFreeBytes": 171091599360,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1200.2157504989882,
+      "targetOffsetSeconds": 1200,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 353,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 420076298240,
+      "hostFreeBytes": {
+        "/": 171091566592,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-60-battery.txt",
+          "sha256": "6b30fea633d16f2875b1310f7b2bd900353869f8939c7fe15511fd68b260259f"
+        },
+        "thermal": {
+          "file": "resource-60-thermal.txt",
+          "sha256": "43a6dcab26d64db3f2167a970a71a83535199437c31c767bcf4158d4e9964374"
+        },
+        "memory": {
+          "file": "resource-60-memory.txt",
+          "sha256": "46e7f8d3569f2ddf15581be84bde269cc542fff8b4eeea5e037aa9f559f6a9f9"
+        },
+        "storage": {
+          "file": "resource-60-storage.txt",
+          "sha256": "d90e9b29d0b7e1556dd3b277e0ea886ee21a40f5d7e6fc0da9fe27a0417489a5"
+        }
+      },
+      "recordedBytes": 27081004393,
+      "transferFilesystemFreeBytes": 171091566592,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1220.2746588300215,
+      "targetOffsetSeconds": 1220,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 353,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 419624263680,
+      "hostFreeBytes": {
+        "/": 171091550208,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-61-battery.txt",
+          "sha256": "2a8c3f8445c4ae38fe8213e06200b02df85d54c53b152ca02da31e26c7ae4f61"
+        },
+        "thermal": {
+          "file": "resource-61-thermal.txt",
+          "sha256": "ccafc652a6e3b30c690c5548f022089953f4b241b554f1394908ffbf46587026"
+        },
+        "memory": {
+          "file": "resource-61-memory.txt",
+          "sha256": "7fa7ef6cf0c56db513bde6a5380a9a31d4668028f105c0d9444990fc0c875730"
+        },
+        "storage": {
+          "file": "resource-61-storage.txt",
+          "sha256": "a28e9533099239678b44db5f319cd4cb1258165b78947d88b1ab62f5afa72a85"
+        }
+      },
+      "recordedBytes": 27533050401,
+      "transferFilesystemFreeBytes": 171091550208,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1240.2817637100234,
+      "targetOffsetSeconds": 1240,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 354,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 419173584896,
+      "hostFreeBytes": {
+        "/": 171091521536,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-62-battery.txt",
+          "sha256": "ec7e6e94988eaddf2dbeec75accfaec781c54c7366a09a3cc51d6edaebb970b6"
+        },
+        "thermal": {
+          "file": "resource-62-thermal.txt",
+          "sha256": "696b6172216e41f96489bbf0072cf6f1d021e020544a2745cab1ea97bcbb5a0d"
+        },
+        "memory": {
+          "file": "resource-62-memory.txt",
+          "sha256": "869deecc6c5d6f20b4dfabd9b8319781896a094e363d040ea8310a9544c912d4"
+        },
+        "storage": {
+          "file": "resource-62-storage.txt",
+          "sha256": "ebf054d24a4d9f6fe25c686c812e5f83c60b19abf06846189d36686050cf38b2"
+        }
+      },
+      "recordedBytes": 27985628094,
+      "transferFilesystemFreeBytes": 171091521536,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1260.303293769015,
+      "targetOffsetSeconds": 1260,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 354,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 418721968128,
+      "hostFreeBytes": {
+        "/": 171091492864,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-63-battery.txt",
+          "sha256": "ec7e6e94988eaddf2dbeec75accfaec781c54c7366a09a3cc51d6edaebb970b6"
+        },
+        "thermal": {
+          "file": "resource-63-thermal.txt",
+          "sha256": "eccf56fce8a72b1fbefeb3c6fc87fdc55804cdbedf7698b23955e5e657faf646"
+        },
+        "memory": {
+          "file": "resource-63-memory.txt",
+          "sha256": "2629ff4e6d967fc1912fbc7b721860e4659b8b7a35744025b69df0f7efad594f"
+        },
+        "storage": {
+          "file": "resource-63-storage.txt",
+          "sha256": "6f01351fd116fcab8bd79cb6057c3b4ad6d07b0a82e8fee0917320c608347c59"
+        }
+      },
+      "recordedBytes": 28437734936,
+      "transferFilesystemFreeBytes": 171091492864,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1280.2447865580325,
+      "targetOffsetSeconds": 1280,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 355,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 418272890880,
+      "hostFreeBytes": {
+        "/": 171091451904,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-64-battery.txt",
+          "sha256": "c333209fc5307a759fb3bf07cf844964a75079ca6d342da7d8238812835b2361"
+        },
+        "thermal": {
+          "file": "resource-64-thermal.txt",
+          "sha256": "49e53a86bff855d58f77d571d16b2c4bbdc2484604577feade595bc5b6b393e1"
+        },
+        "memory": {
+          "file": "resource-64-memory.txt",
+          "sha256": "a624a0854eb41f68455d173c8b3f17b90076c911251234b15f02cedbeeca3724"
+        },
+        "storage": {
+          "file": "resource-64-storage.txt",
+          "sha256": "3b01136d30cda4e73483d8c26b3da08e6fa98e5afeb040859f4548afafa58cf2"
+        }
+      },
+      "recordedBytes": 28889812049,
+      "transferFilesystemFreeBytes": 171091451904,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1300.269220318005,
+      "targetOffsetSeconds": 1300,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 356,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 417821593600,
+      "hostFreeBytes": {
+        "/": 171091435520,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-65-battery.txt",
+          "sha256": "99cbd87dbe89c9e8f3d037e78d9798f6cc1aee5770314a5f3104580fd32cc666"
+        },
+        "thermal": {
+          "file": "resource-65-thermal.txt",
+          "sha256": "ac80f047dbcff8ba46a2b82c7cabd0a04f61618311168fc6610e8b05cf92cdf8"
+        },
+        "memory": {
+          "file": "resource-65-memory.txt",
+          "sha256": "e71d55a37b617e00b95171ee76a949dfa9b23a66cd6443190876755ef4c46a89"
+        },
+        "storage": {
+          "file": "resource-65-storage.txt",
+          "sha256": "302497e36a1e49458ef9e47fab5061c6aa2c724795275afee1ff3a8f7e5568ed"
+        }
+      },
+      "recordedBytes": 29342496353,
+      "transferFilesystemFreeBytes": 171091435520,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1320.242091653985,
+      "targetOffsetSeconds": 1320,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 356,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 417371049984,
+      "hostFreeBytes": {
+        "/": 171091410944,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-66-battery.txt",
+          "sha256": "99cbd87dbe89c9e8f3d037e78d9798f6cc1aee5770314a5f3104580fd32cc666"
+        },
+        "thermal": {
+          "file": "resource-66-thermal.txt",
+          "sha256": "fa13811b95e76d612c50d090d3f9a5816f6e5c1aedfaec679bb250fa5757347d"
+        },
+        "memory": {
+          "file": "resource-66-memory.txt",
+          "sha256": "8df5eac13573963f25f16cfc1350bd83539216e3c1a651c6d49ca238ab28924e"
+        },
+        "storage": {
+          "file": "resource-66-storage.txt",
+          "sha256": "5ff8291f7a4eb7e681692a56fecb3820d927ba1c5c755d55b97022a72f272d1d"
+        }
+      },
+      "recordedBytes": 29794744564,
+      "transferFilesystemFreeBytes": 171091410944,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1340.2592286050203,
+      "targetOffsetSeconds": 1340,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 358,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 416919904256,
+      "hostFreeBytes": {
+        "/": 171091365888,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-67-battery.txt",
+          "sha256": "031da54af2a754ddc87a7b6c0e078985a532f82109fdba05c63e944474c35aba"
+        },
+        "thermal": {
+          "file": "resource-67-thermal.txt",
+          "sha256": "a17a55bbda4ed755cdb0a631db9d91934e27bfed41cb001eed26418189086664"
+        },
+        "memory": {
+          "file": "resource-67-memory.txt",
+          "sha256": "5cda382fd696ab72192f955f35e419253d96190b837d7fee97b3b309dee5417e"
+        },
+        "storage": {
+          "file": "resource-67-storage.txt",
+          "sha256": "339146a7becd9de0a39238822facc1994838c14365db4fb4f76080398f9ab4bf"
+        }
+      },
+      "recordedBytes": 30247108489,
+      "transferFilesystemFreeBytes": 171091365888,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1360.3031296230038,
+      "targetOffsetSeconds": 1360,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 358,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 416468156416,
+      "hostFreeBytes": {
+        "/": 171091357696,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-68-battery.txt",
+          "sha256": "434f7aa0f9315a73a799ab331620b2ec859063927dd98254a09e28e68eeaa9b7"
+        },
+        "thermal": {
+          "file": "resource-68-thermal.txt",
+          "sha256": "847dd27b9ea32be2584814326536a1f1e890d8ba696d6f4c3c02743864110f95"
+        },
+        "memory": {
+          "file": "resource-68-memory.txt",
+          "sha256": "dce27c9a02811865a492681e67c2891f56ea6deb0f979bb69c583c71c18e5d82"
+        },
+        "storage": {
+          "file": "resource-68-storage.txt",
+          "sha256": "4aa8ed4173d30db5912e1f18fcf1b1d8ed00b2af9ba7d2c4cda593dd1add0dc2"
+        }
+      },
+      "recordedBytes": 30699338520,
+      "transferFilesystemFreeBytes": 171091357696,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1380.2776890880195,
+      "targetOffsetSeconds": 1380,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 358,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 416018382848,
+      "hostFreeBytes": {
+        "/": 171091324928,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-69-battery.txt",
+          "sha256": "434f7aa0f9315a73a799ab331620b2ec859063927dd98254a09e28e68eeaa9b7"
+        },
+        "thermal": {
+          "file": "resource-69-thermal.txt",
+          "sha256": "076161e2b46660384c45f381e061000d91a7829ce0ba4c6ccfcf28c5318a2e9a"
+        },
+        "memory": {
+          "file": "resource-69-memory.txt",
+          "sha256": "79d4ece50852a12e21e5e69b6913621cb7f9565b7c52e8f5d099e459005b359b"
+        },
+        "storage": {
+          "file": "resource-69-storage.txt",
+          "sha256": "9a5eb4ceb9caab41188c689e197012f911c239ad7631580ccfeffff2caa3a183"
+        }
+      },
+      "recordedBytes": 31151692003,
+      "transferFilesystemFreeBytes": 171091324928,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1400.2670550339972,
+      "targetOffsetSeconds": 1400,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 360,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 415567790080,
+      "hostFreeBytes": {
+        "/": 171091283968,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-70-battery.txt",
+          "sha256": "531d382a833d6bd1882b78f9dbdcfc18e3e138f35108b954ecfad480457bd78a"
+        },
+        "thermal": {
+          "file": "resource-70-thermal.txt",
+          "sha256": "4f4a87316958ab49e72bbfa816d0ecb7077c5a388fd2694fe5bfba2f444c7f27"
+        },
+        "memory": {
+          "file": "resource-70-memory.txt",
+          "sha256": "820b3b5ec3305e2fdf707b8f707f79274f27c8b8b9f88a70cf8218aa09f6c217"
+        },
+        "storage": {
+          "file": "resource-70-storage.txt",
+          "sha256": "da9af8ad42d6d2ee97f858ef8c40f5f53a7a4680c2abf7c52e34363f457a4ca0"
+        }
+      },
+      "recordedBytes": 31581384327,
+      "transferFilesystemFreeBytes": 171091283968,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1420.2535613660002,
+      "targetOffsetSeconds": 1420,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 360,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 415117357056,
+      "hostFreeBytes": {
+        "/": 171091275776,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-71-battery.txt",
+          "sha256": "6a457655b45d8c1903162304501799d6dabb73dba2e858c8517e30b6f7f750c5"
+        },
+        "thermal": {
+          "file": "resource-71-thermal.txt",
+          "sha256": "7e5eb22471293b3f37a935ca60dd662a63841893f7d282acddcfd08941826859"
+        },
+        "memory": {
+          "file": "resource-71-memory.txt",
+          "sha256": "1ed7742d9349f2d3bcde881724393d3dbd4d927d84d6e761ca2ed498553a9401"
+        },
+        "storage": {
+          "file": "resource-71-storage.txt",
+          "sha256": "19b4df089b334ecffc5ce2f4e8a362199b7b763f03c35b8d5b371fec66b95d41"
+        }
+      },
+      "recordedBytes": 32033477867,
+      "transferFilesystemFreeBytes": 171091275776,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1440.2201491140295,
+      "targetOffsetSeconds": 1440,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 360,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 414666969088,
+      "hostFreeBytes": {
+        "/": 171091206144,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-72-battery.txt",
+          "sha256": "6a457655b45d8c1903162304501799d6dabb73dba2e858c8517e30b6f7f750c5"
+        },
+        "thermal": {
+          "file": "resource-72-thermal.txt",
+          "sha256": "54a09779686fa2d14bfc70f40595f202b13cca838eef971b1f4624f5e856c32b"
+        },
+        "memory": {
+          "file": "resource-72-memory.txt",
+          "sha256": "5189868ad824c3e968e63d6af6d4c125e73fbc0ce7e1e8828897d7a58339ecfe"
+        },
+        "storage": {
+          "file": "resource-72-storage.txt",
+          "sha256": "8db2d0cb17529464b357c25804ef36e2044548c51c780d40d92d5cc4a70e835c"
+        }
+      },
+      "recordedBytes": 32485897983,
+      "transferFilesystemFreeBytes": 171091206144,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1460.271091142029,
+      "targetOffsetSeconds": 1460,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 362,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 414215348224,
+      "hostFreeBytes": {
+        "/": 171090759680,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-73-battery.txt",
+          "sha256": "46642380866562bb9b7a275d3cf4cb055fa880eb6cdea25d5c00158441760fe3"
+        },
+        "thermal": {
+          "file": "resource-73-thermal.txt",
+          "sha256": "b138d7df5eb9522ac932b8653fe7148b9ffd0279d20989821ae7de35abff79ad"
+        },
+        "memory": {
+          "file": "resource-73-memory.txt",
+          "sha256": "6c645a2cd295fec429fdfca66b6cd9fb90b23eeb9a81505f2fe2562f85e956d4"
+        },
+        "storage": {
+          "file": "resource-73-storage.txt",
+          "sha256": "1985844a4ffa9924c691e39601dd78b72a4a2b49cfdb601c95bf60f1b08ca346"
+        }
+      },
+      "recordedBytes": 32938280500,
+      "transferFilesystemFreeBytes": 171090759680,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1480.266320743016,
+      "targetOffsetSeconds": 1480,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 362,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 413764345856,
+      "hostFreeBytes": {
+        "/": 171090911232,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-74-battery.txt",
+          "sha256": "2fb56cbcbaf67ffb9ceb76c95e777166772dc6edfe39b35100746444ca610a52"
+        },
+        "thermal": {
+          "file": "resource-74-thermal.txt",
+          "sha256": "551d8f067cae849216fe7e1bef6a43f35026bb5deb00970b8cde99cbad58696c"
+        },
+        "memory": {
+          "file": "resource-74-memory.txt",
+          "sha256": "8a138a35cafcbbcf23b2801de1fd82abc07e1d1df96adef9717e538ddcf15086"
+        },
+        "storage": {
+          "file": "resource-74-storage.txt",
+          "sha256": "24193cb1fd630135ac5dd4f0e57c3ca5728ca14c005a55f32e25590a4c9d568e"
+        }
+      },
+      "recordedBytes": 33390717609,
+      "transferFilesystemFreeBytes": 171090911232,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1500.2544723030296,
+      "targetOffsetSeconds": 1500,
+      "batteryPercent": 71,
+      "batteryTemperatureTenthsC": 362,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 413313859584,
+      "hostFreeBytes": {
+        "/": 171090882560,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-75-battery.txt",
+          "sha256": "2fb56cbcbaf67ffb9ceb76c95e777166772dc6edfe39b35100746444ca610a52"
+        },
+        "thermal": {
+          "file": "resource-75-thermal.txt",
+          "sha256": "6a099051227eb4d2035e014619dd8d96caafd68bb73221b38c3ed93a5b8bfe12"
+        },
+        "memory": {
+          "file": "resource-75-memory.txt",
+          "sha256": "034956f8fb7f7e16d209ae19637636b2156788d1b949534b9361181729e1d6a2"
+        },
+        "storage": {
+          "file": "resource-75-storage.txt",
+          "sha256": "7acd7eaebecd5e42b5be9f901a4ba77f0ad99735c211a9870ef4aa6a450875cd"
+        }
+      },
+      "recordedBytes": 33843067052,
+      "transferFilesystemFreeBytes": 171090882560,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1520.3031059710192,
+      "targetOffsetSeconds": 1520,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 364,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 412862513152,
+      "hostFreeBytes": {
+        "/": 171090845696,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-76-battery.txt",
+          "sha256": "5e16ea9ecc73a2501523cad012aabb24ac24257adf31dd573f9bd7527833a9e0"
+        },
+        "thermal": {
+          "file": "resource-76-thermal.txt",
+          "sha256": "e45cdaa05b1e84b0fd6113c9f6119d5fa4f33bea380cbb6f8f2a5db5b4b4d09f"
+        },
+        "memory": {
+          "file": "resource-76-memory.txt",
+          "sha256": "8fd4059803ffdb5cf9cfc5edd89a55b1ac5d00cb20d5fd3296eaefd357475498"
+        },
+        "storage": {
+          "file": "resource-76-storage.txt",
+          "sha256": "e8b7f490b1928c9af9c12055e4c36983b89e1adf84ce180e04062d73c025e60f"
+        }
+      },
+      "recordedBytes": 34295200116,
+      "transferFilesystemFreeBytes": 171090845696,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1540.264869606006,
+      "targetOffsetSeconds": 1540,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 364,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 412412907520,
+      "hostFreeBytes": {
+        "/": 171090829312,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-77-battery.txt",
+          "sha256": "8931ab397c984e2b302a7655d67723db6f8856c576f5c11a78b6631319101338"
+        },
+        "thermal": {
+          "file": "resource-77-thermal.txt",
+          "sha256": "f68201c0e97ec02afa04deac06991f046e708491dda81f31519c40b757a2efe2"
+        },
+        "memory": {
+          "file": "resource-77-memory.txt",
+          "sha256": "2988206409d28d026afa4bd84cbf7b1bc1b46312c641fd6643c30e9d344db8c3"
+        },
+        "storage": {
+          "file": "resource-77-storage.txt",
+          "sha256": "241fd18c9f8bfaf4ae6b784d55493c7ec492d551d63299318cbac6de4d3d4e8d"
+        }
+      },
+      "recordedBytes": 34747494684,
+      "transferFilesystemFreeBytes": 171090829312,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1560.2394866049872,
+      "targetOffsetSeconds": 1560,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 364,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 411961921536,
+      "hostFreeBytes": {
+        "/": 171090804736,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-78-battery.txt",
+          "sha256": "8931ab397c984e2b302a7655d67723db6f8856c576f5c11a78b6631319101338"
+        },
+        "thermal": {
+          "file": "resource-78-thermal.txt",
+          "sha256": "1125a5ecf5805807c6971ce2ae9c9f11e521f6f93574f9b96122430723dfc51c"
+        },
+        "memory": {
+          "file": "resource-78-memory.txt",
+          "sha256": "51f7045e7dcf3be17a6d9b81eb8951ff0ddf44ac84b57cdd263fe175ec1c883c"
+        },
+        "storage": {
+          "file": "resource-78-storage.txt",
+          "sha256": "87108f6439394f922d9613996b1853b2570de3c7beb6568b9d0dda13e74baf5a"
+        }
+      },
+      "recordedBytes": 35200018561,
+      "transferFilesystemFreeBytes": 171090804736,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1580.2700003220234,
+      "targetOffsetSeconds": 1580,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 365,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 411510579200,
+      "hostFreeBytes": {
+        "/": 171090763776,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-79-battery.txt",
+          "sha256": "8f174b955e7c4aa9e8736d34a3eb10a8fe00723af349a585298566c940ca8ac5"
+        },
+        "thermal": {
+          "file": "resource-79-thermal.txt",
+          "sha256": "08023e4eaacfb1829cd77a9f21c000b316dc2049fe5e1f2bafa978aef1e06791"
+        },
+        "memory": {
+          "file": "resource-79-memory.txt",
+          "sha256": "4227d80983d9aa5f2256aff348325ff36e4f120f312575f66542704e3f56461f"
+        },
+        "storage": {
+          "file": "resource-79-storage.txt",
+          "sha256": "73d15c78efd08e560b392c119d85d71da2bc5d3df12045b41190a122c1aae439"
+        }
+      },
+      "recordedBytes": 35652381096,
+      "transferFilesystemFreeBytes": 171090763776,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1600.2554292830173,
+      "targetOffsetSeconds": 1600,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 366,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 411060502528,
+      "hostFreeBytes": {
+        "/": 171090743296,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-80-battery.txt",
+          "sha256": "6b8940c9ee05d2bf2ac455f3689820f96443d8e0fb88aa0daf7f437987d7f6c2"
+        },
+        "thermal": {
+          "file": "resource-80-thermal.txt",
+          "sha256": "90b7737d18a54a21b975ee7f9bfb7dd921d3f098874fb02f8428b3deb0ab54c0"
+        },
+        "memory": {
+          "file": "resource-80-memory.txt",
+          "sha256": "53ed6ebc05e4cd73d7ed20809f1da1771a66b70baf87a069be8caa5d50610184"
+        },
+        "storage": {
+          "file": "resource-80-storage.txt",
+          "sha256": "a0b79a3e89665127743a1b2358c44f14467a616c814745dcb38a3d07897362c9"
+        }
+      },
+      "recordedBytes": 36104590274,
+      "transferFilesystemFreeBytes": 171090743296,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1620.2592368880287,
+      "targetOffsetSeconds": 1620,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 366,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 410609553408,
+      "hostFreeBytes": {
+        "/": 171090722816,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-81-battery.txt",
+          "sha256": "6b8940c9ee05d2bf2ac455f3689820f96443d8e0fb88aa0daf7f437987d7f6c2"
+        },
+        "thermal": {
+          "file": "resource-81-thermal.txt",
+          "sha256": "c74605119fffc9650b72eb76e27aaf05680bbed870c6c7971019b003ca9c49ad"
+        },
+        "memory": {
+          "file": "resource-81-memory.txt",
+          "sha256": "d8aed320ed48f5655880dc3290412b65ae6ab890a89ea3a82d42802fe1ba4e23"
+        },
+        "storage": {
+          "file": "resource-81-storage.txt",
+          "sha256": "b1d8661ae09e56a4a51e9ddadc3ef9916d541f150eb798174c537de8bfe51ad7"
+        }
+      },
+      "recordedBytes": 36534268313,
+      "transferFilesystemFreeBytes": 171090722816,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1640.2954195290222,
+      "targetOffsetSeconds": 1640,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 367,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 410157916160,
+      "hostFreeBytes": {
+        "/": 171090681856,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-82-battery.txt",
+          "sha256": "521e749d113841b88a48d22441ba92e7b9a07b5da9202c4902120338b52c75a0"
+        },
+        "thermal": {
+          "file": "resource-82-thermal.txt",
+          "sha256": "65fe179cd227f9685bb20a98e40d09df0a9463a2a100bd82691676f71d2b6f81"
+        },
+        "memory": {
+          "file": "resource-82-memory.txt",
+          "sha256": "b2a01039eaf1f894d12b21bed29dc668b289406cc9366c9c5fe3eadea922dc8f"
+        },
+        "storage": {
+          "file": "resource-82-storage.txt",
+          "sha256": "3126d9c53900676fe69a0fce06a685d5eeed452a0e4c2a4f924d0167c9bd1b28"
+        }
+      },
+      "recordedBytes": 36986388106,
+      "transferFilesystemFreeBytes": 171090681856,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1660.2699182149954,
+      "targetOffsetSeconds": 1660,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 367,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 409707917312,
+      "hostFreeBytes": {
+        "/": 171090669568,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-83-battery.txt",
+          "sha256": "47616ea6d4402937565cf31476d3932420e4ba6bf5a6bdbe794d150b468bf410"
+        },
+        "thermal": {
+          "file": "resource-83-thermal.txt",
+          "sha256": "d35b81aab3c32111b90ddadfa8b9a9ef1064136347755a6259fda09cc777adcc"
+        },
+        "memory": {
+          "file": "resource-83-memory.txt",
+          "sha256": "65bace1979095f16e4051f41491406c4a6c98917df7c77f2c2b45195f41d4e7f"
+        },
+        "storage": {
+          "file": "resource-83-storage.txt",
+          "sha256": "f2033803288aabf2c801778d86635aeede4351a31f0f31c0e18dc15285bc3d16"
+        }
+      },
+      "recordedBytes": 37438934234,
+      "transferFilesystemFreeBytes": 171090669568,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1680.2587135219947,
+      "targetOffsetSeconds": 1680,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 367,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 409257213952,
+      "hostFreeBytes": {
+        "/": 171090640896,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-84-battery.txt",
+          "sha256": "47616ea6d4402937565cf31476d3932420e4ba6bf5a6bdbe794d150b468bf410"
+        },
+        "thermal": {
+          "file": "resource-84-thermal.txt",
+          "sha256": "bff66ef13cc9b36e4c38de16923c068ea02d78582624c37d7e7ee931e41f6d1f"
+        },
+        "memory": {
+          "file": "resource-84-memory.txt",
+          "sha256": "a669112eb4300af8421389eba8d24763dbccff56572f2a6e53455f810c7e1c69"
+        },
+        "storage": {
+          "file": "resource-84-storage.txt",
+          "sha256": "a087ba8ce1e7b7e8d74ae79a7403a8c8eef595450c8804bd6ba895107dfaff18"
+        }
+      },
+      "recordedBytes": 37891122294,
+      "transferFilesystemFreeBytes": 171090640896,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1700.2660759370192,
+      "targetOffsetSeconds": 1700,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 369,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 408806248448,
+      "hostFreeBytes": {
+        "/": 171090599936,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-85-battery.txt",
+          "sha256": "c40d6d3dd7001aca7e17c6a91af28afd47da8fb428cd37ea7c13bb8bf7ba0e4b"
+        },
+        "thermal": {
+          "file": "resource-85-thermal.txt",
+          "sha256": "01b4931fdbb64eaf7450bc7d0765e0e1ba47eaafa63234f7ac895ea4139bd8f8"
+        },
+        "memory": {
+          "file": "resource-85-memory.txt",
+          "sha256": "b8c97ae0884843507014e4f82d61f360e76a879e203a71f54874cbeaf7cf6df3"
+        },
+        "storage": {
+          "file": "resource-85-storage.txt",
+          "sha256": "3cc3e450ae7814ce9d5a29844384f4123b5874984ee7863427a04e6ad653ef5f"
+        }
+      },
+      "recordedBytes": 38343450790,
+      "transferFilesystemFreeBytes": 171090599936,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1720.2828313030186,
+      "targetOffsetSeconds": 1720,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 369,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 408355487744,
+      "hostFreeBytes": {
+        "/": 171090587648,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-86-battery.txt",
+          "sha256": "893291a257e023b72d475d3644f42654ac519c4def8f7f5324837e692d30de7b"
+        },
+        "thermal": {
+          "file": "resource-86-thermal.txt",
+          "sha256": "0c207949bb82a205d2a57e084c07d93211573f7baf978ddce114d81643a33743"
+        },
+        "memory": {
+          "file": "resource-86-memory.txt",
+          "sha256": "d1f4d594469862cf2882f045422355b03b07e3723365e84ff31d9e6eb244a435"
+        },
+        "storage": {
+          "file": "resource-86-storage.txt",
+          "sha256": "9786886e7eced837eaac0796b913f516fcd60020728f6d59316e13c094539c90"
+        }
+      },
+      "recordedBytes": 38795848041,
+      "transferFilesystemFreeBytes": 171090587648,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1740.1712400540127,
+      "targetOffsetSeconds": 1740,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 369,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 407907115008,
+      "hostFreeBytes": {
+        "/": 171090501632,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-87-battery.txt",
+          "sha256": "893291a257e023b72d475d3644f42654ac519c4def8f7f5324837e692d30de7b"
+        },
+        "thermal": {
+          "file": "resource-87-thermal.txt",
+          "sha256": "4377ac8563b73777c456ce800a96327fa9fd71701ed897fc773d3b5fdfa6dfb5"
+        },
+        "memory": {
+          "file": "resource-87-memory.txt",
+          "sha256": "4541402028e273f48f8520fd48aa47f466a600c0459f22e70d0f4df4cf1c8cf5"
+        },
+        "storage": {
+          "file": "resource-87-storage.txt",
+          "sha256": "1f9e4740b2abd88856fd3a32ae16618f5216b9554f89660afd518ccbe953b1c5"
+        }
+      },
+      "recordedBytes": 39248035822,
+      "transferFilesystemFreeBytes": 171090501632,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1760.2321486840374,
+      "targetOffsetSeconds": 1760,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 370,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 407454765056,
+      "hostFreeBytes": {
+        "/": 171090018304,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-88-battery.txt",
+          "sha256": "8eac064d4b38b2be2e2e640e291eaccb51b47ab46bb0e976dab17ca9715d0767"
+        },
+        "thermal": {
+          "file": "resource-88-thermal.txt",
+          "sha256": "9a83a232ae8f732796b99c362b9da612ee790b389c9f1d79486d9662dc01d293"
+        },
+        "memory": {
+          "file": "resource-88-memory.txt",
+          "sha256": "b513086833e5b6fdfa278b7c5a717721c1cfa4e4297503658b56c8637f258ff4"
+        },
+        "storage": {
+          "file": "resource-88-storage.txt",
+          "sha256": "8be3d8409b03b1b3c6e561cefd2da7b11a4ffbd31c6b977dbf0b59ab076cd49f"
+        }
+      },
+      "recordedBytes": 39700361994,
+      "transferFilesystemFreeBytes": 171090018304,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1780.2453821939998,
+      "targetOffsetSeconds": 1780,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 370,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 407003877376,
+      "hostFreeBytes": {
+        "/": 171090227200,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-89-battery.txt",
+          "sha256": "2003aa1dcc501818502fd535986b6848b0948207394c72958ad62acaae297525"
+        },
+        "thermal": {
+          "file": "resource-89-thermal.txt",
+          "sha256": "7a60141cc6528d17c7f234c7d16a1db3280ab45ac7f14d66b6c8c048a144165c"
+        },
+        "memory": {
+          "file": "resource-89-memory.txt",
+          "sha256": "893e7cb6ac0649e8d24816d509ecbe6fb79d4ad8868a97be1763c6fb6e5708f4"
+        },
+        "storage": {
+          "file": "resource-89-storage.txt",
+          "sha256": "ecff162249fd581d81560b06ac671980c5ceb3403dfd8e269a92f47702a4d62a"
+        }
+      },
+      "recordedBytes": 40152910933,
+      "transferFilesystemFreeBytes": 171090227200,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1800.2450840310194,
+      "targetOffsetSeconds": 1800,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 370,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 406553034752,
+      "hostFreeBytes": {
+        "/": 171090198528,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-90-battery.txt",
+          "sha256": "2003aa1dcc501818502fd535986b6848b0948207394c72958ad62acaae297525"
+        },
+        "thermal": {
+          "file": "resource-90-thermal.txt",
+          "sha256": "3710f5f509a62a3872278691380ccaaf95be017e7c8c5859a983cc8b08e9388e"
+        },
+        "memory": {
+          "file": "resource-90-memory.txt",
+          "sha256": "ab4690d01ad5aa275b98d0b40842bd84c6994e8d67d5bb8111f6ee895eb85fe4"
+        },
+        "storage": {
+          "file": "resource-90-storage.txt",
+          "sha256": "3780f7ab2001cf585e64498d7ac84100db32f0c7e30271890c6f16bcb9bfea17"
+        }
+      },
+      "recordedBytes": 40604932821,
+      "transferFilesystemFreeBytes": 171090198528,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1820.2739096269943,
+      "targetOffsetSeconds": 1820,
+      "batteryPercent": 70,
+      "batteryTemperatureTenthsC": 372,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 406102364160,
+      "hostFreeBytes": {
+        "/": 171090165760,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-91-battery.txt",
+          "sha256": "893599272ba07042bb09bc83210e030e792077d3fb769854710594c146a82555"
+        },
+        "thermal": {
+          "file": "resource-91-thermal.txt",
+          "sha256": "f513ed9cd69c42dd1a6f5e0fe50a047256557740b2e887b453fb1977b5a70255"
+        },
+        "memory": {
+          "file": "resource-91-memory.txt",
+          "sha256": "7d7dc3c05f869c5e156169fedd7e9c8b76009e2ca4251f61a2471941f1ad2715"
+        },
+        "storage": {
+          "file": "resource-91-storage.txt",
+          "sha256": "684b006e14d0eeb025ce8d2a4d65c8be53c38f35fac97a8c851ca7b750e3a76b"
+        }
+      },
+      "recordedBytes": 41057382398,
+      "transferFilesystemFreeBytes": 171090165760,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1840.2929570520064,
+      "targetOffsetSeconds": 1840,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 372,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 405650939904,
+      "hostFreeBytes": {
+        "/": 171090145280,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-92-battery.txt",
+          "sha256": "0e6b57a6723f02528353ca05e67d318c906a45db1d3e3fc5b0950d87b10bd8cb"
+        },
+        "thermal": {
+          "file": "resource-92-thermal.txt",
+          "sha256": "3c5cbfd75e87f94e76b43a00f6f13bbd5a2d702c2394cfa6cb19e4bf1ed84737"
+        },
+        "memory": {
+          "file": "resource-92-memory.txt",
+          "sha256": "29fae9358b3454cef27da5b763649025535fc37d008508c22fabd6e82f1efd1e"
+        },
+        "storage": {
+          "file": "resource-92-storage.txt",
+          "sha256": "94010515aede6958ba11dbc096d09166cab225db79b44f6d99c9c3ae40ee3b31"
+        }
+      },
+      "recordedBytes": 41500869900,
+      "transferFilesystemFreeBytes": 171090145280,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1860.2894624650362,
+      "targetOffsetSeconds": 1860,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 372,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 405199978496,
+      "hostFreeBytes": {
+        "/": 171090116608,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-93-battery.txt",
+          "sha256": "0e6b57a6723f02528353ca05e67d318c906a45db1d3e3fc5b0950d87b10bd8cb"
+        },
+        "thermal": {
+          "file": "resource-93-thermal.txt",
+          "sha256": "7c455d4e758a566dcee0fe94cd4954472f564454c1c5b781dd70f2909cd52d9b"
+        },
+        "memory": {
+          "file": "resource-93-memory.txt",
+          "sha256": "ed4c495bcba0fb619f875a8592d52511afcad73076fe252c46bcb5534cf86710"
+        },
+        "storage": {
+          "file": "resource-93-storage.txt",
+          "sha256": "d3029ffe0c4596c44508c15386d5de188b148292840205e75052571e1b927543"
+        }
+      },
+      "recordedBytes": 41939505254,
+      "transferFilesystemFreeBytes": 171090116608,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1880.2787674749852,
+      "targetOffsetSeconds": 1880,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 372,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 404749672448,
+      "hostFreeBytes": {
+        "/": 171090079744,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-94-battery.txt",
+          "sha256": "0e6b57a6723f02528353ca05e67d318c906a45db1d3e3fc5b0950d87b10bd8cb"
+        },
+        "thermal": {
+          "file": "resource-94-thermal.txt",
+          "sha256": "ae75a738ca135ce865925fbdb6e059543332567d482f06a243b4ef229b235966"
+        },
+        "memory": {
+          "file": "resource-94-memory.txt",
+          "sha256": "2b825486bce8ebd705a211b4fad9494887dea6113a2c5cfd970a85ac67f9f3c9"
+        },
+        "storage": {
+          "file": "resource-94-storage.txt",
+          "sha256": "872d8ccc02e2db5c3bc5585c0d259e341e9512d3af84c4b678a144ebab170bd3"
+        }
+      },
+      "recordedBytes": 42391802827,
+      "transferFilesystemFreeBytes": 171090079744,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1900.2701294270228,
+      "targetOffsetSeconds": 1900,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 373,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 404298752000,
+      "hostFreeBytes": {
+        "/": 171090063360,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-95-battery.txt",
+          "sha256": "8df744eaa2376e4bef65e5571c9dc0035eaf99ad5cdb4aa647f861ce61412d51"
+        },
+        "thermal": {
+          "file": "resource-95-thermal.txt",
+          "sha256": "fa6d400c9d142c21c94fbb1962d87d38ccd607cb53d9d985ff124292bd0ef4b0"
+        },
+        "memory": {
+          "file": "resource-95-memory.txt",
+          "sha256": "d0192ad89cae5751d8ca6d7ef5302011801424ce65d93c33b3b723f8acbe8ed3"
+        },
+        "storage": {
+          "file": "resource-95-storage.txt",
+          "sha256": "7a1141d2ae02bfe95a5657b22bd6adaa790dd9101f51332957fe05af75f49354"
+        }
+      },
+      "recordedBytes": 42844203590,
+      "transferFilesystemFreeBytes": 171090063360,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1920.2334568449878,
+      "targetOffsetSeconds": 1920,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 373,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 403849007104,
+      "hostFreeBytes": {
+        "/": 171090038784,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-96-battery.txt",
+          "sha256": "8df744eaa2376e4bef65e5571c9dc0035eaf99ad5cdb4aa647f861ce61412d51"
+        },
+        "thermal": {
+          "file": "resource-96-thermal.txt",
+          "sha256": "eea340ef7812fd64cff24e4add275e7451d50154f600982d1a112281c219c10a"
+        },
+        "memory": {
+          "file": "resource-96-memory.txt",
+          "sha256": "80c12fbef044690102ac6dcf1ae7ddcfa6b4dff546512d00df248a49512258c5"
+        },
+        "storage": {
+          "file": "resource-96-storage.txt",
+          "sha256": "ace62fcfed8016124ddfbb51c5c53edc645b8d69ff1ffd868110d22e9fb5658c"
+        }
+      },
+      "recordedBytes": 43296575246,
+      "transferFilesystemFreeBytes": 171090038784,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1940.2518909570063,
+      "targetOffsetSeconds": 1940,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 373,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 403397677056,
+      "hostFreeBytes": {
+        "/": 171089997824,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-97-battery.txt",
+          "sha256": "8df744eaa2376e4bef65e5571c9dc0035eaf99ad5cdb4aa647f861ce61412d51"
+        },
+        "thermal": {
+          "file": "resource-97-thermal.txt",
+          "sha256": "fae83d008ac2ba86cc9a6c36b7ef450b856236c3d00a23ce09b7ddf08ea83512"
+        },
+        "memory": {
+          "file": "resource-97-memory.txt",
+          "sha256": "ef3867477f9ad7a5e936cb902cea1b53eeb9fc4d23069350fd3e4bf24a26e6ae"
+        },
+        "storage": {
+          "file": "resource-97-storage.txt",
+          "sha256": "7a79021eb98c1ababe3a815b22d8587c7fafc7a59c577df8a73bbc6b6514ee0f"
+        }
+      },
+      "recordedBytes": 43748951441,
+      "transferFilesystemFreeBytes": 171089997824,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1960.2454809080227,
+      "targetOffsetSeconds": 1960,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 374,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 402947235840,
+      "hostFreeBytes": {
+        "/": 171089981440,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-98-battery.txt",
+          "sha256": "4435d43c74831d50cb3044fb27dc7555f2b7369a78be3ce11236e1383eb60018"
+        },
+        "thermal": {
+          "file": "resource-98-thermal.txt",
+          "sha256": "e2b20c3f676799bcb0e5f3ec99badd2a25d8a9f215d286be42a06644df755b88"
+        },
+        "memory": {
+          "file": "resource-98-memory.txt",
+          "sha256": "58a97d915ef52ee499fdbfc792ac5b56a59b7708a19b9435cb2375f83eaae890"
+        },
+        "storage": {
+          "file": "resource-98-storage.txt",
+          "sha256": "1a104b02888e1ed76cce85cb36b959493b6e7ec99a014407d7358fadc5ff71c9"
+        }
+      },
+      "recordedBytes": 44201141728,
+      "transferFilesystemFreeBytes": 171089981440,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 1980.2372527929838,
+      "targetOffsetSeconds": 1980,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 374,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 402496733184,
+      "hostFreeBytes": {
+        "/": 171089952768,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-99-battery.txt",
+          "sha256": "4435d43c74831d50cb3044fb27dc7555f2b7369a78be3ce11236e1383eb60018"
+        },
+        "thermal": {
+          "file": "resource-99-thermal.txt",
+          "sha256": "5d1710db5dfa560492d1d70f65e741bd6992c1adc773711bff55229a32275787"
+        },
+        "memory": {
+          "file": "resource-99-memory.txt",
+          "sha256": "051c349e0542e64db46905956495399a4f72185f3ff41d2b147534c366d5ee90"
+        },
+        "storage": {
+          "file": "resource-99-storage.txt",
+          "sha256": "4e1acaa697331a599255e0d59dc9f3f109defe019e5e42baafbef49f0ba4aff2"
+        }
+      },
+      "recordedBytes": 44653098941,
+      "transferFilesystemFreeBytes": 171089952768,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2000.2357381969923,
+      "targetOffsetSeconds": 2000,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 374,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 402045321216,
+      "hostFreeBytes": {
+        "/": 171089915904,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-100-battery.txt",
+          "sha256": "4435d43c74831d50cb3044fb27dc7555f2b7369a78be3ce11236e1383eb60018"
+        },
+        "thermal": {
+          "file": "resource-100-thermal.txt",
+          "sha256": "527afca81f7f2e5011a8baa3885b718f542426d7b99c3e827c6d94e8cf2d7c7c"
+        },
+        "memory": {
+          "file": "resource-100-memory.txt",
+          "sha256": "03b42119c59993880a7837a59eb90f85b5b0465c0f3ddce54f6c93e4b95ec6ec"
+        },
+        "storage": {
+          "file": "resource-100-storage.txt",
+          "sha256": "078017d425dd5b7035fc2b9be67cee8bf8e4bcb4e63a64b001f7e7f20b14ef7a"
+        }
+      },
+      "recordedBytes": 45105916408,
+      "transferFilesystemFreeBytes": 171089915904,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2020.2549318990204,
+      "targetOffsetSeconds": 2020,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 376,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 401594871808,
+      "hostFreeBytes": {
+        "/": 171089899520,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-101-battery.txt",
+          "sha256": "fda4a6afe318141f39a5ed88ba1531779cdaf5df7ae9cdd7de8992932b77bde9"
+        },
+        "thermal": {
+          "file": "resource-101-thermal.txt",
+          "sha256": "34a0de6f22a90b68a83d2e172260aae5203babca4f54fde03a3a68388781825d"
+        },
+        "memory": {
+          "file": "resource-101-memory.txt",
+          "sha256": "6b3ee4c75430b26d7f8bfb3f4576ef64992263e760fd4cc456527dc10470ebfa"
+        },
+        "storage": {
+          "file": "resource-101-storage.txt",
+          "sha256": "1fbdc50074baf11d20745b40c5e8b67a145587c88915ba8c8aef2f6291a0d7a3"
+        }
+      },
+      "recordedBytes": 45557737588,
+      "transferFilesystemFreeBytes": 171089899520,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2040.234350921004,
+      "targetOffsetSeconds": 2040,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 376,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 401144287232,
+      "hostFreeBytes": {
+        "/": 171089817600,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-102-battery.txt",
+          "sha256": "fda4a6afe318141f39a5ed88ba1531779cdaf5df7ae9cdd7de8992932b77bde9"
+        },
+        "thermal": {
+          "file": "resource-102-thermal.txt",
+          "sha256": "c93462a5229fe2af8fafd35ecabcd9e009609fc3700308efc4b3f26bf5a749ab"
+        },
+        "memory": {
+          "file": "resource-102-memory.txt",
+          "sha256": "c43089b760f36a595ae157904de235f7987ad8faa6dcbd36779679e57be8b105"
+        },
+        "storage": {
+          "file": "resource-102-storage.txt",
+          "sha256": "bd42581004216692ad6e19f3b471bbb151fcf19b8446b21138b3a2c398993981"
+        }
+      },
+      "recordedBytes": 46010475199,
+      "transferFilesystemFreeBytes": 171089817600,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2060.2305025990354,
+      "targetOffsetSeconds": 2060,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 376,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 400693850112,
+      "hostFreeBytes": {
+        "/": 171089354752,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-103-battery.txt",
+          "sha256": "fda4a6afe318141f39a5ed88ba1531779cdaf5df7ae9cdd7de8992932b77bde9"
+        },
+        "thermal": {
+          "file": "resource-103-thermal.txt",
+          "sha256": "fafc7fc721901361c94b6c35aa8a8fb0d4e067c77f6923d0ad04c363acc71d24"
+        },
+        "memory": {
+          "file": "resource-103-memory.txt",
+          "sha256": "ff2b251b0c7fdcdd60f16b4d36ea6799423ad72b1a9d54b277fb10b7261911ca"
+        },
+        "storage": {
+          "file": "resource-103-storage.txt",
+          "sha256": "6232acbe3d0e7bddc5475200bb29db44b9351ab1bde0755359f968ec913b7ca1"
+        }
+      },
+      "recordedBytes": 46440096473,
+      "transferFilesystemFreeBytes": 171089354752,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2080.272762296023,
+      "targetOffsetSeconds": 2080,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 377,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 400242155520,
+      "hostFreeBytes": {
+        "/": 171089539072,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-104-battery.txt",
+          "sha256": "139fefee4e3ffc3a72276e6735224c0d469774967a33c6df273932bed93d2070"
+        },
+        "thermal": {
+          "file": "resource-104-thermal.txt",
+          "sha256": "08c8c96646a70187a69b3284394a59793b7d98c981317b1cb52a3d943d41e599"
+        },
+        "memory": {
+          "file": "resource-104-memory.txt",
+          "sha256": "0516a99684894d740abf3e262505c86472d2561721cae78dcb54ceb97db1cdbc"
+        },
+        "storage": {
+          "file": "resource-104-storage.txt",
+          "sha256": "a1dbc71b29bc45844c2ceb22e98503f7a11eaff882d88133cc6daf7f735e8816"
+        }
+      },
+      "recordedBytes": 46892195220,
+      "transferFilesystemFreeBytes": 171089539072,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2100.279887854005,
+      "targetOffsetSeconds": 2100,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 377,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 399791276032,
+      "hostFreeBytes": {
+        "/": 171089506304,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-105-battery.txt",
+          "sha256": "139fefee4e3ffc3a72276e6735224c0d469774967a33c6df273932bed93d2070"
+        },
+        "thermal": {
+          "file": "resource-105-thermal.txt",
+          "sha256": "c5fe0ac657e05f95e4831298a163df3e4d515ace3cc6070448bb40cdf57175c1"
+        },
+        "memory": {
+          "file": "resource-105-memory.txt",
+          "sha256": "61363463628dc82e2073e3515668f5ab40763f2961e2cc0a7b3faf9d2db41d0e"
+        },
+        "storage": {
+          "file": "resource-105-storage.txt",
+          "sha256": "92d205ca2f3bfbaedcaacbfcad9bf87f2c7221c969fa80ba129f2b00460cb447"
+        }
+      },
+      "recordedBytes": 47344715034,
+      "transferFilesystemFreeBytes": 171089506304,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2120.271975532989,
+      "targetOffsetSeconds": 2120,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 377,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 399340748800,
+      "hostFreeBytes": {
+        "/": 171089473536,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-106-battery.txt",
+          "sha256": "139fefee4e3ffc3a72276e6735224c0d469774967a33c6df273932bed93d2070"
+        },
+        "thermal": {
+          "file": "resource-106-thermal.txt",
+          "sha256": "db3c44d38c7c1191dfa07118a1b86bc6ed8ef75b000da1d45b82dc59d258141d"
+        },
+        "memory": {
+          "file": "resource-106-memory.txt",
+          "sha256": "ada07f683db62cb669f0a327cb3a76b42598a3032330c40887d94bef8b906169"
+        },
+        "storage": {
+          "file": "resource-106-storage.txt",
+          "sha256": "ad1af28af1cfadce873c483713e2b2bc60df005b437d317784047ceae175e982"
+        }
+      },
+      "recordedBytes": 47796915862,
+      "transferFilesystemFreeBytes": 171089473536,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2140.288745229016,
+      "targetOffsetSeconds": 2140,
+      "batteryPercent": 69,
+      "batteryTemperatureTenthsC": 378,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 398889512960,
+      "hostFreeBytes": {
+        "/": 171089457152,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-107-battery.txt",
+          "sha256": "3cb2ae54e20b9e941fb10cf9803fe9d7f90309e998792783e19f7cd50ccbb213"
+        },
+        "thermal": {
+          "file": "resource-107-thermal.txt",
+          "sha256": "62dd63aa17a8726649850f2f11616229f1b71d47b4beea21cc68d93f635029a2"
+        },
+        "memory": {
+          "file": "resource-107-memory.txt",
+          "sha256": "0d31dc9d4a29064fea80607b3316513866773f0dfef2bd7d19b58691b727c0a9"
+        },
+        "storage": {
+          "file": "resource-107-storage.txt",
+          "sha256": "8b187e16597fafaaaf2dac1732cd47eccc74ec8c83f5f58a2df5bc68c6bd6cc1"
+        }
+      },
+      "recordedBytes": 48249169125,
+      "transferFilesystemFreeBytes": 171089457152,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2160.2377512709936,
+      "targetOffsetSeconds": 2160,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 378,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 398439907328,
+      "hostFreeBytes": {
+        "/": 171089428480,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-108-battery.txt",
+          "sha256": "ad856e6919315706e284f6e17251b3e2e618003f8104c1870559d93ab084a1b8"
+        },
+        "thermal": {
+          "file": "resource-108-thermal.txt",
+          "sha256": "65345cecc5dd06b1471a9a00a9ddfc1204c1dc828c638d731c820e9dfead5f85"
+        },
+        "memory": {
+          "file": "resource-108-memory.txt",
+          "sha256": "1d005e6a2a2121bf87c6bb6e8ae57743c3fc1fb69e1cdb72c250e3503abfc967"
+        },
+        "storage": {
+          "file": "resource-108-storage.txt",
+          "sha256": "682293fe1f4bcfbb3898bd61832add61bc4f982d8c17d5540f92574625611556"
+        }
+      },
+      "recordedBytes": 48701708376,
+      "transferFilesystemFreeBytes": 171089428480,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2180.278839081002,
+      "targetOffsetSeconds": 2180,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 378,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 397988249600,
+      "hostFreeBytes": {
+        "/": 171089391616,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-109-battery.txt",
+          "sha256": "ad856e6919315706e284f6e17251b3e2e618003f8104c1870559d93ab084a1b8"
+        },
+        "thermal": {
+          "file": "resource-109-thermal.txt",
+          "sha256": "5edb73eee8a946d27342c0142105537e0a28d841d0683c301ed16c8d8ae72f2c"
+        },
+        "memory": {
+          "file": "resource-109-memory.txt",
+          "sha256": "f43051dbec211122fa1adfdcbcf6ffd284872e58d90a6271a5620df2ae85d4a5"
+        },
+        "storage": {
+          "file": "resource-109-storage.txt",
+          "sha256": "4cd050eb4c20ad9866e4234fa31592ed84f83fa1af0a9f5a45d4bab27e7e0699"
+        }
+      },
+      "recordedBytes": 49153897091,
+      "transferFilesystemFreeBytes": 171089367040,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2200.262645506009,
+      "targetOffsetSeconds": 2200,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 379,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 397537546240,
+      "hostFreeBytes": {
+        "/": 171089371136,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-110-battery.txt",
+          "sha256": "795a806991d6e997085c0af4676e4de8e679c8a39f9c647a36c80492b702744b"
+        },
+        "thermal": {
+          "file": "resource-110-thermal.txt",
+          "sha256": "df8a19cb348f0601450ff55f985de43992869c8a98d2c5bc9e7635f64e91e09d"
+        },
+        "memory": {
+          "file": "resource-110-memory.txt",
+          "sha256": "d45239a7cabea82c92d87c7819b6b58a1fd854f4e4c96340b2716a974c15b228"
+        },
+        "storage": {
+          "file": "resource-110-storage.txt",
+          "sha256": "cb30cdb4cb6172bdbfdca57f334b6d4a933617d50937d76564cba106f656ab10"
+        }
+      },
+      "recordedBytes": 49606287978,
+      "transferFilesystemFreeBytes": 171089371136,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2220.2419337600004,
+      "targetOffsetSeconds": 2220,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 379,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 397087444992,
+      "hostFreeBytes": {
+        "/": 171089350656,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-111-battery.txt",
+          "sha256": "795a806991d6e997085c0af4676e4de8e679c8a39f9c647a36c80492b702744b"
+        },
+        "thermal": {
+          "file": "resource-111-thermal.txt",
+          "sha256": "438247d3ad6ed97bb0bc476cea2ae58dd7ae229b87337cf59321a715bf56f10d"
+        },
+        "memory": {
+          "file": "resource-111-memory.txt",
+          "sha256": "3b247bdbf2f8e6ff09e20b25ad29ceabca77e80de2a029703589d30cf23a28eb"
+        },
+        "storage": {
+          "file": "resource-111-storage.txt",
+          "sha256": "b849927b0cf75c52f7c9f92024c7a2b6319960bfaf65fbfad0aee19130a1671a"
+        }
+      },
+      "recordedBytes": 50058562248,
+      "transferFilesystemFreeBytes": 171089350656,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2240.239239568007,
+      "targetOffsetSeconds": 2240,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 379,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 396636225536,
+      "hostFreeBytes": {
+        "/": 171089305600,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-112-battery.txt",
+          "sha256": "795a806991d6e997085c0af4676e4de8e679c8a39f9c647a36c80492b702744b"
+        },
+        "thermal": {
+          "file": "resource-112-thermal.txt",
+          "sha256": "baa79b7a0a6bacc50f3ac5106630373aac1de4f757b1d35c3fe4a634f0da3635"
+        },
+        "memory": {
+          "file": "resource-112-memory.txt",
+          "sha256": "1a65627e5a1a21fe24af0640772ab90b96c348ff24342b9d9e6677cec29abad7"
+        },
+        "storage": {
+          "file": "resource-112-storage.txt",
+          "sha256": "b305f070f469ddbfe8fde757206c17f9971ad807ab1da92f6a02485eaca3993a"
+        }
+      },
+      "recordedBytes": 50510977676,
+      "transferFilesystemFreeBytes": 171089305600,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2260.246850955009,
+      "targetOffsetSeconds": 2260,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 380,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 396186161152,
+      "hostFreeBytes": {
+        "/": 171089293312,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-113-battery.txt",
+          "sha256": "461a5f2f51f3a880746e6f3562c495d8d3cb0a2c34554a4a9b47637764507d43"
+        },
+        "thermal": {
+          "file": "resource-113-thermal.txt",
+          "sha256": "fc7929ac62b50d6adb2f875ce537a38524eb39dc9680f593cb58b4f3ca782ea5"
+        },
+        "memory": {
+          "file": "resource-113-memory.txt",
+          "sha256": "01e088d78ee2185d32762145eeeb91181d333d0484cc24dfbcde223496ee1021"
+        },
+        "storage": {
+          "file": "resource-113-storage.txt",
+          "sha256": "94d2612d7e28936ee5c7dcbb26d9bb6d1fa11c35479495f149472aa23b9a68a4"
+        }
+      },
+      "recordedBytes": 50963255441,
+      "transferFilesystemFreeBytes": 171089293312,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2280.2443674310343,
+      "targetOffsetSeconds": 2280,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 380,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 395735330816,
+      "hostFreeBytes": {
+        "/": 171089268736,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-114-battery.txt",
+          "sha256": "461a5f2f51f3a880746e6f3562c495d8d3cb0a2c34554a4a9b47637764507d43"
+        },
+        "thermal": {
+          "file": "resource-114-thermal.txt",
+          "sha256": "c87101842b57a1066803a882151e47181c3f8a5c426bbba185bddbe34ea1e60c"
+        },
+        "memory": {
+          "file": "resource-114-memory.txt",
+          "sha256": "b64233bfed9bc030eefa8ef2bfe03fb7eaf1e187a45f8853faa7f6fb4612b81d"
+        },
+        "storage": {
+          "file": "resource-114-storage.txt",
+          "sha256": "f1576050bc0dcccd38144865b4e1e3701413d314caa9c62a6b13480ab83f3d13"
+        }
+      },
+      "recordedBytes": 51404001622,
+      "transferFilesystemFreeBytes": 171089268736,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2300.2872731009847,
+      "targetOffsetSeconds": 2300,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 380,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 395283521536,
+      "hostFreeBytes": {
+        "/": 171089227776,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-115-battery.txt",
+          "sha256": "461a5f2f51f3a880746e6f3562c495d8d3cb0a2c34554a4a9b47637764507d43"
+        },
+        "thermal": {
+          "file": "resource-115-thermal.txt",
+          "sha256": "6f84694455871c9ad2020e85acb1e60fd005ec4eceece8f6ee1545410a667212"
+        },
+        "memory": {
+          "file": "resource-115-memory.txt",
+          "sha256": "c5272c347526a7185c3812a7ba2564cc444a1fff23c44213efe438ed1d42076b"
+        },
+        "storage": {
+          "file": "resource-115-storage.txt",
+          "sha256": "8fddba5d3f907d02fab1a7d142432595e8bc35678358c53a9be749452f6b531e"
+        }
+      },
+      "recordedBytes": 51845164354,
+      "transferFilesystemFreeBytes": 171089227776,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2320.2947994560236,
+      "targetOffsetSeconds": 2320,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 394832408576,
+      "hostFreeBytes": {
+        "/": 171089211392,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-116-battery.txt",
+          "sha256": "54bab592f096a967a01843e35f35f0129b1629d7123dd98bd19b9f859142a477"
+        },
+        "thermal": {
+          "file": "resource-116-thermal.txt",
+          "sha256": "bca36c2145f4f63e42f1ed0440e98192a3ccadf4e748fb7942740bdae01de258"
+        },
+        "memory": {
+          "file": "resource-116-memory.txt",
+          "sha256": "ea53d8a3f79c7ed4eeda2500ba6d0f7f9f8ae32b7297a4267e99f26f27a5d7d2"
+        },
+        "storage": {
+          "file": "resource-116-storage.txt",
+          "sha256": "edf496abe2740f14e8d1c6edf26d0c2974e80884edc9bb963c8281a96420dfa2"
+        }
+      },
+      "recordedBytes": 52297749988,
+      "transferFilesystemFreeBytes": 171089211392,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2340.2445848149946,
+      "targetOffsetSeconds": 2340,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 394382987264,
+      "hostFreeBytes": {
+        "/": 171089145856,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-117-battery.txt",
+          "sha256": "54bab592f096a967a01843e35f35f0129b1629d7123dd98bd19b9f859142a477"
+        },
+        "thermal": {
+          "file": "resource-117-thermal.txt",
+          "sha256": "aeb4607d508e8828d2647cf181102ebb896b1f721fe936dd56a0cf7a00d0b127"
+        },
+        "memory": {
+          "file": "resource-117-memory.txt",
+          "sha256": "3b99bb719dd77a9366ae323c1602c345692799908c15b9b34e7a53eca626c41a"
+        },
+        "storage": {
+          "file": "resource-117-storage.txt",
+          "sha256": "516a2dbb7125c1697e05434c4d44f2881b1ebc7bdbd1764688e8226dbb2ae644"
+        }
+      },
+      "recordedBytes": 52750072599,
+      "transferFilesystemFreeBytes": 171089145856,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2360.2708241920336,
+      "targetOffsetSeconds": 2360,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 393931358208,
+      "hostFreeBytes": {
+        "/": 171088818176,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-118-battery.txt",
+          "sha256": "54bab592f096a967a01843e35f35f0129b1629d7123dd98bd19b9f859142a477"
+        },
+        "thermal": {
+          "file": "resource-118-thermal.txt",
+          "sha256": "531787c2dcca6208be18146f39904d3b55efa2992b22785e746cc7cc675fd023"
+        },
+        "memory": {
+          "file": "resource-118-memory.txt",
+          "sha256": "4e06722531693e1ef37d987c6474377ae5ced0619c078cac83e4ceadfe5ec1bd"
+        },
+        "storage": {
+          "file": "resource-118-storage.txt",
+          "sha256": "afe83e5caf126b84a868f27277b9b96740566df3fe21fbf67f0dd47e22cd8a2d"
+        }
+      },
+      "recordedBytes": 53202112563,
+      "transferFilesystemFreeBytes": 171088818176,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2380.2920891240356,
+      "targetOffsetSeconds": 2380,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 393480130560,
+      "hostFreeBytes": {
+        "/": 171088707584,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-119-battery.txt",
+          "sha256": "664b141cb8b021ebd5c38c3c21b01293128c6e7a53770e163d4232e4aae96cc7"
+        },
+        "thermal": {
+          "file": "resource-119-thermal.txt",
+          "sha256": "cd3f1c66708d684e32cbfb1566960e28e3e11e497b9e223029e0f605da7d71a7"
+        },
+        "memory": {
+          "file": "resource-119-memory.txt",
+          "sha256": "5f3c4fc8971527046e93591aa41312fab39fdcac4248ffc56ce456d36319eaaa"
+        },
+        "storage": {
+          "file": "resource-119-storage.txt",
+          "sha256": "2690c835ce08b7fe22f84fef7354b8485562a1c24faf5617bfa8a5f14bfef19f"
+        }
+      },
+      "recordedBytes": 53654526241,
+      "transferFilesystemFreeBytes": 171088707584,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2400.2520946090226,
+      "targetOffsetSeconds": 2400,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 393030668288,
+      "hostFreeBytes": {
+        "/": 171088678912,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-120-battery.txt",
+          "sha256": "664b141cb8b021ebd5c38c3c21b01293128c6e7a53770e163d4232e4aae96cc7"
+        },
+        "thermal": {
+          "file": "resource-120-thermal.txt",
+          "sha256": "b72727b8c5732dc7f1127dedce06ab02ac62cfacfc018dd44107ad0ecea8077b"
+        },
+        "memory": {
+          "file": "resource-120-memory.txt",
+          "sha256": "502a9f0083f7f42d363184a0d5b0b0aa62bf2745a4526ba08dfdfdbc23a3d25b"
+        },
+        "storage": {
+          "file": "resource-120-storage.txt",
+          "sha256": "cd2ff0cf58c14ab1562c873ec4e357139d269c03a95a1e6602e9a55c9c6ba5c5"
+        }
+      },
+      "recordedBytes": 54106565303,
+      "transferFilesystemFreeBytes": 171088678912,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2420.2568022320047,
+      "targetOffsetSeconds": 2420,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 381,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 392579727360,
+      "hostFreeBytes": {
+        "/": 171088752640,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-121-battery.txt",
+          "sha256": "664b141cb8b021ebd5c38c3c21b01293128c6e7a53770e163d4232e4aae96cc7"
+        },
+        "thermal": {
+          "file": "resource-121-thermal.txt",
+          "sha256": "8d740b70c4ca8ef6c1ad56d1f95849de56f1633647937275e79c0014cd477c02"
+        },
+        "memory": {
+          "file": "resource-121-memory.txt",
+          "sha256": "a9bc32ccd8980ff701e468a769698faa5ef12374574d10a827f1eb35457b0bc0"
+        },
+        "storage": {
+          "file": "resource-121-storage.txt",
+          "sha256": "64abe542111324ac912980b4f4297ef4f80007cca04fa4fbcea39ecd645c291b"
+        }
+      },
+      "recordedBytes": 54558972812,
+      "transferFilesystemFreeBytes": 171088752640,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2440.2668014150113,
+      "targetOffsetSeconds": 2440,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 382,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 392128315392,
+      "hostFreeBytes": {
+        "/": 171088740352,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-122-battery.txt",
+          "sha256": "d74b9cc11455e495e136fa5b1fb4ee35d2a9273847f85711baa0491204323d5c"
+        },
+        "thermal": {
+          "file": "resource-122-thermal.txt",
+          "sha256": "2abda8a4db171f4ff97dfd3793b248005e20d079e913211f96e1699cda616053"
+        },
+        "memory": {
+          "file": "resource-122-memory.txt",
+          "sha256": "1f58a32e43e5a16273d7b97dff1034b7c0b09d834627d282d37bafaf93041783"
+        },
+        "storage": {
+          "file": "resource-122-storage.txt",
+          "sha256": "0fef09f9b5cde27e11b2615aee18f91e485b7a3532b4673b16924ce3fbb2eca2"
+        }
+      },
+      "recordedBytes": 55011476352,
+      "transferFilesystemFreeBytes": 171088740352,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2460.2420079830335,
+      "targetOffsetSeconds": 2460,
+      "batteryPercent": 68,
+      "batteryTemperatureTenthsC": 382,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 391678128128,
+      "hostFreeBytes": {
+        "/": 171088711680,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-123-battery.txt",
+          "sha256": "d74b9cc11455e495e136fa5b1fb4ee35d2a9273847f85711baa0491204323d5c"
+        },
+        "thermal": {
+          "file": "resource-123-thermal.txt",
+          "sha256": "6226c766a5a26d4d2f20cf7950b1294c1fbabbbb6224b58b5fc03e53c76f5b54"
+        },
+        "memory": {
+          "file": "resource-123-memory.txt",
+          "sha256": "1fe7e08b44b3ebe95989bccb7309983888a81a67ee32e964639c07c773da19c6"
+        },
+        "storage": {
+          "file": "resource-123-storage.txt",
+          "sha256": "09fc8451107c14131de3a61d266f18375b02aadb5d63a720729ed4c79d986e25"
+        }
+      },
+      "recordedBytes": 55463849189,
+      "transferFilesystemFreeBytes": 171088711680,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2480.262631878024,
+      "targetOffsetSeconds": 2480,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 383,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 391227510784,
+      "hostFreeBytes": {
+        "/": 171088670720,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-124-battery.txt",
+          "sha256": "2f3f9715261f427c8b32670fcf06baad0328714b65db75cad48bf94dcaacd971"
+        },
+        "thermal": {
+          "file": "resource-124-thermal.txt",
+          "sha256": "e57921245814c1fdd990c6246c96912c486c19ab3c7c16a6a3080490352a288e"
+        },
+        "memory": {
+          "file": "resource-124-memory.txt",
+          "sha256": "8ba03848e3c0768c4311230a556ae138785709112bd3917932cf2d9d4284bd12"
+        },
+        "storage": {
+          "file": "resource-124-storage.txt",
+          "sha256": "19bbfc9b1943e3777870dc5c2f773fc379d162a2b859bf5451240d0f49447853"
+        }
+      },
+      "recordedBytes": 55916184521,
+      "transferFilesystemFreeBytes": 171088670720,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2500.2722496360075,
+      "targetOffsetSeconds": 2500,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 383,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 390776356864,
+      "hostFreeBytes": {
+        "/": 171088658432,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-125-battery.txt",
+          "sha256": "efe05a2a5eff944a9c985a5e301d564fc3276fcbbc65b0cf4f0d4649c73a9422"
+        },
+        "thermal": {
+          "file": "resource-125-thermal.txt",
+          "sha256": "9126d07b3e776dac26414f6cb49682d46d3fa21d7374f19b99605545824efeb3"
+        },
+        "memory": {
+          "file": "resource-125-memory.txt",
+          "sha256": "46283799830e94863c782979009761120069bec18f8552b8fffd49728fbbe955"
+        },
+        "storage": {
+          "file": "resource-125-storage.txt",
+          "sha256": "fbf7449cbf47c9bea4d4d41957567af1ac5c7440d88b3cface3c1a19a6e36748"
+        }
+      },
+      "recordedBytes": 56368353914,
+      "transferFilesystemFreeBytes": 171088658432,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2520.2592075440334,
+      "targetOffsetSeconds": 2520,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 383,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 390325702656,
+      "hostFreeBytes": {
+        "/": 171088629760,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-126-battery.txt",
+          "sha256": "efe05a2a5eff944a9c985a5e301d564fc3276fcbbc65b0cf4f0d4649c73a9422"
+        },
+        "thermal": {
+          "file": "resource-126-thermal.txt",
+          "sha256": "87a9fe980a59dc0be09e68098f6b52d3195de10e2d746a21708f21a2c3a4481b"
+        },
+        "memory": {
+          "file": "resource-126-memory.txt",
+          "sha256": "f1402ee45f871e8839d7603a43c0d94b0dc75e0985b9afff7c70b5260d9f5427"
+        },
+        "storage": {
+          "file": "resource-126-storage.txt",
+          "sha256": "e365eb0541af1eb199ddd681b725ccfd4973ee4ec32f9ab3a11304b817a4268d"
+        }
+      },
+      "recordedBytes": 56798266576,
+      "transferFilesystemFreeBytes": 171088629760,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2540.260293394036,
+      "targetOffsetSeconds": 2540,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 383,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 389875294208,
+      "hostFreeBytes": {
+        "/": 171088592896,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-127-battery.txt",
+          "sha256": "efe05a2a5eff944a9c985a5e301d564fc3276fcbbc65b0cf4f0d4649c73a9422"
+        },
+        "thermal": {
+          "file": "resource-127-thermal.txt",
+          "sha256": "3052e0a6b1c5b5f8729b011d2567a0497549eb1cde2998d1cb49ebae6caa4c5a"
+        },
+        "memory": {
+          "file": "resource-127-memory.txt",
+          "sha256": "027adb8812b36f644fe132b9f44fd2b00408f633e75e3923e54d22bb35634c6b"
+        },
+        "storage": {
+          "file": "resource-127-storage.txt",
+          "sha256": "c65557c134a95a67b81416c8f09722330e7dbc900d73e1c1091375fd129ec5d8"
+        }
+      },
+      "recordedBytes": 57250206278,
+      "transferFilesystemFreeBytes": 171088592896,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2560.2633947040304,
+      "targetOffsetSeconds": 2560,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 384,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 389424226304,
+      "hostFreeBytes": {
+        "/": 171088580608,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-128-battery.txt",
+          "sha256": "ff00b1be3692d252a19d55b6b812e5b96db2ca17a36a037d492b657d4f0ac879"
+        },
+        "thermal": {
+          "file": "resource-128-thermal.txt",
+          "sha256": "1abd81afb5a01ae30d378bc553e6a02efc5e0ee585382a14fcf23491b7954f51"
+        },
+        "memory": {
+          "file": "resource-128-memory.txt",
+          "sha256": "a5c9d27574ea3ceefe6dd44c3dddb5c8bf4522400a831ff0cdc6f71cd3ef0228"
+        },
+        "storage": {
+          "file": "resource-128-storage.txt",
+          "sha256": "aecc8286dc6f2d3f53f484a30b9a74af614bbeab52776630a9466a2981e05b10"
+        }
+      },
+      "recordedBytes": 57702893360,
+      "transferFilesystemFreeBytes": 171088580608,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2580.2807385390042,
+      "targetOffsetSeconds": 2580,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 384,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 388973408256,
+      "hostFreeBytes": {
+        "/": 171088556032,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-129-battery.txt",
+          "sha256": "ff00b1be3692d252a19d55b6b812e5b96db2ca17a36a037d492b657d4f0ac879"
+        },
+        "thermal": {
+          "file": "resource-129-thermal.txt",
+          "sha256": "6e5b5584776ab70a4c5b4176072e302be8d1f06d68964cdda688715f4b8ddce3"
+        },
+        "memory": {
+          "file": "resource-129-memory.txt",
+          "sha256": "cf152b942600cefd0b0c56c73af9e58b6abbcd8a35b954509feef32bdaa0f6b6"
+        },
+        "storage": {
+          "file": "resource-129-storage.txt",
+          "sha256": "fda6ba926c0a25f54e12aaa7b88003b99fdaa78b955a637ef8c8afd3322b426e"
+        }
+      },
+      "recordedBytes": 58155208364,
+      "transferFilesystemFreeBytes": 171088556032,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2600.27964165702,
+      "targetOffsetSeconds": 2600,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 384,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 388522057728,
+      "hostFreeBytes": {
+        "/": 171088519168,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-130-battery.txt",
+          "sha256": "ff00b1be3692d252a19d55b6b812e5b96db2ca17a36a037d492b657d4f0ac879"
+        },
+        "thermal": {
+          "file": "resource-130-thermal.txt",
+          "sha256": "308cf3b28864cb51b3875638bd7a16e852de8bbe233c12e9bbf3e85b62829b53"
+        },
+        "memory": {
+          "file": "resource-130-memory.txt",
+          "sha256": "1b9d2a4b3b1507c84602adc2399f4b157595a1046155d6aba59fa8f96e0ff789"
+        },
+        "storage": {
+          "file": "resource-130-storage.txt",
+          "sha256": "56ccc07137de2b8393bd8c585b5b03611bc061824303e4efcd514c3ccb489c2b"
+        }
+      },
+      "recordedBytes": 58607296651,
+      "transferFilesystemFreeBytes": 171088519168,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2620.2530390940374,
+      "targetOffsetSeconds": 2620,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 385,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 388072210432,
+      "hostFreeBytes": {
+        "/": 171088506880,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-131-battery.txt",
+          "sha256": "36e97d3ae0676f7dc383ac91dd4222fad05faabfb3faed98286327b642659717"
+        },
+        "thermal": {
+          "file": "resource-131-thermal.txt",
+          "sha256": "3ed557da210ae8b2879c5848827b6883a056e1002b6b99cfae4872e597d0d1f7"
+        },
+        "memory": {
+          "file": "resource-131-memory.txt",
+          "sha256": "e59221076833947bdb7bd6d44124069766cfe3948ecc7641803b631c6bef5b35"
+        },
+        "storage": {
+          "file": "resource-131-storage.txt",
+          "sha256": "6b6cfe644ebacb02d76f72e13af995b13ee577628a04728dafca29bf5c6e6fad"
+        }
+      },
+      "recordedBytes": 59059704030,
+      "transferFilesystemFreeBytes": 171088506880,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2640.2352465530275,
+      "targetOffsetSeconds": 2640,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 385,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 387621752832,
+      "hostFreeBytes": {
+        "/": 171088441344,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-132-battery.txt",
+          "sha256": "36e97d3ae0676f7dc383ac91dd4222fad05faabfb3faed98286327b642659717"
+        },
+        "thermal": {
+          "file": "resource-132-thermal.txt",
+          "sha256": "a3415c8e53f9b10a18dd01d23d6a4bfb25fe13e1d1b1554e00f40652a0a1132d"
+        },
+        "memory": {
+          "file": "resource-132-memory.txt",
+          "sha256": "e291f77a959bdf1792064c7d4a8affa01c21b9d31f25150adabef054bc1a9305"
+        },
+        "storage": {
+          "file": "resource-132-storage.txt",
+          "sha256": "886aebbbcb22390d2cf5a0926c1f01a5a9d3bc2895a6f5aec244d35c53a20f01"
+        }
+      },
+      "recordedBytes": 59512046170,
+      "transferFilesystemFreeBytes": 171088441344,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2660.2608345519984,
+      "targetOffsetSeconds": 2660,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 385,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 387170410496,
+      "hostFreeBytes": {
+        "/": 171088044032,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-133-battery.txt",
+          "sha256": "36e97d3ae0676f7dc383ac91dd4222fad05faabfb3faed98286327b642659717"
+        },
+        "thermal": {
+          "file": "resource-133-thermal.txt",
+          "sha256": "1e95bbede2b35518b62f9dd1e1acf102b534d7280a412aedc06c891a7c14ab38"
+        },
+        "memory": {
+          "file": "resource-133-memory.txt",
+          "sha256": "cc15abc1fc732dc381a689f18b2d2a1225ac685113155da1a0c248e25d9e69cb"
+        },
+        "storage": {
+          "file": "resource-133-storage.txt",
+          "sha256": "bc2a62f5375d9c84a72dd27d97e16d31e741feea32277c06ea9a9e4cdfeb431c"
+        }
+      },
+      "recordedBytes": 59964532947,
+      "transferFilesystemFreeBytes": 171088044032,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2680.239461279998,
+      "targetOffsetSeconds": 2680,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 386,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 386719842304,
+      "hostFreeBytes": {
+        "/": 171088154624,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-134-battery.txt",
+          "sha256": "5ab4788216ebc7270df1ef6a4f93520d87706583d2f64fc09f4ae6fd2aa78f46"
+        },
+        "thermal": {
+          "file": "resource-134-thermal.txt",
+          "sha256": "9855bfacd54434303bfc38642c022b19374ecf5954be581099861be8259b41bc"
+        },
+        "memory": {
+          "file": "resource-134-memory.txt",
+          "sha256": "f9187c7fd951714229e1091d577fc4289504c1938c16843e0b5088815ea111e0"
+        },
+        "storage": {
+          "file": "resource-134-storage.txt",
+          "sha256": "dcbf88a7c3acefbd4849f614159bbc74ae4db0ee9f88b4cc443d9c1f80d3fc32"
+        }
+      },
+      "recordedBytes": 60416805115,
+      "transferFilesystemFreeBytes": 171088154624,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2700.269605695037,
+      "targetOffsetSeconds": 2700,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 386,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 386269380608,
+      "hostFreeBytes": {
+        "/": 171088130048,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-135-battery.txt",
+          "sha256": "5ab4788216ebc7270df1ef6a4f93520d87706583d2f64fc09f4ae6fd2aa78f46"
+        },
+        "thermal": {
+          "file": "resource-135-thermal.txt",
+          "sha256": "2381e80454a7ce0207facd3cafa71a997755bbaab78f144e3c0821f064f0535e"
+        },
+        "memory": {
+          "file": "resource-135-memory.txt",
+          "sha256": "8ec3f269411cc45b0e1a022899332a82f05d37a44ba26d1e65f6ec26baa7197d"
+        },
+        "storage": {
+          "file": "resource-135-storage.txt",
+          "sha256": "be32b2b1d4c7695c86cac6b7c2bb7c81136d950a0bd31d3a9207ee0c30657c80"
+        }
+      },
+      "recordedBytes": 60868979462,
+      "transferFilesystemFreeBytes": 171088130048,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2720.263391381013,
+      "targetOffsetSeconds": 2720,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 386,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 385818513408,
+      "hostFreeBytes": {
+        "/": 171088089088,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-136-battery.txt",
+          "sha256": "5ab4788216ebc7270df1ef6a4f93520d87706583d2f64fc09f4ae6fd2aa78f46"
+        },
+        "thermal": {
+          "file": "resource-136-thermal.txt",
+          "sha256": "d883649ead5d513791f370835f71a81b14e4a1214a8faa4d8f93dde3fb78da48"
+        },
+        "memory": {
+          "file": "resource-136-memory.txt",
+          "sha256": "eec7d57613f91c0fffec694391fd1286cab7a30a7ab94f63f3e733cba859fde7"
+        },
+        "storage": {
+          "file": "resource-136-storage.txt",
+          "sha256": "80c88a545b6c88688df313fdca5a4a32dc73ea93e9182ea99ac39c492e0e4111"
+        }
+      },
+      "recordedBytes": 61321228597,
+      "transferFilesystemFreeBytes": 171088089088,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2740.2750236460124,
+      "targetOffsetSeconds": 2740,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 385366904832,
+      "hostFreeBytes": {
+        "/": 171088076800,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-137-battery.txt",
+          "sha256": "9c476f361b450466b2f81a8f707d51ef0922ab7274b1057a03a25b6b3bdae7d0"
+        },
+        "thermal": {
+          "file": "resource-137-thermal.txt",
+          "sha256": "e97d35bb43b27705371733d1f8dc272209f1a336bc1ba4e4121be3f79d54e935"
+        },
+        "memory": {
+          "file": "resource-137-memory.txt",
+          "sha256": "33b8542dbeed3f5e28082440c716a4f5736f5402119f0da6c9253eb04e6e0756"
+        },
+        "storage": {
+          "file": "resource-137-storage.txt",
+          "sha256": "cf1915d80bc6e6bff496b99c215a40273cebd69cff2fe3fa0df3cc20dd6afba5"
+        }
+      },
+      "recordedBytes": 61755193286,
+      "transferFilesystemFreeBytes": 171088076800,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2760.2241898860084,
+      "targetOffsetSeconds": 2760,
+      "batteryPercent": 67,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 384917737472,
+      "hostFreeBytes": {
+        "/": 171088052224,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-138-battery.txt",
+          "sha256": "11cf12e826270b35a1f12c784206ee35907071d862a88c9726b0321d32b2034e"
+        },
+        "thermal": {
+          "file": "resource-138-thermal.txt",
+          "sha256": "bc18d746a079b6c5abba28793f9f14a466fff29c3d8bf8601ea693f68ac959b9"
+        },
+        "memory": {
+          "file": "resource-138-memory.txt",
+          "sha256": "f814c0a2da86616d87de0140eef72bf24e348d6d8e858420317c2513357d3668"
+        },
+        "storage": {
+          "file": "resource-138-storage.txt",
+          "sha256": "9989e0b2275b273a23acbc9eca1dfb325afa6ea316d42e689e92713f77be17a9"
+        }
+      },
+      "recordedBytes": 62203340667,
+      "transferFilesystemFreeBytes": 171088048128,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2780.2784829959855,
+      "targetOffsetSeconds": 2780,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 384465719296,
+      "hostFreeBytes": {
+        "/": 171088011264,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-139-battery.txt",
+          "sha256": "c15621e49f834ac02652e112edee401e000e3aeafe1ba429376ef37eb684f491"
+        },
+        "thermal": {
+          "file": "resource-139-thermal.txt",
+          "sha256": "b96bf348d202793a3b48a7536a743a8e27e2df8f679d03ee48aa036da015d958"
+        },
+        "memory": {
+          "file": "resource-139-memory.txt",
+          "sha256": "ec418c9c2d1cdab5b64d4983eff882094e4b1cfd3c174a399f07b007207c612c"
+        },
+        "storage": {
+          "file": "resource-139-storage.txt",
+          "sha256": "baec789639ad412adb7b5df2c3aaae3b5722e6f1b89145443f8f909a2815b9f5"
+        }
+      },
+      "recordedBytes": 62655970170,
+      "transferFilesystemFreeBytes": 171088011264,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2800.2964683499886,
+      "targetOffsetSeconds": 2800,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 384014573568,
+      "hostFreeBytes": {
+        "/": 171087998976,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-140-battery.txt",
+          "sha256": "fd17f733506eff736fe2259568992273047d702ff30623c20f3aa88aa0c73336"
+        },
+        "thermal": {
+          "file": "resource-140-thermal.txt",
+          "sha256": "cc80a0ffa624a87372ed7f31230a2ff68688b9c04c60b06f140983b51061b847"
+        },
+        "memory": {
+          "file": "resource-140-memory.txt",
+          "sha256": "8c0668f231136ad1cdc42d74bbe2f620bf44df8eb8b539037fbb01d9273f53c4"
+        },
+        "storage": {
+          "file": "resource-140-storage.txt",
+          "sha256": "f31f3ef92164c098b721850d3b2bd655d81359c1cc3d3b8acfa1c581ad8dc5dc"
+        }
+      },
+      "recordedBytes": 63108198655,
+      "transferFilesystemFreeBytes": 171087998976,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2820.2614808700164,
+      "targetOffsetSeconds": 2820,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 383564136448,
+      "hostFreeBytes": {
+        "/": 171087974400,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-141-battery.txt",
+          "sha256": "5f1819baed8d275dec60b2ef760d2a3555bbfda2d433efb8883b1dd35fddf9d2"
+        },
+        "thermal": {
+          "file": "resource-141-thermal.txt",
+          "sha256": "46b70130a22644247cd047b1957e2ac55b4ce1db2e3e6e2e75e27ac1f1687e0a"
+        },
+        "memory": {
+          "file": "resource-141-memory.txt",
+          "sha256": "015f995febf0a9bfe3cdfbf82885db24418c8f4fb06bdcbf93c79ecbe7ea3888"
+        },
+        "storage": {
+          "file": "resource-141-storage.txt",
+          "sha256": "58b2fb66df3557236b0bf394b38d8f55fe8362994ffc9f5e96f3a5a5ad5f4273"
+        }
+      },
+      "recordedBytes": 63560428389,
+      "transferFilesystemFreeBytes": 171087974400,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2840.2749918710324,
+      "targetOffsetSeconds": 2840,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 387,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 383113187328,
+      "hostFreeBytes": {
+        "/": 171087937536,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-142-battery.txt",
+          "sha256": "5f1819baed8d275dec60b2ef760d2a3555bbfda2d433efb8883b1dd35fddf9d2"
+        },
+        "thermal": {
+          "file": "resource-142-thermal.txt",
+          "sha256": "09a541fd5dac76e2184afba0f573683574a6cb993c9417b7a48172441cf2940f"
+        },
+        "memory": {
+          "file": "resource-142-memory.txt",
+          "sha256": "da461ca65de852035b135e10cc0bb928abe7119789d1c189d6be216d8c668837"
+        },
+        "storage": {
+          "file": "resource-142-storage.txt",
+          "sha256": "8a9659bb641d32421dea26740ffc8ca59dd23fc0a6a0aa70b8318ad2b2a88874"
+        }
+      },
+      "recordedBytes": 64012877141,
+      "transferFilesystemFreeBytes": 171087937536,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2860.254865494033,
+      "targetOffsetSeconds": 2860,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 382663155712,
+      "hostFreeBytes": {
+        "/": 171087925248,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-143-battery.txt",
+          "sha256": "af722bd39d4f9706a7df6fa7c99f3a92b7d039242f1f82d22710a23093248a46"
+        },
+        "thermal": {
+          "file": "resource-143-thermal.txt",
+          "sha256": "52fdeffd9e9cd8b8fe617878ae66f05f8eeb1c13d651351ceb176b9186b367fe"
+        },
+        "memory": {
+          "file": "resource-143-memory.txt",
+          "sha256": "77dc1036a82161f540bc39aa864a2d4ba017cd4c97e91a0a7efb6a7f17326176"
+        },
+        "storage": {
+          "file": "resource-143-storage.txt",
+          "sha256": "0ac2d24bffb04b9e6834c05afb4b0ce74c702bf25722edf71b8e313a3dd146b8"
+        }
+      },
+      "recordedBytes": 64465063173,
+      "transferFilesystemFreeBytes": 171087925248,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2880.1875473200344,
+      "targetOffsetSeconds": 2880,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 382213713920,
+      "hostFreeBytes": {
+        "/": 171087900672,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-144-battery.txt",
+          "sha256": "77ba2c6c29e2a1a5c910549e2c3e045b865f1c35eb11d48d6d1f1de666b3ce62"
+        },
+        "thermal": {
+          "file": "resource-144-thermal.txt",
+          "sha256": "071e97247540fcca95f41f5e743183d79db40f89141eebd5ab9d180179081ca7"
+        },
+        "memory": {
+          "file": "resource-144-memory.txt",
+          "sha256": "915e177553bc16dee092eb68859633bed8178a0b6e198cd11c066f3aacee95b9"
+        },
+        "storage": {
+          "file": "resource-144-storage.txt",
+          "sha256": "2d59073245bf38097827f861cc1b6b98d8ee2c92e69cdec0f5a9c6cc0326b270"
+        }
+      },
+      "recordedBytes": 64917139073,
+      "transferFilesystemFreeBytes": 171087900672,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2900.242836460995,
+      "targetOffsetSeconds": 2900,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 381761495040,
+      "hostFreeBytes": {
+        "/": 171087863808,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-145-battery.txt",
+          "sha256": "77ba2c6c29e2a1a5c910549e2c3e045b865f1c35eb11d48d6d1f1de666b3ce62"
+        },
+        "thermal": {
+          "file": "resource-145-thermal.txt",
+          "sha256": "1a669093e0ead3e8a4839c092cfc60a9d6d2928b343de93b1f63677127b35587"
+        },
+        "memory": {
+          "file": "resource-145-memory.txt",
+          "sha256": "5b013528027e2d3554ea99103e759a4e38ee152ca68d191c33bb0aecf69d4214"
+        },
+        "storage": {
+          "file": "resource-145-storage.txt",
+          "sha256": "691eeac2a6599268fc16e6db9e3317c0cad07a371688384e9bcbe99079cb7b1b"
+        }
+      },
+      "recordedBytes": 65369790826,
+      "transferFilesystemFreeBytes": 171087863808,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2920.2746896169847,
+      "targetOffsetSeconds": 2920,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 381310275584,
+      "hostFreeBytes": {
+        "/": 171087843328,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-146-battery.txt",
+          "sha256": "05b92a0fc72426f74155056bce4be25384e6c82068dc019150c3a379d5118426"
+        },
+        "thermal": {
+          "file": "resource-146-thermal.txt",
+          "sha256": "1164a1b53130be1528d3c44d281bb20883d82af25673972ea7d559b68db91ba7"
+        },
+        "memory": {
+          "file": "resource-146-memory.txt",
+          "sha256": "4131de743b604d761f6aaf8ab05c8aa18a04c90e8e278bc70ca23d4d159caee6"
+        },
+        "storage": {
+          "file": "resource-146-storage.txt",
+          "sha256": "a9262f322a8144c79601e067b0c3ce6e803c6260d6b7062e9c875bf74ff3ca1e"
+        }
+      },
+      "recordedBytes": 65821889913,
+      "transferFilesystemFreeBytes": 171087843328,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2940.2699501710013,
+      "targetOffsetSeconds": 2940,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 380859731968,
+      "hostFreeBytes": {
+        "/": 171087765504,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-147-battery.txt",
+          "sha256": "1342fd73f3e9e6d82b5f8b3224f1543c077066e6d6834943696c7addcfc5711b"
+        },
+        "thermal": {
+          "file": "resource-147-thermal.txt",
+          "sha256": "5f3a60427a6b8d5c16a55ef5a5467efa9c0e2560ff3e05074a560f7fc36327dc"
+        },
+        "memory": {
+          "file": "resource-147-memory.txt",
+          "sha256": "6a997a87d0eec97ba38a632528c6c87a7c0399780b690ed0a2f74017b8d5613f"
+        },
+        "storage": {
+          "file": "resource-147-storage.txt",
+          "sha256": "a86c78aeedbbb37c4f87d5ba3796262b3bd3d0282d13a29e688299d42abf9492"
+        }
+      },
+      "recordedBytes": 66274351493,
+      "transferFilesystemFreeBytes": 171087732736,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2960.239374751982,
+      "targetOffsetSeconds": 2960,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 388,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 380409634816,
+      "hostFreeBytes": {
+        "/": 171087319040,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-148-battery.txt",
+          "sha256": "1342fd73f3e9e6d82b5f8b3224f1543c077066e6d6834943696c7addcfc5711b"
+        },
+        "thermal": {
+          "file": "resource-148-thermal.txt",
+          "sha256": "f7646c22b035fd8cf32e8cbb64482ac15fcba3ba696e46904d1890f4eebd04f0"
+        },
+        "memory": {
+          "file": "resource-148-memory.txt",
+          "sha256": "56456c8f45d822b7ed3e505432dbd887f89f379a43ceef6a6f36ec0c20a6df64"
+        },
+        "storage": {
+          "file": "resource-148-storage.txt",
+          "sha256": "94933e0bf133c9b614f023f02a7cecb2f144207178041638bda73d2a1fd96aaa"
+        }
+      },
+      "recordedBytes": 66703937699,
+      "transferFilesystemFreeBytes": 171087319040,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 2980.269482397998,
+      "targetOffsetSeconds": 2980,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 389,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 379958468608,
+      "hostFreeBytes": {
+        "/": 171087568896,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-149-battery.txt",
+          "sha256": "d5cd69b4502035c0bfee66fcd83ae52c4e62461d3ff693b05382bb2a4bf4da6c"
+        },
+        "thermal": {
+          "file": "resource-149-thermal.txt",
+          "sha256": "1350dad2a697e76e3e1ae8edb49fc3f9151a40238c896409518b01fe5f486ab6"
+        },
+        "memory": {
+          "file": "resource-149-memory.txt",
+          "sha256": "5a8d76a05559a22ec4fa3376275a81116c7049544a8835b181e1f7f58dbc9521"
+        },
+        "storage": {
+          "file": "resource-149-storage.txt",
+          "sha256": "f215f03223564536162da00b09a2396195fdbe45dd589885d7147a1bda486e6a"
+        }
+      },
+      "recordedBytes": 67156256441,
+      "transferFilesystemFreeBytes": 171087568896,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3000.239589454024,
+      "targetOffsetSeconds": 3000,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 389,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 379508117504,
+      "hostFreeBytes": {
+        "/": 171087544320,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-150-battery.txt",
+          "sha256": "9b4f4cd84453f3cec0cd9e297388e0dde7a9ab1c610e7bd1fa416ee23c453a0a"
+        },
+        "thermal": {
+          "file": "resource-150-thermal.txt",
+          "sha256": "c22a36a662002a67fc6305d861b00c9a31ce2837a79643c8d08a30bb7939ceb7"
+        },
+        "memory": {
+          "file": "resource-150-memory.txt",
+          "sha256": "ebeeb0acc142b95e461cb34ae0c4e15dcff6e33961ce9b47c6eae991931400d8"
+        },
+        "storage": {
+          "file": "resource-150-storage.txt",
+          "sha256": "13cb800a4259a737ae22f42b04f1f3da8ff53c2c5de36dee8e51ea271f62f478"
+        }
+      },
+      "recordedBytes": 67608559780,
+      "transferFilesystemFreeBytes": 171087544320,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3020.2723078540293,
+      "targetOffsetSeconds": 3020,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 389,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 379056574464,
+      "hostFreeBytes": {
+        "/": 171087507456,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-151-battery.txt",
+          "sha256": "9b4f4cd84453f3cec0cd9e297388e0dde7a9ab1c610e7bd1fa416ee23c453a0a"
+        },
+        "thermal": {
+          "file": "resource-151-thermal.txt",
+          "sha256": "07adb11a2ced7fb583ca25dabebf35b67b0625e9908e1a94a4e237853348089d"
+        },
+        "memory": {
+          "file": "resource-151-memory.txt",
+          "sha256": "9c639db7eec622a32dd40bb967032efb5e521473d4eefd52128559000ef5a348"
+        },
+        "storage": {
+          "file": "resource-151-storage.txt",
+          "sha256": "e5b05db8976c85d7e5ac7c7d30a3602840d629850e8669a2ebb2efb8a0ef4a97"
+        }
+      },
+      "recordedBytes": 68061051031,
+      "transferFilesystemFreeBytes": 171087507456,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3040.27804904402,
+      "targetOffsetSeconds": 3040,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 389,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 378605776896,
+      "hostFreeBytes": {
+        "/": 171087491072,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-152-battery.txt",
+          "sha256": "864e9ef34c70a510ec1ede48875eb25ead07091c6fc242347794b64d80c9a6eb"
+        },
+        "thermal": {
+          "file": "resource-152-thermal.txt",
+          "sha256": "dae0de29d96381287b8429db213f3d1b2cc87b28baecaf49c19e1b738ea7521a"
+        },
+        "memory": {
+          "file": "resource-152-memory.txt",
+          "sha256": "1428196b4401553387e0c467fa4e4d67e881359ebd03c2b6fe583fcdfd64ca9a"
+        },
+        "storage": {
+          "file": "resource-152-storage.txt",
+          "sha256": "c0677141ad72eec1328c1e2a1d18bc161d67ec98527d17951b496e8bafce9ac9"
+        }
+      },
+      "recordedBytes": 68513315634,
+      "transferFilesystemFreeBytes": 171087491072,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3060.2777552190237,
+      "targetOffsetSeconds": 3060,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 390,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 378155061248,
+      "hostFreeBytes": {
+        "/": 171087466496,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-153-battery.txt",
+          "sha256": "2aa53b3f4a3f041d278904a68d394f49125684f4928ddd6491a1c0278e27c1c3"
+        },
+        "thermal": {
+          "file": "resource-153-thermal.txt",
+          "sha256": "9e66d1200293370dfb6c509f4ca77ac28f98c405b6b2da5062eb25456916899b"
+        },
+        "memory": {
+          "file": "resource-153-memory.txt",
+          "sha256": "0278b440e96da4c1c82ce1f4e29d9bf1d36043f13aa216df841f93fd8dd4bf64"
+        },
+        "storage": {
+          "file": "resource-153-storage.txt",
+          "sha256": "25ca752579d3eefb04add3529655251f141290c0d3599865561b248411c5b7a0"
+        }
+      },
+      "recordedBytes": 68965736192,
+      "transferFilesystemFreeBytes": 171087466496,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3080.2841341790045,
+      "targetOffsetSeconds": 3080,
+      "batteryPercent": 66,
+      "batteryTemperatureTenthsC": 390,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 377704054784,
+      "hostFreeBytes": {
+        "/": 171087429632,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-154-battery.txt",
+          "sha256": "2aa53b3f4a3f041d278904a68d394f49125684f4928ddd6491a1c0278e27c1c3"
+        },
+        "thermal": {
+          "file": "resource-154-thermal.txt",
+          "sha256": "0c54dbbd35c9b2c58e3efe1162c69d78c02286f05150912bfbc35bc8ae806cad"
+        },
+        "memory": {
+          "file": "resource-154-memory.txt",
+          "sha256": "a110b0aac2ec3108e05a44385fd4ae92900f8b1854088b559caf9ee5af030884"
+        },
+        "storage": {
+          "file": "resource-154-storage.txt",
+          "sha256": "1ebd3baf60616c99ed656321dbcafc64e671d7985a3cf5c3f14343066294379f"
+        }
+      },
+      "recordedBytes": 69417942009,
+      "transferFilesystemFreeBytes": 171087429632,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3100.2594893969945,
+      "targetOffsetSeconds": 3100,
+      "batteryPercent": 65,
+      "batteryTemperatureTenthsC": 390,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 377253904384,
+      "hostFreeBytes": {
+        "/": 171087417344,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-155-battery.txt",
+          "sha256": "db47063c8e11b3c721e278009e6d2bc4b8db75d2311f4a277f5d483d796afd67"
+        },
+        "thermal": {
+          "file": "resource-155-thermal.txt",
+          "sha256": "01e94bce9405d0d0aa91953494e429568c0d4112200c1d0f469428237e958fbd"
+        },
+        "memory": {
+          "file": "resource-155-memory.txt",
+          "sha256": "a8ceb7c48a096d62d0d0ddf81c382abd11ea45116b7dfa7fcfaf60479315c4ec"
+        },
+        "storage": {
+          "file": "resource-155-storage.txt",
+          "sha256": "96505cd8f977e7d68d66d02615a6fb7ba9bac609ba2cf8589ecb13a64f311dc7"
+        }
+      },
+      "recordedBytes": 69870185304,
+      "transferFilesystemFreeBytes": 171087417344,
+      "safetyBoundary": null
+    },
+    {
+      "elapsedSeconds": 3120.238835769007,
+      "targetOffsetSeconds": 3120,
+      "batteryPercent": 65,
+      "batteryTemperatureTenthsC": 390,
+      "thermalStatus": 0,
+      "deviceDataFreeBytes": 376803090432,
+      "hostFreeBytes": {
+        "/": 171087396864,
+        "/mnt/code": 32584400896
+      },
+      "files": {
+        "battery": {
+          "file": "resource-156-battery.txt",
+          "sha256": "1faa46a887cfa52041940647fbf7f4d2880cc54495a643d2718cc05d31dacc6e"
+        },
+        "thermal": {
+          "file": "resource-156-thermal.txt",
+          "sha256": "ad0d1a4c47674ffa576f0b38101a02299ce32079936cc276cfd4905816c83d9b"
+        },
+        "memory": {
+          "file": "resource-156-memory.txt",
+          "sha256": "e8bf852b02fbc27630fb6a55776b3867d65cfd307a1601d0c37140bdefc2b5eb"
+        },
+        "storage": {
+          "file": "resource-156-storage.txt",
+          "sha256": "7934b0a5082c90624cbb8f7f5b37d832972833ad1d6613e31b826d61c238edcd"
+        }
+      },
+      "recordedBytes": 70322824234,
+      "transferFilesystemFreeBytes": 171087396864,
+      "safetyBoundary": "TRANSFER_PRESERVATION_RESERVE"
+    }
+  ],
+  "enduranceStopReason": "TRANSFER_PRESERVATION_RESERVE",
+  "enduranceReachedSafetyBoundary": true,
+  "audioReleased": true,
+  "cadence": [
+    "11-16 02:28:11.801  2401  2611 W CaptureController: VIDEO_LAB_CADENCE attempt=1 open_token=5 callback_domain=CAMERA2_CAPTURE_RESULTS schema=1 before_start_frames=0 active_frames=186738 draining_frames=8 non_repeating_active_frames=0 requested_fps=60 first_sensor_timestamp_ns=876374926140730 last_sensor_timestamp_ns=879501304354480 sensor_span_ns=3126378213750 minimum_gap_ns=16741198 maximum_gap_ns=33482500 gaps_above_one_and_half_nominal_periods=10 invalid_timestamps=0 non_increasing_timestamps=0 invalid_frame_numbers=0 non_increasing_frame_numbers=0 observed_frame_number_gaps=0 invalid_frame_durations=0 minimum_frame_duration_ns=16697416 maximum_frame_duration_ns=16697416 active_capture_failures=0 other_capture_failures=0 active_buffer_losses=0 other_buffer_losses=0 unreliable_buffer_loss_frames=0 active_repeating_aborts=0 other_repeating_aborts=0 callbacks_without_recorder_target_proof=0 recorder_finalized=true encoded_delivery=UNVERIFIED physical_no_drop=UNVERIFIED"
+  ],
+  "terminalCadenceObserved": true,
+  "retirementRequiresFurtherVerification": false,
+  "elapsedSeconds": 3673.977119725023
+}

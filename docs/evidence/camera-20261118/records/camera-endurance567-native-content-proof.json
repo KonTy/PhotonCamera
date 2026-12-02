@@ -1,0 +1,16 @@
+{
+  "scope": "COMPLETE_NATIVE_FRAME_HASH_PTS_AUDIO_VERIFICATION_NOT_OPTICAL_FREEZE_OR_PHYSICAL_SENSOR_PROOF",
+  "sha256": {
+    "fullAnalysis": "9f417ac547819ceb0900817c3a75c4b8bde8e32b237c4d372e19d8eded295942",
+    "nativeFrameHashIndex": "095a935c491f0b2389a864cdc693b6878d7cf8b0091a553aaab92c68deac005c",
+    "decodedFrameIndex": "eca4923808928845215f54a66093d0e9f1628e02e54d15f9928f808909f9c4cb"
+  },
+  "nativeFramesVerified": 186742,
+  "allNativeHashAndDecodedFramePtsMatch": true,
+  "nativeBytesPerFrame": 99532800,
+  "exactAdjacentNativeRepeatPairs": 0,
+  "nearRepeatThumbnailCandidatePairs": 186741,
+  "allPriorAudioAndTimingFieldsExactlyReproduced": true,
+  "toolStderrBytes": 0,
+  "limitation": "The nearly static scene makes all thumbnail pairs near-repeat candidates. Distinct native hashes do not prove moving-scene freeze immunity, physical no-drop, optical quality, native sensor precision or thermal equilibrium. Final data reconciliation is separate."
+}

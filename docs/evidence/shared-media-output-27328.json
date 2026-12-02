@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "kind": "photon-shared-media-output-forward-update",
+  "build": {
+    "candidate": 27328,
+    "nextCounter": 27329,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727328-release.apk",
+    "apkSha256": "e2d783f46e75ffd05db808c4ead71fc24861ea937cc6b4c5e22ac6950aae8dae",
+    "package": "com.particlesdevs.photoncamera",
+    "sourceAnchor": "5f715d90ec73956c2abefcc2f20e6e0f9a97819d",
+    "trackedApkInputSha256": "50d1d6d6354f909d6cdb62eaf3a33de7b8cd2f3eb2ab37745bb350c08a4e4f00",
+    "untrackedApkInputSha256": "93257544cc066efd59e41e535da37d290c80d8bf6c479d9ca01ad300af78338a",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "signatureSchemes": {
+      "v1": false,
+      "v2": true,
+      "v3": false
+    },
+    "nativeLibraries": 17,
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "zipIntegrity": true,
+    "zipalign": true
+  },
+  "tests": {
+    "debug": {
+      "tests": 1394,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 16
+    },
+    "release": {
+      "tests": 1394,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 16
+    }
+  },
+  "preinstall": {
+    "device": "3B164H00N0900000",
+    "model": "PMA110",
+    "fingerprint": "OPPO/CPH2841IN/OP627CL1:16/BP2A.250605.015/B.R4T2.29f5fc9-54e8c2-574b37:user/release-keys",
+    "installedCandidate": 27327,
+    "installedBaseApkSha256": "4db0e7912560b77d983cc88522e0b1e16e4b6010947db4614143affb55557134",
+    "uid": 10194,
+    "firstInstallTime": "2026-11-04 09:07:30",
+    "dataDir": "/data/user/0/com.particlesdevs.photoncamera",
+    "screenState": "OFF",
+    "activeCameraClients": 0,
+    "thermalStatus": 0,
+    "batteryPercent": 73,
+    "freeDataBytes": 435227152000,
+    "exclusiveAdbOwner": true,
+    "candidateSignerMatchesInstalled": true
+  },
+  "recovery": {
+    "ownAppBackup": "/storage/emulated/0/DCIM/PhotonCamera/PCAM_BKP_20261121_115316.json",
+    "ownAppBackupSha256": "a6ba3ed200f0e2c14846afd0ae9435de266c457f036af6d225df870e28e8d833",
+    "ownAppBackupSchema": "Photon v2.1 JSON",
+    "mainPreferenceCount": 99,
+    "perLensSettingCount": 6,
+    "restoreReadable": true,
+    "localTransportSet": 1,
+    "localTransport": "Local disk image",
+    "frameworkPhotonBackupAllowed": false
+  },
+  "install": {
+    "method": "adb install -r -d -t",
+    "result": "Success",
+    "installedCandidate": 27328,
+    "installedApkSha256": "e2d783f46e75ffd05db808c4ead71fc24861ea937cc6b4c5e22ac6950aae8dae",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "signerRetained": true,
+    "dataDirRetained": true,
+    "screenStateAtHandback": "OFF",
+    "activeCameraClientsAtHandback": 0,
+    "thermalStatusAtHandback": 0
+  },
+  "realOutput": {
+    "mode": "camera-timelapse",
+    "cameraId": "3",
+    "zoom": "0.6x",
+    "frameIntervalMs": 1000,
+    "sourceFrames": [
+      {
+        "path": "/storage/emulated/0/DCIM/Camera/IMG_20261122_010104_Iaffe43b7-1227-4f9e-96ee-261357176f3e.jpg",
+        "sizeBytes": 3221205,
+        "sha256": "194894a0a9d9ecde1a5ef7216d2fac913da8973a5d92c3869c3bdfedb963b016"
+      },
+      {
+        "path": "/storage/emulated/0/DCIM/Camera/IMG_20261122_010107_I05a179fd-4211-4eac-a9a5-8a20d8b1bda2.jpg",
+        "sizeBytes": 3132675,
+        "sha256": "16b489b266c7647ab77592fb20686e4b427798ef6f32265edd17f73d3b70c1d0"
+      }
+    ],
+    "movie": {
+      "path": "/storage/emulated/0/DCIM/Camera/TIMELAPSE_20261122_010110.mp4",
+      "sizeBytes": 35963,
+      "sha256": "0caf3a4324f08c5f66bd87596a986b0bc62982ee3a73134a03983578c2e4160a",
+      "codec": "HEVC",
+      "width": 1920,
+      "height": 1080,
+      "frameCount": 2,
+      "fps": 30,
+      "durationS": 0.066667,
+      "decodedWithoutError": true
+    },
+    "manifest": {
+      "path": "/storage/emulated/0/DCIM/Camera/TIMELAPSE_20261122_010110.mp4.json",
+      "sizeBytes": 455,
+      "sha256": "6044df3b5e1f358d9646eca7dd774c6851b1ba35429398c9213a1b67aa577298",
+      "schema": 1,
+      "variant": "normal",
+      "presentationTimeNs": [
+        0,
+        33333333
+      ]
+    }
+  },
+  "guardsRetained": {
+    "superSteadyCamera3FourK30Rejected": true,
+    "noEightKClaim": true,
+    "noSettingsOrHomeTouch": true,
+    "noClearUninstallRollbackFlashPush": true
+  },
+  "qualification": "SHARED_OUTPUT_LIVE_TIMELAPSE_PASS; OTHER P0 LIVE GATES REMAIN PARTIAL"
+}

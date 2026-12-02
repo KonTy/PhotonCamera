@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "kind": "rear-camera-alternative-1x-route-proof",
+  "build": {
+    "candidate": 27332,
+    "apk": "app/build/outputs/apk/release/PhotonCamera-0.9727332-release.apk",
+    "apkSha256": "2f3a611555b80bdd954282da0965db16c84485da3a3e4fe4b4b4b0d90aff97ac",
+    "certificateSha256": "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956",
+    "nativeMemberManifestSha256": "dbfed1aae9f392d28cd1ddc41de7406fb8d90f5431f621c68bba59ac51924b70",
+    "tests": {
+      "debug": 1401,
+      "release": 1401,
+      "failuresPerVariant": 0,
+      "errorsPerVariant": 0,
+      "skippedPerVariant": 16
+    }
+  },
+  "characteristics": {
+    "logical0": {
+      "facing": "BACK",
+      "physicalIds": [
+        "3",
+        "2",
+        "4",
+        "5"
+      ],
+      "sensorSyncType": "APPROXIMATE",
+      "focalLengthMm": 7.73,
+      "physicalSizeMm": [
+        11.424,
+        8.5792
+      ],
+      "mainAlias": "2"
+    },
+    "physical1": {
+      "facing": "FRONT",
+      "focalLengthMm": 3.25,
+      "physicalSizeMm": [
+        5.24288,
+        3.93216
+      ],
+      "rearOneXCandidate": false
+    },
+    "physical2": {
+      "facing": "BACK",
+      "focalLengthMm": 7.73,
+      "physicalSizeMm": [
+        11.424,
+        8.5792
+      ],
+      "pixelArray": [
+        4080,
+        3064
+      ],
+      "maximumResolutionPixelArray": [
+        16320,
+        12256
+      ],
+      "uiZoomFactor": 1.0,
+      "oneXSensor": true,
+      "providerStatus": "KNOWN_VENDOR_PDAF_SIGSEGV"
+    },
+    "physical3": {
+      "facing": "BACK",
+      "focalLengthMm": 2.63,
+      "physicalSizeMm": [
+        6.5536,
+        4.9152
+      ],
+      "uiZoomFactor": 0.5930817,
+      "oneXSensor": false
+    },
+    "physical4": {
+      "facing": "BACK",
+      "focalLengthMm": 20.1,
+      "physicalSizeMm": [
+        10.027008,
+        7.520256
+      ],
+      "uiZoomFactor": 2.962534,
+      "oneXSensor": false,
+      "previewStatus": "PREVIOUS_BROKEN_PIPE_CONFIGURE_FAILURE"
+    },
+    "physical5": {
+      "facing": "BACK",
+      "focalLengthMm": 34.8,
+      "physicalSizeMm": [
+        5.24288,
+        3.93216
+      ],
+      "uiZoomFactor": 9.8095255,
+      "oneXSensor": false
+    },
+    "physical6": {
+      "facing": "BACK",
+      "capabilities": [
+        "DEPTH_OUTPUT"
+      ],
+      "activeArray": [
+        1024,
+        768
+      ],
+      "focalLengthMm": 1.934,
+      "oneXSensor": false
+    }
+  },
+  "routeDecision": {
+    "genuineRearOneXPhysicalId": "2",
+    "safeAlternativeRearOneXPhysicalId": null,
+    "logical0Default": "BLOCKED_BECAUSE_MAIN_ALIAS_IS_2",
+    "allowedSafeLogicalAliases": [
+      "0-3",
+      "0#3",
+      "0-4",
+      "0#4",
+      "0-5",
+      "0#5"
+    ],
+    "blockedUnsafeAliases": [
+      "2",
+      "0",
+      "0-2",
+      "0-2-v",
+      "0#2"
+    ],
+    "digitalCropFrom3": "REJECTED_NOT_GENUINE_1X",
+    "conclusion": "The device has no genuine rear1x sensor other than unsafe camera2. A working1x preview requires vendor/PDAF repair; only containment/fallback is possible in Photon."
+  },
+  "liveSafeProbes": {
+    "coldLaunch": {
+      "candidate": 27332,
+      "pid": 9701,
+      "cameraId": "3",
+      "selectedLens": "0.6x"
+    },
+    "camera5": {
+      "cameraId": "5",
+      "selectedLens": "9.8x",
+      "heldSeconds": 8,
+      "pidStable": true,
+      "providerOrAppCrash": 0
+    },
+    "oneXFromCamera5": {
+      "routeRefused": true,
+      "camera5Retained": true,
+      "camera2Connects": 0
+    },
+    "restoredCamera3": {
+      "cameraId": "3",
+      "selectedLens": "0.6x",
+      "pidStable": true
+    },
+    "counts": {
+      "camera0Connects": 0,
+      "camera2Connects": 0,
+      "camera3Connects": 2,
+      "camera5Connects": 1,
+      "providerSigsegv": 0,
+      "photonFatalOrConcurrentModification": 0
+    },
+    "handback": {
+      "appPid": null,
+      "cameraClients": 0,
+      "wakefulness": "Asleep"
+    }
+  },
+  "install": {
+    "performed": true,
+    "method": "adb install -r -d -t",
+    "installedHash": "2f3a611555b80bdd954282da0965db16c84485da3a3e4fe4b4b4b0d90aff97ac",
+    "uid": 10194,
+    "firstInstallTimeRetained": true,
+    "dataDirRetained": true
+  },
+  "notProven": [
+    "camera2/PDAF physical repair",
+    "camera0 logical main preview without camera2",
+    "moving walk/run/hike Super Steady quality"
+  ]
+}

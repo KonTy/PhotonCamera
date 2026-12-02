@@ -1,0 +1,1188 @@
+{
+  "scope": "USB_POWERED_SAFETY_LIMITED_CONTINUOUS_ENDURANCE_NOT_HANDSET_MAXIMUM",
+  "cases": [
+    {
+      "lens": "1x",
+      "color": "sdr10",
+      "requestedFps": 60,
+      "requestedBitrateMbps": 200,
+      "frames": 186742,
+      "fps": 59.729950040325654,
+      "spanSeconds": 3126.4215,
+      "estimatedMissingIntervals": 9,
+      "ownedBufferLosses": 0,
+      "ownedSpanNs": 3126378213750,
+      "callbackGapEvents": 10,
+      "sustainedDeliveryScreenPass": true,
+      "startupLogHashVerified": true,
+      "exactSharedPreviewGraphVerified": true,
+      "exactRecorderOnlyGraphVerified": false,
+      "failedRateRowVerified": false,
+      "actualVideoMbps": 180.017062,
+      "independentPacketVideoMbps": 180.01706231693026,
+      "recordingResources": [
+        {
+          "offsetSeconds": 0,
+          "pssKiB": 571105,
+          "batteryTemperatureTenthsC": 272,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 447130517504
+        },
+        {
+          "offsetSeconds": 20,
+          "pssKiB": 628021,
+          "batteryTemperatureTenthsC": 272,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446679621632
+        },
+        {
+          "offsetSeconds": 40,
+          "pssKiB": 627873,
+          "batteryTemperatureTenthsC": 275,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 446229344256
+        },
+        {
+          "offsetSeconds": 60,
+          "pssKiB": 627561,
+          "batteryTemperatureTenthsC": 275,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445778579456
+        },
+        {
+          "offsetSeconds": 80,
+          "pssKiB": 627977,
+          "batteryTemperatureTenthsC": 275,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 445326475264
+        },
+        {
+          "offsetSeconds": 100,
+          "pssKiB": 628081,
+          "batteryTemperatureTenthsC": 279,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 444876857344
+        },
+        {
+          "offsetSeconds": 120,
+          "pssKiB": 627817,
+          "batteryTemperatureTenthsC": 279,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 444425863168
+        },
+        {
+          "offsetSeconds": 140,
+          "pssKiB": 628085,
+          "batteryTemperatureTenthsC": 279,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 443975372800
+        },
+        {
+          "offsetSeconds": 160,
+          "pssKiB": 627969,
+          "batteryTemperatureTenthsC": 284,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 443523366912
+        },
+        {
+          "offsetSeconds": 180,
+          "pssKiB": 628181,
+          "batteryTemperatureTenthsC": 285,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 443072155648
+        },
+        {
+          "offsetSeconds": 200,
+          "pssKiB": 627647,
+          "batteryTemperatureTenthsC": 285,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 442620219392
+        },
+        {
+          "offsetSeconds": 220,
+          "pssKiB": 627883,
+          "batteryTemperatureTenthsC": 289,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 442168610816
+        },
+        {
+          "offsetSeconds": 240,
+          "pssKiB": 627839,
+          "batteryTemperatureTenthsC": 291,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 441715482624
+        },
+        {
+          "offsetSeconds": 260,
+          "pssKiB": 628095,
+          "batteryTemperatureTenthsC": 291,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 441263112192
+        },
+        {
+          "offsetSeconds": 280,
+          "pssKiB": 627519,
+          "batteryTemperatureTenthsC": 295,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 440811053056
+        },
+        {
+          "offsetSeconds": 300,
+          "pssKiB": 626371,
+          "batteryTemperatureTenthsC": 296,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 440359378944
+        },
+        {
+          "offsetSeconds": 320,
+          "pssKiB": 625811,
+          "batteryTemperatureTenthsC": 296,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 439907885056
+        },
+        {
+          "offsetSeconds": 340,
+          "pssKiB": 626135,
+          "batteryTemperatureTenthsC": 300,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 439457341440
+        },
+        {
+          "offsetSeconds": 360,
+          "pssKiB": 626099,
+          "batteryTemperatureTenthsC": 302,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 439006470144
+        },
+        {
+          "offsetSeconds": 380,
+          "pssKiB": 626151,
+          "batteryTemperatureTenthsC": 302,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 438555979776
+        },
+        {
+          "offsetSeconds": 400,
+          "pssKiB": 625783,
+          "batteryTemperatureTenthsC": 306,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 438105042944
+        },
+        {
+          "offsetSeconds": 420,
+          "pssKiB": 626075,
+          "batteryTemperatureTenthsC": 307,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 437654446080
+        },
+        {
+          "offsetSeconds": 440,
+          "pssKiB": 625719,
+          "batteryTemperatureTenthsC": 307,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 437204504576
+        },
+        {
+          "offsetSeconds": 460,
+          "pssKiB": 626047,
+          "batteryTemperatureTenthsC": 311,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 436752551936
+        },
+        {
+          "offsetSeconds": 480,
+          "pssKiB": 626283,
+          "batteryTemperatureTenthsC": 312,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 436303273984
+        },
+        {
+          "offsetSeconds": 500,
+          "pssKiB": 626059,
+          "batteryTemperatureTenthsC": 312,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 435851153408
+        },
+        {
+          "offsetSeconds": 520,
+          "pssKiB": 626242,
+          "batteryTemperatureTenthsC": 316,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 435400503296
+        },
+        {
+          "offsetSeconds": 540,
+          "pssKiB": 626022,
+          "batteryTemperatureTenthsC": 316,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 434949754880
+        },
+        {
+          "offsetSeconds": 560,
+          "pssKiB": 626314,
+          "batteryTemperatureTenthsC": 316,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 434499579904
+        },
+        {
+          "offsetSeconds": 580,
+          "pssKiB": 626282,
+          "batteryTemperatureTenthsC": 319,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 434047160320
+        },
+        {
+          "offsetSeconds": 600,
+          "pssKiB": 626450,
+          "batteryTemperatureTenthsC": 321,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 433598189568
+        },
+        {
+          "offsetSeconds": 620,
+          "pssKiB": 626110,
+          "batteryTemperatureTenthsC": 321,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 433146691584
+        },
+        {
+          "offsetSeconds": 640,
+          "pssKiB": 626442,
+          "batteryTemperatureTenthsC": 323,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 432696463360
+        },
+        {
+          "offsetSeconds": 660,
+          "pssKiB": 626462,
+          "batteryTemperatureTenthsC": 325,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 432246267904
+        },
+        {
+          "offsetSeconds": 680,
+          "pssKiB": 626402,
+          "batteryTemperatureTenthsC": 325,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 431794405376
+        },
+        {
+          "offsetSeconds": 700,
+          "pssKiB": 626754,
+          "batteryTemperatureTenthsC": 327,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 431344553984
+        },
+        {
+          "offsetSeconds": 720,
+          "pssKiB": 626378,
+          "batteryTemperatureTenthsC": 329,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 430893817856
+        },
+        {
+          "offsetSeconds": 740,
+          "pssKiB": 626594,
+          "batteryTemperatureTenthsC": 329,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 430442328064
+        },
+        {
+          "offsetSeconds": 760,
+          "pssKiB": 626722,
+          "batteryTemperatureTenthsC": 331,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 429991976960
+        },
+        {
+          "offsetSeconds": 780,
+          "pssKiB": 626774,
+          "batteryTemperatureTenthsC": 333,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 429540626432
+        },
+        {
+          "offsetSeconds": 800,
+          "pssKiB": 626738,
+          "batteryTemperatureTenthsC": 333,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 429090426880
+        },
+        {
+          "offsetSeconds": 820,
+          "pssKiB": 626242,
+          "batteryTemperatureTenthsC": 334,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 428640141312
+        },
+        {
+          "offsetSeconds": 840,
+          "pssKiB": 626242,
+          "batteryTemperatureTenthsC": 336,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 428189097984
+        },
+        {
+          "offsetSeconds": 860,
+          "pssKiB": 626442,
+          "batteryTemperatureTenthsC": 337,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 427739639808
+        },
+        {
+          "offsetSeconds": 880,
+          "pssKiB": 626570,
+          "batteryTemperatureTenthsC": 338,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 427287158784
+        },
+        {
+          "offsetSeconds": 900,
+          "pssKiB": 626678,
+          "batteryTemperatureTenthsC": 340,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 426836197376
+        },
+        {
+          "offsetSeconds": 920,
+          "pssKiB": 626346,
+          "batteryTemperatureTenthsC": 340,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 426385608704
+        },
+        {
+          "offsetSeconds": 940,
+          "pssKiB": 626534,
+          "batteryTemperatureTenthsC": 341,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 425935110144
+        },
+        {
+          "offsetSeconds": 960,
+          "pssKiB": 626686,
+          "batteryTemperatureTenthsC": 342,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 425484525568
+        },
+        {
+          "offsetSeconds": 980,
+          "pssKiB": 626386,
+          "batteryTemperatureTenthsC": 342,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 425033338880
+        },
+        {
+          "offsetSeconds": 1000,
+          "pssKiB": 626746,
+          "batteryTemperatureTenthsC": 344,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 424582393856
+        },
+        {
+          "offsetSeconds": 1020,
+          "pssKiB": 626774,
+          "batteryTemperatureTenthsC": 344,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 424132558848
+        },
+        {
+          "offsetSeconds": 1040,
+          "pssKiB": 626598,
+          "batteryTemperatureTenthsC": 345,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 423681388544
+        },
+        {
+          "offsetSeconds": 1060,
+          "pssKiB": 626822,
+          "batteryTemperatureTenthsC": 347,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 423230504960
+        },
+        {
+          "offsetSeconds": 1080,
+          "pssKiB": 626546,
+          "batteryTemperatureTenthsC": 347,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 422780030976
+        },
+        {
+          "offsetSeconds": 1100,
+          "pssKiB": 626730,
+          "batteryTemperatureTenthsC": 348,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 422328971264
+        },
+        {
+          "offsetSeconds": 1120,
+          "pssKiB": 626914,
+          "batteryTemperatureTenthsC": 349,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 421878104064
+        },
+        {
+          "offsetSeconds": 1140,
+          "pssKiB": 626594,
+          "batteryTemperatureTenthsC": 349,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 421427154944
+        },
+        {
+          "offsetSeconds": 1160,
+          "pssKiB": 626806,
+          "batteryTemperatureTenthsC": 351,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 420976951296
+        },
+        {
+          "offsetSeconds": 1180,
+          "pssKiB": 626870,
+          "batteryTemperatureTenthsC": 352,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 420525809664
+        },
+        {
+          "offsetSeconds": 1200,
+          "pssKiB": 626934,
+          "batteryTemperatureTenthsC": 353,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 420076298240
+        },
+        {
+          "offsetSeconds": 1220,
+          "pssKiB": 626750,
+          "batteryTemperatureTenthsC": 353,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 419624263680
+        },
+        {
+          "offsetSeconds": 1240,
+          "pssKiB": 627082,
+          "batteryTemperatureTenthsC": 354,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 419173584896
+        },
+        {
+          "offsetSeconds": 1260,
+          "pssKiB": 626742,
+          "batteryTemperatureTenthsC": 354,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 418721968128
+        },
+        {
+          "offsetSeconds": 1280,
+          "pssKiB": 626954,
+          "batteryTemperatureTenthsC": 355,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 418272890880
+        },
+        {
+          "offsetSeconds": 1300,
+          "pssKiB": 626702,
+          "batteryTemperatureTenthsC": 356,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 417821593600
+        },
+        {
+          "offsetSeconds": 1320,
+          "pssKiB": 626974,
+          "batteryTemperatureTenthsC": 356,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 417371049984
+        },
+        {
+          "offsetSeconds": 1340,
+          "pssKiB": 626706,
+          "batteryTemperatureTenthsC": 358,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 416919904256
+        },
+        {
+          "offsetSeconds": 1360,
+          "pssKiB": 626954,
+          "batteryTemperatureTenthsC": 358,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 416468156416
+        },
+        {
+          "offsetSeconds": 1380,
+          "pssKiB": 627086,
+          "batteryTemperatureTenthsC": 358,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 416018382848
+        },
+        {
+          "offsetSeconds": 1400,
+          "pssKiB": 626690,
+          "batteryTemperatureTenthsC": 360,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 415567790080
+        },
+        {
+          "offsetSeconds": 1420,
+          "pssKiB": 626986,
+          "batteryTemperatureTenthsC": 360,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 415117357056
+        },
+        {
+          "offsetSeconds": 1440,
+          "pssKiB": 626927,
+          "batteryTemperatureTenthsC": 360,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 414666969088
+        },
+        {
+          "offsetSeconds": 1460,
+          "pssKiB": 626979,
+          "batteryTemperatureTenthsC": 362,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 414215348224
+        },
+        {
+          "offsetSeconds": 1480,
+          "pssKiB": 627187,
+          "batteryTemperatureTenthsC": 362,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 413764345856
+        },
+        {
+          "offsetSeconds": 1500,
+          "pssKiB": 626875,
+          "batteryTemperatureTenthsC": 362,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 413313859584
+        },
+        {
+          "offsetSeconds": 1520,
+          "pssKiB": 626879,
+          "batteryTemperatureTenthsC": 364,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 412862513152
+        },
+        {
+          "offsetSeconds": 1540,
+          "pssKiB": 627251,
+          "batteryTemperatureTenthsC": 364,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 412412907520
+        },
+        {
+          "offsetSeconds": 1560,
+          "pssKiB": 627031,
+          "batteryTemperatureTenthsC": 364,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 411961921536
+        },
+        {
+          "offsetSeconds": 1580,
+          "pssKiB": 627007,
+          "batteryTemperatureTenthsC": 365,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 411510579200
+        },
+        {
+          "offsetSeconds": 1600,
+          "pssKiB": 627175,
+          "batteryTemperatureTenthsC": 366,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 411060502528
+        },
+        {
+          "offsetSeconds": 1620,
+          "pssKiB": 626839,
+          "batteryTemperatureTenthsC": 366,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 410609553408
+        },
+        {
+          "offsetSeconds": 1640,
+          "pssKiB": 627139,
+          "batteryTemperatureTenthsC": 367,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 410157916160
+        },
+        {
+          "offsetSeconds": 1660,
+          "pssKiB": 627235,
+          "batteryTemperatureTenthsC": 367,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 409707917312
+        },
+        {
+          "offsetSeconds": 1680,
+          "pssKiB": 626779,
+          "batteryTemperatureTenthsC": 367,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 409257213952
+        },
+        {
+          "offsetSeconds": 1700,
+          "pssKiB": 627079,
+          "batteryTemperatureTenthsC": 369,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 408806248448
+        },
+        {
+          "offsetSeconds": 1720,
+          "pssKiB": 626999,
+          "batteryTemperatureTenthsC": 369,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 408355487744
+        },
+        {
+          "offsetSeconds": 1740,
+          "pssKiB": 627155,
+          "batteryTemperatureTenthsC": 369,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 407907115008
+        },
+        {
+          "offsetSeconds": 1760,
+          "pssKiB": 627107,
+          "batteryTemperatureTenthsC": 370,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 407454765056
+        },
+        {
+          "offsetSeconds": 1780,
+          "pssKiB": 627463,
+          "batteryTemperatureTenthsC": 370,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 407003877376
+        },
+        {
+          "offsetSeconds": 1800,
+          "pssKiB": 627063,
+          "batteryTemperatureTenthsC": 370,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 406553034752
+        },
+        {
+          "offsetSeconds": 1820,
+          "pssKiB": 627095,
+          "batteryTemperatureTenthsC": 372,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 406102364160
+        },
+        {
+          "offsetSeconds": 1840,
+          "pssKiB": 627399,
+          "batteryTemperatureTenthsC": 372,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 405650939904
+        },
+        {
+          "offsetSeconds": 1860,
+          "pssKiB": 627315,
+          "batteryTemperatureTenthsC": 372,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 405199978496
+        },
+        {
+          "offsetSeconds": 1880,
+          "pssKiB": 627575,
+          "batteryTemperatureTenthsC": 372,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 404749672448
+        },
+        {
+          "offsetSeconds": 1900,
+          "pssKiB": 627623,
+          "batteryTemperatureTenthsC": 373,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 404298752000
+        },
+        {
+          "offsetSeconds": 1920,
+          "pssKiB": 627719,
+          "batteryTemperatureTenthsC": 373,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 403849007104
+        },
+        {
+          "offsetSeconds": 1940,
+          "pssKiB": 627563,
+          "batteryTemperatureTenthsC": 373,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 403397677056
+        },
+        {
+          "offsetSeconds": 1960,
+          "pssKiB": 627743,
+          "batteryTemperatureTenthsC": 374,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 402947235840
+        },
+        {
+          "offsetSeconds": 1980,
+          "pssKiB": 627339,
+          "batteryTemperatureTenthsC": 374,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 402496733184
+        },
+        {
+          "offsetSeconds": 2000,
+          "pssKiB": 627667,
+          "batteryTemperatureTenthsC": 374,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 402045321216
+        },
+        {
+          "offsetSeconds": 2020,
+          "pssKiB": 627515,
+          "batteryTemperatureTenthsC": 376,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 401594871808
+        },
+        {
+          "offsetSeconds": 2040,
+          "pssKiB": 627815,
+          "batteryTemperatureTenthsC": 376,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 401144287232
+        },
+        {
+          "offsetSeconds": 2060,
+          "pssKiB": 627475,
+          "batteryTemperatureTenthsC": 376,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 400693850112
+        },
+        {
+          "offsetSeconds": 2080,
+          "pssKiB": 627715,
+          "batteryTemperatureTenthsC": 377,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 400242155520
+        },
+        {
+          "offsetSeconds": 2100,
+          "pssKiB": 627855,
+          "batteryTemperatureTenthsC": 377,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 399791276032
+        },
+        {
+          "offsetSeconds": 2120,
+          "pssKiB": 627931,
+          "batteryTemperatureTenthsC": 377,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 399340748800
+        },
+        {
+          "offsetSeconds": 2140,
+          "pssKiB": 627607,
+          "batteryTemperatureTenthsC": 378,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 398889512960
+        },
+        {
+          "offsetSeconds": 2160,
+          "pssKiB": 627911,
+          "batteryTemperatureTenthsC": 378,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 398439907328
+        },
+        {
+          "offsetSeconds": 2180,
+          "pssKiB": 627699,
+          "batteryTemperatureTenthsC": 378,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 397988249600
+        },
+        {
+          "offsetSeconds": 2200,
+          "pssKiB": 627995,
+          "batteryTemperatureTenthsC": 379,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 397537546240
+        },
+        {
+          "offsetSeconds": 2220,
+          "pssKiB": 627615,
+          "batteryTemperatureTenthsC": 379,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 397087444992
+        },
+        {
+          "offsetSeconds": 2240,
+          "pssKiB": 627615,
+          "batteryTemperatureTenthsC": 379,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 396636225536
+        },
+        {
+          "offsetSeconds": 2260,
+          "pssKiB": 627567,
+          "batteryTemperatureTenthsC": 380,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 396186161152
+        },
+        {
+          "offsetSeconds": 2280,
+          "pssKiB": 627651,
+          "batteryTemperatureTenthsC": 380,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 395735330816
+        },
+        {
+          "offsetSeconds": 2300,
+          "pssKiB": 627735,
+          "batteryTemperatureTenthsC": 380,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 395283521536
+        },
+        {
+          "offsetSeconds": 2320,
+          "pssKiB": 627407,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 394832408576
+        },
+        {
+          "offsetSeconds": 2340,
+          "pssKiB": 627611,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 394382987264
+        },
+        {
+          "offsetSeconds": 2360,
+          "pssKiB": 627547,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 393931358208
+        },
+        {
+          "offsetSeconds": 2380,
+          "pssKiB": 627691,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 393480130560
+        },
+        {
+          "offsetSeconds": 2400,
+          "pssKiB": 627727,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 393030668288
+        },
+        {
+          "offsetSeconds": 2420,
+          "pssKiB": 627463,
+          "batteryTemperatureTenthsC": 381,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 392579727360
+        },
+        {
+          "offsetSeconds": 2440,
+          "pssKiB": 627931,
+          "batteryTemperatureTenthsC": 382,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 392128315392
+        },
+        {
+          "offsetSeconds": 2460,
+          "pssKiB": 627667,
+          "batteryTemperatureTenthsC": 382,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 391678128128
+        },
+        {
+          "offsetSeconds": 2480,
+          "pssKiB": 627575,
+          "batteryTemperatureTenthsC": 383,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 391227510784
+        },
+        {
+          "offsetSeconds": 2500,
+          "pssKiB": 627739,
+          "batteryTemperatureTenthsC": 383,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 390776356864
+        },
+        {
+          "offsetSeconds": 2520,
+          "pssKiB": 627699,
+          "batteryTemperatureTenthsC": 383,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 390325702656
+        },
+        {
+          "offsetSeconds": 2540,
+          "pssKiB": 627435,
+          "batteryTemperatureTenthsC": 383,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 389875294208
+        },
+        {
+          "offsetSeconds": 2560,
+          "pssKiB": 627667,
+          "batteryTemperatureTenthsC": 384,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 389424226304
+        },
+        {
+          "offsetSeconds": 2580,
+          "pssKiB": 627835,
+          "batteryTemperatureTenthsC": 384,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 388973408256
+        },
+        {
+          "offsetSeconds": 2600,
+          "pssKiB": 627695,
+          "batteryTemperatureTenthsC": 384,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 388522057728
+        },
+        {
+          "offsetSeconds": 2620,
+          "pssKiB": 627439,
+          "batteryTemperatureTenthsC": 385,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 388072210432
+        },
+        {
+          "offsetSeconds": 2640,
+          "pssKiB": 627603,
+          "batteryTemperatureTenthsC": 385,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 387621752832
+        },
+        {
+          "offsetSeconds": 2660,
+          "pssKiB": 627731,
+          "batteryTemperatureTenthsC": 385,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 387170410496
+        },
+        {
+          "offsetSeconds": 2680,
+          "pssKiB": 627711,
+          "batteryTemperatureTenthsC": 386,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 386719842304
+        },
+        {
+          "offsetSeconds": 2700,
+          "pssKiB": 627559,
+          "batteryTemperatureTenthsC": 386,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 386269380608
+        },
+        {
+          "offsetSeconds": 2720,
+          "pssKiB": 627779,
+          "batteryTemperatureTenthsC": 386,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 385818513408
+        },
+        {
+          "offsetSeconds": 2740,
+          "pssKiB": 627435,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 385366904832
+        },
+        {
+          "offsetSeconds": 2760,
+          "pssKiB": 627711,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 384917737472
+        },
+        {
+          "offsetSeconds": 2780,
+          "pssKiB": 627571,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 384465719296
+        },
+        {
+          "offsetSeconds": 2800,
+          "pssKiB": 627851,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 384014573568
+        },
+        {
+          "offsetSeconds": 2820,
+          "pssKiB": 627807,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 383564136448
+        },
+        {
+          "offsetSeconds": 2840,
+          "pssKiB": 627567,
+          "batteryTemperatureTenthsC": 387,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 383113187328
+        },
+        {
+          "offsetSeconds": 2860,
+          "pssKiB": 627719,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 382663155712
+        },
+        {
+          "offsetSeconds": 2880,
+          "pssKiB": 627359,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 382213713920
+        },
+        {
+          "offsetSeconds": 2900,
+          "pssKiB": 627675,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 381761495040
+        },
+        {
+          "offsetSeconds": 2920,
+          "pssKiB": 627883,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 381310275584
+        },
+        {
+          "offsetSeconds": 2940,
+          "pssKiB": 627595,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 380859731968
+        },
+        {
+          "offsetSeconds": 2960,
+          "pssKiB": 627363,
+          "batteryTemperatureTenthsC": 388,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 380409634816
+        },
+        {
+          "offsetSeconds": 2980,
+          "pssKiB": 627659,
+          "batteryTemperatureTenthsC": 389,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 379958468608
+        },
+        {
+          "offsetSeconds": 3000,
+          "pssKiB": 627735,
+          "batteryTemperatureTenthsC": 389,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 379508117504
+        },
+        {
+          "offsetSeconds": 3020,
+          "pssKiB": 627607,
+          "batteryTemperatureTenthsC": 389,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 379056574464
+        },
+        {
+          "offsetSeconds": 3040,
+          "pssKiB": 627843,
+          "batteryTemperatureTenthsC": 389,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 378605776896
+        },
+        {
+          "offsetSeconds": 3060,
+          "pssKiB": 627435,
+          "batteryTemperatureTenthsC": 390,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 378155061248
+        },
+        {
+          "offsetSeconds": 3080,
+          "pssKiB": 627791,
+          "batteryTemperatureTenthsC": 390,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 377704054784
+        },
+        {
+          "offsetSeconds": 3100,
+          "pssKiB": 627739,
+          "batteryTemperatureTenthsC": 390,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 377253904384
+        },
+        {
+          "offsetSeconds": 3120,
+          "pssKiB": 627403,
+          "batteryTemperatureTenthsC": 390,
+          "thermalStatus": 0,
+          "deviceFreeBytes": 376803090432
+        }
+      ],
+      "mediaSha256": "ad41b2c83e4983e8692c41ad3b57631052d0d30ec8744ee6a361645062bfe071",
+      "preservationReceipt": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance563-preservation-reconciliation.json",
+      "continuousEndurance": {
+        "capSeconds": 3600,
+        "observationSamples": 157,
+        "lastObservationOffsetSeconds": 3120,
+        "lastObservationElapsedSeconds": 3120.238835769007,
+        "stopReason": "TRANSFER_PRESERVATION_RESERVE",
+        "firstSampledBoundaryVerified": true,
+        "resourceHashesVerified": true,
+        "recordedOutputGrowthVerified": true,
+        "maximumObservationDelaySeconds": 0.3173316190368496,
+        "initialBatteryPercent": 74,
+        "finalBatteryPercent": 65,
+        "peakBatteryC": 39.0,
+        "finalBatteryC": 39.0,
+        "androidThermalStatuses": [
+          0
+        ],
+        "currentHalRangesC": {
+          "cpu": [
+            39.9,
+            60.8
+          ],
+          "gpu": [
+            38.0,
+            55.8
+          ],
+          "skin": [
+            28.05044,
+            38.34236
+          ]
+        },
+        "currentHalSensorStatuses": [
+          0
+        ],
+        "cachedTemperaturesExcluded": true,
+        "usbPoweredThroughout": true,
+        "finalDeviceFreeBytes": 376803090432,
+        "finalTransferFilesystemFreeBytes": 171087396864,
+        "finalTransferReservationRequiredBytes": 171784161364,
+        "captureOperationElapsedSecondsNotVideoDuration": 3673.977119725023,
+        "physicalQualityOrUnpluggedBatteryLifeQualified": false
+      }
+    }
+  ],
+  "uncapturedOrFailedCases": [],
+  "totalDecodedFrames": 186742,
+  "callbackGapsAreNotEncodedOrPhysicalLossCounts": true,
+  "physicalQualityQualified": false,
+  "widerBitratesQualified": false,
+  "dataRecords": 483,
+  "originalBatch": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/batch.json",
+  "preservationPathException": {
+    "previousPathsRetained": false,
+    "missingPreviousPaths": [
+      [
+        "shared",
+        "DCIM/PhotonCamera/PhotonLog/log-2026-11-06.txt"
+      ]
+    ],
+    "missingDiagnosticContentFreshlyHashVerified": true,
+    "allOtherPreviousPathsRetained": true
+  }
+}
