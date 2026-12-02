@@ -100,3 +100,6 @@ lint/tmp/
 __pycache__/
 .venv/
 tools/alignment-bench/data/
+
+# Media written by JVM unit tests that resolve external storage to null
+/app/null/
