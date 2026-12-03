@@ -1,0 +1,34 @@
+User-directed continuous main normal-Fn SDR10/8K60/200M trial, cap3600seconds,20second current-HAL/battery/thermal/memory/storage/foreground/process/output-growth samples. Normal Stop at first safety boundary; double off-device transfer/preservation reserve retained. USB-powered, not unplugged battery-life acceptance. Full decode follows Home/camera/audio idle and can take many hours.
+Starting: Intent { cmp=com.particlesdevs.photoncamera/.ui.SplashActivity }
+Warning: Activity not started, its current task has been brought to the front
+Status: ok
+LaunchState: COLD
+Activity: com.particlesdevs.photoncamera/.ui.camera.CameraActivity
+TotalTime: 613
+WaitTime: 614
+Complete
+
+{"lens": "1x", "color": "sdr10", "requestedBitrateMbps": 200, "resolution": "7680x4320", "requestedFps": 60, "status": "CAPTURE_DECODE_REQUEST_PASS", "matrix": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/01-1x-sdr10-200M/matrix.json", "exit": 0, "outcomes": ["DECODE_REQUEST_CADENCE_PASS"], "enduranceStopReason": "TRANSFER_PRESERVATION_RESERVE", "enduranceReachedSafetyBoundary": true}
+Starting: Intent { cmp=com.particlesdevs.photoncamera/.ui.SplashActivity }
+Warning: Activity not started, its current task has been brought to the front
+Status: ok
+LaunchState: HOT
+Activity: com.particlesdevs.photoncamera/.ui.camera.CameraActivity
+TotalTime: 120
+WaitTime: 124
+Complete
+
+Verified and hard-linked fresh capture objects; every original retained
+{"manifest": "/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa/manifest.json", "files": 483, "reused_records": 480, "new_bytes": 464087}
+{"user_data_verified": true, "files": 483}
+Traceback (most recent call last):
+  File "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/preserve-current-camera-captures.py", line 96, in <module>
+    assert before.keys() <= after.keys(), "A preceding user-data path disappeared"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: A preceding user-data path disappeared
+Traceback (most recent call last):
+  File "<stdin>", line 28, in <module>
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['python3', '-B', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/preserve-current-camera-captures.py', '--version', '27290', '--previous-manifest', '/home/blin/PhotonCamera-user-data/device-data-20261116-hdr-minimum-test-video-cleanup-27290-postqa/manifest.json', '--destination', '/home/blin/PhotonCamera-user-data/device-data-20261116-main-8k60-200M-continuous-27290-postqa', '--alias', '/mnt/code/copilot-preserved/PhotonCamera/device-data-20261116-main-8k60-200M-continuous-27290-postqa', '--receipt', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance545-preservation.json', '--expected-cases', '1', '--batch', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-basics-27290-main-sdr10-8k60-200M-continuous544/batch.json']' returned non-zero exit status 1.

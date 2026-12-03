@@ -1,0 +1,404 @@
+Full535:120classes/1131cases/0failures/0errors/16skips; both-ABI27290. Guarded in-place delivery536, then actual5-cell Fn policy537 and independent preservation538.
+Picked up JAVA_TOOL_OPTIONS: -Xmx128m
+{"user_data_verified": true, "files": 494}
+Performing Streamed Install
+Success
+{"user_data_verified": true, "files": 494}
+{
+  "version": 27290,
+  "installed": {
+    "package": "com.particlesdevs.photoncamera",
+    "installed_apk_sha256": "f5e02ab58e4b65da45ea45c5d2805c48d934b1e8d2daf2d6f68f1fbdbd01a3c0",
+    "installed_signer_sha256": [
+      "255cb09eaddd26a9cc680786e4985372cf24d0e54bb120fc44d48f3273ff3956"
+    ]
+  },
+  "appId": 10194,
+  "permissionStates": [
+    [
+      "android.permission.CAMERA",
+      "true"
+    ],
+    [
+      "android.permission.FOREGROUND_SERVICE",
+      "true"
+    ],
+    [
+      "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+      "true"
+    ],
+    [
+      "android.permission.HIGH_SAMPLING_RATE_SENSORS",
+      "true"
+    ],
+    [
+      "android.permission.INTERNET",
+      "true"
+    ],
+    [
+      "android.permission.POST_NOTIFICATIONS",
+      "false"
+    ],
+    [
+      "android.permission.READ_MEDIA_IMAGES",
+      "true"
+    ],
+    [
+      "android.permission.READ_MEDIA_VIDEO",
+      "true"
+    ],
+    [
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      "true"
+    ],
+    [
+      "android.permission.RECORD_AUDIO",
+      "true"
+    ],
+    [
+      "android.permission.REORDER_TASKS",
+      "true"
+    ],
+    [
+      "android.permission.VIBRATE",
+      "true"
+    ],
+    [
+      "android.permission.WAKE_LOCK",
+      "true"
+    ]
+  ],
+  "dataPreserved": true,
+  "dataManifest": "/home/blin/PhotonCamera-user-data/device-data-20261115-hdr-8k30-15M-27289-postqa/manifest.json",
+  "ownedVideoDeviceFailureNotification": true,
+  "optionalFlashMetadataHandled": true,
+  "dataRecordsVerified": 494,
+  "sensorModeFixClaimed": false
+}
+{
+  "version": 27290,
+  "result": "ACTUAL_FN_ROW_POLICY_PASS_NO_CAPTURE",
+  "scope": "ACTUAL_NORMAL_FN_HDR_BITRATE_POLICY_NOT_CAPTURE_QUALIFICATION",
+  "noRecordingAttempted": true,
+  "operatorSha256": "7014e2c77cea76b41ef01b7b4f72a0d32afc3a8a6540b57c0f7c40ceef3facfa",
+  "cases": [
+    {
+      "lens": "3x",
+      "color": "HLG10",
+      "failed200MAbsent": true,
+      "failed15MAbsent": false,
+      "bitrateChoices": [
+        "100 Mbit/s",
+        "15 Mbit/s",
+        "150 Mbit/s",
+        "30 Mbit/s",
+        "50 Mbit/s"
+      ],
+      "hud": "CFG 7680x4320 \u00b7 30 fps \u00b7 AF-C video FOCUS f/2.3"
+    },
+    {
+      "lens": "3x",
+      "color": "HDR10 PQ",
+      "failed200MAbsent": true,
+      "failed15MAbsent": true,
+      "bitrateChoices": [
+        "100 Mbit/s",
+        "150 Mbit/s",
+        "30 Mbit/s",
+        "50 Mbit/s"
+      ],
+      "hud": "CFG 7680x4320 \u00b7 30 fps \u00b7 AF-C video FOCUS f/2.3"
+    },
+    {
+      "lens": "0.6x",
+      "color": "HDR10 PQ",
+      "failed200MAbsent": true,
+      "failed15MAbsent": false,
+      "bitrateChoices": [
+        "100 Mbit/s",
+        "15 Mbit/s",
+        "150 Mbit/s",
+        "30 Mbit/s",
+        "50 Mbit/s"
+      ],
+      "hud": "CFG 7680x4320 \u00b7 30 fps \u00b7 AF-C video FOCUS f/2.0"
+    },
+    {
+      "lens": "0.6x",
+      "color": "HLG10",
+      "failed200MAbsent": false,
+      "failed15MAbsent": false,
+      "bitrateChoices": [
+        "100 Mbit/s",
+        "15 Mbit/s",
+        "150 Mbit/s",
+        "200 Mbit/s",
+        "30 Mbit/s",
+        "50 Mbit/s"
+      ],
+      "hud": "CFG 7680x4320 \u00b7 30 fps \u00b7 AF-C video FOCUS f/2.0"
+    },
+    {
+      "lens": "1x",
+      "color": "HDR10 PQ",
+      "failed200MAbsent": false,
+      "failed15MAbsent": false,
+      "bitrateChoices": [
+        "100 Mbit/s",
+        "15 Mbit/s",
+        "150 Mbit/s",
+        "200 Mbit/s",
+        "30 Mbit/s",
+        "50 Mbit/s"
+      ],
+      "hud": "CFG 7680x4320 \u00b7 30 fps \u00b7 AF-C video FOCUS f/1.6"
+    }
+  ],
+  "normalSettingsRestored": true,
+  "homeCameraAudioIdle": true,
+  "retainedUiSha256": {
+    "ui-000.txt": "1ef9366852537e3afa445fde487c914efca55e55b2ef72f2c6ff1dbd29b81b20",
+    "ui-001.txt": "1ef9366852537e3afa445fde487c914efca55e55b2ef72f2c6ff1dbd29b81b20",
+    "ui-002.txt": "7b58215094a31bf09b782739c3c57b5ce69e90799d79e032032b059a4992a13e",
+    "ui-003.txt": "7b58215094a31bf09b782739c3c57b5ce69e90799d79e032032b059a4992a13e",
+    "ui-004.txt": "7b58215094a31bf09b782739c3c57b5ce69e90799d79e032032b059a4992a13e",
+    "ui-005.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-006.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-007.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-008.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-009.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-010.txt": "0fec7d6e7a8be3060546cd289dd7f7e3721a12e7943a690858f2656c4bf8b4da",
+    "ui-011.txt": "05c19b01af3ffe69e6586343bd37d51f5e2aebb6c5a26f8112725a783b5a8cdc",
+    "ui-012.txt": "6fe38a2deb388485e85373333648421f779e4c336c0343499fc6de76486dc9eb",
+    "ui-013.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-014.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-015.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-016.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-017.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-018.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-019.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-020.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-021.txt": "a0ac7d91b78358d58305bfd913dde161e4b3c6cbc8de53d89a10104457bf9ce9",
+    "ui-022.txt": "a0ac7d91b78358d58305bfd913dde161e4b3c6cbc8de53d89a10104457bf9ce9",
+    "ui-023.txt": "3808899aa129c9fac8de497a2335f606d0d00efe8b01b7d60a2d582586a0c047",
+    "ui-024.txt": "3808899aa129c9fac8de497a2335f606d0d00efe8b01b7d60a2d582586a0c047",
+    "ui-025.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-026.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-027.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-028.txt": "b8a4344288ad5b2a73f59b3298cef0582269a2c17d08facb3214ffbc7899d000",
+    "ui-029.txt": "849ee7ac8d7c724eea3fc5d744262a95b81a56e91c0a15749ab016aa9b6b22c1",
+    "ui-030.txt": "70c17f9f93b7369e3dab4561b80955ac8ff8ea625ac75750e16c8ac044ab1be9",
+    "ui-031.txt": "2a1ae381d5ccbfac48db8b66a0d797368b0cb5e8cd5b99563503bb6599ce54b7",
+    "ui-032.txt": "2a1ae381d5ccbfac48db8b66a0d797368b0cb5e8cd5b99563503bb6599ce54b7",
+    "ui-033.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-034.txt": "2a1ae381d5ccbfac48db8b66a0d797368b0cb5e8cd5b99563503bb6599ce54b7",
+    "ui-035.txt": "7661cadbe9916d2e1bcb3363481408fdee3a89cecc54ace6165e2e7900f9be76",
+    "ui-036.txt": "7661cadbe9916d2e1bcb3363481408fdee3a89cecc54ace6165e2e7900f9be76",
+    "ui-037.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-038.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-039.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-040.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-041.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-042.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-043.txt": "2513774d5221d3eb1961cf13be845645cf3d3b1ec7ce8433f74a375b1269e312",
+    "ui-044.txt": "2513774d5221d3eb1961cf13be845645cf3d3b1ec7ce8433f74a375b1269e312",
+    "ui-045.txt": "88ace3af93a4a7c68358d5623a97a3d0b4a0a9463522ed70fa8c9472f32b5a23",
+    "ui-046.txt": "46c34de348b59bb88bfe6d517deb07dc14fde24cefcaa4b8c1ee14f90c661700",
+    "ui-047.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-048.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-049.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-050.txt": "3265d6e29fea966d5be5fffab8c236141acb6a9f4f44a91ec71ea4a5c48460a2",
+    "ui-051.txt": "3265d6e29fea966d5be5fffab8c236141acb6a9f4f44a91ec71ea4a5c48460a2",
+    "ui-052.txt": "0cacc8b35b82f99bcf19d8bf0ca040b0474e934f056800674359e2eabb654657",
+    "ui-053.txt": "a1ea12db4c1fc34e693a4ed8710becce60d48c3a67acda5ea31bcc5dbb655d0d",
+    "ui-054.txt": "4964ed209320e70a3a342ad2305039add06db9669800159b4c7ddadbc7acbff9",
+    "ui-055.txt": "4964ed209320e70a3a342ad2305039add06db9669800159b4c7ddadbc7acbff9",
+    "ui-056.txt": "4964ed209320e70a3a342ad2305039add06db9669800159b4c7ddadbc7acbff9",
+    "ui-057.txt": "4964ed209320e70a3a342ad2305039add06db9669800159b4c7ddadbc7acbff9",
+    "ui-058.txt": "4964ed209320e70a3a342ad2305039add06db9669800159b4c7ddadbc7acbff9",
+    "ui-059.txt": "9df387fd8fa126d73fb7af1c224506e24cbaed44de4684e8a36313fffce04687",
+    "ui-060.txt": "b361281555fde8586c618b1a5b0d4aaf8c0e82640a01ff7c853122fa5e49f469",
+    "ui-061.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-062.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-063.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-064.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-065.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-066.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-067.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-068.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-069.txt": "5014109808c65773cd80a3af54fb0c768ddea8d5f2236514aa55cbecf06846c1",
+    "ui-070.txt": "5014109808c65773cd80a3af54fb0c768ddea8d5f2236514aa55cbecf06846c1",
+    "ui-071.txt": "fb44dda41f1fa868c20c7840728e246e7cba72a3098d37a841dce9b021b39d92",
+    "ui-072.txt": "fb44dda41f1fa868c20c7840728e246e7cba72a3098d37a841dce9b021b39d92",
+    "ui-073.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-074.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-075.txt": "29a8c8ffb0b983a24cb3666a75c3d32fb810a900817bf64e89d4ce6694652de0",
+    "ui-076.txt": "c11ee35714bd40e6ca5c2e94feab6c7a297c22906ff9973b5cc8577feea3a627",
+    "ui-077.txt": "2c8182dd8ce3976aa32e32332e252bfa2c45981b60c79eab39f83a46bedeee13",
+    "ui-078.txt": "70c17f9f93b7369e3dab4561b80955ac8ff8ea625ac75750e16c8ac044ab1be9",
+    "ui-079.txt": "0a503ce090e98b08baa028b4d69c9f2cbaa294a70fc00571b50480064ec484c9",
+    "ui-080.txt": "0a503ce090e98b08baa028b4d69c9f2cbaa294a70fc00571b50480064ec484c9",
+    "ui-081.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-082.txt": "0a503ce090e98b08baa028b4d69c9f2cbaa294a70fc00571b50480064ec484c9",
+    "ui-083.txt": "ff8e1a31b46a157be4b9b1c1239ce4c3f8ec50d953d039c622dccf999db5a259",
+    "ui-084.txt": "ff8e1a31b46a157be4b9b1c1239ce4c3f8ec50d953d039c622dccf999db5a259",
+    "ui-085.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-086.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-087.txt": "650501dec0c2f2c7a8fc96561add7165097ace95dd8dd6f0c19cd2cab1668c24",
+    "ui-088.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-089.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-090.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-091.txt": "0d6dc5366a74fa31d44131dc830ca066d3a2bf131b102dac62d409a5aab3ad21",
+    "ui-092.txt": "0d6dc5366a74fa31d44131dc830ca066d3a2bf131b102dac62d409a5aab3ad21",
+    "ui-093.txt": "f55a5f887a60ae221717cf286464bf9fa8739f3257a408c4fadd582740a4e7f4",
+    "ui-094.txt": "46c34de348b59bb88bfe6d517deb07dc14fde24cefcaa4b8c1ee14f90c661700",
+    "ui-095.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-096.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-097.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-098.txt": "4750358c9f31db4b32c292ceb3fdfefd8cdbcbb49260fe8d5cf5e3f08c4be16f",
+    "ui-099.txt": "4750358c9f31db4b32c292ceb3fdfefd8cdbcbb49260fe8d5cf5e3f08c4be16f",
+    "ui-100.txt": "362033b3e6ae5b65923a7983c399aaa0b21e3711050271821e25dd36e60f5900",
+    "ui-101.txt": "2ab53c0b659302b7effbcaa763fd3f03ebf1f68b7f1507567d0e1c689f86d0e3",
+    "ui-102.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-103.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-104.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-105.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-106.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-107.txt": "6ee82beea245bc6fc262f7e01544a85bfad2d2439f461df06f50aa68b1df0f36",
+    "ui-108.txt": "d91de7340b013f8f93e469fd495d37c62c53b16f276211b4b1652c5fbd7527d7",
+    "ui-109.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-110.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-111.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-112.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-113.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-114.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-115.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-116.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-117.txt": "b16421fc16f02a2b45729c413ace1bbcf649550217754368223ef809ccaa43ab",
+    "ui-118.txt": "b16421fc16f02a2b45729c413ace1bbcf649550217754368223ef809ccaa43ab",
+    "ui-119.txt": "86411d0c72a74d945b60a5a2787aec993a2147d636a74566abf070adcb1e2ce7",
+    "ui-120.txt": "86411d0c72a74d945b60a5a2787aec993a2147d636a74566abf070adcb1e2ce7",
+    "ui-121.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-122.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-123.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-124.txt": "7c879455fd6d8c6ccd63d600b744c2f53a9686fd69d89ecff8accf8de7a31b93",
+    "ui-125.txt": "fb6ce95798c772a99303bd0cb99e8c9dae63644d5d92182bc96a66561bed2e26",
+    "ui-126.txt": "70c17f9f93b7369e3dab4561b80955ac8ff8ea625ac75750e16c8ac044ab1be9",
+    "ui-127.txt": "f090a8840ad28b0a89ebcce690bf031c9f60710e3c7f5c6915e1af4956b3be01",
+    "ui-128.txt": "f090a8840ad28b0a89ebcce690bf031c9f60710e3c7f5c6915e1af4956b3be01",
+    "ui-129.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-130.txt": "f090a8840ad28b0a89ebcce690bf031c9f60710e3c7f5c6915e1af4956b3be01",
+    "ui-131.txt": "68e53086b801677a611add3777ec9b67f372b7e862bfe77057a9662105c50499",
+    "ui-132.txt": "68e53086b801677a611add3777ec9b67f372b7e862bfe77057a9662105c50499",
+    "ui-133.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-134.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-135.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-136.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-137.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-138.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-139.txt": "0d6dc5366a74fa31d44131dc830ca066d3a2bf131b102dac62d409a5aab3ad21",
+    "ui-140.txt": "0d6dc5366a74fa31d44131dc830ca066d3a2bf131b102dac62d409a5aab3ad21",
+    "ui-141.txt": "f55a5f887a60ae221717cf286464bf9fa8739f3257a408c4fadd582740a4e7f4",
+    "ui-142.txt": "46c34de348b59bb88bfe6d517deb07dc14fde24cefcaa4b8c1ee14f90c661700",
+    "ui-143.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-144.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-145.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-146.txt": "4750358c9f31db4b32c292ceb3fdfefd8cdbcbb49260fe8d5cf5e3f08c4be16f",
+    "ui-147.txt": "4750358c9f31db4b32c292ceb3fdfefd8cdbcbb49260fe8d5cf5e3f08c4be16f",
+    "ui-148.txt": "362033b3e6ae5b65923a7983c399aaa0b21e3711050271821e25dd36e60f5900",
+    "ui-149.txt": "2ab53c0b659302b7effbcaa763fd3f03ebf1f68b7f1507567d0e1c689f86d0e3",
+    "ui-150.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-151.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-152.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-153.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-154.txt": "0143f711b9a1ee3f55c901cecddb68101f4c087a09b3f23658f0337a6fff2b9c",
+    "ui-155.txt": "6ee82beea245bc6fc262f7e01544a85bfad2d2439f461df06f50aa68b1df0f36",
+    "ui-156.txt": "899db9eaa0861fb48c8b4769ecef7c35a71778024a3f86e1bd73e35c03c42935",
+    "ui-157.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-158.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-159.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-160.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-161.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-162.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-163.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-164.txt": "594651c050cfb01e84e5e18f65578c2a9d32d3ab72dc8506893e75dba5b3b7a7",
+    "ui-165.txt": "d13742a7fd38da721ee7a12c60c418051ccfc8f83a938ffa01acfde95b81d6bd",
+    "ui-166.txt": "d13742a7fd38da721ee7a12c60c418051ccfc8f83a938ffa01acfde95b81d6bd",
+    "ui-167.txt": "c7cf7a28d12b5038707cfb7cc6af821742bb727c63ddb0eeae70d41d4a9568fd",
+    "ui-168.txt": "c7cf7a28d12b5038707cfb7cc6af821742bb727c63ddb0eeae70d41d4a9568fd",
+    "ui-169.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-170.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-171.txt": "89e960b3ab8cd02503f8ebc3ffd3609b6cdada97228836032266ddf9ab3d88cf",
+    "ui-172.txt": "8726fe72e3d795c8daeb3ff6337ea7ef020cc3ce7d4a376a48ef9b2bf273907b",
+    "ui-173.txt": "5f9debad2184f3f9c3bd5fa74512b77b5e9ad509a375f0d5bdffdb74db929d45",
+    "ui-174.txt": "70c17f9f93b7369e3dab4561b80955ac8ff8ea625ac75750e16c8ac044ab1be9",
+    "ui-175.txt": "86462eeeb75e23bd7cfab8a551622e8aea37104b3ad9f992536c680738858d7f",
+    "ui-176.txt": "86462eeeb75e23bd7cfab8a551622e8aea37104b3ad9f992536c680738858d7f",
+    "ui-177.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-178.txt": "86462eeeb75e23bd7cfab8a551622e8aea37104b3ad9f992536c680738858d7f",
+    "ui-179.txt": "1f8f4e5e5d5856810a62dfb50eea4ad9eb9f370735791c8fc191b062bf90c03d",
+    "ui-180.txt": "b46c3a0542ff00c7803106516e4ff3197f12af878548e8753a9752df80b06e9f",
+    "ui-181.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-182.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-183.txt": "4e39fdea1c0eaa80980a62172d67edcf43480ac0958c50d3df4ac8f39eedd954",
+    "ui-184.txt": "fba192099b47730f768dbc3a134a36b6fdf65a469d9d84445ea91b313f2afe3f",
+    "ui-185.txt": "fba192099b47730f768dbc3a134a36b6fdf65a469d9d84445ea91b313f2afe3f",
+    "ui-186.txt": "fba192099b47730f768dbc3a134a36b6fdf65a469d9d84445ea91b313f2afe3f",
+    "ui-187.txt": "de6fe970513e6c08c23b44611f40ce7f9777a28f43e8c14aa9361187b6243ea8",
+    "ui-188.txt": "de6fe970513e6c08c23b44611f40ce7f9777a28f43e8c14aa9361187b6243ea8",
+    "ui-189.txt": "461c5d1e975c8ab67a4125760adb6b5c9ee6c7398f6e0ef7b920f90ffaafd820",
+    "ui-190.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-191.txt": "821974a1d078e5beb8485e4fca8bd4f8695009799a1ae47c26dae1bc3da3341b",
+    "ui-192.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-193.txt": "b4817eff198789905a5235e72c0ae98926449a3721aac47eb2e7d8e0c9898195",
+    "ui-194.txt": "b4817eff198789905a5235e72c0ae98926449a3721aac47eb2e7d8e0c9898195",
+    "ui-195.txt": "1efe1168c802b36012ba5df445ece2e68dc5442c18cc9cc3dbd7857cf173a0e9",
+    "ui-196.txt": "d140d9d369fb611f45334153579e69c0a74a21c50874b0b779b012833dd0f54f",
+    "ui-197.txt": "d86f58288d91a1d1a55c86954915612090af2716b6e6e59d681fe1d2344a4fb6",
+    "ui-198.txt": "d86f58288d91a1d1a55c86954915612090af2716b6e6e59d681fe1d2344a4fb6",
+    "ui-199.txt": "d86f58288d91a1d1a55c86954915612090af2716b6e6e59d681fe1d2344a4fb6",
+    "ui-200.txt": "d86f58288d91a1d1a55c86954915612090af2716b6e6e59d681fe1d2344a4fb6",
+    "ui-201.txt": "d86f58288d91a1d1a55c86954915612090af2716b6e6e59d681fe1d2344a4fb6",
+    "ui-202.txt": "876f4415581db73474f279641bbf6d7d02a332f2a6f7975f9473a94146373f23",
+    "ui-203.txt": "3bec787e2d427f62d5132dde241b08a7c3802f0f56b559c0906104fcc40c29c4",
+    "ui-204.txt": "585c4439cb5abf79bf2c0b7016d45bd1d783d1a2b2649d4efe597d4ccc3d8cc2",
+    "ui-205.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-206.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-207.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-208.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-209.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-210.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-211.txt": "4b4d138a9c86bbfad19791b773faa7ff0590c3ec69314c6efdeaea14c24f4f80",
+    "ui-212.txt": "afbae4eb0de43bb576bec6b53df4fb03a23b7c3cdbe6810dcdc7c18caffef3fa",
+    "ui-213.txt": "afbae4eb0de43bb576bec6b53df4fb03a23b7c3cdbe6810dcdc7c18caffef3fa",
+    "ui-214.txt": "efe60375075edc842f00df94ac7fbcc87b4859a7b22147e7261670243e20dd8c",
+    "ui-215.txt": "efe60375075edc842f00df94ac7fbcc87b4859a7b22147e7261670243e20dd8c",
+    "ui-216.txt": "6c0bbee3f9830295a0b7f8296380e03a070e3583c1013b72600b1232bef55738",
+    "ui-217.txt": "585c4439cb5abf79bf2c0b7016d45bd1d783d1a2b2649d4efe597d4ccc3d8cc2",
+    "ui-218.txt": "585c4439cb5abf79bf2c0b7016d45bd1d783d1a2b2649d4efe597d4ccc3d8cc2",
+    "ui-219.txt": "9ead06cce0e67a3bca6be915abe3f12cc2a027f40a973f0552665c2fe2d98ee9",
+    "ui-220.txt": "fe5128abd54e4189e0340d77198ac1e80b8ab004e1b5051f86babc9f6b3f577e",
+    "ui-221.txt": "70c17f9f93b7369e3dab4561b80955ac8ff8ea625ac75750e16c8ac044ab1be9",
+    "ui-222.txt": "92102523da8ef2498771eb3c8dfc6adffbe07d691a53f0e2782fb1f6cb5f3141",
+    "ui-223.txt": "92102523da8ef2498771eb3c8dfc6adffbe07d691a53f0e2782fb1f6cb5f3141",
+    "ui-224.txt": "fba192099b47730f768dbc3a134a36b6fdf65a469d9d84445ea91b313f2afe3f",
+    "ui-225.txt": "92102523da8ef2498771eb3c8dfc6adffbe07d691a53f0e2782fb1f6cb5f3141",
+    "ui-226.txt": "2ffc5707243a36df161ee1281049994458726e679e050b3265aa874d5bc708b3",
+    "ui-227.txt": "e095d0488d41fe10c02f2856756edf25d77715f9e4db975423734a58a66dbc3c",
+    "ui-228.txt": "fba192099b47730f768dbc3a134a36b6fdf65a469d9d84445ea91b313f2afe3f"
+  }
+}
+Verified and hard-linked fresh capture objects; every original retained
+{"manifest": "/home/blin/PhotonCamera-user-data/device-data-20261116-hdr-minimum-policy-27290-postqa/manifest.json", "files": 493, "reused_records": 491, "new_bytes": 381647}
+{"user_data_verified": true, "files": 493}
+Traceback (most recent call last):
+  File "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/preserve-current-camera-captures.py", line 96, in <module>
+    assert before.keys() <= after.keys(), "A preceding user-data path disappeared"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: A preceding user-data path disappeared
+Traceback (most recent call last):
+  File "<stdin>", line 23, in <module>
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['python3', '-B', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/preserve-current-camera-captures.py', '--version', '27290', '--previous-manifest', '/home/blin/PhotonCamera-user-data/device-data-20261115-hdr-8k30-15M-27289-postqa/manifest.json', '--destination', '/home/blin/PhotonCamera-user-data/device-data-20261116-hdr-minimum-policy-27290-postqa', '--alias', '/mnt/code/copilot-preserved/PhotonCamera/device-data-20261116-hdr-minimum-policy-27290-postqa', '--receipt', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr538-preservation.json', '--ui-only-receipt', '/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-hdr537-fn-policy-ui/qualification.json']' returned non-zero exit status 1.

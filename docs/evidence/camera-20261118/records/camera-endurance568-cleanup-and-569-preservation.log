@@ -1,0 +1,26 @@
+{"user_data_verified": true, "files": 483}
+Removed verified test output 1 / 1
+{"removed": 1, "bytes": 70403107036, "unprovenVideosUntouched": 132}
+{"manifest": "/home/blin/PhotonCamera-user-data/device-data-20261117-endurance-test-video-cleanup-27290-postqa/manifest.json", "files": 482, "reused_records": 482, "new_bytes": 0}
+{"user_data_verified": true, "files": 482}
+{
+  "version": 27290,
+  "dataRecords": 482,
+  "previousDataRecords": 483,
+  "previousPathsRetained": false,
+  "authorizedTestVideoRemoval": true,
+  "expectedRemovalsOnly": true,
+  "previousMediaUnchanged": true,
+  "retainedPreviousMediaUnchanged": true,
+  "independentReadback": true,
+  "homeCameraAudioIdle": true,
+  "manifest": "/home/blin/PhotonCamera-user-data/device-data-20261117-endurance-test-video-cleanup-27290-postqa/manifest.json",
+  "exactAlias": "/mnt/code/copilot-preserved/PhotonCamera/device-data-20261117-endurance-test-video-cleanup-27290-postqa",
+  "cleanupPlan": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance568-phone-cleanup-plan.json",
+  "cleanupJournal": "/home/blin/.copilot/session-state/418c2fba-85af-4d27-af26-4cb09eb6ba53/files/camera-endurance568-phone-cleanup-journal.json",
+  "removedFiles": 1,
+  "removedBytes": 70403107036,
+  "preservedOffDeviceCopiesVerifiedBeforeRemoval": true,
+  "unprovenVideosUntouched": 132
+}
+Exactly one preserved endurance test video retired; all retained hashes unchanged and132 unproven videos untouched. No host media was deleted.
