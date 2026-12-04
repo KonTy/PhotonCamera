@@ -34,7 +34,14 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private int[] hTex;
     private final FloatBuffer pVertex;
     private final FloatBuffer pTexCoord;
+    // Pure rotation of the preview quad; mPositionMatrix adds the front-camera screen mirror.
     private final float[] mTexRotateMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    private final float[] mPositionMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    private final float[] mInversePositionMatrix = new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    private boolean mFlipTexV;
+    private int mSensorOrientation = 90;
+    private int mDisplayRotation;
+    private PreviewOrientation mOrientation;
 
     private SurfaceTexture mSTexture;
     private SurfaceTexture secondaryTexture;
@@ -192,14 +199,38 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             setSharpRect(LivePreviewPresentation.fit(viewport, mSharpH, mSharpW));
         }
         sidewaysDisplay = sideways;
-        setOrientation(previewRotationForDisplay(sensorOrientation, rotation));
+        mSensorOrientation = sensorOrientation;
+        mDisplayRotation = rotation;
+        subjectFrameMapping = null;
+        updateOrientation(latchedSurfaceTransform);
         mView.requestRender();
     }
 
-    static int previewRotationForDisplay(int sensorOrientation, int rotation) {
-        // The rotation must fall by 90 degrees per display quarter-turn, like the
-        // JPEG orientation table; a rising term flips ROTATION_270 by 180 degrees.
-        return (sensorOrientation + 90 - rotation * 90 + 360) % 360;
+    /**
+     * Re-derives the quad placement whenever the display, the mirror or the latched
+     * SurfaceTexture transform changes; the preview's handedness depends on all three.
+     */
+    private synchronized void updateOrientation(float[] surfaceTransform) {
+        PreviewOrientation current = mOrientation;
+        if (current != null && current.matches(surfaceTransform, mSensorOrientation,
+                mDisplayRotation, mMirrorPreview)) return;
+        PreviewOrientation next = PreviewOrientation.of(surfaceTransform, mSensorOrientation,
+                mDisplayRotation, mMirrorPreview);
+        if (current == null || current.rotation != next.rotation || current.mirrored != next.mirrored
+                || current.flipTextureV != next.flipTextureV) {
+            subjectFrameMapping = null;
+            Log.i("MainRenderer", "preview orientation sensor=" + mSensorOrientation
+                    + " display=" + mDisplayRotation + " mirror=" + mMirrorPreview
+                    + " rotation=" + next.rotation + " flipTexV=" + next.flipTextureV
+                    + " st=" + Arrays.toString(surfaceTransform));
+        }
+        mOrientation = next;
+        synchronized (mTexRotateMatrix) {
+            System.arraycopy(next.rotationMatrix, 0, mTexRotateMatrix, 0, 16);
+            System.arraycopy(next.position, 0, mPositionMatrix, 0, 16);
+            System.arraycopy(next.inversePosition, 0, mInversePositionMatrix, 0, 16);
+            mFlipTexV = next.flipTextureV;
+        }
     }
 
     public synchronized long beginImageChange(int width, int height) {
@@ -344,9 +375,9 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private int uOesOffsetPx;
     private int uOesSharpOrigin;
     private int uOesSharpSize;
-    private int uOesCos;
-    private int uOesSin;
-    private int uOesMirror;
+    private int uOesInvPosition;
+    private int uOesSurfaceTransform;
+    private int uOesFlipTexV;
     private int u2dFboSize;
     private int u2dOffsetPx;
     private int u2dClampMin;
@@ -409,6 +440,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private volatile boolean subjectMappingEnabled;
     private volatile com.particlesdevs.photoncamera.control.SubjectFrameMapping subjectFrameMapping;
     private final float[] drawnSubjectRotation = new float[16];
+    private final float[] drawnPosition = new float[16];
 
     public void setSubjectMappingEnabled(boolean enabled) {
         subjectMappingEnabled = enabled;
@@ -435,7 +467,6 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         float[] ttmp = { 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f };
         pTexCoord.put(ttmp);
         pTexCoord.position(0);
-        setOrientation(180);
     }
 
     private static final class LiveSubmission {
@@ -574,6 +605,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             System.arraycopy(drawnFeed == 1
                             ? secondarySurfaceTransform : latchedSurfaceTransform,
                     0, drawnSurfaceTransform, 0, 16);
+            updateOrientation(drawnSurfaceTransform);
         }
         if (!imageReady) {
             blackPreviewDraws++;
@@ -626,13 +658,19 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glDisable(GLES20.GL_BLEND);
         GLES20.glUseProgram(mSharpProgram);
         float[] drawnRotation = drawnSubjectRotation;
-        synchronized (mTexRotateMatrix) { System.arraycopy(mTexRotateMatrix, 0, drawnRotation, 0, 16); }
-        boolean drawnMirror = mMirrorPreview;
-        GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, drawnRotation, 0);
+        boolean drawnMirror;
+        boolean drawnFlipTexV;
+        synchronized (mTexRotateMatrix) {
+            System.arraycopy(mTexRotateMatrix, 0, drawnRotation, 0, 16);
+            System.arraycopy(mPositionMatrix, 0, drawnPosition, 0, 16);
+            drawnMirror = mOrientation != null && mOrientation.mirrored;
+            drawnFlipTexV = mFlipTexV;
+        }
+        GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, drawnPosition, 0);
+        GLES20.glUniform1i(uFlipTexV, drawnFlipTexV ? 1 : 0);
         GLES20.glUniformMatrix4fv(uSurfaceTransform, 1, false, drawnSurfaceTransform, 0);
         GLES20.glUniform1i(uSharpTexture, 0);
         GLES20.glUniform1i(enablePeak, getPeakEnabled());
-        GLES20.glUniform1i(mirror, mirrorAxis(drawnMirror));
         GLES20.glUniform2f(resolution, sharpWidth, sharpHeight);
         GLES20.glUniform1f(uCornerRadius, mRoundCorners ? mRoundCornerRadiusPx : 0f);
         GLES20.glUniform2f(uSharpOrigin, sharpLeft, sharpBottom);
@@ -788,9 +826,11 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glUniform2f(uOesOffsetPx, blurRadius, 0f);
         GLES20.glUniform2f(uOesSharpOrigin, sharpLeft, sharpBottom);
         GLES20.glUniform2f(uOesSharpSize, sharpWidth, sharpHeight);
-        GLES20.glUniform1f(uOesCos, mTexRotateMatrix[0]);
-        GLES20.glUniform1f(uOesSin, mTexRotateMatrix[1]);
-        GLES20.glUniform1i(uOesMirror, mirrorAxis(mMirrorPreview));
+        synchronized (mTexRotateMatrix) {
+            GLES20.glUniformMatrix4fv(uOesInvPosition, 1, false, mInversePositionMatrix, 0);
+            GLES20.glUniform1i(uOesFlipTexV, mFlipTexV ? 1 : 0);
+        }
+        GLES20.glUniformMatrix4fv(uOesSurfaceTransform, 1, false, drawnSurfaceTransform, 0);
         bindQuadAttributes(mBlurOesProgram);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureName);
@@ -895,7 +935,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     private int vPosition;
     private int vTexCoord;
     private int enablePeak;
-    private int mirror;
+    private int uFlipTexV;
     private int resolution;
 
     @Override
@@ -953,14 +993,14 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             if (mSharpProgram != 0) {
                 GLES20.glUseProgram(mSharpProgram);
                 uTexRotateMatrix = GLES20.glGetUniformLocation(mSharpProgram, "uTexRotateMatrix");
-                GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, mTexRotateMatrix, 0);
+                GLES20.glUniformMatrix4fv(uTexRotateMatrix, 1, false, mPositionMatrix, 0);
                 uSurfaceTransform = GLES20.glGetUniformLocation(mSharpProgram, "uSurfaceTransform");
                 uSharpTexture = GLES20.glGetUniformLocation(mSharpProgram, "sTexture");
                 GLES20.glUniform1i(uSharpTexture, 0);
                 vPosition = GLES20.glGetAttribLocation(mSharpProgram, "vPosition");
                 vTexCoord = GLES20.glGetAttribLocation(mSharpProgram, "vTexCoord");
                 enablePeak = GLES20.glGetUniformLocation(mSharpProgram, "enablePeak");
-                mirror = GLES20.glGetUniformLocation(mSharpProgram, "mirror");
+                uFlipTexV = GLES20.glGetUniformLocation(mSharpProgram, "uFlipTexV");
                 resolution = GLES20.glGetUniformLocation(mSharpProgram, "resolution");
                 uCornerRadius = GLES20.glGetUniformLocation(mSharpProgram, "uCornerRadius");
                 uSharpOrigin = GLES20.glGetUniformLocation(mSharpProgram, "uSharpOrigin");
@@ -984,9 +1024,9 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
                     uOesOffsetPx = GLES20.glGetUniformLocation(mBlurOesProgram, "uOffsetPx");
                     uOesSharpOrigin = GLES20.glGetUniformLocation(mBlurOesProgram, "uSharpOrigin");
                     uOesSharpSize = GLES20.glGetUniformLocation(mBlurOesProgram, "uSharpSize");
-                    uOesCos = GLES20.glGetUniformLocation(mBlurOesProgram, "uCos");
-                    uOesSin = GLES20.glGetUniformLocation(mBlurOesProgram, "uSin");
-                    uOesMirror = GLES20.glGetUniformLocation(mBlurOesProgram, "mirror");
+                    uOesInvPosition = GLES20.glGetUniformLocation(mBlurOesProgram, "uInvPosition");
+                    uOesSurfaceTransform = GLES20.glGetUniformLocation(mBlurOesProgram, "uSurfaceTransform");
+                    uOesFlipTexV = GLES20.glGetUniformLocation(mBlurOesProgram, "uFlipTexV");
                 }
             }
             if (mBlur2dProgram == 0) {
@@ -1248,6 +1288,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     public synchronized void setMirror(boolean mirrorPreview) {
         subjectFrameMapping = null;
         mMirrorPreview = mirrorPreview;
+        updateOrientation(latchedSurfaceTransform);
     }
 
     private int getPeakEnabled() {
@@ -1265,25 +1306,6 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
             return 0;
         }
         return 0; // Off
-    }
-
-    private int mirrorAxis(boolean mirrored) {
-        if (!mirrored) return 0;
-        // main_vs swaps texture axes; choose the texture axis that mirrors screen X.
-        return Math.abs(mTexRotateMatrix[0]) < .5f ? 2 : 1;
-    }
-
-    public synchronized void setOrientation(int or) {
-        subjectFrameMapping = null;
-        synchronized (mTexRotateMatrix) {
-            android.opengl.Matrix.setRotateM(mTexRotateMatrix, 0, or, 0f, 0f, 1f);
-        }
-    }
-
-    public void setTransform(@NonNull android.graphics.Matrix matrix) {
-        Log.d("MainRenderer", "setTransform: " + matrix + " " + Arrays.toString(mTexRotateMatrix));
-        subjectFrameMapping = null;
-        synchronized (mTexRotateMatrix) { matrix.getValues(mTexRotateMatrix); }
     }
 
     RectF mLastImageRect = new RectF();

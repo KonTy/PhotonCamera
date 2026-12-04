@@ -9,9 +9,11 @@ uniform vec2 uSharpOrigin;
 uniform vec2 uSharpSize;
 // Per-tap maximum offset in VIEW pixels (screen space).
 uniform vec2 uOffsetPx;
-uniform float uCos;
-uniform float uSin;
-uniform int mirror;
+// Same placement as main_vs.glsl: inverse of its gl_Position matrix, its V flip and
+// the SurfaceTexture transform, so the backdrop always matches the sharp pass.
+uniform mat4 uInvPosition;
+uniform mat4 uSurfaceTransform;
+uniform int uFlipTexV;
 out vec4 Output;
 void main() {
     vec2 scale = uViewSize / uFboSize;
@@ -22,12 +24,10 @@ void main() {
         vec2 viewPx = gl_FragCoord.xy * scale + uOffsetPx * (float(i) / 8.0);
         vec2 rel = viewPx - uSharpOrigin;
         vec2 ndc = rel / max(uSharpSize, vec2(1.0)) * 2.0 - 1.0;
-        vec2 q = vec2(ndc.x * uCos + ndc.y * uSin, -ndc.x * uSin + ndc.y * uCos);
-        vec2 uv = vec2((1.0 + q.y) * 0.5, (q.x + 1.0) * 0.5);
-        if (mirror == 1)
-            uv.y = 1.0 - uv.y;
-        else if (mirror == 2)
-            uv.x = 1.0 - uv.x;
+        vec2 p = (uInvPosition * vec4(ndc, 0.0, 1.0)).xy;
+        vec2 tc = vec2((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5);
+        if (uFlipTexV == 1) tc.y = 1.0 - tc.y;
+        vec2 uv = (uSurfaceTransform * vec4(tc, 0.0, 1.0)).xy;
         float w = exp(-0.5 * float(i * i) / 18.0);
         sum += texture(sTexture, clamp(uv, vec2(0.0), vec2(1.0))).rgb * w;
         wsum += w;

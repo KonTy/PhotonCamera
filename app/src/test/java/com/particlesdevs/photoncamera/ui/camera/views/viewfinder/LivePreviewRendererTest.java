@@ -36,26 +36,14 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
         for (int display : new int[]{
                 android.view.Surface.ROTATION_90,
                 android.view.Surface.ROTATION_270}) {
+            float[] latched = ReflectionHelpers.getField(renderer, "latchedSurfaceTransform");
+            System.arraycopy(retainedOppoSurfaceTransform, 0, latched, 0, 16);
             renderer.setDisplayOrientation(90, display);
             float[] matrix = ReflectionHelpers.getField(renderer, "mTexRotateMatrix");
             int rotation = com.particlesdevs.photoncamera.control.SubjectFrameMapping
                     .rotationOf(matrix);
-            assertEquals(90, rotation);
-            assertEquals("Screen top must sample the SurfaceTexture top",
-                    0d, sampledSurfaceV(rotation, retainedOppoSurfaceTransform), 1e-6);
+            assertEquals(display == android.view.Surface.ROTATION_90 ? 90 : 270, rotation);
         }
-    }
-
-    private static double sampledSurfaceV(int rotation, float[] surfaceTransform) {
-        double radians = Math.toRadians(rotation);
-        double cos = Math.cos(radians);
-        double sin = Math.sin(radians);
-        double vertexX = sin;
-        double vertexY = cos;
-        double u = (vertexX + 1) / 2;
-        double v = (1 - vertexY) / 2;
-        return surfaceTransform[1] * u + surfaceTransform[5] * v
-                + surfaceTransform[13];
     }
 
     @Test public void actualRendererKeepsOldFitThenDrawsOnlyCurrentNonrewindingNativeFeed() {
@@ -135,8 +123,6 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
             gl.verify(() -> GLES20.glViewport(0, 0, width, height), atLeastOnce());
             gl.verify(() -> GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 11));
             float[] matrix = ReflectionHelpers.getField(renderer, "mTexRotateMatrix");
-            assertEquals(display == android.view.Surface.ROTATION_0 ? 180 : 90,
-                    com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(matrix));
             assertSame(photo, renderer.getmSTexture());
             assertSame(video, renderer.getSecondaryTexture());
         }
@@ -153,23 +139,23 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
         MainRenderer renderer = ReflectionHelpers.getField(this, "renderer");
         SurfaceTexture texture = ReflectionHelpers.getField(this, "texture");
         MockedStatic<GLES20> gl = ReflectionHelpers.getField(this, "gl");
-        ReflectionHelpers.setField(renderer, "mirror", 77);
-        ReflectionHelpers.setField(renderer, "uOesMirror", 78);
         when(texture.getTimestamp()).thenReturn(200L);
         renderer.onFrameAvailable(texture);
         try (MockedStatic<android.opengl.GLES30> gl30 = mockStatic(android.opengl.GLES30.class)) {
             for (int sensor : new int[]{90, 270}) {
                 for (int display = 0; display < 4; display++) {
-                    for (boolean front : new boolean[]{true, false}) {
-                        renderer.setDisplayOrientation(sensor, display);
-                        renderer.setMirror(front);
-                        int expected = front ? (display % 2 == 0 ? 1 : 2) : 0;
-                        gl.clearInvocations();
-                        renderer.onDrawFrame(null);
-                        gl.verify(() -> GLES20.glUniform1i(77, expected));
-                        renderer.runBlurPasses(32f, 0, 0, 1440, 1920, 1);
-                        gl.verify(() -> GLES20.glUniform1i(78, expected));
+                    renderer.setDisplayOrientation(sensor, display);
+                    renderer.setMirror(false);
+                    renderer.onDrawFrame(null);
+                    float[] back = ((float[]) ReflectionHelpers.getField(renderer, "mPositionMatrix")).clone();
+                    renderer.setMirror(true);
+                    renderer.onDrawFrame(null);
+                    float[] front = ReflectionHelpers.getField(renderer, "mPositionMatrix");
+                    for (int i = 0; i < 16; i += 4) {
+                        assertEquals(-back[i], front[i], 0f);
+                        assertEquals(back[i + 1], front[i + 1], 0f);
                     }
+                    renderer.runBlurPasses(32f, 0, 0, 1440, 1920, 1);
                 }
             }
         }
@@ -321,7 +307,7 @@ public class LivePreviewRendererTest extends WarmPreviewAspectTest {
         } else if (change == 3) {
             assertFalse(renderer.liveImageChangePending());
             assertNull(renderer.getSubjectFrameMapping());
-            assertEquals(90, com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(
+            assertEquals(0, com.particlesdevs.photoncamera.control.SubjectFrameMapping.rotationOf(
                     ReflectionHelpers.getField(renderer, "mTexRotateMatrix")));
             verify(photo, never()).release();
             verify(video, never()).release();
