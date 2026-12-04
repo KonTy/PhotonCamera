@@ -197,11 +197,9 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
     }
 
     static int previewRotationForDisplay(int sensorOrientation, int rotation) {
-        // ROTATION_90 needs the inverse display correction for the retained
-        // SurfaceTexture transform; the other display states remain unchanged.
-        int correction = 90 + rotation * 90;
-        if (rotation == android.view.Surface.ROTATION_90) correction -= 180;
-        return (sensorOrientation + correction) % 360;
+        // The rotation must fall by 90 degrees per display quarter-turn, like the
+        // JPEG orientation table; a rising term flips ROTATION_270 by 180 degrees.
+        return (sensorOrientation + 90 - rotation * 90 + 360) % 360;
     }
 
     public synchronized long beginImageChange(int width, int height) {
