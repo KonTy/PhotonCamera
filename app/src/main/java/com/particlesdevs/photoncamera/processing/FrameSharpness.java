@@ -7,6 +7,7 @@ import java.nio.ShortBuffer;
 /** Cheap RAW sharpness score and burst reference/blur-drop policy. */
 public final class FrameSharpness {
     public static final double DROP_RATIO = 0.5;
+    public static final double NIGHT_DROP_RATIO = 0.7;
     public static final int MIN_KEEP = 3;
     private static final int STEP = 8;
 
@@ -33,6 +34,34 @@ public final class FrameSharpness {
             }
         }
         return n == 0 ? 0 : sum / n;
+    }
+
+    /** Same score on an LSB-first bit-packed frame, with a wider baseline (noise-robust at high ISO). */
+    public static double gradientEnergyPacked(ByteBuffer packed, int bits, int width, int height) {
+        if (packed == null || bits <= 0 || bits >= 16 || width < 16 || height < 16) return 0;
+        ByteBuffer d = packed.duplicate();
+        int mask = (1 << bits) - 1;
+        double sum = 0;
+        long n = 0;
+        final int dist = 6;
+        for (int y = 0; y < height - dist; y += STEP) {
+            for (int x = 0; x < width - dist; x += STEP) {
+                int c = packedAt(d, bits, mask, y * width + x);
+                int dx = packedAt(d, bits, mask, y * width + x + dist) - c;
+                int dy = packedAt(d, bits, mask, (y + dist) * width + x) - c;
+                sum += (double) dx * dx + (double) dy * dy;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / n;
+    }
+
+    private static int packedAt(ByteBuffer d, int bits, int mask, int i) {
+        long bit = (long) i * bits;
+        int byteI = (int) (bit >> 3), sh = (int) (bit & 7);
+        int v = 0;
+        for (int k = 0; k < 3 && byteI + k < d.limit(); k++) v |= (d.get(byteI + k) & 0xFF) << (8 * k);
+        return (v >> sh) & mask;
     }
 
     /** Index of the highest score among eligible frames, or -1. */

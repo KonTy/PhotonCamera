@@ -20,8 +20,10 @@ public final class NightOutputCleanup {
     static final float BLACK_PERCENTILE = 0.005f;
     static final int BLACK_BRIGHT_GUARD = 60;
     static final double TARGET_LUMA = 95;
-    static final double MIN_GAMMA = 0.38;
+    static final double MIN_GAMMA = 0.30;
     static final double MAX_BALANCE = 1.4;
+    static final double BLACK_PIN = 4;
+    static final double TOE_WIDTH = 28;
 
     public static final class Stats {
         public final int[] blackOffsets = new int[3];
@@ -37,10 +39,10 @@ public final class NightOutputCleanup {
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f gainCapReason=%s neutralGainsRGB=%.2f/%.2f/%.2f",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s neutralGainsRGB=%.2f/%.2f/%.2f",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
                     impulses, columnBandRms, elapsedMs, meanBefore, meanAfter, liftGamma,
-                    liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-6 ? "liftGammaFloor" : "targetLuma") : "none",
+                    liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-3 ? "liftGammaFloor" : "targetLuma") : "none",
                     balance[0], balance[1], balance[2]);
         }
     }
@@ -109,7 +111,16 @@ public final class NightOutputCleanup {
         }
         double gamma = 1;
         if (s.meanBefore >= 1 && s.meanBefore < TARGET_LUMA) {
-            gamma = Math.max(MIN_GAMMA, Math.log(TARGET_LUMA / 255.0) / Math.log(s.meanBefore / 255.0));
+            int[] hist = new int[256];
+            long hn = 0;
+            for (int i = 0; i < px.length; i += 7, hn++) hist[luma(px[i])]++;
+            double lo = MIN_GAMMA, hi = 1;
+            for (int it = 0; it < 14; it++) {
+                double mid = (lo + hi) / 2, m = 0;
+                for (int v = 0; v < 256; v++) if (hist[v] > 0) m += hist[v] * (double) liftValue(v / 255.0, mid);
+                if (m / hn > TARGET_LUMA) lo = mid; else hi = mid;
+            }
+            gamma = hi;
         }
         s.liftGamma = gamma;
         System.arraycopy(gain, 0, s.balance, 0, 3);
@@ -118,7 +129,7 @@ public final class NightOutputCleanup {
         for (int c = 0; c < 3; c++) {
             for (int v = 0; v < 256; v++) {
                 double x = Math.min(1.0, v * gain[c] / 255.0);
-                lut[c][v] = (int) Math.round(255.0 * Math.pow(x, gamma));
+                lut[c][v] = liftValue(x, gamma);
             }
         }
         IntStream.range(0, px.length / 1024 + 1).parallel().forEach(b -> {
@@ -132,6 +143,17 @@ public final class NightOutputCleanup {
         long k = 0;
         for (int i = 0; i < px.length; i += 7, k++) a += luma(px[i]);
         s.meanAfter = a / k;
+    }
+
+    /**
+     * Gamma lift that fades in over the toe: a pixel at or below BLACK_PIN stays where it was, so the
+     * black floor is not raised, while midtones receive the full lift.
+     */
+    static int liftValue(double x, double gamma) {
+        double lifted = Math.pow(x, gamma);
+        double t = Math.min(1.0, Math.max(0.0, (x * 255.0 - BLACK_PIN) / TOE_WIDTH));
+        t = t * t * (3 - 2 * t);
+        return (int) Math.round(255.0 * (x + (lifted - x) * t));
     }
 
     static int[] lumaPlane(int[] px, int w, int h) {

@@ -140,6 +140,10 @@ public class HdrxProcessor extends ProcessorBase {
             for (int i = 0; i < scores.length; i++) {
                 ImageFrame f = images.get(i);
                 if (f.buffer == null || f.fp16) return null;
+                if (f.packedBits > 0) {
+                    scores[i] = FrameSharpness.gradientEnergyPacked(f.buffer, f.packedBits, f.width, f.height);
+                    continue;
+                }
                 try (ImageFrame.Upload u = f.upload()) {
                     scores[i] = FrameSharpness.gradientEnergy(u.buffer, f.width, f.height);
                 }
@@ -374,8 +378,9 @@ public class HdrxProcessor extends ProcessorBase {
             images.set(highind, frame);
         }
 
-        if (nightPolicy == null && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
-                && !IsoExpoSelector.useTripod && images.size() >= NightHandheldPolicy.MIN_FRAMES_FOR_REJECTION) {
+        final int framesBeforeRejection = images.size();
+        if ((nightPolicy != null || (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && !IsoExpoSelector.useTripod)) && images.size() >= NightHandheldPolicy.MIN_FRAMES_FOR_REJECTION) {
             float[] shake = new float[images.size()];
             for (int i = 0; i < shake.length; i++) shake[i] = images.get(i).frameGyro.shakiness;
             int keep = NightHandheldPolicy.keepCount(shake);
@@ -419,8 +424,9 @@ public class HdrxProcessor extends ProcessorBase {
             Log.d(TAG, "Size after removal:" + images.size());
         }
 
+        final int gyroRejected = framesBeforeRejection - images.size();
         double[] sharpScores = null;
-        if (nightPolicy == null && images.size() >= 2) {
+        if (images.size() >= 2) {
             sharpScores = scoreSharpness(images);
             if (sharpScores != null) {
                 boolean[] prot = new boolean[images.size()];
@@ -431,7 +437,8 @@ public class HdrxProcessor extends ProcessorBase {
                     prot[i] = normals <= 1
                             && images.get(i).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal;
                 boolean[] drop = FrameSharpness.blurredToDrop(sharpScores, prot,
-                        FrameSharpness.DROP_RATIO, FrameSharpness.MIN_KEEP);
+                        nightPolicy != null ? FrameSharpness.NIGHT_DROP_RATIO : FrameSharpness.DROP_RATIO,
+                        FrameSharpness.MIN_KEEP);
                 for (int i = drop.length - 1; i >= 0; i--) {
                     if (!drop[i]) continue;
                     ImageFrame f = images.get(i);
@@ -470,7 +477,7 @@ public class HdrxProcessor extends ProcessorBase {
                 break;
             }
         }
-        if (nightPolicy == null && sharpScores != null && sharpScores.length == images.size()) {
+        if (sharpScores != null && sharpScores.length == images.size()) {
             boolean[] elig = new boolean[images.size()];
             for (int i = 0; i < elig.length; i++) elig[i] = FrameSharpness.exposureComparable(images.get(i).pair.layerMpy, minMpy);
             int best = FrameSharpness.sharpest(sharpScores, elig);
@@ -482,7 +489,7 @@ public class HdrxProcessor extends ProcessorBase {
                         + " trueArgmax:" + argmax + " score:" + sharpScores[argmax]);
             }
         }
-        if (nightPolicy != null) {
+        if (nightPolicy != null && sharpScores == null) {
             for (int i = 1; i < images.size(); i++) {
                 if (referenceOrder.compare(images.get(i), images.get(selected)) < 0) selected = i;
             }
@@ -527,6 +534,7 @@ public class HdrxProcessor extends ProcessorBase {
                     width >= height ? ax : ay, width >= height ? ay : ax, nightPolicy.minimumPercent());
         }
         final int streamCaptured = mImageFramesToProcess.size();
+        final int blurRejected = framesBeforeRejection - images.size() - gyroRejected;
         int streamKept = images.size();
         double streamIntegrationMs = 0;
         final long streamStartMs = System.currentTimeMillis();
@@ -708,6 +716,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
+                    + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
                     + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
                     + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576

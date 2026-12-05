@@ -86,6 +86,7 @@
     boolean adaptiveWhitePointEnable;
 
         private static final int CURVE_SIZE = 1024;
+        private static final float NIGHT_HARD_MAX = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.NIGHT_GAIN_MAX;
 
         public AutoExposureCurve() {
             super("", "AutoExposureCurve");
@@ -171,7 +172,10 @@
                 histNormB += result[2][i];
             }
             float avg = estimateAvg(result, mapped, bins, histNormR, histNormG, histNormB);
-            float mpy = clampGain((bins / 256.0f) * target / Math.max(avg, 1.0e-4f));
+            boolean night = PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT;
+            float mpy = night
+                    ? clampGain(nightLinearGain(result, bins, extent, 1.0f, histNormR, histNormG, histNormB))
+                    : clampGain((bins / 256.0f) * target / Math.max(avg, 1.0e-4f));
             float sceneWhite = searchWhite(result, mapped, bins, histNormR, histNormG, histNormB, mpy);
 
             // Adaptive white point: the measured scene white sits above display
@@ -197,7 +201,9 @@
                 // that compensates the division. Holding the pass-1 gain (the
                 // former avgComp multiplication) left the frame ~20% darker
                 // than the same capture without reconstruction.
-                mpy = clampGain((bins / 256.0f) * target / Math.max(avg, 1.0e-4f));
+                mpy = night
+                        ? clampGain(nightLinearGain(result, bins, extent, adaptiveWhitePoint, histNormR, histNormG, histNormB))
+                        : clampGain((bins / 256.0f) * target / Math.max(avg, 1.0e-4f));
                 sceneWhite = searchWhite(result, mapped, bins, histNormR, histNormG, histNormB, mpy);
                 Log.d(Name, "Adaptive white point:" + adaptiveWhitePoint
                         + " scene white after division:" + sceneWhite);
@@ -343,6 +349,27 @@
             return white;
         }
 
+        /**
+         * Night gain in the domain it is applied in: initial.glsl multiplies linear luma by the curve, so the
+         * gain that lands the linear mean on NightHandheldPolicy.NIGHT_TARGET_LINEAR is estimated from the
+         * linear histogram, not from the sRGB-encoded mean (which under-estimates dark scenes' needed gain).
+         */
+        private static float nightLinearGain(int[][] result, int bins, float[] extent, float whitePoint,
+                                             int histNormR, int histNormG, int histNormB) {
+            double sum = 0;
+            long cnt = 0;
+            for (int c = 0; c < 3; c++) {
+                for (int i = 0; i < bins; i++) {
+                    double lin = Math.min(1.0, (i + 0.5) / (bins - 1.0) * extent[c] / whitePoint);
+                    sum += result[c][i] * lin;
+                    cnt += result[c][i];
+                }
+            }
+            double avgLin = cnt > 0 ? sum / cnt : 0.0;
+            return (float) (com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.NIGHT_TARGET_LINEAR
+                    / Math.max(avgLin, 1.0e-5));
+        }
+
         /** Applies the noise and max gain clamps to the estimated multiplier. */
         private float clampGain(float mpy) {
             float gainNoiseMax = (float) (noiseMax / Math.sqrt(basePipeline.noiseS * 0.5 + basePipeline.noiseO));
@@ -353,6 +380,8 @@
                         .stackedGainCeiling(gainNoiseMax, gainMax,
                                 com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastMergedFrames);
             }
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastGainCapReason =
+                    mpy > ceiling ? (ceiling < Math.max(gainMax, NIGHT_HARD_MAX) - 1.0e-3f ? "noiseLimit" : "gainMax") : "target";
             if (mpy > ceiling) {
                 Log.d(Name, "Clamping gain from " + mpy + " to " + ceiling + " (noise " + gainNoiseMax
                         + " max " + gainMax + ")");

@@ -13,6 +13,9 @@ public final class NightHandheldPolicy {
     public static final float NIGHT_GAIN_MAX = 16f;
     /** Frames that actually reached the merge in the last Night shot (1 when unknown). */
     public static volatile int lastMergedFrames = 1;
+    /** Linear mean luminance the Night exposure gain aims for (about 100/255 once encoded and tone-mapped). */
+    public static final float NIGHT_TARGET_LINEAR = 0.07f;
+    public static volatile String lastGainCapReason = "n/a";
 
     /**
      * Display-gain ceiling for a stacked Night shot. Averaging N frames cuts noise by sqrt(N), so the

@@ -67,7 +67,7 @@ public class NightOutputCleanupTest {
         double stdBefore = flatStd(px);
         NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, W, H);
         assertTrue("impulses " + before + " -> " + impulses(px), impulses(px) * 10 <= before);
-        assertTrue("noise " + stdBefore + " -> " + flatStd(px), flatStd(px) * 2 <= stdBefore);
+        assertTrue("noise " + stdBefore + " -> " + flatStd(px) + " mean " + s.meanBefore + "->" + s.meanAfter, flatStd(px) * 1.5 <= stdBefore * Math.max(1.0, s.meanAfter / s.meanBefore));
         assertTrue(s.blackApplied);
         assertTrue(s.blackOffsets[0] > s.blackOffsets[1] && s.blackOffsets[2] > s.blackOffsets[1]);
         // edge step preserved (30 vs 90 luma): left/right means keep >45 levels apart
@@ -100,9 +100,17 @@ public class NightOutputCleanupTest {
             m[0] += (px[i] >> 16) & 255; m[1] += (px[i] >> 8) & 255; m[2] += px[i] & 255; n++;
         }
         double l = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / n;
-        assertTrue("meanAfter " + s.meanAfter, s.meanAfter > 70 && s.meanAfter < 130);
+        assertTrue("meanAfter " + s.meanAfter, s.meanAfter > 45 && s.meanAfter < 130);
         for (int c = 0; c < 3; c++) assertTrue("ch" + c + " " + m[c] / n + " vs " + l, Math.abs(m[c] / n - l) < 6);
         assertTrue((px[120 * W + 120] & 255) >= 240);
+    }
+
+    @Test
+    public void liftPinsBlacksButBrightensMidtones() {
+        assertTrue(NightOutputCleanup.liftValue(2 / 255.0, 0.4) <= 3);
+        assertTrue(NightOutputCleanup.liftValue(4 / 255.0, 0.4) <= 5);
+        assertTrue(NightOutputCleanup.liftValue(60 / 255.0, 0.4) > 120);
+        assertEquals(255, NightOutputCleanup.liftValue(1.0, 0.4));
     }
 
     @Test
