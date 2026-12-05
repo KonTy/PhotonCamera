@@ -228,15 +228,23 @@ public class HdrxProcessor extends ProcessorBase {
             try {
                 android.content.Context dc = com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
                 java.util.ArrayList<ByteBuffer> darkIn = new java.util.ArrayList<>();
+                int darkBits = -1;
                 for (ImageFrame frame : mImageFramesToProcess) {
-                    if (frame.buffer != null && frame.packedBits == 0 && frame.buffer.capacity() == width * height * 2) darkIn.add(frame.buffer);
+                    if (frame.buffer == null) continue;
+                    int fb = frame.packedBits;
+                    boolean ok = fb == 0 ? frame.buffer.capacity() == width * height * 2 : fb < 16;
+                    if (ok && (darkBits < 0 || darkBits == fb)) {
+                        darkBits = fb;
+                        darkIn.add(frame.buffer);
+                    }
                 }
+                if (darkBits < 0) darkBits = 0;
                 CaptureResult dr = first.nightCaptureResult;
                 int dIso = dr.get(CaptureResult.SENSOR_SENSITIVITY);
                 long dExp = dr.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                 if (com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.consumeCalibrate(dc)) {
                     if (darkIn.size() >= 4) {
-                        short[] pat = com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.buildPattern(darkIn, width, height);
+                        short[] pat = com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.buildPattern(darkIn, darkBits, width, height);
                         com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.save(dc, width, height, dIso, dExp, pat);
                         darkLog = "calibrated iso=" + dIso + " exp=" + dExp / 1000000L + "ms frames=" + darkIn.size();
                     } else {
@@ -250,8 +258,8 @@ public class HdrxProcessor extends ProcessorBase {
                         darkLog = "no-match iso=" + dIso + " exp=" + dExp / 1000000L + "ms";
                     } else {
                         long changed = 0;
-                        for (ByteBuffer b : darkIn) changed += com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.apply(b, m.pattern, width, height);
-                        darkLog = "applied iso=" + m.iso + " exp=" + m.exposureNs / 1000000L + "ms frames=" + darkIn.size() + " changed=" + changed;
+                        for (ByteBuffer b : darkIn) changed += com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.apply(b, darkBits, m.pattern, width, height);
+                        darkLog = "applied bits=" + darkBits + " iso=" + m.iso + " exp=" + m.exposureNs / 1000000L + "ms frames=" + darkIn.size() + " changed=" + changed;
                     }
                 }
             } catch (Throwable t) {

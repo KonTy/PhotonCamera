@@ -36,18 +36,32 @@ public final class NightDarkFrames {
 
     private NightDarkFrames() {}
 
-    /** Averages plain little-endian 16-bit frames and returns the per-pixel deviation from the CFA-position mean. */
+    static final int MIN_DEV = 3, MAX_CAL_FRAMES = 12;
+
+    private static RawHotPixelScrub.Px px(ByteBuffer b, int bits) {
+        return bits > 0 ? RawHotPixelScrub.packed(b, bits) : RawHotPixelScrub.plain(b);
+    }
+
+    /** Plain 16-bit little-endian frames. */
     public static short[] buildPattern(List<ByteBuffer> frames, int w, int h) {
-        int n = frames.size(), count = w * h;
+        return buildPattern(frames, 0, w, h);
+    }
+
+    /**
+     * Averages up to MAX_CAL_FRAMES frames (plain when bits is 0, else tightly packed at that bit depth) and returns the
+     * per-pixel deviation from the CFA-position mean; deviations under MIN_DEV are dropped as noise.
+     */
+    public static short[] buildPattern(List<ByteBuffer> frames, int bits, int w, int h) {
+        int n = Math.min(frames.size(), MAX_CAL_FRAMES), count = w * h;
         if (n == 0) throw new IllegalArgumentException("no dark frames");
-        ShortBuffer[] sb = new ShortBuffer[n];
-        for (int i = 0; i < n; i++) sb[i] = frames.get(i).duplicate().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        RawHotPixelScrub.Px[] sb = new RawHotPixelScrub.Px[n];
+        for (int i = 0; i < n; i++) sb[i] = px(frames.get(i), bits);
         float[] mean = new float[count];
         double[] posSum = new double[4];
         long[] posCnt = new long[4];
         for (int i = 0; i < count; i++) {
             long s = 0;
-            for (int f = 0; f < n; f++) s += sb[f].get(i) & 0xFFFF;
+            for (int f = 0; f < n; f++) s += sb[f].get(i);
             float m = (float) s / n;
             mean[i] = m;
             int pos = ((i / w) & 1) * 2 + ((i % w) & 1);
@@ -58,20 +72,25 @@ public final class NightDarkFrames {
         for (int i = 0; i < count; i++) {
             int pos = ((i / w) & 1) * 2 + ((i % w) & 1);
             float d = mean[i] - (float) (posSum[pos] / posCnt[pos]);
-            out[i] = (short) Math.max(-MAX_DEV, Math.min(MAX_DEV, Math.round(d)));
+            int r = Math.max(-MAX_DEV, Math.min(MAX_DEV, Math.round(d)));
+            out[i] = (short) (Math.abs(r) < MIN_DEV ? 0 : r);
         }
         return out;
     }
 
-    /** Subtracts the pattern in place (clamped at 0); returns how many samples changed. */
     public static int apply(ByteBuffer frame, short[] pattern, int w, int h) {
-        ShortBuffer s = frame.duplicate().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        return apply(frame, 0, pattern, w, h);
+    }
+
+    /** Subtracts the pattern in place (clamped to the sample range); returns how many samples changed. */
+    public static int apply(ByteBuffer frame, int bits, short[] pattern, int w, int h) {
+        RawHotPixelScrub.Px s = px(frame, bits);
+        int max = bits > 0 ? (1 << bits) - 1 : 0xFFFF;
         int changed = 0, count = w * h;
         for (int i = 0; i < count; i++) {
             int p = pattern[i];
             if (p == 0) continue;
-            int v = Math.max(0, (s.get(i) & 0xFFFF) - p);
-            s.put(i, (short) v);
+            s.put(i, Math.max(0, Math.min(max, s.get(i) - p)));
             changed++;
         }
         return changed;

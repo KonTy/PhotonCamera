@@ -46,4 +46,22 @@ public class NightDarkFramesTest {
         assertNull(NightDarkFrames.pick(l, 8, 8, 800, 50_000_000L));
         assertNull(NightDarkFrames.pick(l, 16, 8, 800, 500_000_000L));
     }
+
+    @Test
+    public void packedFramesRoundTrip() {
+        int w = 64, h = 64, bits = 10;
+        List<ByteBuffer> f = new ArrayList<>();
+        for (int k = 0; k < 4; k++) {
+            ByteBuffer b = ByteBuffer.allocate((w * h * bits + 7) / 8 + 4);
+            RawHotPixelScrub.Px px = RawHotPixelScrub.packed(b, bits);
+            for (int i = 0; i < w * h; i++) px.put(i, i == 9 ? 164 : 64);
+            f.add(b);
+        }
+        short[] p = NightDarkFrames.buildPattern(f, bits, w, h);
+        assertEquals(94, p[9], 10);
+        ByteBuffer shot = f.get(0);
+        assertEquals(1, NightDarkFrames.apply(shot, bits, p, w, h));
+        assertEquals(64, RawHotPixelScrub.packed(shot, bits).get(9), 10);
+        assertEquals(64, RawHotPixelScrub.packed(shot, bits).get(10));
+    }
 }
