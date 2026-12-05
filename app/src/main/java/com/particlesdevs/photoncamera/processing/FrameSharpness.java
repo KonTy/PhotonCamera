@@ -1,0 +1,70 @@
+package com.particlesdevs.photoncamera.processing;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
+
+/** Cheap RAW sharpness score and burst reference/blur-drop policy. */
+public final class FrameSharpness {
+    public static final double DROP_RATIO = 0.5;
+    public static final int MIN_KEEP = 3;
+    private static final int STEP = 8;
+
+    private FrameSharpness() {}
+
+    /**
+     * Mean squared same-colour gradient (pixels 2 apart) on a subsampled grid
+     * of a tightly packed 16-bit RAW frame. Higher means sharper.
+     */
+    public static double gradientEnergy(ByteBuffer raw16, int width, int height) {
+        if (raw16 == null || width < 8 || height < 8) return 0;
+        ShortBuffer s = raw16.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer();
+        if (s.capacity() < width * height) return 0;
+        double sum = 0;
+        long n = 0;
+        for (int y = 0; y < height - 2; y += STEP) {
+            int row = y * width;
+            for (int x = 0; x < width - 2; x += STEP) {
+                int c = s.get(row + x) & 0xffff;
+                int dx = (s.get(row + x + 2) & 0xffff) - c;
+                int dy = (s.get(row + 2 * width + x) & 0xffff) - c;
+                sum += (double) dx * dx + (double) dy * dy;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / n;
+    }
+
+    /** Index of the highest score among eligible frames, or -1. */
+    public static int sharpest(double[] scores, boolean[] eligible) {
+        int best = -1;
+        for (int i = 0; i < scores.length; i++) {
+            if (!eligible[i]) continue;
+            if (best < 0 || scores[i] > scores[best]) best = i;
+        }
+        return best;
+    }
+
+    /**
+     * Marks clearly blurred frames (score below ratio of the best) for removal,
+     * never dropping below minKeep frames or the last protected frame.
+     */
+    public static boolean[] blurredToDrop(double[] scores, boolean[] protectedFrame,
+                                          double ratio, int minKeep) {
+        boolean[] drop = new boolean[scores.length];
+        double best = 0;
+        for (double v : scores) best = Math.max(best, v);
+        if (best <= 0) return drop;
+        int remaining = scores.length;
+        Integer[] order = new Integer[scores.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        java.util.Arrays.sort(order, (a, b) -> Double.compare(scores[a], scores[b]));
+        for (int i : order) {
+            if (remaining <= minKeep) break;
+            if (protectedFrame[i] || scores[i] >= best * ratio) continue;
+            drop[i] = true;
+            remaining--;
+        }
+        return drop;
+    }
+}

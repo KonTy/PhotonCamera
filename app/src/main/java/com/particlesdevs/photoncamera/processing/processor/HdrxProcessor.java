@@ -14,6 +14,7 @@ import com.particlesdevs.photoncamera.api.ParseExif;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.control.GyroBurst;
+import com.particlesdevs.photoncamera.processing.FrameSharpness;
 import com.particlesdevs.photoncamera.processing.ImageFrame;
 import com.particlesdevs.photoncamera.processing.ImageFrameDeblur;
 import com.particlesdevs.photoncamera.processing.ImageSaver;
@@ -130,6 +131,24 @@ public class HdrxProcessor extends ProcessorBase {
             }
             ImageFrame.releaseUploadStaging();
         }
+    }
+
+    private static double[] scoreSharpness(ArrayList<ImageFrame> images) {
+        double[] scores = new double[images.size()];
+        try {
+            for (int i = 0; i < scores.length; i++) {
+                ImageFrame f = images.get(i);
+                if (f.buffer == null || f.fp16) return null;
+                try (ImageFrame.Upload u = f.upload()) {
+                    scores[i] = FrameSharpness.gradientEnergy(u.buffer, f.width, f.height);
+                }
+                Log.d(TAG, "sharpness map: n:" + f.number + " score:" + scores[i]);
+            }
+        } catch (RuntimeException e) {
+            Log.d(TAG, "sharpness scoring skipped: " + e);
+            return null;
+        }
+        return scores;
     }
 
     private void ApplyHdrX() {
@@ -360,6 +379,32 @@ public class HdrxProcessor extends ProcessorBase {
             Log.d(TAG, "Size after removal:" + images.size());
         }
 
+        double[] sharpScores = null;
+        if (nightPolicy == null && images.size() >= 2) {
+            sharpScores = scoreSharpness(images);
+            if (sharpScores != null) {
+                boolean[] prot = new boolean[images.size()];
+                int normals = 0;
+                for (ImageFrame f : images)
+                    if (f.pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal) normals++;
+                for (int i = 0; i < prot.length; i++)
+                    prot[i] = normals <= 1
+                            && images.get(i).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal;
+                boolean[] drop = FrameSharpness.blurredToDrop(sharpScores, prot,
+                        FrameSharpness.DROP_RATIO, FrameSharpness.MIN_KEEP);
+                for (int i = drop.length - 1; i >= 0; i--) {
+                    if (!drop[i]) continue;
+                    ImageFrame f = images.get(i);
+                    Log.d(TAG, "Removing blurred: score:" + sharpScores[i] + " number:" + f.number);
+                    if (f.pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal) normalFrames--;
+                    f.close();
+                    images.remove(i);
+                    double[] ns = new double[sharpScores.length - 1];
+                    for (int k = 0, j = 0; k < sharpScores.length; k++) if (k != i) ns[j++] = sharpScores[k];
+                    sharpScores = ns;
+                }
+            }
+        }
         float minMpy = 1000.f;
         for (int i = 0; i < images.size(); i++) {
             if (images.get(i).pair.layerMpy < minMpy) {
@@ -383,6 +428,16 @@ public class HdrxProcessor extends ProcessorBase {
             if(images.get(i).pair.layerMpy == minMpy){
                 selected = i;
                 break;
+            }
+        }
+        if (nightPolicy == null && sharpScores != null && sharpScores.length == images.size()) {
+            boolean[] elig = new boolean[images.size()];
+            for (int i = 0; i < elig.length; i++) elig[i] = images.get(i).pair.layerMpy == minMpy;
+            int best = FrameSharpness.sharpest(sharpScores, elig);
+            if (best >= 0) {
+                selected = best;
+                Log.d(TAG, "Sharpest reference: number:" + images.get(best).number
+                        + " score:" + sharpScores[best] + " of " + sharpScores.length);
             }
         }
         if (nightPolicy != null) {
