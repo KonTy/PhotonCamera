@@ -19,6 +19,9 @@ public final class NightOutputCleanup {
     static final int MAX_BLACK_OFFSET = 40;
     static final float BLACK_PERCENTILE = 0.005f;
     static final int BLACK_BRIGHT_GUARD = 60;
+    static final double TARGET_LUMA = 95;
+    static final double MIN_GAMMA = 0.38;
+    static final double MAX_BALANCE = 1.4;
 
     public static final class Stats {
         public final int[] blackOffsets = new int[3];
@@ -28,13 +31,17 @@ public final class NightOutputCleanup {
         public int impulses;
         public double columnBandRms;
         public long elapsedMs;
+        public double meanBefore, meanAfter, liftGamma = 1;
+        public final double[] balance = {1, 1, 1};
 
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f gainCapReason=%s neutralGainsRGB=%.2f/%.2f/%.2f",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
-                    impulses, columnBandRms, elapsedMs);
+                    impulses, columnBandRms, elapsedMs, meanBefore, meanAfter, liftGamma,
+                    liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-6 ? "liftGammaFloor" : "targetLuma") : "none",
+                    balance[0], balance[1], balance[2]);
         }
     }
 
@@ -54,6 +61,7 @@ public final class NightOutputCleanup {
         Stats s = new Stats();
         blackPoint(px, s);
         s.columnBandRms = removeColumnBanding(px, w, h);
+        neutralizeAndLift(px, w, h, s);
         int[] y = lumaPlane(px, w, h);
         s.noiseSigma = estimateNoise(y, w, h);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
@@ -61,6 +69,69 @@ public final class NightOutputCleanup {
         if (s.rangeSigma >= 3) bilateral(px, w, h, s.rangeSigma);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
+    }
+
+    /**
+     * Gray-world balance of the midtones (bounded) plus a closed-loop gamma lift towards TARGET_LUMA.
+     * The gamma curve keeps 255 fixed, so highlights are not clipped.
+     */
+    static void neutralizeAndLift(int[] px, int w, int h, Stats s) {
+        double[] sum = new double[3];
+        long n = 0;
+        double ySum = 0;
+        long yN = 0;
+        for (int i = 0; i < px.length; i += 7) {
+            int p = px[i];
+            int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+            int l = (77 * r + 150 * g + 29 * b) >> 8;
+            ySum += l;
+            yN++;
+            if (l >= 4 && l <= 200) {
+                sum[0] += r;
+                sum[1] += g;
+                sum[2] += b;
+                n++;
+            }
+        }
+        if (yN == 0) return;
+        s.meanBefore = ySum / yN;
+        s.meanAfter = s.meanBefore;
+        double[] gain = {1, 1, 1};
+        if (n > 1000) {
+            double m = (sum[0] * 0.299 + sum[1] * 0.587 + sum[2] * 0.114) / (0.299 * n + 0.587 * n + 0.114 * n);
+            for (int c = 0; c < 3; c++) {
+                gain[c] = sum[c] > 0 ? Math.max(1 / MAX_BALANCE, Math.min(MAX_BALANCE, m / (sum[c] / n))) : 1;
+            }
+            // keep luma unchanged
+            double ly = 0.299 * sum[0] * gain[0] + 0.587 * sum[1] * gain[1] + 0.114 * sum[2] * gain[2];
+            double l0 = 0.299 * sum[0] + 0.587 * sum[1] + 0.114 * sum[2];
+            if (ly > 0) for (int c = 0; c < 3; c++) gain[c] *= l0 / ly;
+        }
+        double gamma = 1;
+        if (s.meanBefore >= 1 && s.meanBefore < TARGET_LUMA) {
+            gamma = Math.max(MIN_GAMMA, Math.log(TARGET_LUMA / 255.0) / Math.log(s.meanBefore / 255.0));
+        }
+        s.liftGamma = gamma;
+        System.arraycopy(gain, 0, s.balance, 0, 3);
+        if (gamma >= 0.999 && Math.abs(gain[0] - 1) + Math.abs(gain[1] - 1) + Math.abs(gain[2] - 1) < 0.02) return;
+        int[][] lut = new int[3][256];
+        for (int c = 0; c < 3; c++) {
+            for (int v = 0; v < 256; v++) {
+                double x = Math.min(1.0, v * gain[c] / 255.0);
+                lut[c][v] = (int) Math.round(255.0 * Math.pow(x, gamma));
+            }
+        }
+        IntStream.range(0, px.length / 1024 + 1).parallel().forEach(b -> {
+            for (int i = b * 1024, e = Math.min(px.length, i + 1024); i < e; i++) {
+                int p = px[i];
+                px[i] = 0xFF000000 | (lut[0][(p >> 16) & 255] << 16) | (lut[1][(p >> 8) & 255] << 8)
+                        | lut[2][p & 255];
+            }
+        });
+        double a = 0;
+        long k = 0;
+        for (int i = 0; i < px.length; i += 7, k++) a += luma(px[i]);
+        s.meanAfter = a / k;
     }
 
     static int[] lumaPlane(int[] px, int w, int h) {

@@ -84,6 +84,28 @@ public class NightOutputCleanupTest {
     }
 
     @Test
+    public void darkMagentaSceneIsLiftedAndNeutralised() {
+        Random r = new Random(7);
+        int[] px = new int[W * H];
+        for (int i = 0; i < px.length; i++) {
+            int v = 20 + r.nextInt(30);
+            px[i] = 0xFF000000 | (Math.min(255, v + 8) << 16) | (Math.max(0, v - 8) << 8) | Math.min(255, v + 12);
+        }
+        for (int y = 100; y < 140; y++) for (int x = 100; x < 140; x++) px[y * W + x] = 0xFFFFFFFF;
+        NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, W, H);
+        double[] m = new double[3];
+        int n = 0;
+        for (int i = 0; i < px.length; i += 5) {
+            if (NightOutputCleanup.luma(px[i]) > 200) continue;
+            m[0] += (px[i] >> 16) & 255; m[1] += (px[i] >> 8) & 255; m[2] += px[i] & 255; n++;
+        }
+        double l = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / n;
+        assertTrue("meanAfter " + s.meanAfter, s.meanAfter > 70 && s.meanAfter < 130);
+        for (int c = 0; c < 3; c++) assertTrue("ch" + c + " " + m[c] / n + " vs " + l, Math.abs(m[c] / n - l) < 6);
+        assertTrue((px[120 * W + 120] & 255) >= 240);
+    }
+
+    @Test
     public void brightSceneKeepsBlackPoint() {
         int[] px = new int[W * H];
         java.util.Arrays.fill(px, 0xFF909090);
