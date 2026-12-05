@@ -223,6 +223,42 @@ public class HdrxProcessor extends ProcessorBase {
         // on demand (ImageFrame.upload()); the merged output and the
         // single-frame path stay 16-bit. Only tightly packed buffers are
         // repacked; padded layouts keep their current form.
+        String darkLog = "off";
+        if (nightPolicy != null) {
+            try {
+                android.content.Context dc = com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+                java.util.ArrayList<ByteBuffer> darkIn = new java.util.ArrayList<>();
+                for (ImageFrame frame : mImageFramesToProcess) {
+                    if (frame.buffer != null && frame.packedBits == 0 && frame.buffer.capacity() == width * height * 2) darkIn.add(frame.buffer);
+                }
+                CaptureResult dr = first.nightCaptureResult;
+                int dIso = dr.get(CaptureResult.SENSOR_SENSITIVITY);
+                long dExp = dr.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                if (com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.consumeCalibrate(dc)) {
+                    if (darkIn.size() >= 4) {
+                        short[] pat = com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.buildPattern(darkIn, width, height);
+                        com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.save(dc, width, height, dIso, dExp, pat);
+                        darkLog = "calibrated iso=" + dIso + " exp=" + dExp / 1000000L + "ms frames=" + darkIn.size();
+                    } else {
+                        darkLog = "calibrate-skipped frames=" + darkIn.size();
+                    }
+                } else if (com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.useEnabled(dc)) {
+                    com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.Master m =
+                            com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.pick(
+                                    com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.loadAll(dc), width, height, dIso, dExp);
+                    if (m == null) {
+                        darkLog = "no-match iso=" + dIso + " exp=" + dExp / 1000000L + "ms";
+                    } else {
+                        long changed = 0;
+                        for (ByteBuffer b : darkIn) changed += com.particlesdevs.photoncamera.processing.parameters.NightDarkFrames.apply(b, m.pattern, width, height);
+                        darkLog = "applied iso=" + m.iso + " exp=" + m.exposureNs / 1000000L + "ms frames=" + darkIn.size() + " changed=" + changed;
+                    }
+                }
+            } catch (Throwable t) {
+                darkLog = "error " + t;
+            }
+            Log.i("NightStream", "darkFrames=" + darkLog);
+        }
         int hotPixelsReplaced = 0;
         if (nightPolicy != null && mImageFramesToProcess.size() >= 3) {
             long hpT = System.currentTimeMillis();

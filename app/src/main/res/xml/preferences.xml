@@ -414,6 +414,20 @@
                 android:summary="Average 2x2 pixels in linear light for about half the noise (output 1/4 of the pixels, no Ultra HDR)"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_use_dark"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Use dark frames"
+                android:summary="Subtract the stored master dark (fixed pattern, hot pixels) from Night RAW frames when ISO and exposure match"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_night_calibrate_dark"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Calibrate dark frames"
+                android:summary="Cover the lens, then take one Night shot: its frames become the master dark for that ISO/exposure. Switches itself off afterwards"
+                />
+        <SwitchPreferenceCompat
                 android:key="night_ai_denoise"
                 android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
