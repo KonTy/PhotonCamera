@@ -121,4 +121,44 @@ public class NightStackHarnessTest {
         low.extendWhenIsoSaturated(wanted, sec / 30);
         assertEquals(sec / 124, low.exposure);
     }
+
+    private static double rmse(float[] a, float[] truth) {
+        double e = 0; int c = 0;
+        for (int y = 10; y < N - 10; y++)
+            for (int x = 10; x < N - 10; x++) { double d = a[y * N + x] - truth[y * N + x]; e += d * d; c++; }
+        return Math.sqrt(e / c);
+    }
+
+    @Test public void kappaSigmaStreamingWithHotPixelsBeatsPlainMean() {
+        Random r = new Random(11);
+        float[] sc = scene();
+        int frames = 48;
+        int[] hotIdx = new int[12];
+        for (int i = 0; i < hotIdx.length; i++) hotIdx[i] = (20 + r.nextInt(N - 40)) * N + 20 + r.nextInt(N - 40);
+        NightStackAccumulator acc = new NightStackAccumulator(N, N, 2.5f);
+        float[] plain = new float[N * N];
+        for (int k = 0; k < frames; k++) {
+            int sx = r.nextInt(7) - 3, sy = r.nextInt(7) - 3;
+            float[] f = shake(sc, sx, sy, 0, r, 12f);
+            for (int i = 0; i < N * N; i++) if (r.nextInt(40) == 0) f[i] += 300f; // transient outliers
+            for (int h : hotIdx) f[h] += 400f; // fixed sensor hot pixels
+            acc.add(f, -sx, -sy, 12f);
+            for (int y = 10; y < N - 10; y++)
+                for (int x = 10; x < N - 10; x++) plain[y * N + x] += f[(y - sy) * N + x - sx] / frames;
+        }
+        float[] clipped = acc.result();
+        double ePlain = rmse(plain, sc), eClip = rmse(clipped, sc);
+        System.out.println("night-harness streaming kappa-sigma rmse=" + eClip + " plain-mean rmse=" + ePlain
+                + " frames=" + frames + " stateFloatsPerPixel=3");
+        assertTrue(eClip < ePlain * 0.5);
+        int found = 0;
+        for (int h : hotIdx) if (acc.isHot(h % N, h / N)) found++;
+        assertTrue("hot pixels found " + found, found >= hotIdx.length - 1);
+    }
+
+    @Test public void stackedGainCeilingRaisesBrightnessLimitWithFrames() {
+        assertEquals(3f, NightHandheldPolicy.stackedGainCeiling(3f, 9f, 1), 1e-4);
+        float g = NightHandheldPolicy.stackedGainCeiling(3f, 9f, 24);
+        assertTrue(g > 9f && g <= NightHandheldPolicy.NIGHT_GAIN_MAX);
+    }
 }

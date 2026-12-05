@@ -348,7 +348,7 @@ public class HdrxProcessor extends ProcessorBase {
                 Log.d(TAG, "Night frame " + i + " exposure=" + images.get(i).pair.exposure
                         + " iso=" + images.get(i).pair.iso + " shakiness=" + shake[i]);
             }
-            Log.d(TAG, "Night keeping " + keep + " of " + images.size() + " frames, reference index 0");
+            Log.d(TAG, "Night keeping " + keep + " of " + images.size() + " frames");
             while (images.size() > keep) {
                 int last = images.size() - 1;
                 if (images.get(last).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal
@@ -459,6 +459,10 @@ public class HdrxProcessor extends ProcessorBase {
             images.set(0, images.get(selected));
             images.set(selected, frame);
         }
+        Log.d(TAG, "Reference frame chosen: number:" + images.get(0).number + " exposure=" + images.get(0).pair.exposure
+                + " iso=" + images.get(0).pair.iso + " mergedFrames:" + images.size());
+        if (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT)
+            NightHandheldPolicy.lastMergedFrames = images.size();
         selected = 0;
 
 

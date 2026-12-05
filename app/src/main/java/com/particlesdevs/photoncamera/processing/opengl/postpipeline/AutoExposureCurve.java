@@ -1,6 +1,8 @@
     package com.particlesdevs.photoncamera.processing.opengl.postpipeline;
 
     import android.graphics.Point;
+    import com.particlesdevs.photoncamera.api.CameraMode;
+    import com.particlesdevs.photoncamera.app.PhotonCamera;
     import com.particlesdevs.photoncamera.processing.opengl.GLFormat;
     import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
     import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
@@ -345,13 +347,16 @@
         private float clampGain(float mpy) {
             float gainNoiseMax = (float) (noiseMax / Math.sqrt(basePipeline.noiseS * 0.5 + basePipeline.noiseO));
             gainNoiseMax = Math.max(gainNoiseMax, 1.0f);
-            if (mpy > gainNoiseMax) {
-                Log.d(Name, "Clamping gain by noise from " + mpy + " to " + gainNoiseMax);
-                mpy = gainNoiseMax;
+            float ceiling = Math.min(gainNoiseMax, gainMax);
+            if (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
+                ceiling = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy
+                        .stackedGainCeiling(gainNoiseMax, gainMax,
+                                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastMergedFrames);
             }
-            if (mpy > gainMax) {
-                Log.d(Name, "Clamping gain by max from " + mpy + " to " + gainMax);
-                mpy = gainMax;
+            if (mpy > ceiling) {
+                Log.d(Name, "Clamping gain from " + mpy + " to " + ceiling + " (noise " + gainNoiseMax
+                        + " max " + gainMax + ")");
+                mpy = ceiling;
             }
             return mpy;
         }

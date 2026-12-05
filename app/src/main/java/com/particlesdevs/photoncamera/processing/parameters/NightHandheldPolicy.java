@@ -5,6 +5,19 @@ import java.util.Arrays;
 /** Hand-held Night sharpness rules: short per-frame exposures, more frames, blurred-frame rejection. */
 public final class NightHandheldPolicy {
     public static final int MAX_FRAMES = 30;
+    public static final float NIGHT_GAIN_MAX = 16f;
+    /** Frames that actually reached the merge in the last Night shot (1 when unknown). */
+    public static volatile int lastMergedFrames = 1;
+
+    /**
+     * Display-gain ceiling for a stacked Night shot. Averaging N frames cuts noise by sqrt(N), so the
+     * noise-limited gain may grow by the same factor; the hard max is raised to NIGHT_GAIN_MAX.
+     */
+    public static float stackedGainCeiling(float noiseLimitedGain, float gainMax, int frames) {
+        if (frames <= 1) return Math.min(noiseLimitedGain, gainMax);
+        float limit = Math.max(1f, noiseLimitedGain) * (float) Math.sqrt(frames);
+        return Math.min(limit, Math.max(gainMax, NIGHT_GAIN_MAX));
+    }
     public static final String PREF_KEY = "pref_night_preset_key";
     public static final long CAP_START_NS = Preset.HANDHELD.capStartNs;
     public static final long CAP_END_NS = Preset.HANDHELD.capEndNs;
