@@ -46,8 +46,8 @@ public class IsoExpoSelector {
     private static final double CAP_RAMP_STOPS = 4.0;  // stops of extra darkness to slide *_START -> *_END
     private static final double CLEAN_ISO_STEP_FACTOR = 2.0; // hardware analog gain stages are conventionally doublings of the base ISO
 
-    private static final long PHOTO_HANDHELD_CAP_START = ExposureIndex.sec / 30; // 1/30s
-    private static final long PHOTO_HANDHELD_CAP_END   = ExposureIndex.sec / 15; // 1/15s
+    private static final long PHOTO_HANDHELD_CAP_START = ExposureIndex.sec / 100; // 1/100s
+    private static final long PHOTO_HANDHELD_CAP_END   = ExposureIndex.sec / 50; // 1/50s; raise ISO / merge more frames instead
 
     private static final long MOTION_HANDHELD_CAP_START = ExposureIndex.sec / 250; // 1/250s
     private static final long MOTION_HANDHELD_CAP_END   = ExposureIndex.sec / 125; // 1/125s
@@ -149,14 +149,15 @@ public class IsoExpoSelector {
         // Stability may shorten Night exposures, but it must never extend the
         // advertised handheld ceiling. Previously the generic 2.5x upper bound
         // could turn NIGHT_HANDHELD_CAP_END (1/3s) into ~0.83s.
-        if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
+        if (!useTripod && (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                || PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO)) {
             dynamicFactor = Math.min(dynamicFactor, 1.0);
         }
         capStart = (long) (capStart * dynamicFactor);
         capEnd = (long) (capEnd * dynamicFactor);
 
         if (PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO && !useTripod) {
-            capEnd = Math.min(capEnd, ExposureIndex.sec / 15);
+            capEnd = Math.min(capEnd, PHOTO_HANDHELD_CAP_END);
             capStart = Math.min(capStart, capEnd);
         }
         if (PhotonCamera.getSettings().selectedMode == CameraMode.MOTION && !useTripod) {
@@ -166,6 +167,10 @@ public class IsoExpoSelector {
 
         pair.applyShutterPriorityCurve(capStart, capEnd, CAP_RAMP_STOPS);
 
+        if (!useTripod && currentManExpForCap(captureController) == 0
+                && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO) {
+            pair.capExposurePreservingEnergy(capEnd);
+        }
         if (pair.normalizedIso() >= 12700.0/mpy1) {
             pair.ReduceIso();
         }
@@ -388,6 +393,11 @@ public class IsoExpoSelector {
                 " (Focal=" + String.format(Locale.US, "%.2f", effectiveFocalLength) + "mm, " +
                 "Stability=" + (PhotonCamera.getGyro() != null ? PhotonCamera.getGyro().getFilteredShakiness() : "N/A") + ")");
         return finalFactor;
+    }
+
+    private static double currentManExpForCap(CaptureController c) {
+        return c != null && c.getParamController() != null
+                ? c.getParamController().getCurrentExposureValue() : 0.0;
     }
 
     private static long getAutoSafeShutterNs(CaptureController captureController) {
