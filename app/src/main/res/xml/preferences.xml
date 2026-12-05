@@ -392,6 +392,13 @@
                 android:entries="@array/night_preset_entries"
                 android:entryValues="@array/night_preset_values"
                 />
+        <SwitchPreferenceCompat
+                android:key="pref_night_linear_denoise"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night linear denoise"
+                android:summary="Noise-model steered denoise on the merged linear RAW before tone mapping"
+                />
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"

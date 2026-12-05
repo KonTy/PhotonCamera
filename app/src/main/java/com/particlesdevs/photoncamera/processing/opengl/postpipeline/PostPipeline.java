@@ -131,7 +131,9 @@ public class PostPipeline extends GLBasePipeline {
      * RGBA16F through ABLC/AEC/Initial/LocalLaplacian.
      */
     boolean canReleaseDemosaicScratch() {
-        return !debugTiledCompare && mSettings != null && !mSettings.hdrxNR;
+        return !debugTiledCompare && mSettings != null && !mSettings.hdrxNR
+                && !(mSettings.selectedMode == com.particlesdevs.photoncamera.api.CameraMode.NIGHT
+                && com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.linearDenoise());
     }
 
     public PostPipeline() {
@@ -244,6 +246,11 @@ public class PostPipeline extends GLBasePipeline {
         noiseS /= 3.f;
         noiseO /= 3.f;
         double noisempy = Math.pow(2.0, mSettings.noiseRstr + constShift);
+        if (mSettings.selectedMode == com.particlesdevs.photoncamera.api.CameraMode.NIGHT
+                && com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.linearDenoise()) {
+            // Night brightening amplifies the merged residual; denoise for the lifted level.
+            noisempy *= com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.NIGHT_DENOISE_VARIANCE_BOOST;
+        }
         Log.d("PostPipeline", "noisempy:" + noisempy);
         noiseS *= noisempy;
         noiseO *= noisempy;
@@ -1497,7 +1504,7 @@ public class PostPipeline extends GLBasePipeline {
                             break;
                     }
                 }
-                if (PhotonCamera.getSettings().hdrxNR) {
+                if (PhotonCamera.getSettings().hdrxNR || (nightMode && com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.linearDenoise())) {
                     add(new ESD3D2(true));
                 }
                 break;

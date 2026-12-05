@@ -11,6 +11,9 @@ public final class NightHandheldPolicy {
     public static final int HARD_FRAME_LIMIT = STREAM_MAX_FRAMES;
     private static final long FRAME_BYTES_12MP = 4080L * 3064L * 2L;
     public static final float NIGHT_GAIN_MAX = 24f;
+    /** Linear-stage noise-model variance multiplier for the steered ESD3D2 denoise in Night. */
+    public static final float NIGHT_DENOISE_VARIANCE_BOOST = 2f;
+    public static volatile String lastNoiseProbe = "";
     /** Frames that actually reached the merge in the last Night shot (1 when unknown). */
     public static volatile int lastMergedFrames = 1;
     /** Linear mean luminance the Night exposure gain aims for (about 100/255 once encoded and tone-mapped). */
@@ -112,6 +115,19 @@ public final class NightHandheldPolicy {
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
                     .edit().putString(PREF_KEY, p.name()).apply();
         } catch (Throwable ignored) {
+        }
+    }
+
+    public static final String PREF_LINEAR_DENOISE = "pref_night_linear_denoise";
+
+    public static boolean linearDenoise() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_LINEAR_DENOISE, false);
+        } catch (Throwable t) {
+            return false;
         }
     }
 

@@ -7,6 +7,7 @@ import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 
 import com.particlesdevs.photoncamera.processing.opengl.scripts.ESD4D;
+import com.particlesdevs.photoncamera.processing.parameters.NightNoiseProbe;
 import com.particlesdevs.photoncamera.util.Log;
 import com.particlesdevs.photoncamera.api.Camera2ApiAutoFix;
 import com.particlesdevs.photoncamera.api.CameraMode;
@@ -686,6 +687,18 @@ public class HdrxProcessor extends ProcessorBase {
         }
 
 
+        if (nightPolicy != null && output != null) {
+            try {
+                var nm = processingParameters.noiseModeler.baseModel;
+                double sh = (nm[0].first + nm[1].first + nm[2].first) / 3.0, rd = (nm[0].second + nm[1].second + nm[2].second) / 3.0;
+                int pw = commonCrop != null ? commonCrop.retained().width() : width;
+                int ph = commonCrop != null ? commonCrop.retained().height() : height;
+                NightHandheldPolicy.lastNoiseProbe = NightNoiseProbe.measure(output, pw, ph, sh, rd).toString()
+                        + " sqrtN=" + String.format(java.util.Locale.US, "%.2f", Math.sqrt(streamKept));
+            } catch (RuntimeException e) {
+                NightHandheldPolicy.lastNoiseProbe = "mergeNoiseRatio=n/a";
+            }
+        }
         pipeline = new PostPipeline();
         pipeline.kernelParams = esd4d != null ? esd4d.kernelsMapCPU : null;
         pipeline.kernelParamsSize = esd4d != null ? esd4d.kernelsMapCPUSize : null;
@@ -716,7 +729,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
-                    + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
+                    + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
                     + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
                     + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576
