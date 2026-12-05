@@ -176,9 +176,15 @@ public class Swipe {
         if (viewfinderRect.contains(event.getX(), event.getY())) {
             float translateX = event.getX() - viewfinderRect.left;
             float translateY = event.getY() - viewfinderRect.top;
-            if (manualModeConsole.getManualParamModel().getCurrentFocusValue() == ManualParamModel.FOCUS_AUTO)
-                cameraFragment.getTouchFocus().processTouchToFocus(translateX, translateY,
-                        cameraFragment.findViewById(R.id.textureHolder), event.getX(), event.getY());
+            ManualParamModel model = manualModeConsole.getManualParamModel();
+            if (model.getCurrentFocusValue() != ManualParamModel.FOCUS_AUTO) {
+                // A tap asks the camera to find focus; leftover manual focus (AF off) would swallow it.
+                Log.w(TAG, "tap-to-focus: manual focus " + model.getCurrentFocusValue() + " replaced by AF");
+                model.setCurrentFocusValue(ManualParamModel.FOCUS_AUTO);
+            }
+            Log.d(TAG, "tap-to-focus: view=(" + (int) translateX + "," + (int) translateY + ")");
+            cameraFragment.getTouchFocus().processTouchToFocus(translateX, translateY,
+                    cameraFragment.findViewById(R.id.textureHolder), event.getX(), event.getY());
         }
     }
 

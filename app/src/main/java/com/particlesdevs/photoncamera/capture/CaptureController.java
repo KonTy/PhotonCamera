@@ -4393,6 +4393,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         RawStartOwnership raw = mRawStartOwnership;
         try {
             if (burst || mCaptureSession == null || !previewAfCanTrigger()) return;
+            if (mCaptureSession instanceof CameraConstrainedHighSpeedCaptureSession) {
+                // Constrained high-speed sessions only accept request lists; the repeating update carries the tap.
+                Log.w(TAG, "rebuildPreviewBuilderOneShot: skipped on high-speed session");
+                return;
+            }
             if (mHighSpeedRecording && mIsRecordingVideo) {
                 // Single-shot captures are illegal in constrained high-speed sessions.
                 Log.w(TAG, "rebuildPreviewBuilderOneShot: skipped during high-speed recording");
@@ -9861,6 +9866,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (isSubjectFocusActive() || (mTouchFocus != null && mTouchFocus.isTouchFocus)) {
                 captureBuilder.set(CaptureRequest.CONTROL_AE_REGIONS, mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AE_REGIONS));
                 captureBuilder.set(CaptureRequest.CONTROL_AF_REGIONS, mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS));
+                MeteringRectangle[] awbRegions = mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AWB_REGIONS);
+                if (awbRegions != null) captureBuilder.set(CaptureRequest.CONTROL_AWB_REGIONS, awbRegions);
             } else {
                 applyAeMeteringRegions(captureBuilder);
             }

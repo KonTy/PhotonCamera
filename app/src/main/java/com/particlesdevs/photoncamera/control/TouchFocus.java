@@ -330,6 +330,7 @@ public class TouchFocus {
                                              boolean toggleExistingFocus) {
         if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.tap")) return;
         if (captureController.isRawlessProviderRecovery()) {
+            Log.w(TAG, "tap ignored: RAW-less provider recovery keeps AF off");
             clearFocusOwnership();
             return;
         }
@@ -586,7 +587,7 @@ public class TouchFocus {
 
             activeAfMode = afMode;
             isTouchFocus = true;
-            // The tap writes only the AF and AE region arrays; AWB stays untouched.
+            // AWB follows the tap only where the HAL advertises AWB regions.
             boolean afRegionsWritten = false, aeRegionsWritten = false;
             if (maxRegions(characteristics, CameraCharacteristics.CONTROL_MAX_REGIONS_AF) > 0) {
                 builder.set(CaptureRequest.CONTROL_AF_REGIONS, regions);
@@ -596,6 +597,8 @@ public class TouchFocus {
                 builder.set(CaptureRequest.CONTROL_AE_REGIONS, regions);
                 aeRegionsWritten = true;
             }
+            if (maxRegions(characteristics, CameraCharacteristics.CONTROL_MAX_REGIONS_AWB) > 0)
+                builder.set(CaptureRequest.CONTROL_AWB_REGIONS, regions);
             armedRegionsTag = (afRegionsWritten || aeRegionsWritten) ? regions : null;
             builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO);
             builder.set(CaptureRequest.CONTROL_AF_MODE, afMode);
@@ -979,6 +982,8 @@ public class TouchFocus {
                 builder.set(CaptureRequest.CONTROL_AF_REGIONS, regionsOr(captureController.mPreviewMeteringAF, zero));
             if (maxRegions(characteristics, CameraCharacteristics.CONTROL_MAX_REGIONS_AE) > 0)
                 builder.set(CaptureRequest.CONTROL_AE_REGIONS, regionsOr(captureController.mPreviewMeteringAE, zero));
+            if (maxRegions(characteristics, CameraCharacteristics.CONTROL_MAX_REGIONS_AWB) > 0)
+                builder.set(CaptureRequest.CONTROL_AWB_REGIONS, regionsOr(null, zero));
             builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
             captureController.reset3Aparams();
         }
