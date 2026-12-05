@@ -709,7 +709,11 @@ public class HdrxProcessor extends ProcessorBase {
                 float[] wp = processingParameters.whitePoint;
                 if (ped != null && wp != null && wp.length >= 3) {
                     float[] lv = new float[3];
-                    for (int c = 0; c < 3; c++) lv[c] = Math.min(0.03f, ped[c] / Math.max(wp[c], 1e-3f));
+                    float g = ped[1] / Math.max(wp[1], 1e-3f);
+                    for (int c = 0; c < 3; c += 2) {
+                        float pc = ped[c] / Math.max(wp[c], 1e-3f);
+                        lv[c] = Math.min(Math.max(pc - g, 0f), 0.25f * pc);
+                    }
                     pipeline.nightBlackLevels = lv;
                     NightHandheldPolicy.lastNoiseProbe += String.format(java.util.Locale.US,
                             " nightBlackLevels=%.5f/%.5f/%.5f", lv[0], lv[1], lv[2]);

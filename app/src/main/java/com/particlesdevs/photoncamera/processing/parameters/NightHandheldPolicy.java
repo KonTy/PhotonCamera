@@ -50,6 +50,10 @@ public final class NightHandheldPolicy {
         return (float) hi;
     }
 
+    public static double predictedMean(double[] outs, long[] weights, long count, float gamma) {
+        return count <= 0 ? 0 : meanEncoded(outs, weights, count, gamma);
+    }
+
     private static double meanEncoded(double[] outs, long[] weights, long count, float gamma) {
         double m = 0;
         for (int i = 0; i < outs.length; i++) {

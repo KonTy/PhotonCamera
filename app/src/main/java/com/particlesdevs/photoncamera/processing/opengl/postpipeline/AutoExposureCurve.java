@@ -280,7 +280,10 @@
                     }
                 }
                 nightGamma = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.nightGamma(os, ws, cnt);
-                Log.d(Name, "Night float tone lift gamma:" + nightGamma);
+                Log.d(Name, "Night float tone lift gamma:" + nightGamma + " mpy=" + mpyF + " white=" + whiteF
+                        + " awp=" + adaptiveWhitePoint + " gammaMix=" + applyGammaMix + " extent=" + extent[0] + "," + extent[1]
+                        + "," + extent[2] + " predictedMeanAt1="
+                        + com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.predictedMean(os, ws, cnt, 1.0f) * 255.0);
             }
             com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastFloatLiftGamma = nightGamma;
             float[] curve = new float[CURVE_SIZE];
