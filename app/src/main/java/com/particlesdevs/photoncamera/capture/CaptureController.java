@@ -4707,10 +4707,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return max;
     }
 
+    /** Manual focus/ISO/shutter must not leak into Auto on a zoom-driven lens change. */
+    private void resetManualForLensChange() {
+        ManualModeConsole console = manualModeConsole;
+        var model = console == null ? null : console.getManualParamModel();
+        if (model == null || !model.isManualMode()) return;
+        Log.d(TAG, "Auto restored (zoom lens switch): dropping manual focus/ISO/shutter");
+        runOnMain(() -> model.reset(true));
+    }
+
     /** Handles a physical lens switch requested by the zoom controller. */
     private void requestLensSwitch(String cameraId) {
         if (!allowCameraChange(cameraId)) return;
         clearSubjectFocusOwnership();
+        resetManualForLensChange();
         cancelLogicalZoom();
         if (cameraId != null && LogicalCameraResolver.isMemberId(cameraId) && isVideoLogicalActive()) {
             applyLogicalMemberSwitch(cameraId);
