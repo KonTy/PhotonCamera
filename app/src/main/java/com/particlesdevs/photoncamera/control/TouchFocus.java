@@ -182,6 +182,7 @@ public class TouchFocus {
     private volatile boolean scanWatchArmed = false;
     private volatile long scanAckAtElapsed;
     private volatile float focusAtScanAck;
+    private final TouchFocusHold hold = new TouchFocusHold();
     private final StateWatcher cancelAck = new StateWatcher("AF/cancel-ack");
     private final StateWatcher startAck = new StateWatcher("AF/start-ack");
     // Last AF state logged for the active sequence (Integer.MIN_VALUE = none/null).
@@ -546,6 +547,7 @@ public class TouchFocus {
                 return;
             }
             if (CaptureController.burst || captureController.isLivePreviewChangePending()) return;
+            hold.disarm();
             // Invalidate any sequence still in flight from a previous tap/reset.
             seqGeneration++;
             abortSequenceLocked();
@@ -604,6 +606,7 @@ public class TouchFocus {
                 Log.d(TAG, "startFocusSequence(): metering-only, lens cannot refocus");
                 builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE);
                 captureController.rebuildPreviewBuilder();
+                hold.arm(SystemClock.elapsedRealtime());
                 return;
             }
 
@@ -706,7 +709,10 @@ public class TouchFocus {
         }
         Integer afState = result.get(CaptureResult.CONTROL_AF_STATE);
         synchronized (seqLock) {
-            if (seqState == SEQ_IDLE) return;
+            if (seqState == SEQ_IDLE) {
+                releaseHeldFocusIfDue(result);
+                return;
+            }
             if (seqBuilder != captureController.mPreviewRequestBuilder) {
                 abortSequenceLocked();
                 return;
@@ -798,12 +804,28 @@ public class TouchFocus {
                         }
                         seqState = SEQ_IDLE;
                         cancelTimeoutLocked();
+                        hold.arm(SystemClock.elapsedRealtime());
                     }
                     break;
                 default:
                     break;
             }
         }
+    }
+
+    /**
+     * Returns a settled tap lock to continuous AF and full-frame metering once the
+     * hold expires or the scene changes, so a stale lock cannot leave later shots blurry.
+     */
+    private void releaseHeldFocusIfDue(CaptureResult result) {
+        if (!hold.isArmed()) return;
+        if (!isTouchFocus || !captureController.isPreviewIdleForFocusRelease()) return;
+        Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+        if (!hold.onFrame(SystemClock.elapsedRealtime(), exposure == null ? 0 : exposure,
+                iso == null ? 0 : iso)) return;
+        Log.d(TAG, "tap focus hold ended, returning to continuous AF and full-frame metering");
+        resetFocusCircle();
     }
 
     /**
@@ -922,6 +944,7 @@ public class TouchFocus {
     public void clearFocusOwnership() {
         clearSubjectOwnership();
         synchronized (seqLock) {
+            hold.disarm();
             seqGeneration++;
             abortSequenceLocked();
             isTouchFocus = false;

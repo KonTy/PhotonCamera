@@ -4268,6 +4268,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return mVideoLock;
     }
 
+    /** True when no still, burst, or processing owns the preview, so a tap lock may be released. */
+    public boolean isPreviewIdleForFocusRelease() {
+        return mState == STATE_PREVIEW && !isProcessing && !burst && !isVideoMode()
+                && !mIsRecordingVideo;
+    }
+
     private void processTouchFocusResult(CameraCaptureSession session, CaptureResult result) {
         synchronized (mVideoLock) {
             if (safePreviewWithoutRaw) return;
