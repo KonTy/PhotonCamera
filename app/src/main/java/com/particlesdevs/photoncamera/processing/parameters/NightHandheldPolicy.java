@@ -19,6 +19,10 @@ public final class NightHandheldPolicy {
     /** Linear mean luminance the Night exposure gain aims for (about 100/255 once encoded and tone-mapped). */
     public static final float NIGHT_TARGET_LINEAR = 0.07f;
     public static volatile float lastFloatLiftGamma = 1f;
+    public static volatile String lastStageMeans = "n/a";
+    public static volatile double lastPredictedMean = 0;
+    public static final int MEASURE_BINS = 256;
+    public static final double MEASURE_TARGET_LUMA = 98;
     public static volatile String lastGainCapReason = "n/a";
 
     /**
@@ -35,6 +39,43 @@ public final class NightHandheldPolicy {
         float t = Math.min(1.0f, Math.max(0.0f, (o - 0.0003f) / 0.015f));
         t = t * t * (3 - 2 * t);
         return o + ((float) Math.pow(o, gamma) - o) * t;
+    }
+
+    /** Mean luma (0-255) of per-channel encoded-value histograms after the float lift at the given gamma. */
+    public static double measuredLuma(int[][] hist, float gamma) {
+        double[] w = {0.2126, 0.7152, 0.0722};
+        double m = 0;
+        for (int c = 0; c < 3; c++) {
+            long n = 0;
+            double sum = 0;
+            int bins = hist[c].length;
+            for (int i = 0; i < bins; i++) {
+                if (hist[c][i] == 0) continue;
+                float x = i / (bins - 1.0f);
+                n += hist[c][i];
+                sum += hist[c][i] * (double) liftEncoded(x, gamma);
+            }
+            if (n > 0) m += w[c] * sum / n;
+        }
+        return m * 255.0;
+    }
+
+    /** Lift of an already display-encoded value; mirrors nightlift.glsl. */
+    public static float liftEncoded(float x, float gamma) {
+        float t = Math.min(1.0f, Math.max(0.0f, (x - 0.004f) / 0.03f));
+        t = t * t * (3 - 2 * t);
+        return Math.min(1f, x + ((float) Math.pow(x, gamma) - x) * t);
+    }
+
+    /** Gamma bringing the measured encoded mean luma to MEASURE_TARGET_LUMA; 1 when already bright enough. */
+    public static float measuredGamma(int[][] hist) {
+        if (measuredLuma(hist, 1.0f) >= MEASURE_TARGET_LUMA) return 1.0f;
+        double lo = 0.30, hi = 1.0;
+        for (int it = 0; it < 16; it++) {
+            double mid = (lo + hi) / 2;
+            if (measuredLuma(hist, (float) mid) > MEASURE_TARGET_LUMA) lo = mid; else hi = mid;
+        }
+        return (float) hi;
     }
 
     /** Gamma that brings the expected encoded mean luma to ~95/255; 1 when already bright enough. */

@@ -1533,6 +1533,9 @@ public class PostPipeline extends GLBasePipeline {
             } else {
                 add(new Initial());
             }
+            if (nightMode) {
+                add(new NightFloatLift());
+            }
         }
         // Crops expand to the full-frame output size BEFORE the local-contrast
         // and sharpening passes, so those run at output resolution like any

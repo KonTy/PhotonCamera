@@ -760,7 +760,8 @@ public class HdrxProcessor extends ProcessorBase {
                     sample[sy * sw + sx] = img.getPixel(sx * 64 % img.getWidth(), sy * 64 % img.getHeight());
                 }
             }
-            Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
+            Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup
+                    + " stageMeans=" + NightHandheldPolicy.lastStageMeans + String.format(java.util.Locale.US, ",u8:%.1f,predicted:%.1f", cleanup.meanBefore, NightHandheldPolicy.lastPredictedMean));
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
                     + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " activeSet[ai=" + aiDenoise + " linear=" + NightHandheldPolicy.linearDenoise() + " longStack=" + NightHandheldPolicy.longStack() + " 3mp=" + night3mp + "] night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected

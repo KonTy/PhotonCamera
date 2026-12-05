@@ -258,6 +258,7 @@
             // Bake the per-channel exposure response into a 1D curve over the
             // display-encoded [0,1] range.
             float nightGamma = 1.0f;
+            double lastPredicted = 0;
             if (night) {
                 final float kneeF = knee;
                 final float mpyF = mpy, whiteF = whiteEff;
@@ -280,12 +281,15 @@
                     }
                 }
                 nightGamma = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.nightGamma(os, ws, cnt);
+                lastPredicted = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.predictedMean(os, ws, cnt, 1.0f) * 255.0;
                 Log.d(Name, "Night float tone lift gamma:" + nightGamma + " mpy=" + mpyF + " white=" + whiteF
                         + " awp=" + adaptiveWhitePoint + " gammaMix=" + applyGammaMix + " extent=" + extent[0] + "," + extent[1]
                         + "," + extent[2] + " predictedMeanAt1="
                         + com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.predictedMean(os, ws, cnt, 1.0f) * 255.0);
             }
-            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastFloatLiftGamma = nightGamma;
+            // The predicted lift is diagnostic only; NightFloatLift measures the real render and applies the lift.
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastFloatLiftGamma = 1.0f;
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastPredictedMean = night ? lastPredicted : 0;
             float[] curve = new float[CURVE_SIZE];
             for (int i = 0; i < CURVE_SIZE; i++) {
                 float x = i / (CURVE_SIZE - 1.0f);
@@ -294,7 +298,6 @@
                 r = r * (1.0f + r / (whiteEff * whiteEff)) / (1.0f + r);
                 float o = Math2.mix(r, r * r, applyGammaMix);
                 if (knee < 1.0f) o = softShoulder(o, knee);
-                if (nightGamma < 1.0f) o = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.nightLift(Math.min(Math.max(o, 0.0f), 1.0f), nightGamma);
                 curve[i] = Math.min(Math.max(o, 0.0f), 1.0f);
             }
             Log.d(Name, "Exposure curve: " + (CURVE_SIZE - 1) + " -> " + curve[CURVE_SIZE - 1]);

@@ -59,4 +59,24 @@ public class NightHandheldPolicyTest {
         assertEquals(255.0, NightHandheldPolicy.meanLuma(new int[]{0xFFFFFFFF}, 1), 0.01);
         assertEquals(0.0, NightHandheldPolicy.meanLuma(new int[0], 0), 0);
     }
+
+    private static int[][] flatHist(int code) {
+        int[][] h = new int[3][256];
+        for (int c = 0; c < 3; c++) h[c][code] = 1000;
+        return h;
+    }
+
+    @Test
+    public void measuredLiftEngagesOnDarkRenderAndHitsTarget() {
+        int[][] h = flatHist(28);
+        float g = NightHandheldPolicy.measuredGamma(h);
+        assertTrue("gamma " + g, g < 0.5f);
+        double after = NightHandheldPolicy.measuredLuma(h, g);
+        assertEquals(NightHandheldPolicy.MEASURE_TARGET_LUMA, after, 1.0);
+    }
+
+    @Test
+    public void measuredLiftIsNoOpWhenAlreadyBright() {
+        assertEquals(1.0f, NightHandheldPolicy.measuredGamma(flatHist(120)), 0f);
+    }
 }
