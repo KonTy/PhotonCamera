@@ -1,0 +1,130 @@
+package com.particlesdevs.photoncamera.processing.parameters;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Random;
+
+import org.junit.Test;
+
+public class NightOutputCleanupTest {
+    static final int W = 640, H = 480;
+
+    static int[] synthetic(long seed, int impulses) {
+        Random r = new Random(seed);
+        int[] px = new int[W * H];
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                float base = x < 320 ? 30 : 90; // vertical edge
+                if (y > 400 && (x / 4) % 2 == 0) base += 40; // texture strip
+                float n = (float) r.nextGaussian() * 8f;
+                int R = cl(base + 22 + n), G = cl(base + (float) r.nextGaussian() * 8f), B = cl(base + 13 + n);
+                px[y * W + x] = 0xFF000000 | (R << 16) | (G << 8) | B;
+            }
+        }
+        for (int i = 0; i < impulses; i++) {
+            int x = 4 + r.nextInt(W - 8), y = 4 + r.nextInt(H - 8);
+            if (y > 400) continue;
+            px[y * W + x] = 0xFFFFFFFF;
+        }
+        return px;
+    }
+
+    static int cl(float v) { return Math.max(0, Math.min(255, Math.round(v))); }
+
+    static int impulses(int[] px) {
+        int c = 0;
+        for (int y = 2; y < 396; y++) for (int x = 2; x < W - 2; x++) {
+            if (Math.abs(x - 320) < 4) continue;
+            int[] n = new int[24]; int k = 0;
+            for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++)
+                if ((dx | dy) != 0) n[k++] = NightOutputCleanup.luma(px[(y + dy) * W + x + dx]);
+            java.util.Arrays.sort(n);
+            if (NightOutputCleanup.luma(px[y * W + x]) - n[12] > 25) c++;
+        }
+        return c;
+    }
+
+    static double flatStd(int[] px) {
+        double s = 0, s2 = 0; int n = 0;
+        for (int y = 50; y < 350; y++) for (int x = 20; x < 300; x++) {
+            int v = NightOutputCleanup.luma(px[y * W + x]);
+            s += v; s2 += (double) v * v; n++;
+        }
+        double m = s / n;
+        return Math.sqrt(s2 / n - m * m);
+    }
+
+    @Test
+    public void cleansImpulsesPedestalAndGrainButKeepsEdges() {
+        int[] px = synthetic(1, 300);
+        int[] ref = px.clone();
+        int before = impulses(px);
+        double stdBefore = flatStd(px);
+        NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, W, H);
+        assertTrue("impulses " + before + " -> " + impulses(px), impulses(px) * 10 <= before);
+        assertTrue("noise " + stdBefore + " -> " + flatStd(px), flatStd(px) * 2 <= stdBefore);
+        assertTrue(s.blackApplied);
+        assertTrue(s.blackOffsets[0] > s.blackOffsets[1] && s.blackOffsets[2] > s.blackOffsets[1]);
+        // edge step preserved (30 vs 90 luma): left/right means keep >45 levels apart
+        double l = 0, rr = 0; int n = 0;
+        for (int y = 100; y < 300; y++) { for (int x = 280; x < 300; x++) { l += NightOutputCleanup.luma(px[y * W + x]); }
+            for (int x = 340; x < 360; x++) { rr += NightOutputCleanup.luma(px[y * W + x]); } n += 20; }
+        assertTrue(rr / n - l / n > 45);
+        // texture strip keeps contrast
+        double hi = 0, lo = 0; int m = 0;
+        for (int y = 420; y < 470; y++) for (int x = 20; x < 300; x += 8) {
+            hi += NightOutputCleanup.luma(px[y * W + x]); lo += NightOutputCleanup.luma(px[y * W + x + 4]); m++;
+        }
+        assertTrue("texture " + (hi - lo) / m, Math.abs(hi - lo) / m > 20);
+    }
+
+    @Test
+    public void brightSceneKeepsBlackPoint() {
+        int[] px = new int[W * H];
+        java.util.Arrays.fill(px, 0xFF909090);
+        assertTrue(!NightOutputCleanup.apply(px, W, H).blackApplied);
+    }
+
+    @Test
+    public void hotPixelScrubReplacesFixedHotPixelsOnly() {
+        int w = 128, h = 96;
+        ArrayList<ByteBuffer> frames = new ArrayList<>();
+        Random r = new Random(3);
+        for (int f = 0; f < 6; f++) {
+            ByteBuffer b = ByteBuffer.allocateDirect(w * h * 2).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < w * h; i++) b.putShort(i * 2, (short) (64 + r.nextInt(20)));
+            b.putShort((10 * w + 20) * 2, (short) 900);
+            b.putShort((40 * w + 70) * 2, (short) 800);
+            if (f == 2) b.putShort((50 * w + 50) * 2, (short) 1000); // transient: not mapped
+            frames.add(b);
+        }
+        assertEquals(2, RawHotPixelScrub.scrub(frames, w, h, 64, 1023));
+        for (ByteBuffer b : frames) {
+            assertTrue((b.getShort((10 * w + 20) * 2) & 0xFFFF) < 100);
+            assertTrue((b.getShort((40 * w + 70) * 2) & 0xFFFF) < 100);
+        }
+        assertEquals(1000, frames.get(2).getShort((50 * w + 50) * 2) & 0xFFFF);
+    }
+
+    /** Optional: NIGHT_SAMPLE=in.raw NIGHT_OUT=out.raw (see tools/night-quality/rawio.py). */
+    @Test
+    public void realSample() throws Exception {
+        String in = System.getenv("NIGHT_SAMPLE");
+        org.junit.Assume.assumeTrue(in != null);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(new File(in).toPath()));
+        int w = b.getInt(), h = b.getInt();
+        int[] px = new int[w * h];
+        b.asIntBuffer().get(px);
+        NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, w, h);
+        System.out.println("CLEANUP " + s);
+        java.nio.ByteBuffer o = java.nio.ByteBuffer.allocate(8 + px.length * 4);
+        o.putInt(w).putInt(h);
+        o.asIntBuffer().put(px);
+        java.nio.file.Files.write(new File(System.getenv("NIGHT_OUT")).toPath(), o.array());
+    }
+}

@@ -29,6 +29,7 @@ import com.particlesdevs.photoncamera.processing.ultrahdr.GainMapComputer;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy;
+import com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup;
 import com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop;
 import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
@@ -216,6 +217,25 @@ public class HdrxProcessor extends ProcessorBase {
         // on demand (ImageFrame.upload()); the merged output and the
         // single-frame path stay 16-bit. Only tightly packed buffers are
         // repacked; padded layouts keep their current form.
+        int hotPixelsReplaced = 0;
+        if (nightPolicy != null && mImageFramesToProcess.size() >= 3) {
+            long hpT = System.currentTimeMillis();
+            java.util.ArrayList<ByteBuffer> plain = new java.util.ArrayList<>();
+            for (ImageFrame frame : mImageFramesToProcess) {
+                if (frame.packedBits == 0 && frame.buffer != null
+                        && frame.buffer.capacity() == frame.width * frame.height * 2) plain.add(frame.buffer);
+            }
+            try {
+                float[] bl = processingParameters.blackLevel;
+                int black = bl == null || bl.length == 0 ? 0 : Math.round(bl[0]);
+                hotPixelsReplaced = com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
+                        .scrub(plain, width, height, black, processingParameters.whiteLevel);
+            } catch (RuntimeException e) {
+                Log.w("NightStream", "hot pixel scrub skipped: " + e);
+            }
+            Log.d("NightStream", "RAW hot pixel scrub plainFrames=" + plain.size() + " hotPixels="
+                    + hotPixelsReplaced + " elapsed=" + (System.currentTimeMillis() - hpT) + " ms");
+        }
         int packBits = processingParameters.whiteLevel > 0
                 ? 32 - Integer.numberOfLeadingZeros(processingParameters.whiteLevel) : 0;
         if (mImageFramesToProcess.size() > 1 && packBits > 0 && packBits < 16) {
@@ -661,6 +681,7 @@ public class HdrxProcessor extends ProcessorBase {
             Bitmap denoised = com.particlesdevs.photoncamera.processing.parameters.NightChromaDenoise.apply(img);
             if (denoised != img) img.recycle();
             img = denoised;
+            NightOutputCleanup.Stats cleanup = NightOutputCleanup.apply(img);
             Log.d("NightStack", "shadow chroma denoise elapsed:" + (System.currentTimeMillis() - cdT) + " ms");
             int sw = Math.max(1, img.getWidth() / 64), sh = Math.max(1, img.getHeight() / 64);
             int[] sample = new int[sw * sh];
@@ -669,6 +690,7 @@ public class HdrxProcessor extends ProcessorBase {
                     sample[sy * sw + sx] = img.getPixel(sx * 64 % img.getWidth(), sy * 64 % img.getHeight());
                 }
             }
+            Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)

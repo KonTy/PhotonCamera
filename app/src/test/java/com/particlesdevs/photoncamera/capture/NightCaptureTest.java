@@ -218,12 +218,12 @@ public class NightCaptureTest {
     }
 
     @Test public void oversizedBurstIsRejectedBeforeSaverOrSubmission() throws Exception {
-        settings.frameCount = 33;
+        settings.frameCount = 65;
         capture();
         assertNull(callback);
         assertTrue(savers.constructed().isEmpty());
         verify(session, never()).captureBurst(anyList(), any(), any());
-        verify(events).onProcessingError(contains("at most 32"));
+        verify(events).onProcessingError(contains("at most 64"));
     }
 
     @Test public void invalidActualResultFailsShotWithoutDeliveringLegacyResult() throws Exception {

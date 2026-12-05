@@ -77,9 +77,9 @@ public class NightMetadataTest {
             saver.nightCaptureResult(request, result(request, 1L, 1L, 1));
             assertThrows(IllegalArgumentException.class, () -> saver.nightCaptureResult(request,
                     result(request, 1L, 1L, 1)));
-            for (long i = 2; i <= 32; i++) saver.nightCaptureResult(request, result(request, i, 1L, 1));
+            for (long i = 2; i <= 64; i++) saver.nightCaptureResult(request, result(request, i, 1L, 1));
             assertThrows(IllegalStateException.class, () -> saver.nightCaptureResult(request,
-                    result(request, 33L, 1L, 1)));
+                    result(request, 65L, 1L, 1)));
             ImageFrame frame = mock(ImageFrame.class);
             SaverImplementation.IMAGE_BUFFER.add(frame);
             saver.abortNightCapture();
