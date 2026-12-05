@@ -85,6 +85,17 @@
                 android:icon="@drawable/ic_multi_lens"
                 />
         <ListPreference
+                android:key="@string/pref_viewfinder_brightness_key"
+                android:defaultValue="@string/pref_viewfinder_brightness_default"
+                android:layout="@layout/preference_with_margin"
+                android:title="@string/viewfinder_brightness"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/viewfinder_brightness_entries"
+                android:entryValues="@array/viewfinder_brightness_entryvalues"
+                android:icon="@drawable/ic_saturation"
+                />
+        <ListPreference
                 android:key="@string/pref_show_grid_key"
                 android:defaultValue="@string/pref_show_grid_default"
                 android:layout="@layout/preference_with_margin"

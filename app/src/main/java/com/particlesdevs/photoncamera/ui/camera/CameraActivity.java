@@ -62,6 +62,7 @@ import static android.os.Build.VERSION.SDK_INT;
 
 
 public class CameraActivity extends BaseActivity {
+    private final ViewfinderBrightnessController viewfinderBrightness = new ViewfinderBrightnessController(this);
 
     private static final int CODE_REQUEST_PERMISSIONS = 1;
     private static final int CODE_REQUEST_MEDIA = 2;
@@ -664,6 +665,7 @@ public class CameraActivity extends BaseActivity {
         hideSystemUI();
         getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);
         updateCameraDisplay();
+        viewfinderBrightness.start();
         // If the user unlocked while we were paused, leave the secure session so the
         // gallery thumbnail and settings become available without a restart.
         if (secureSession && !SecureCameraHelper.isDeviceLocked(this)) {
@@ -673,6 +675,7 @@ public class CameraActivity extends BaseActivity {
     }
 
     @Override protected void onPause() {
+        viewfinderBrightness.stop();
         getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
         super.onPause();
     }

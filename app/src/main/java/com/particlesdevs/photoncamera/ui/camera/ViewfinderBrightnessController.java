@@ -1,0 +1,66 @@
+package com.particlesdevs.photoncamera.ui.camera;
+
+import android.app.Activity;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.SystemClock;
+import android.view.Window;
+import android.view.WindowManager;
+
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+
+/** Applies {@link ViewfinderBrightnessPolicy} to the camera window while it is resumed. */
+final class ViewfinderBrightnessController implements SensorEventListener {
+    private static final int SAMPLING_US = 1_000_000;
+
+    private final Activity activity;
+    private ViewfinderBrightnessPolicy policy;
+    private SensorManager sensorManager;
+    private float applied = Float.NaN;
+
+    ViewfinderBrightnessController(Activity activity) {
+        this.activity = activity;
+    }
+
+    void start() {
+        policy = new ViewfinderBrightnessPolicy(PreferenceKeys.getViewfinderBrightnessMode());
+        apply(policy.initial());
+        sensorManager = activity.getSystemService(SensorManager.class);
+        Sensor light = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+        if (light != null && !ViewfinderBrightnessPolicy.MODE_SYSTEM.equals(
+                PreferenceKeys.getViewfinderBrightnessMode())) {
+            sensorManager.registerListener(this, light, SAMPLING_US);
+        }
+    }
+
+    void stop() {
+        if (sensorManager != null) {
+            sensorManager.unregisterListener(this);
+        }
+        apply(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (policy != null && event.values.length > 0) {
+            apply(policy.onLux(event.values[0], SystemClock.elapsedRealtime()));
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    }
+
+    private void apply(float brightness) {
+        if (Float.compare(brightness, applied) == 0) {
+            return;
+        }
+        applied = brightness;
+        Window window = activity.getWindow();
+        WindowManager.LayoutParams lp = window.getAttributes();
+        lp.screenBrightness = brightness;
+        window.setAttributes(lp);
+    }
+}

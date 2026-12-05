@@ -232,6 +232,16 @@
         <item>3</item>
         <item>4</item>
     </string-array>
+    <string-array name="viewfinder_brightness_entries">
+        <item>@string/viewfinder_brightness_system</item>
+        <item>@string/viewfinder_brightness_steady</item>
+        <item>@string/viewfinder_brightness_max</item>
+    </string-array>
+    <string-array name="viewfinder_brightness_entryvalues">
+        <item>system</item>
+        <item>steady</item>
+        <item>max</item>
+    </string-array>
     <string-array name="lens_bar_position_entries">
         <item>@string/lens_bar_position_right</item>
         <item>@string/lens_bar_position_center</item>
