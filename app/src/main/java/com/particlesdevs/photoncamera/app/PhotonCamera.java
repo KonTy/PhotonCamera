@@ -240,6 +240,11 @@ public class PhotonCamera extends Application {
 
         SimpleStorageHelper.init(this);
         CameraBootTiming.mark(CameraBootTiming.STORAGE_READY);
+        try {
+            com.particlesdevs.photoncamera.processing.parameters.NightTestDefaults.migrate(
+                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(this));
+        } catch (RuntimeException ignored) {
+        }
 
         if (BuildConfig.CAMERA_SHUTTER_GEOMETRY_CACHE) {
             new Thread(MorphShapeDrawable::prepareShutterGeometry, "shutter-geometry").start();

@@ -763,7 +763,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
-                    + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
+                    + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " activeSet[ai=" + aiDenoise + " linear=" + NightHandheldPolicy.linearDenoise() + " longStack=" + NightHandheldPolicy.longStack() + " 3mp=" + night3mp + "] night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
                     + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
                     + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576

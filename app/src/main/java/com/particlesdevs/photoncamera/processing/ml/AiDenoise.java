@@ -39,7 +39,7 @@ public final class AiDenoise {
 
     public static boolean isEnabled() {
         SharedPreferences p = prefs();
-        return p != null && p.getBoolean(PREF_ENABLED, false);
+        return p != null && p.getBoolean(PREF_ENABLED, true);
     }
 
     public static String lastLog() {
@@ -59,7 +59,7 @@ public final class AiDenoise {
     public static boolean denoise(int[] px, int w, int h) {
         lastLog = "aiDenoise=off";
         SharedPreferences p = prefs();
-        if (p == null || !p.getBoolean(PREF_ENABLED, false)) return false;
+        if (p == null || !p.getBoolean(PREF_ENABLED, true)) return false;
         float strength = 0.7f;
         int passes = 1;
         try {

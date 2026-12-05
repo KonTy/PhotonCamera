@@ -394,28 +394,28 @@
                 />
         <SwitchPreferenceCompat
                 android:key="pref_night_linear_denoise"
-                android:defaultValue="false"
+                android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
                 android:title="Night linear denoise"
                 android:summary="Noise-model steered denoise on the merged linear RAW before tone mapping"
                 />
         <SwitchPreferenceCompat
                 android:key="pref_night_long_stack"
-                android:defaultValue="false"
+                android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
                 android:title="Night long stack (tripod)"
                 android:summary="When the phone is still: about 20 frames of up to 1 s each at low ISO for much less noise"
                 />
         <SwitchPreferenceCompat
                 android:key="pref_night_3mp"
-                android:defaultValue="false"
+                android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
                 android:title="Night 3 MP output"
                 android:summary="Average 2x2 pixels in linear light for about half the noise (output 1/4 of the pixels, no Ultra HDR)"
                 />
         <SwitchPreferenceCompat
                 android:key="night_ai_denoise"
-                android:defaultValue="false"
+                android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
                 android:title="@string/night_ai_denoise"
                 android:summary="@string/night_ai_denoise_summary"

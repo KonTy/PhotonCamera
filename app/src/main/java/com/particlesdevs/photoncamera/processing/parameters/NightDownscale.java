@@ -22,7 +22,7 @@ public final class NightDownscale {
             android.content.Context c =
                     com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
             return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
-                    .getBoolean(PREF_KEY, false);
+                    .getBoolean(PREF_KEY, true);
         } catch (Throwable t) {
             return false;
         }
