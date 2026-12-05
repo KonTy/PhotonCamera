@@ -155,6 +155,8 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
     if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
             || fieldOfViewDegrees > 120.0)
         return "Panorama field of view is invalid";
+    // OpenCV probes the APK path for codec plugins and logs harmless errors for it.
+    cv::redirectError([](int, const char*, const char*, const char*, int, void*) { return 0; });
     progress(1);
     std::vector<cv::Mat> images;
     images.reserve(sources.size());

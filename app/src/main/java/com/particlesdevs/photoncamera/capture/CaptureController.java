@@ -1168,6 +1168,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private Integer panoramaPreviousAfMode;
     private Float panoramaPreviousFocusDistance;
     private Float panoramaLockedFocusDistance;
+    private Long panoramaLockedExposureNs;
+    private Integer panoramaLockedIso;
     private final Runnable panoramaAdvance = this::advancePanoramaCapture;
     private boolean panoramaAdvanceScheduled;
     private int panoramaFrameFailures;
@@ -8305,6 +8307,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Freezes the preview exposure so every sweep frame uses the same shutter and ISO. */
+    private void capturePanoramaManualExposure() {
+        panoramaLockedExposureNs = null;
+        panoramaLockedIso = null;
+        CaptureResult preview = mPreviewCaptureResult;
+        if (preview == null) return;
+        Long time = preview.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        Integer iso = preview.get(CaptureResult.SENSOR_SENSITIVITY);
+        if (time == null || iso == null || time <= 0 || iso <= 0) return;
+        long[] limited = PanoramaExposure.limit(time, iso, 1_000_000_000L / 60,
+                maxSensitivity());
+        panoramaLockedExposureNs = limited[0];
+        panoramaLockedIso = (int) limited[1];
+        panoramaLog("exposure locked " + limited[0] + "ns iso=" + limited[1]);
+    }
+
+    private int maxSensitivity() {
+        android.util.Range<Integer> range = mCameraCharacteristics == null ? null
+                : mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+        return range == null ? Integer.MAX_VALUE : range.getUpper();
+    }
+
     private boolean lockPanoramaExposure(boolean lock) {
         CaptureRequest.Builder builder = mPreviewRequestBuilder;
         CameraCaptureSession session = mCaptureSession;
@@ -8318,6 +8342,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         CaptureRequest.LENS_FOCUS_DISTANCE);
                 panoramaLockedFocusDistance = Float.isFinite(mFocus) && mFocus >= 0f
                         ? mFocus : panoramaPreviousFocusDistance;
+                capturePanoramaManualExposure();
                 builder.set(CaptureRequest.CONTROL_AE_LOCK, true);
                 builder.set(CaptureRequest.CONTROL_AWB_LOCK, true);
                 builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
@@ -8343,6 +8368,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 panoramaPreviousAfMode = null;
                 panoramaPreviousFocusDistance = null;
                 panoramaLockedFocusDistance = null;
+                panoramaLockedExposureNs = null;
+                panoramaLockedIso = null;
             }
             return true;
         } catch (CameraAccessException | RuntimeException error) {
@@ -8358,6 +8385,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 panoramaPreviousAfMode = null;
                 panoramaPreviousFocusDistance = null;
                 panoramaLockedFocusDistance = null;
+                panoramaLockedExposureNs = null;
+                panoramaLockedIso = null;
             }
             return false;
         }
@@ -8408,6 +8437,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 retirePanoramaSession(session);
                 cameraEventsListener.notifyImageSavedStatus(true, output);
                 cameraEventsListener.onProcessingFinished("Panorama saved");
+                showToast("Panorama saved (" + result.width() + "x" + result.height() + ")");
             } catch (Throwable error) {
                 boolean cancelled = session.state().status()
                         == PanoramaCaptureSession.Status.CANCELLED;
@@ -10025,6 +10055,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     if (panoramaShot) {
                         captureBuilder.set(CaptureRequest.CONTROL_AE_LOCK, true);
                         captureBuilder.set(CaptureRequest.CONTROL_AWB_LOCK, true);
+                        if (panoramaLockedExposureNs != null && panoramaLockedIso != null) {
+                            captureBuilder.set(CaptureRequest.CONTROL_AE_MODE,
+                                    CaptureRequest.CONTROL_AE_MODE_OFF);
+                            captureBuilder.set(CaptureRequest.SENSOR_EXPOSURE_TIME,
+                                    panoramaLockedExposureNs);
+                            captureBuilder.set(CaptureRequest.SENSOR_SENSITIVITY,
+                                    panoramaLockedIso);
+                        }
                     }
                     times[i] = IsoExpoSelector.lastSelectedExposure;
                     applyRawlessProviderAutofocus(captureBuilder);

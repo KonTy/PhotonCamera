@@ -39,8 +39,11 @@ public record PanoramaGuideState(int direction, double targetOffset, boolean ali
         return new PanoramaGuideState(side, offset, aligned, progress, tilt, height, warning);
     }
 
-    /** Horizontal dot position in [-1, 1] from the centre; positive is right. */
+    /**
+     * Horizontal dot position in [-1, 1] from the centre; positive is right. The dot starts
+     * behind the ring and travels in the sweep direction until it sits in the ring.
+     */
     public double dotPosition() {
-        return Math.max(-1d, Math.min(1d, direction * targetOffset));
+        return Math.max(-1d, Math.min(1d, -direction * targetOffset));
     }
 }

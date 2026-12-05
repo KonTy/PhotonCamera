@@ -26,7 +26,7 @@ public class PanoramaGuideStateTest {
         PanoramaGuideState state = session.guideState(session.consider(half));
         assertEquals(1, state.direction());
         assertEquals(0.5d, state.targetOffset(), 1e-9);
-        assertEquals(0.5d, state.dotPosition(), 1e-9);
+        assertEquals(-0.5d, state.dotPosition(), 1e-9);
         assertFalse(state.aligned());
     }
 
@@ -36,7 +36,7 @@ public class PanoramaGuideStateTest {
         PanoramaGuideState near = session.guideState(session.consider(
                 new PanoramaMotion(2_000, 10d - required * 0.75d, 1d, 2d, 1d)));
         assertEquals(-1, near.direction());
-        assertEquals(-0.25d, near.dotPosition(), 1e-9);
+        assertEquals(0.25d, near.dotPosition(), 1e-9);
         PanoramaGuideState aligned = session.guideState(session.consider(
                 new PanoramaMotion(3_000, 10d - required, 1d, 2d, 1d)));
         assertTrue(aligned.aligned());
