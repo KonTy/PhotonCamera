@@ -31,6 +31,7 @@ import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy;
 import com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup;
+import com.particlesdevs.photoncamera.processing.parameters.NightDownscale;
 import com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop;
 import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
@@ -734,6 +735,12 @@ public class HdrxProcessor extends ProcessorBase {
         }
 
         Bitmap img = pipeline.Run(output, processingParameters);
+        boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
+        if (night3mp) {
+            Bitmap small = NightDownscale.apply(img);
+            img.recycle();
+            img = small;
+        }
         if (nightPolicy != null && img != null && !img.isRecycled()) {
             long cdT = System.currentTimeMillis();
             boolean aiDenoise = com.particlesdevs.photoncamera.processing.ml.AiDenoise.isEnabled();
@@ -756,7 +763,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
-                    + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
+                    + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
                     + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
                     + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576
@@ -784,7 +791,7 @@ public class HdrxProcessor extends ProcessorBase {
         // ART still decides, but it removes the flakiness in practice.
         System.gc();
 
-        if (PhotonCamera.getSettings().ultraHdr) {
+        if (PhotonCamera.getSettings().ultraHdr && !night3mp) {
             try {
                 gm = pipeline.RunHDRGainMap(processingParameters, img, GainMapComputer.SCALE);
                 if (nightPolicy != null && gm == null) {
