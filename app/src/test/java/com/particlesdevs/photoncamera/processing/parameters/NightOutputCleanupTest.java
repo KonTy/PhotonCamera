@@ -111,6 +111,30 @@ public class NightOutputCleanupTest {
         assertEquals(1000, frames.get(2).getShort((50 * w + 50) * 2) & 0xFFFF);
     }
 
+    @Test
+    public void hotPixelScrubWorksOnBitPackedFrames() {
+        int w = 128, h = 96, bits = 10;
+        ArrayList<ByteBuffer> frames = new ArrayList<>();
+        Random r = new Random(5);
+        for (int f = 0; f < 6; f++) {
+            ByteBuffer b = ByteBuffer.allocateDirect((w * h * bits + 7) / 8 + 4);
+            RawHotPixelScrub.Px px = RawHotPixelScrub.packed(b, bits);
+            for (int i = 0; i < w * h; i++) px.put(i, 64 + r.nextInt(20));
+            px.put(10 * w + 21, 900);
+            px.put(40 * w + 71, 800);
+            if (f == 2) px.put(50 * w + 51, 1000);
+            frames.add(b);
+        }
+        assertEquals(2, RawHotPixelScrub.scrub(frames, bits, w, h, 64, 1023));
+        for (ByteBuffer b : frames) {
+            RawHotPixelScrub.Px px = RawHotPixelScrub.packed(b, bits);
+            assertTrue(px.get(10 * w + 21) < 100);
+            assertTrue(px.get(40 * w + 71) < 100);
+            assertTrue(px.get(10 * w + 22) < 100 && px.get(10 * w + 20) < 100);
+        }
+        assertEquals(1000, RawHotPixelScrub.packed(frames.get(2), bits).get(50 * w + 51));
+    }
+
     /** Optional: NIGHT_SAMPLE=in.raw NIGHT_OUT=out.raw (see tools/night-quality/rawio.py). */
     @Test
     public void realSample() throws Exception {

@@ -1367,9 +1367,8 @@ public class ESD4D extends GLOneScript {
         try {
             var integers = mapped.order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
             integers.get(values, 0, 3);
-            int candidateBit = 1 << (admittedFrames - 1);
             values[3] = commonCrop.preservesContributors(integers.slice(),
-                    candidateBit | (candidateBit - 1)) ? 1 : 0;
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.requiredMask(admittedFrames)) ? 1 : 0;
         } finally {
             valid = android.opengl.GLES31.glUnmapBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER);
             android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0);

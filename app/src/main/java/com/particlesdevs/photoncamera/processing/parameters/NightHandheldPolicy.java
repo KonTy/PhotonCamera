@@ -126,6 +126,10 @@ public final class NightHandheldPolicy {
         return shift >= 32 ? -1 : (1 << shift) - 1;
     }
 
+    public static int requiredMask(int admitted) {
+        return committedMask(admitted) | candidateMask(admitted);
+    }
+
     public static int candidateMask(int admitted) {
         return 1 << Math.min(admitted - 1, 31);
     }

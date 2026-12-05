@@ -221,19 +221,31 @@ public class HdrxProcessor extends ProcessorBase {
         if (nightPolicy != null && mImageFramesToProcess.size() >= 3) {
             long hpT = System.currentTimeMillis();
             java.util.ArrayList<ByteBuffer> plain = new java.util.ArrayList<>();
+            java.util.ArrayList<ByteBuffer> packedFrames = new java.util.ArrayList<>();
+            int packedBitsUsed = 0;
             for (ImageFrame frame : mImageFramesToProcess) {
-                if (frame.packedBits == 0 && frame.buffer != null
-                        && frame.buffer.capacity() == frame.width * frame.height * 2) plain.add(frame.buffer);
+                if (frame.buffer == null) continue;
+                if (frame.packedBits == 0 && frame.buffer.capacity() == frame.width * frame.height * 2) {
+                    plain.add(frame.buffer);
+                } else if (frame.packedBits > 0 && frame.packedBits < 16
+                        && (packedBitsUsed == 0 || packedBitsUsed == frame.packedBits)) {
+                    packedBitsUsed = frame.packedBits;
+                    packedFrames.add(frame.buffer);
+                }
             }
             try {
                 float[] bl = processingParameters.blackLevel;
                 int black = bl == null || bl.length == 0 ? 0 : Math.round(bl[0]);
                 hotPixelsReplaced = com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                         .scrub(plain, width, height, black, processingParameters.whiteLevel);
+                if (packedFrames.size() >= 3) {
+                    hotPixelsReplaced += com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
+                            .scrub(packedFrames, packedBitsUsed, width, height, black, processingParameters.whiteLevel);
+                }
             } catch (RuntimeException e) {
                 Log.w("NightStream", "hot pixel scrub skipped: " + e);
             }
-            Log.d("NightStream", "RAW hot pixel scrub plainFrames=" + plain.size() + " hotPixels="
+            Log.d("NightStream", "RAW hot pixel scrub plainFrames=" + plain.size() + " packedFrames=" + packedFrames.size() + " hotPixels="
                     + hotPixelsReplaced + " elapsed=" + (System.currentTimeMillis() - hpT) + " ms");
         }
         int packBits = processingParameters.whiteLevel > 0

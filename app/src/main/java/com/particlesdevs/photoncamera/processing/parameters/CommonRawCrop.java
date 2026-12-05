@@ -117,7 +117,7 @@ public final class CommonRawCrop {
 
     public boolean preservesContributors(IntBuffer evidence, int requiredMask) {
         Roi roi = preparedPacked();
-        if (requiredMask <= 0 || evidence.capacity() < packedWidth * (height * 2 + shiftY)) {
+        if (requiredMask == 0 || evidence.capacity() < packedWidth * (height * 2 + shiftY)) {
             throw new IllegalArgumentException("Invalid Night contributor evidence");
         }
         int found = 0;

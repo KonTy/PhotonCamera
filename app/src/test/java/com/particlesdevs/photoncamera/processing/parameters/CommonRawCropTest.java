@@ -211,4 +211,16 @@ public class CommonRawCropTest {
             }
         }
     }
+
+    @Test public void requiredMaskIsValidFromThirtyOneToSixtyFrames() {
+        for (int n : new int[]{1, 2, 31, 32, 33, 48, 60, 64}) {
+            CommonRawCrop crop = new CommonRawCrop(128, 96, 0, 4, 3, 75);
+            assertTrue(crop.prepare(support(128, 96, 0, 0, 0, 128, 96)));
+            IntBuffer evidence = IntBuffer.allocate(64 * 48);
+            evidence.put(20 * 64 + 1, -1);
+            int mask = NightHandheldPolicy.requiredMask(n);
+            assertTrue("mask " + n, mask != 0);
+            assertTrue("n=" + n, crop.preservesContributors(evidence, mask));
+        }
+    }
 }
