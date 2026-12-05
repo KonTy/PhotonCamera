@@ -6,10 +6,17 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class NightHandheldPolicyTest {
+    @Test public void presetsTradeShutterForFrames() {
+        assertEquals(NightHandheldPolicy.Preset.HANDHELD, NightHandheldPolicy.Preset.parse(null));
+        assertEquals(NightHandheldPolicy.Preset.STEADY, NightHandheldPolicy.Preset.parse("steady"));
+        assertTrue(NightHandheldPolicy.Preset.HANDHELD.capEndNs < NightHandheldPolicy.Preset.STEADY.capEndNs);
+        assertTrue(NightHandheldPolicy.Preset.HANDHELD.frames > NightHandheldPolicy.Preset.STEADY.frames);
+    }
+
     @Test
     public void handheldRaisesFrameCountButTripodDoesNot() {
-        assertEquals(12, NightHandheldPolicy.frames(8, 20, false));
-        assertEquals(8, NightHandheldPolicy.frames(8, 8, false));
+        assertEquals(24, NightHandheldPolicy.frames(8, 20, false));
+        assertEquals(30, NightHandheldPolicy.frames(40, 8, false));
         assertEquals(8, NightHandheldPolicy.frames(8, 20, true));
     }
 

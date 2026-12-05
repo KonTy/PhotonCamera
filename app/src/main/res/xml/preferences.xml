@@ -399,6 +399,15 @@
                 app:minValue="1"
                 android:icon="@drawable/ic_burst_mode_black_24dp"
                 />
+        <ListPreference
+                android:key="pref_night_preset_key"
+                android:defaultValue="HANDHELD"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night mode preset"
+                app:useSimpleSummaryProvider="true"
+                android:entries="@array/night_preset_entries"
+                android:entryValues="@array/night_preset_values"
+                />
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"

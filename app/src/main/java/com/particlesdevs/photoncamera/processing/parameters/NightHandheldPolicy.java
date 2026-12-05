@@ -4,19 +4,55 @@ import java.util.Arrays;
 
 /** Hand-held Night sharpness rules: short per-frame exposures, more frames, blurred-frame rejection. */
 public final class NightHandheldPolicy {
-    public static final long CAP_START_NS = 1_000_000_000L / 15;
-    public static final long CAP_END_NS = 1_000_000_000L / 8;
-    public static final int MIN_HANDHELD_FRAMES = 12;
+    public static final int MAX_FRAMES = 30;
+    public static final String PREF_KEY = "pref_night_preset_key";
+    public static final long CAP_START_NS = Preset.HANDHELD.capStartNs;
+    public static final long CAP_END_NS = Preset.HANDHELD.capEndNs;
+    public static final int MIN_HANDHELD_FRAMES = Preset.HANDHELD.frames;
     public static final int MIN_FRAMES_FOR_REJECTION = 6;
     private static final float REJECT_FACTOR = 1.25f;
 
+    /** Quick Night configs: shorter per-frame shutter means more stacked frames. */
+    public enum Preset {
+        HANDHELD(1_000_000_000L / 40, 1_000_000_000L / 25, 24),
+        STEADY(1_000_000_000L / 20, 1_000_000_000L / 12, 16),
+        BRIGHT(1_000_000_000L / 15, 1_000_000_000L / 8, 12);
+
+        public final long capStartNs, capEndNs;
+        public final int frames;
+
+        Preset(long capStartNs, long capEndNs, int frames) {
+            this.capStartNs = capStartNs;
+            this.capEndNs = capEndNs;
+            this.frames = frames;
+        }
+
+        public static Preset parse(String value) {
+            if (value != null) {
+                for (Preset p : values()) if (p.name().equalsIgnoreCase(value)) return p;
+            }
+            return HANDHELD;
+        }
+    }
+
     private NightHandheldPolicy() {
+    }
+
+    public static Preset preset() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            return Preset.parse(androidx.preference.PreferenceManager
+                    .getDefaultSharedPreferences(c).getString(PREF_KEY, null));
+        } catch (Throwable t) {
+            return Preset.HANDHELD;
+        }
     }
 
     /** Shorter exposures need more frames to collect the same light. */
     public static int frames(int computed, int configured, boolean tripod) {
         if (tripod) return computed;
-        return Math.min(configured, Math.max(computed, MIN_HANDHELD_FRAMES));
+        return Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), preset().frames));
     }
 
     /**

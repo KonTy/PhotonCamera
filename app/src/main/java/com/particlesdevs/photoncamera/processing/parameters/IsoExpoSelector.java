@@ -135,8 +135,9 @@ public class IsoExpoSelector {
             capStart = TRIPOD_CAP_START;
             capEnd = TRIPOD_CAP_END;
         } else if (PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
-            capStart = NIGHT_HANDHELD_CAP_START;
-            capEnd = NIGHT_HANDHELD_CAP_END;
+            NightHandheldPolicy.Preset night = NightHandheldPolicy.preset();
+            capStart = night.capStartNs;
+            capEnd = night.capEndNs;
         } else if (PhotonCamera.getSettings().selectedMode == CameraMode.MOTION) {
             capStart = MOTION_HANDHELD_CAP_START;
             capEnd = MOTION_HANDHELD_CAP_END;

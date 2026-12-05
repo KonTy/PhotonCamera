@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="night_preset_entries" translatable="false">
+        <item>Handheld: 1/25 s x 24 frames</item>
+        <item>Steady: 1/12 s x 16 frames</item>
+        <item>Bright: 1/8 s x 12 frames</item>
+    </string-array>
+    <string-array name="night_preset_values" translatable="false">
+        <item>HANDHELD</item>
+        <item>STEADY</item>
+        <item>BRIGHT</item>
+    </string-array>
+</resources>
