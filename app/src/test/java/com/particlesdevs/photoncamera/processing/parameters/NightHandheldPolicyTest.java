@@ -79,4 +79,22 @@ public class NightHandheldPolicyTest {
     public void measuredLiftIsNoOpWhenAlreadyBright() {
         assertEquals(1.0f, NightHandheldPolicy.measuredGamma(flatHist(120)), 0f);
     }
+
+    @Test
+    public void floatBlackAndWhiteFixFlatHaze() {
+        int[][] h = new int[3][256];
+        for (int c = 0; c < 3; c++) {
+            int b = 12 + c * 3;
+            for (int i = b; i < b + 80; i++) h[c][i] = 100;
+        }
+        float[] black = NightHandheldPolicy.floatBlack(h);
+        int[][] sub = NightHandheldPolicy.subtractBlack(h, black);
+        float g = NightHandheldPolicy.measuredGamma(sub);
+        float st = NightHandheldPolicy.floatStretch(sub, g);
+        assertTrue(black[0] > 0.04f && black[2] > black[0]);
+        assertTrue(NightHandheldPolicy.percentile(sub[0], 0.005) < 0.03f);
+        assertTrue(st >= 1f && st <= 2f);
+        float hi = NightHandheldPolicy.liftEncoded(NightHandheldPolicy.percentile(sub[1], 0.995), g) * st;
+        assertTrue("p99.5 " + hi, hi * 255 >= 200);
+    }
 }

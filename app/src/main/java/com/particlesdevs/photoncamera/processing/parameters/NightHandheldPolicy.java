@@ -41,6 +41,52 @@ public final class NightHandheldPolicy {
         return o + ((float) Math.pow(o, gamma) - o) * t;
     }
 
+    public static final double BLACK_PERCENTILE = 0.005, WHITE_PERCENTILE = 0.995, WHITE_TARGET = 228.0 / 255.0;
+    public static final float MAX_FLOAT_BLACK = 0.25f, MAX_FLOAT_STRETCH = 2.0f;
+
+    /** Encoded value (0-1) at the given cumulative fraction of one channel histogram. */
+    public static float percentile(int[] h, double frac) {
+        long n = 0;
+        for (int v : h) n += v;
+        if (n == 0) return 0;
+        long target = (long) Math.ceil(n * frac), acc = 0;
+        for (int i = 0; i < h.length; i++) {
+            acc += h[i];
+            if (acc >= target) return i / (h.length - 1.0f);
+        }
+        return 1f;
+    }
+
+    /** Per-channel black point (encoded) from the dark tail, bounded. */
+    public static float[] floatBlack(int[][] hist) {
+        float[] b = new float[3];
+        for (int c = 0; c < 3; c++) b[c] = Math.min(MAX_FLOAT_BLACK, percentile(hist[c], BLACK_PERCENTILE));
+        return b;
+    }
+
+    /** Black-subtracted, renormalised hist copy so gamma/white solving sees the post-black image. */
+    public static int[][] subtractBlack(int[][] hist, float[] black) {
+        int[][] out = new int[3][hist[0].length];
+        for (int c = 0; c < 3; c++) {
+            int bins = hist[c].length;
+            for (int i = 0; i < bins; i++) {
+                float x = Math.max(0f, (i / (bins - 1.0f) - black[c]) / (1f - black[c]));
+                out[c][Math.round(x * (bins - 1))] += hist[c][i];
+            }
+        }
+        return out;
+    }
+
+    /** White stretch applied after the lift so the 99.5th percentile lands at WHITE_TARGET. */
+    public static float floatStretch(int[][] blackSubtracted, float gamma) {
+        float p = 0;
+        for (int c = 0; c < 3; c++) {
+            p = Math.max(p, liftEncoded(percentile(blackSubtracted[c], WHITE_PERCENTILE), gamma));
+        }
+        if (p <= 0.05f) return 1f;
+        return (float) Math.min(MAX_FLOAT_STRETCH, Math.max(1.0, WHITE_TARGET / p));
+    }
+
     /** Mean luma (0-255) of per-channel encoded-value histograms after the float lift at the given gamma. */
     public static double measuredLuma(int[][] hist, float gamma) {
         double[] w = {0.2126, 0.7152, 0.0722};

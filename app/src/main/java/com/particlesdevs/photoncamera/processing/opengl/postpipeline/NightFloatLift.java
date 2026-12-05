@@ -38,20 +38,27 @@ public class NightFloatLift extends Node {
         } finally {
             histogram.close();
         }
+        float[] black = NightHandheldPolicy.floatBlack(hist);
+        int[][] sub = NightHandheldPolicy.subtractBlack(hist, black);
         double before = NightHandheldPolicy.measuredLuma(hist, 1.0f);
-        float gamma = NightHandheldPolicy.measuredGamma(hist);
-        double after = NightHandheldPolicy.measuredLuma(hist, gamma);
+        float gamma = NightHandheldPolicy.measuredGamma(sub);
+        float stretch = NightHandheldPolicy.floatStretch(sub, gamma);
+        double after = NightHandheldPolicy.measuredLuma(sub, gamma) * stretch;
         NightHandheldPolicy.lastFloatLiftGamma = gamma;
-        NightHandheldPolicy.lastStageMeans = String.format(java.util.Locale.US, "initial:%.1f,lifted:%.1f", before, after);
-        Log.d(Name, "Measured Night lift: gamma=" + gamma + " meanBefore=" + before + " meanAfter=" + after
-                + " predicted=" + NightHandheldPolicy.lastPredictedMean);
-        if (gamma >= 0.995f) {
+        NightHandheldPolicy.lastStageMeans = String.format(java.util.Locale.US,
+                "initial:%.1f,lifted:%.1f floatBlack=%.3f/%.3f/%.3f floatWhite=%.2f", before, after,
+                black[0], black[1], black[2], stretch);
+        Log.d(Name, "Measured Night lift: gamma=" + gamma + " stretch=" + stretch + " meanBefore=" + before
+                + " meanAfter=" + after + " " + NightHandheldPolicy.lastStageMeans);
+        if (gamma >= 0.995f && stretch <= 1.005f && black[0] + black[1] + black[2] < 0.003f) {
             WorkingTexture = previousNode.WorkingTexture;
             return;
         }
         glProg.useAssetProgram("NightLift/nightlift");
         glProg.setTexture("InputBuffer", previousNode.WorkingTexture);
         glProg.setVar("liftGamma", gamma);
+        glProg.setVar("blackPoint", black[0], black[1], black[2]);
+        glProg.setVar("whiteStretch", stretch);
         WorkingTexture = basePipeline.getMain();
         glProg.drawBlocks(WorkingTexture);
         glProg.closed = true;
