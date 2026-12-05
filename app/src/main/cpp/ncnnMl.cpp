@@ -701,14 +701,27 @@ Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeRun(
     float* in = (float*)env->GetDirectBufferAddress(inBuf);
     float* out = (float*)env->GetDirectBufferAddress(outBuf);
     if (in == nullptr || out == nullptr) return JNI_FALSE;
-    if (env->GetDirectBufferCapacity(inBuf) < (jlong)3 * tile * tile * 4 ||
-        env->GetDirectBufferCapacity(outBuf) < (jlong)3 * tile * tile * 4) return JNI_FALSE;
+    // Capacity of a FloatBuffer view is in floats, not bytes.
+    jlong inCap = env->GetDirectBufferCapacity(inBuf), outCap = env->GetDirectBufferCapacity(outBuf);
+    jlong need = (jlong)3 * tile * tile;
+    if (inCap < need || outCap < need) {
+        LOGE("aidenoise run: buffer too small in=%lld out=%lld need=%lld", (long long)inCap,
+             (long long)outCap, (long long)need);
+        return JNI_FALSE;
+    }
 
     ncnn::Mat inMat(tile, tile, 3, (void*)in, (size_t)4);
     ncnn::Extractor ex = ctx->net.create_extractor();
-    if (ex.input("in0", inMat) != 0) return JNI_FALSE;
+    int rc = ex.input("in0", inMat);
+    if (rc != 0) {
+        LOGE("aidenoise run: input(in0) rc=%d tile=%d", rc, tile);
+        return JNI_FALSE;
+    }
     ncnn::Mat res;
-    if (ex.extract("out0", res) != 0 || res.w != tile || res.h != tile || res.c != 3) {
+    rc = ex.extract("out0", res);
+    if (rc != 0 || res.w != tile || res.h != tile || res.c != 3) {
+        LOGE("aidenoise run: extract(out0) rc=%d res=%dx%dx%d tile=%d gpu=%d", rc, res.w, res.h, res.c,
+             tile, ctx->gpu ? 1 : 0);
         return JNI_FALSE;
     }
     for (int c = 0; c < 3; c++) {
