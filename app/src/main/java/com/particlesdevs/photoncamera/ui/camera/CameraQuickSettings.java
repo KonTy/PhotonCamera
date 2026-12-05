@@ -17,6 +17,7 @@ import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
@@ -101,6 +102,20 @@ final class CameraQuickSettings {
                 ? fragment.captureController.getVideoModeCharacteristics()
                 : CaptureController.mCameraCharacteristics;
     }
+    private void photoResolutionChoices(List<Choice> choices) {
+        StreamConfigurationMap map = streams();
+        CameraCharacteristics chars = characteristics();
+        int format = fragment.captureController == null ? android.graphics.ImageFormat.RAW_SENSOR
+                : fragment.captureController.getCaptureFormat();
+        Size[] sizes = map == null ? null : map.getOutputSizes(format);
+        int[][] binned = new int[sizes == null ? 0 : sizes.length][];
+        for (int i = 0; i < binned.length; i++) binned[i] = new int[]{sizes[i].getWidth(), sizes[i].getHeight()};
+        Size auto = fragment.captureController == null ? null : fragment.captureController.getAutomaticRawSize();
+        List<PhotoResolutionOptions.Option> options = PhotoResolutionOptions.build(binned,
+                mode() == CameraMode.PHOTO ? CaptureController.maxResJpegSizes(chars) : null,
+                auto == null ? 0 : auto.getWidth(), auto == null ? 0 : auto.getHeight());
+        for (PhotoResolutionOptions.Option option : options) choices.add(choice(option.id, option.label));
+    }
     private StreamConfigurationMap streams() {
         return characteristics() == null ? null
                 : characteristics().get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -120,6 +135,9 @@ final class CameraQuickSettings {
                 : CameraUIViewImpl.videoFamily(mode())
                 ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
                 Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.STABILIZATION, Field.BITRATE}
+                : mode() != CameraMode.UNLIMITED
+                ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
+                Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET}
                 : new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
                 Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET};
         for (Field field : fields) result.add(safeEntry(field));
@@ -167,10 +185,11 @@ final class CameraQuickSettings {
         if (current == CameraMode.PHOTO || current == CameraMode.NIGHT
                 || current == CameraMode.PANORAMA) {
             String requested = PreferenceKeys.getPhotoResolution();
-            if (!"native".equals(requested)) {
+            PhotoResolutionOptions.Parsed parsed = PhotoResolutionOptions.parse(requested);
+            if (!PhotoResolutionOptions.NATIVE.equals(parsed.sizeId) && !parsed.maxRes) {
                 Size configured = fragment.captureController == null ? null
                         : fragment.captureController.getConfiguredRawSize();
-                Size expected = Size.parseSize(requested);
+                Size expected = Size.parseSize(parsed.sizeId);
                 if (!expected.equals(configured)) {
                     problems.add(text(Field.RESOLUTION.title) + " (" + requested
                             + "; session uses " + (configured == null ? "none" : configured) + ")");
@@ -331,7 +350,14 @@ final class CameraQuickSettings {
                     value = "jpeg0";
                     choices.add(choice("jpeg0", "JPEG"));
                 } else {
-                    value = mode() == CameraMode.UNLIMITED ? "native" : PreferenceKeys.getPhotoResolution();
+                    if (mode() != CameraMode.UNLIMITED) {
+                        photoResolutionChoices(choices);
+                        value = PhotoResolutionOptions.combine(
+                                PreferenceKeys.getPhotoResolution(), PreferenceKeys.isAspect169On());
+                        detail = text(R.string.photo_resolution_summary);
+                        break;
+                    }
+                    value = "native";
                     choices.add(choice("native", text(R.string.quick_native)));
                     StreamConfigurationMap map = streams();
                     Size[] sizes = map == null || fragment.captureController == null ? null
@@ -581,6 +607,9 @@ final class CameraQuickSettings {
                 changes.put(Key.KEY_SUBJECT_FOCUS_RESPONSE, value);
                 break;
             case RESOLUTION:
+                if (!rawVideo() && !video() && !panorama() && mode() != CameraMode.UNLIMITED) {
+                    changes.put(Key.KEY_WIDE169, PhotoResolutionOptions.impliesWide169(value) ? "1" : "0");
+                }
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_DOWNSCALE_4X
                         : video() ? Key.KEY_VIDEO_RESOLUTION : Key.KEY_PHOTO_RESOLUTION,
                         rawVideo() ? ("quarter".equals(value) ? "1" : "0") : value);

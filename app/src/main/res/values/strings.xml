@@ -295,6 +295,8 @@
     <string name="processing_processname">Processing %1$s...</string>
     <string name="turn_on_system_nr">System Noise Reduction</string>
     <string name="wide169" translatable="false">16:9</string>
+    <string name="photo_hires_fallback">High resolution is unavailable on this lens; using the default 12.5 MP binned mode</string>
+    <string name="photo_resolution_summary">Each entry sets resolution and aspect ratio. 12.5 MP binned is the default and the best choice in low light and for multi-frame stacking. 50/200 MP entries capture a single, camera-processed JPEG from the full sensor: no stacking, no RAW, noisier in the dark and much larger files. Only lenses that offer them (usually the main camera) list them. 16:9 entries are a centre crop of the 4:3 sensor.</string>
     <string name="binning">Process 4x lower resolution</string>
     <string name="gallery_folders">Gallery Folders</string>
     <string name="options">Options</string>

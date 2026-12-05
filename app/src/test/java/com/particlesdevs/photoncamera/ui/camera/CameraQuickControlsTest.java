@@ -1642,7 +1642,7 @@ public class CameraQuickControlsTest {
 
     @Test public void actualTwoRowPhotoTilesDispatchFocusAreaFormatAndResolution() {
         binding.captureQuickControls.show();
-        assertEquals(8, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
+        assertEquals(7, ((LinearLayout) binding.captureQuickControls.getChildAt(2)).getChildCount());
         assertEquals(7, ((LinearLayout) binding.captureQuickControls.getChildAt(3)).getChildCount());
         tile(CameraQuickSettings.Field.FOCUS);
         option("1");
@@ -1763,15 +1763,18 @@ public class CameraQuickControlsTest {
         set(Key.KEY_WIDE169, "0");
         Map<String, ?> before = new java.util.HashMap<>(prefs.getAll());
         binding.captureQuickControls.show();
-        tile(CameraQuickSettings.Field.ASPECT);
-        option("wide");
+        tile(CameraQuickSettings.Field.RESOLUTION);
+        option("native@16:9");
         assertTrue(PreferenceKeys.isAspect169On());
+        assertEquals("native@16:9", PreferenceKeys.getPhotoResolution());
         assertTrue(cache.aspect169);
         verify(camera).beginPreviewModeChange();
         verify(camera).restartCamera();
         Map<String, ?> after = new java.util.HashMap<>(prefs.getAll());
         before.remove(Key.KEY_WIDE169.mValue);
         after.remove(Key.KEY_WIDE169.mValue);
+        before.remove(Key.KEY_PHOTO_RESOLUTION.mValue);
+        after.remove(Key.KEY_PHOTO_RESOLUTION.mValue);
         assertEquals(before, after);
         verify(camera, never()).VideoStart();
         verify(camera, never()).callUnlimitedStart();
