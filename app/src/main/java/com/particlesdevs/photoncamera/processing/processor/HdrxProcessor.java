@@ -732,10 +732,15 @@ public class HdrxProcessor extends ProcessorBase {
         Bitmap img = pipeline.Run(output, processingParameters);
         if (nightPolicy != null && img != null && !img.isRecycled()) {
             long cdT = System.currentTimeMillis();
-            Bitmap denoised = com.particlesdevs.photoncamera.processing.parameters.NightChromaDenoise.apply(img);
-            if (denoised != img) img.recycle();
-            img = denoised;
-            NightOutputCleanup.Stats cleanup = NightOutputCleanup.apply(img);
+            boolean aiDenoise = com.particlesdevs.photoncamera.processing.ml.AiDenoise.isEnabled();
+            if (!aiDenoise) {
+                Bitmap denoised = com.particlesdevs.photoncamera.processing.parameters.NightChromaDenoise.apply(img);
+                if (denoised != img) img.recycle();
+                img = denoised;
+            }
+            NightOutputCleanup.Stats cleanup = NightOutputCleanup.apply(img,
+                    aiDenoise ? com.particlesdevs.photoncamera.processing.ml.AiDenoise::denoise : null);
+            Log.i("NightStream", com.particlesdevs.photoncamera.processing.ml.AiDenoise.lastLog());
             Log.d("NightStack", "shadow chroma denoise elapsed:" + (System.currentTimeMillis() - cdT) + " ms");
             int sw = Math.max(1, img.getWidth() / 64), sh = Math.max(1, img.getHeight() / 64);
             int[] sample = new int[sw * sh];

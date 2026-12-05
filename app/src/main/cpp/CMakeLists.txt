@@ -231,6 +231,14 @@ else()
         "Java_com_particlesdevs_photoncamera_processing_ml_KernelNetNcnnProcessor_nativeRun(JNIEnv*, jclass, jlong, jobject, jint, jint, jfloat, jobject) { return JNI_FALSE; }\n"
         "JNIEXPORT void JNICALL\n"
         "Java_com_particlesdevs_photoncamera_processing_ml_KernelNetNcnnProcessor_nativeDestroy(JNIEnv*, jclass, jlong) {}\n"
+        "JNIEXPORT jlong JNICALL\n"
+        "Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeCreate(JNIEnv*, jclass, jobject, jstring, jboolean) { return 0; }\n"
+        "JNIEXPORT jint JNICALL\n"
+        "Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeBackend(JNIEnv*, jclass, jlong) { return 0; }\n"
+        "JNIEXPORT jboolean JNICALL\n"
+        "Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeRun(JNIEnv*, jclass, jlong, jobject, jobject, jint) { return JNI_FALSE; }\n"
+        "JNIEXPORT void JNICALL\n"
+        "Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeDestroy(JNIEnv*, jclass, jlong) {}\n"
         "}\n"
     )
     add_library(ncnnMl SHARED

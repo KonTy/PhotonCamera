@@ -51,16 +51,29 @@ public final class NightOutputCleanup {
 
     private NightOutputCleanup() {}
 
+    /** Optional replacement for the bilateral denoise; returns true if it denoised {@code px}. */
+    public interface PostLiftDenoiser {
+        boolean denoise(int[] px, int w, int h);
+    }
+
     public static Stats apply(Bitmap bmp) {
+        return apply(bmp, null);
+    }
+
+    public static Stats apply(Bitmap bmp, PostLiftDenoiser hook) {
         int w = bmp.getWidth(), h = bmp.getHeight();
         int[] px = new int[w * h];
         bmp.getPixels(px, 0, w, 0, 0, w, h);
-        Stats s = apply(px, w, h);
+        Stats s = apply(px, w, h, hook);
         bmp.setPixels(px, 0, w, 0, 0, w, h);
         return s;
     }
 
     public static Stats apply(int[] px, int w, int h) {
+        return apply(px, w, h, null);
+    }
+
+    public static Stats apply(int[] px, int w, int h, PostLiftDenoiser hook) {
         long t0 = System.currentTimeMillis();
         Stats s = new Stats();
         blackPoint(px, s);
@@ -70,7 +83,8 @@ public final class NightOutputCleanup {
         s.noiseSigma = estimateNoise(y, w, h);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
-        if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
+        if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
+        else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }

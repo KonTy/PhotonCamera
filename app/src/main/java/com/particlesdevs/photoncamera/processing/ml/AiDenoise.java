@@ -1,0 +1,122 @@
+package com.particlesdevs.photoncamera.processing.ml;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import androidx.preference.PreferenceManager;
+
+import com.particlesdevs.photoncamera.app.PhotonCamera;
+import com.particlesdevs.photoncamera.util.Log;
+
+import java.util.Locale;
+
+/**
+ * Optional on-device AI denoise for Night output. Never throws: any failure leaves the pixels
+ * untouched and the caller falls back to the standard denoise.
+ */
+public final class AiDenoise {
+    public static final String PREF_ENABLED = "night_ai_denoise";
+    public static final String PREF_STRENGTH = "night_ai_denoise_strength";
+    public static final String PREF_PASSES = "night_ai_denoise_passes";
+    private static final int TILE = 384;
+    private static final int OVERLAP = 32;
+    private static final long BUDGET_MS = 45_000;
+
+    /** Last run summary for the NightStream log. */
+    private static volatile String lastLog = "aiDenoise=off";
+
+    private AiDenoise() {
+    }
+
+    private static SharedPreferences prefs() {
+        try {
+            Context c = PhotonCamera.getSettingsManagerStatic().getContext();
+            return PreferenceManager.getDefaultSharedPreferences(c);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static boolean isEnabled() {
+        SharedPreferences p = prefs();
+        return p != null && p.getBoolean(PREF_ENABLED, false);
+    }
+
+    public static String lastLog() {
+        return lastLog;
+    }
+
+    /** Parses a strength preference (stored as a string 0-100) to [0,1]. */
+    static float parseStrength(String s) {
+        try {
+            return Math.max(0f, Math.min(100f, Float.parseFloat(s))) / 100f;
+        } catch (Exception e) {
+            return 0.7f;
+        }
+    }
+
+    /** @return true if the AI pass completed, so the standard denoise can be skipped. */
+    public static boolean denoise(int[] px, int w, int h) {
+        lastLog = "aiDenoise=off";
+        SharedPreferences p = prefs();
+        if (p == null || !p.getBoolean(PREF_ENABLED, false)) return false;
+        float strength = 0.7f;
+        int passes = 1;
+        try {
+            strength = parseStrength(p.getString(PREF_STRENGTH, "70"));
+            passes = "2".equals(p.getString(PREF_PASSES, "1")) ? 2 : 1;
+        } catch (Throwable ignored) {
+        }
+        String model = AiDenoiseNcnn.MODEL_NAME;
+        if (strength <= 0f) {
+            lastLog = "aiDenoise=on model=" + model + " strength=0 skipped";
+            return false;
+        }
+        long t0 = System.currentTimeMillis();
+        AiDenoiseNcnn net = null;
+        try {
+            Context c = PhotonCamera.getSettingsManagerStatic().getContext();
+            net = AiDenoiseNcnn.load(c.getAssets(), true);
+            long loadMs = System.currentTimeMillis() - t0;
+            if (net == null) return fail(model, "load failed", 0, 0);
+            boolean gpu = net.isGpu();
+            if (!gpu) return fail(model, "no vulkan gpu, cpu too slow", 0, 0, "cpu");
+            String backend = "gpu";
+            int tiles = 0;
+            long aiMs = 0;
+            for (int i = 0; i < passes; i++) {
+                AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, w, h, TILE, OVERLAP, strength, net,
+                        BUDGET_MS);
+                tiles += r.tiles;
+                aiMs += r.ms;
+                if (!r.ok) {
+                    return fail(model, r.error + (i > 0 ? " (pass " + (i + 1) + ")" : ""), tiles, aiMs, backend);
+                }
+            }
+            lastLog = String.format(Locale.US,
+                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d loadMs=%d",
+                    model, tiles, aiMs, backend, strength, passes, loadMs);
+            Log.i("NightStream", lastLog);
+            return true;
+        } catch (Throwable t) {
+            return fail(model, "exception " + t, 0, 0);
+        } finally {
+            if (net != null) net.close();
+        }
+    }
+
+    private static boolean fail(String model, String why, int tiles, long ms) {
+        return fail(model, why, tiles, ms, "none");
+    }
+
+    private static boolean fail(String model, String why, int tiles, long ms, String backend) {
+        lastLog = String.format(Locale.US, "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s fallback=\"%s\"",
+                model, tiles, ms, backend, why);
+        Log.w("NightStream", lastLog);
+        try {
+            PhotonCamera.showToast("AI denoise unavailable, using standard denoise");
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+}

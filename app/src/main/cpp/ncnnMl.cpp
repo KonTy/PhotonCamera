@@ -630,3 +630,97 @@ Java_com_particlesdevs_photoncamera_processing_ml_KernelNetNcnnProcessor_nativeD
     auto* ctx = reinterpret_cast<KernelNetCtx*>(handle);
     if (ctx != nullptr) delete ctx;
 }
+
+// ===========================================================================
+// AiDenoise: NAFNet-SIDD-width32 image denoiser (tile-by-tile, fixed shape).
+// in0 / out0 are planar RGB float [0,1]. Java owns the tiling and blending.
+// ===========================================================================
+struct AiDenoiseCtx {
+    ncnn::Net net;
+    bool gpu = false;
+};
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeCreate(
+    JNIEnv* env, jclass, jobject assetManager, jstring paramPath, jboolean useGpu) {
+    AAssetManager* mgr = AAssetManager_fromJava(env, assetManager);
+    if (mgr == nullptr) return 0;
+    const char* path = env->GetStringUTFChars(paramPath, nullptr);
+    if (path == nullptr) return 0;
+    std::string paramStr = path;
+    env->ReleaseStringUTFChars(paramPath, path);
+
+    auto* ctx = new (std::nothrow) AiDenoiseCtx();
+    if (ctx == nullptr) return 0;
+    bool gpu = false;
+#if NCNN_VULKAN
+    gpu = useGpu && ncnn::get_gpu_count() > 0;
+#endif
+    ctx->net.opt.use_vulkan_compute = gpu;
+    ctx->net.opt.use_fp16_packed = true;
+    ctx->net.opt.use_fp16_storage = true;
+    ctx->net.opt.use_fp16_arithmetic = gpu;
+    ctx->net.opt.use_bf16_storage = false;
+    ctx->net.opt.use_subgroup_ops = false;
+    ctx->net.opt.lightmode = true;
+    ctx->net.opt.num_threads = 4;
+    ctx->gpu = gpu;
+    if (ctx->net.load_param(mgr, paramStr.c_str()) != 0 ||
+        ctx->net.load_model(mgr, paramToBinPath(paramStr).c_str()) != 0) {
+        LOGE("aidenoise load(%s) failed", paramStr.c_str());
+        delete ctx;
+        return 0;
+    }
+#if NCNN_VULKAN
+    if (gpu) {
+        const ncnn::VulkanDevice* vkdev = ctx->net.vulkan_device();
+        if (vkdev != nullptr) {
+            ncnn::VkAllocator* pool = vkdev->acquire_blob_allocator();
+            ctx->net.opt.blob_vkallocator = pool;
+            ctx->net.opt.workspace_vkallocator = pool;
+            ctx->net.opt.staging_vkallocator = vkdev->acquire_staging_allocator();
+        }
+    }
+#endif
+    LOGI("aidenoise model loaded, backend=%s", gpu ? "gpu" : "cpu");
+    return (jlong)ctx;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeBackend(
+    JNIEnv*, jclass, jlong handle) {
+    auto* ctx = reinterpret_cast<AiDenoiseCtx*>(handle);
+    return ctx != nullptr && ctx->gpu ? 1 : 0;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeRun(
+    JNIEnv* env, jclass, jlong handle, jobject inBuf, jobject outBuf, jint tile) {
+    auto* ctx = reinterpret_cast<AiDenoiseCtx*>(handle);
+    if (ctx == nullptr || inBuf == nullptr || outBuf == nullptr) return JNI_FALSE;
+    float* in = (float*)env->GetDirectBufferAddress(inBuf);
+    float* out = (float*)env->GetDirectBufferAddress(outBuf);
+    if (in == nullptr || out == nullptr) return JNI_FALSE;
+    if (env->GetDirectBufferCapacity(inBuf) < (jlong)3 * tile * tile * 4 ||
+        env->GetDirectBufferCapacity(outBuf) < (jlong)3 * tile * tile * 4) return JNI_FALSE;
+
+    ncnn::Mat inMat(tile, tile, 3, (void*)in, (size_t)4);
+    ncnn::Extractor ex = ctx->net.create_extractor();
+    if (ex.input("in0", inMat) != 0) return JNI_FALSE;
+    ncnn::Mat res;
+    if (ex.extract("out0", res) != 0 || res.w != tile || res.h != tile || res.c != 3) {
+        return JNI_FALSE;
+    }
+    for (int c = 0; c < 3; c++) {
+        const float* src = res.channel(c);
+        memcpy(out + (size_t)c * tile * tile, src, (size_t)tile * tile * sizeof(float));
+    }
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_particlesdevs_photoncamera_processing_ml_AiDenoiseNcnn_nativeDestroy(
+    JNIEnv*, jclass, jlong handle) {
+    auto* ctx = reinterpret_cast<AiDenoiseCtx*>(handle);
+    if (ctx != nullptr) delete ctx;
+}
