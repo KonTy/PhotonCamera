@@ -170,7 +170,7 @@ public class IsoExpoSelector {
         pair.applyShutterPriorityCurve(capStart, capEnd, CAP_RAMP_STOPS);
         if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
             // ISO ran out of range: recover brightness with up to 2 stops more shutter (<= 1/8 s).
-            pair.extendWhenIsoSaturated(energyBeforeCurve, Math.min(capEnd * 2, ExposureIndex.sec / 8));
+            pair.extendWhenIsoSaturated(energyBeforeCurve, Math.min(capEnd * 3 / 2, ExposureIndex.sec / 8));
         }
 
         if (!useTripod && currentManExpForCap(captureController) == 0

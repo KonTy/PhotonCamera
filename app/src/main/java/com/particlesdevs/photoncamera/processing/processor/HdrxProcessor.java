@@ -642,6 +642,13 @@ public class HdrxProcessor extends ProcessorBase {
         }
 
         Bitmap img = pipeline.Run(output, processingParameters);
+        if (nightPolicy != null && img != null && !img.isRecycled()) {
+            long cdT = System.currentTimeMillis();
+            Bitmap denoised = com.particlesdevs.photoncamera.processing.parameters.NightChromaDenoise.apply(img);
+            if (denoised != img) img.recycle();
+            img = denoised;
+            Log.d("NightStack", "shadow chroma denoise elapsed:" + (System.currentTimeMillis() - cdT) + " ms");
+        }
         rendered = img;
         Allocator.logStage(TAG, "post-render");
         Allocator.logProc(TAG, "post-render");
