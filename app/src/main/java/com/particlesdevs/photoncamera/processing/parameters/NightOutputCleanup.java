@@ -20,9 +20,10 @@ public final class NightOutputCleanup {
     static final float BLACK_PERCENTILE = 0.005f;
     static final int BLACK_BRIGHT_GUARD = 60;
     static final double TARGET_LUMA = 95;
-    static final double HIGHLIGHT_TARGET = 235, MAX_STRETCH = 1.7;
+    static final double HIGHLIGHT_TARGET = 235, MAX_STRETCH = 2.0;
     static final double MIN_GAMMA = 0.30;
     static final double MAX_BALANCE = 1.4;
+    static final double MAX_LIFTED_BALANCE = 2.5;
     static final double BLACK_PIN = 4;
     static final double TOE_WIDTH = 28;
 
@@ -160,30 +161,71 @@ public final class NightOutputCleanup {
                 int m = liftValue(v / 255.0, gamma);
                 est += hist[v] * Math.min(255.0, m * (1 + (stretch - 1) * smooth((m - 40) / 100.0)));
             }
-            if (est / hn <= TARGET_LUMA * 1.1) break;
+            if (est / hn <= TARGET_LUMA * 1.2) break;
             stretch = 1 + (stretch - 1) * 0.8;
         }
         s.stretch = stretch;
-        int[][] lut = new int[3][256];
-        for (int c = 0; c < 3; c++) {
-            for (int v = 0; v < 256; v++) {
-                double wt = smooth((v - BLACK_PIN) / (2 * TOE_WIDTH));
-                double x = Math.min(1.0, v * (1 + (gain[c] - 1) * wt) / 255.0);
-                int m = liftValue(x, gamma);
-                lut[c][v] = (int) Math.min(255, Math.round(m * (1 + (stretch - 1) * smooth((m - 40) / 100.0))));
+        // The gamma lift compresses channel ratios, so balance on the lifted data: iterate the gains until
+        // the post-lift midtone channel means agree.
+        int[][] sel = new int[3][256];
+        long selN = 0;
+        for (int i = 0; i < px.length; i += 7) {
+            int p = px[i];
+            int l = luma(p);
+            if (l >= 4 && l <= 200) {
+                sel[0][(p >> 16) & 255]++;
+                sel[1][(p >> 8) & 255]++;
+                sel[2][p & 255]++;
+                selN++;
             }
         }
+        int[][] lut = buildLut(gain, gamma, stretch);
+        if (selN > 1000) {
+            for (int it = 0; it < 8; it++) {
+                double[] mc = new double[3];
+                for (int c = 0; c < 3; c++) {
+                    for (int v = 0; v < 256; v++) if (sel[c][v] > 0) mc[c] += sel[c][v] * (double) lut[c][v];
+                    mc[c] /= selN;
+                }
+                double m = 0.299 * mc[0] + 0.587 * mc[1] + 0.114 * mc[2];
+                boolean done = true;
+                for (int c = 0; c < 3; c++) {
+                    if (mc[c] < 1) continue;
+                    double r = m / mc[c];
+                    if (Math.abs(r - 1) > 0.015) done = false;
+                    gain[c] = Math.max(1 / MAX_LIFTED_BALANCE, Math.min(MAX_LIFTED_BALANCE,
+                            gain[c] * Math.pow(r, 0.85 / Math.max(gamma, MIN_GAMMA))));
+                }
+                lut = buildLut(gain, gamma, stretch);
+                if (done) break;
+            }
+            System.arraycopy(gain, 0, s.balance, 0, 3);
+        }
+        final int[][] fl = lut;
         IntStream.range(0, px.length / 1024 + 1).parallel().forEach(b -> {
             for (int i = b * 1024, e = Math.min(px.length, i + 1024); i < e; i++) {
                 int p = px[i];
-                px[i] = 0xFF000000 | (lut[0][(p >> 16) & 255] << 16) | (lut[1][(p >> 8) & 255] << 8)
-                        | lut[2][p & 255];
+                px[i] = 0xFF000000 | (fl[0][(p >> 16) & 255] << 16) | (fl[1][(p >> 8) & 255] << 8)
+                        | fl[2][p & 255];
             }
         });
         double a = 0;
         long k = 0;
         for (int i = 0; i < px.length; i += 7, k++) a += luma(px[i]);
         s.meanAfter = a / k;
+    }
+
+    private static int[][] buildLut(double[] gain, double gamma, double stretch) {
+        int[][] lut = new int[3][256];
+        for (int c = 0; c < 3; c++) {
+            for (int v = 0; v < 256; v++) {
+                double wt = smooth((v - BLACK_PIN) / (2 * TOE_WIDTH)) * (1 - smooth((v - 170) / 70.0));
+                double x = Math.min(1.0, v * (1 + (gain[c] - 1) * wt) / 255.0);
+                int m = liftValue(x, gamma);
+                lut[c][v] = (int) Math.min(255, Math.round(m * (1 + (stretch - 1) * smooth((m - 40) / 100.0))));
+            }
+        }
+        return lut;
     }
 
     /**

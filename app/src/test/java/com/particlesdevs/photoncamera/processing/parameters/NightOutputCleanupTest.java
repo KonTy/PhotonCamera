@@ -268,4 +268,26 @@ public class NightOutputCleanupTest {
         o.asIntBuffer().put(px);
         java.nio.file.Files.write(new File(System.getenv("NIGHT_OUT")).toPath(), o.array());
     }
+
+    @Test
+    public void magentaCastIsNeutralAfterLift() {
+        Random r = new Random(9);
+        int w = 400, h = 300;
+        int[] px = new int[w * h];
+        for (int i = 0; i < px.length; i++) {
+            float base = 10 + r.nextFloat() * 40;
+            px[i] = 0xFF000000 | (cl(base * 1.3f + 3) << 16) | (cl(base * 0.8f) << 8) | cl(base * 1.4f + 3);
+        }
+        NightOutputCleanup.Stats st = new NightOutputCleanup.Stats();
+        NightOutputCleanup.neutralizeAndLift(px, w, h, st);
+        double[] m = new double[3];
+        for (int p : px) {
+            m[0] += (p >> 16) & 255;
+            m[1] += (p >> 8) & 255;
+            m[2] += p & 255;
+        }
+        for (int c = 0; c < 3; c++) m[c] /= px.length;
+        assertEquals(m[1], m[0], m[1] * 0.05);
+        assertEquals(m[1], m[2], m[1] * 0.05);
+    }
 }
