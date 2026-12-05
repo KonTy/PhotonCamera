@@ -33,6 +33,11 @@ public final class PanoramaDiagnostics {
         }
     }
 
+    public static String summary(Throwable error) {
+        String message = error.getMessage();
+        return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
+    }
+
     public static String describe(Throwable error) {
         StringBuilder text = new StringBuilder(String.valueOf(error));
         for (StackTraceElement frame : error.getStackTrace()) {

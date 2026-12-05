@@ -279,7 +279,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     require_native_file("${OPENCV_PANORAMA_DIR}/include/opencv2/opencv.hpp"
             37df4ccc15f8a6ed06e2099910c63e486841ddbd5bc2d303405bc34f8fd44b66
             "OpenCV root header")
-    add_library(photonPanorama SHARED "${SRC_DIR}/panorama.cpp")
+    add_library(photonPanorama SHARED "${SRC_DIR}/panorama.cpp" "${SRC_DIR}/panorama_core.cpp")
     target_include_directories(photonPanorama PRIVATE "${OPENCV_PANORAMA_DIR}/include")
     target_compile_options(photonPanorama PRIVATE -fexceptions -frtti)
     target_link_libraries(photonPanorama PRIVATE

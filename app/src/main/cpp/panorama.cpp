@@ -1,11 +1,10 @@
 #include <jni.h>
 
-#include <opencv2/core.hpp>
-#include <opencv2/features2d.hpp>
-#include <opencv2/imgcodecs.hpp>
-#include <opencv2/stitching.hpp>
+#include "panorama_core.h"
 
-#include <algorithm>
+#include <android/log.h>
+
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -61,92 +60,27 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
             || fieldOfViewDegrees > 120.0)
         return fail(env, "Panorama field of view is invalid");
 
-    reportProgress(env, progress, 1);
-    std::vector<cv::Mat> images;
-    images.reserve(static_cast<size_t>(frameCount));
-    size_t inputBytes = 0;
-    constexpr size_t kMaximumInputBytes =
-            static_cast<size_t>(768) * 1024 * 1024;
-    std::vector<jlong> timestamps(static_cast<size_t>(frameCount));
-    std::vector<jdouble> yaw(static_cast<size_t>(frameCount));
-    env->GetLongArrayRegion(timestampsNs, 0, frameCount, timestamps.data());
-    env->GetDoubleArrayRegion(yawDegrees, 0, frameCount, yaw.data());
-    try {
-        for (jsize index = 0; index < frameCount; ++index) {
-            if (cancelled(env, cancel)) return fail(env, "Panorama stitching cancelled");
-            const auto path = static_cast<jstring>(
-                    env->GetObjectArrayElement(sourcePaths, index));
-            const std::string source = jstringValue(env, path);
-            env->DeleteLocalRef(path);
-            if (source.empty())
-                return fail(env, "Panorama source path is missing");
-            cv::Mat image = cv::imread(source, cv::IMREAD_COLOR);
-            if (image.empty())
-                return fail(env, "Panorama JPEG could not be decoded");
-            const size_t frameBytes = image.total() * image.elemSize();
-            if (frameBytes > kMaximumInputBytes - inputBytes)
-                return fail(env, "Panorama source memory budget exceeded");
-            inputBytes += frameBytes;
-            images.emplace_back(std::move(image));
-            reportProgress(env, progress,
-                    static_cast<jint>(5 + (20 * (index + 1)) / frameCount));
-        }
-
-        if (cancelled(env, cancel)) return fail(env, "Panorama stitching cancelled");
-        cv::setNumThreads(std::min(4, std::max(1, cv::getNumberOfCPUs())));
-        auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
-        if (stitcher == nullptr)
-            return fail(env, "Panorama stitcher could not be created");
-        stitcher->setRegistrationResol(0.6);
-        stitcher->setSeamEstimationResol(0.1);
-        stitcher->setCompositingResol(cv::Stitcher::ORIG_RESOL);
-        stitcher->setPanoConfidenceThresh(0.8);
-        stitcher->setWaveCorrection(true);
-        stitcher->setFeaturesFinder(cv::SIFT::create(5000));
-        stitcher->setFeaturesMatcher(
-                cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(2, false, 0.3f, 6, 6));
-        stitcher->setBundleAdjuster(cv::makePtr<cv::detail::BundleAdjusterRay>());
-        stitcher->setWarper(cv::makePtr<cv::SphericalWarper>());
-        stitcher->setExposureCompensator(
-                cv::makePtr<cv::detail::BlocksGainCompensator>(16, 16));
-        stitcher->setSeamFinder(cv::makePtr<cv::detail::GraphCutSeamFinder>(
-                cv::detail::GraphCutSeamFinder::COST_COLOR_GRAD));
-        stitcher->setBlender(cv::makePtr<cv::detail::MultiBandBlender>());
-
-        reportProgress(env, progress, 30);
-        cv::Stitcher::Status registration = stitcher->estimateTransform(images);
-        if (registration != cv::Stitcher::OK)
-            return fail(env, "Panorama registration failed (" +
-                    std::to_string(static_cast<int>(registration)) + ")");
-        if (cancelled(env, cancel)) return fail(env, "Panorama stitching cancelled");
-        reportProgress(env, progress, 65);
-
-        cv::Mat panorama;
-        cv::Stitcher::Status composition = stitcher->composePanorama(panorama);
-        if (composition != cv::Stitcher::OK || panorama.empty())
-            return fail(env, "Panorama composition failed (" +
-                    std::to_string(static_cast<int>(composition)) + ")");
-        if (cancelled(env, cancel)) return fail(env, "Panorama stitching cancelled");
-        reportProgress(env, progress, 90);
-
-        std::string output = jstringValue(env, outputPath);
-        if (output.empty())
-            return fail(env, "Panorama output path is missing");
-        std::vector<int> parameters{
-                cv::IMWRITE_JPEG_QUALITY, 94,
-                cv::IMWRITE_JPEG_OPTIMIZE, 1
-        };
-        if (!cv::imwrite(output, panorama, parameters))
-            return fail(env, "Panorama JPEG could not be written");
-        jint outputSize[] = {panorama.cols, panorama.rows};
-        env->SetIntArrayRegion(dimensions, 0, 2, outputSize);
-        reportProgress(env, progress, 100);
-        return nullptr;
-    } catch (const cv::Exception& error) {
-        return fail(env, std::string("OpenCV: ") + error.what());
-    } catch (const std::exception& error) {
-        return fail(env, error.what());
-    } catch (...) {
-        return fail(env, "Unknown native panorama failure");
+    std::vector<std::string> sources;
+    sources.reserve(static_cast<size_t>(frameCount));
+    for (jsize index = 0; index < frameCount; ++index) {
+        const auto path = static_cast<jstring>(env->GetObjectArrayElement(sourcePaths, index));
+        sources.push_back(jstringValue(env, path));
+        env->DeleteLocalRef(path);
     }
+    std::vector<jdouble> yaw(static_cast<size_t>(frameCount));
+    env->GetDoubleArrayRegion(yawDegrees, 0, frameCount, yaw.data());
+    int width = 0, height = 0;
+    std::string note;
+    const std::string error = panoramaStitch(sources, yaw, fieldOfViewDegrees,
+            jstringValue(env, outputPath),
+            [&](int value) { reportProgress(env, progress, value); },
+            [&]() { return cancelled(env, cancel); }, width, height, note);
+    if (!note.empty()) __android_log_print(ANDROID_LOG_WARN, "Panorama", "%s", note.c_str());
+    if (!error.empty()) {
+        __android_log_print(ANDROID_LOG_ERROR, "Panorama", "%s", error.c_str());
+        return fail(env, error);
+    }
+    jint outputSize[] = {width, height};
+    env->SetIntArrayRegion(dimensions, 0, 2, outputSize);
+    return nullptr;
 }

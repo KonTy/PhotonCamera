@@ -8408,7 +8408,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 retirePanoramaSession(session);
                 cameraEventsListener.notifyImageSavedStatus(true, output);
                 cameraEventsListener.onProcessingFinished("Panorama saved");
-            } catch (Exception error) {
+            } catch (Throwable error) {
                 boolean cancelled = session.state().status()
                         == PanoramaCaptureSession.Status.CANCELLED;
                 session.cancel();
@@ -8427,10 +8427,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         && "Panorama stitching cancelled".equals(error.getMessage()))) {
                     cameraEventsListener.onProcessingFinished("Panorama rendering cancelled");
                 } else {
-                    Log.e(TAG, "Panorama rendering failed", error);
+                    String reason = PanoramaDiagnostics.summary(error);
+                    Log.e("Panorama", "stitch failed: " + reason, error);
                     panoramaLog("stitch FAILED: " + PanoramaDiagnostics.describe(error));
                     cameraEventsListener.onProcessingError(
-                            "Panorama could not be stitched: " + error.getMessage());
+                            "Panorama could not be stitched: " + reason);
                 }
             } finally {
                 cleanupPanoramaWorkspace(session);
