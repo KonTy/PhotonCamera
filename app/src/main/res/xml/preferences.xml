@@ -71,7 +71,7 @@
                 android:layout="@layout/preference_with_margin"
                 android:title="@string/hide_gallery_icon"
                 android:summary=""
-                android:icon="@drawable/ic_watermark"
+                android:icon="@drawable/ic_hide_gallery"
                 />
         <ListPreference
                 android:key="@string/pref_lens_bar_position_key"
@@ -121,14 +121,6 @@
                 android:summary=""
                 android:defaultValue="false"
                 android:icon="@drawable/ic_tune_black_24dp"
-                />
-        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
-                android:key="@string/pref_show_watermark_key"
-                android:defaultValue="@bool/pref_show_watermark_default"
-                android:layout="@layout/preference_with_margin"
-                android:title="@string/turn_on_watermark"
-                android:summary=""
-                android:icon="@drawable/ic_watermark"
                 />
     </PreferenceCategory>
     <PreferenceCategory

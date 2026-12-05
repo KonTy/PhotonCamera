@@ -946,7 +946,7 @@ public final class TileDriver {
      * Returns streamed band count.
      */
     public static int runTailProduce(CaptureSharpening cap, Sharpen2 shp,
-                                     RotateWatermark rot, GLTexture entry,
+                                     Rotate rot, GLTexture entry,
                                      GLCoreBlockProcessing glproc,
                                      java.nio.ByteBuffer wrapped) {
         String tag = "TiledHarness";
@@ -959,7 +959,7 @@ public final class TileDriver {
         if (glproc == null || wrapped == null) {
             throw new IllegalStateException("tail produce without sink");
         }
-        if (rot.watermarkTex == null || rot.noiseTex == null) {
+        if (rot.noiseTex == null) {
             throw new IllegalStateException("tail produce without rotate samplers");
         }
         int imgW = entry.mSize.x;
@@ -1036,7 +1036,6 @@ public final class TileDriver {
                 // mirrors rows, 90 windows columns, 270 mirrors columns.
                 rot.glProg.rebindProgram(rot.tileProgram);
                 rot.glProg.setTexture("InputBuffer", sharpTile);
-                rot.glProg.setTexture("Watermark", rot.watermarkTex);
                 rot.glProg.setTexture("Noise", rot.noiseTex);
                 int yOff;
                 if (rot.tileRot == 0 || rot.tileRot == 3) {

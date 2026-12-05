@@ -43,7 +43,6 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_SHOW_GRID.mValue);
         COMMON_KEYS.add(Key.KEY_LENS_BAR_POSITION.mValue);
         COMMON_KEYS.add(Key.KEY_VIEWFINDER_BRIGHTNESS.mValue);
-        COMMON_KEYS.add(Key.KEY_SHOW_WATERMARK.mValue);
         COMMON_KEYS.add(Key.KEY_SHOW_ROUND_EDGE.mValue);
         COMMON_KEYS.add(Key.KEY_CAMERA_SOUNDS.mValue);
         COMMON_KEYS.add(Key.KEY_NIGHT_RETAINED_AREA.mValue);
@@ -331,10 +330,6 @@ public class PreferenceKeys {
 
     public static boolean isDisableAligningOn() {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_DISABLE_ALIGNINIG);
-    }
-
-    public static boolean isShowWatermarkOn() {
-        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_SHOW_WATERMARK);
     }
 
     public static boolean isPerLensSettingsOn() {
@@ -1005,7 +1000,6 @@ public class PreferenceKeys {
         KEY_SAVE_PER_LENS_SETTINGS(R.string.pref_save_per_lens_settings),
         KEY_PRESERVE_MANUAL_WB(R.string.pref_preserve_manual_wb_key),
         KEY_DISABLE_ALIGNINIG(R.string.pref_disable_aligning_key),
-        KEY_SHOW_WATERMARK(R.string.pref_show_watermark_key),
         KEY_ENERGY_SAVING(R.string.pref_energy_safe_key),
         KEY_WIDE169(R.string.pref_wide169_key),
         KEY_BINNING(R.string.pref_binning_key),

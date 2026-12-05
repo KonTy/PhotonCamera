@@ -177,7 +177,7 @@ public class CaptureSharpening extends Node {
         tileProgram = glProg.mCurrentProgramActive;
     }
 
-    /** T4b fused production orchestration: find Sharpen2 and RotateWatermark
+    /** T4b fused production orchestration: find Sharpen2 and Rotate
      * downstream, bind all three stages once, stream bands straight to the
      * sink bitmap (no assembly main). Throws on any failure (caller falls
      * back to legacy, which re-renders full-frame from the intact entry and
@@ -185,14 +185,14 @@ public class CaptureSharpening extends Node {
      * success, and the bitmap lock is always released). */
     private void runTailTiled(PostPipeline pp) {
         Sharpen2 shp = null;
-        RotateWatermark rot = null;
+        Rotate rot = null;
         java.util.List<Node> nodes = pp.Nodes;
         int self = nodes.indexOf(this);
         for (int k = self + 1; k < nodes.size(); k++) {
             if (shp == null && nodes.get(k) instanceof Sharpen2) {
                 shp = (Sharpen2) nodes.get(k);
-            } else if (nodes.get(k) instanceof RotateWatermark) {
-                rot = (RotateWatermark) nodes.get(k);
+            } else if (nodes.get(k) instanceof Rotate) {
+                rot = (Rotate) nodes.get(k);
                 break;
             }
         }

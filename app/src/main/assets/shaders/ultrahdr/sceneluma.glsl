@@ -4,7 +4,7 @@ precision highp sampler2D;
 // Ultra HDR scene-luma plane: linear scene luminance sampled from the captured
 // post-demosaic buffer, with the exact same mirror / rotate / crop transform
 // the stored SDR base went through (coordinate logic mirrors
-// addwatermark_rotate.glsl) so the plane is pixel-aligned with the base image.
+// Rotate/rotate.glsl) so the plane is pixel-aligned with the base image.
 //
 // This is the pre-local-tone-map scene energy: fusion LTM compresses
 // highlights below display white inside the rendering chain, so the

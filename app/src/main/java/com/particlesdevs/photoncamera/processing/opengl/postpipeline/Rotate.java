@@ -10,10 +10,7 @@ import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.processing.opengl.GLImage;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.opengl.nodes.Node;
-import com.particlesdevs.photoncamera.settings.PreferenceKeys;
-import com.particlesdevs.photoncamera.util.FileManager;
 
-import java.io.File;
 import java.io.IOException;
 
 import static android.opengl.GLES20.GL_CLAMP_TO_EDGE;
@@ -21,10 +18,8 @@ import static android.opengl.GLES20.GL_LINEAR;
 import static android.opengl.GLES20.GL_NEAREST;
 import static android.opengl.GLES20.GL_REPEAT;
 
-public class RotateWatermark extends Node {
+public class Rotate extends Node {
     private int rotate;
-    private boolean watermarkNeeded;
-    private GLImage watermark;
     private GLImage noise;
     // Program bound by Run/bindShot, for the T4b fused driver's per-band
     // rebind (same pattern as CaptureSharpening/Sharpen2 tileProgram).
@@ -34,19 +29,16 @@ public class RotateWatermark extends Node {
     int tileRot = 0;
     // Sampler textures owned across bands: bound once in bindShot, re-issued
     // per fused band (rebind clears unit assignments). Closed by closeAll.
-    GLTexture watermarkTex = null;
     GLTexture noiseTex = null;
-    public RotateWatermark(int rotation) {
+    public Rotate(int rotation) {
         super("", "Rotate");
         rotate = rotation;
-        watermarkNeeded = PreferenceKeys.isShowWatermarkOn();
     }
 
     @Override
     public void Compile() {}
     @Override
     public void AfterRun() {
-        if(watermark != null) watermark.close();
         if(noise != null) noise.close();
     }
 
@@ -71,7 +63,7 @@ public class RotateWatermark extends Node {
     }
 
     /**
-     * Once-per-shot bind: program, watermark/noise upload, const uniforms and
+     * Once-per-shot bind: program, noise upload, const uniforms and
      * program id. Shared by legacy Run() and the T4b fused driver (which binds
      * once, then re-asserts per band itself). Size is explicit (not read off
      * the chain): the fused driver binds during capture's produce block, when
@@ -81,21 +73,14 @@ public class RotateWatermark extends Node {
      */
     void bindShot(Point inSize) {
         //else lutbm = BitmapFactory.decodeResource(PhotonCamera.getResourcesStatic(), R.drawable.neutral_lut);
-        glProg.setDefine("WATERMARK",watermarkNeeded);
-
-        glProg.useAssetProgram("RotateWatermark/addwatermark_rotate");
+        glProg.useAssetProgram("Rotate/rotate");
         tileProgram = glProg.mCurrentProgramActive;
         try {
-            File waterExternal = new File(FileManager.sPHOTON_TUNING_DIR,"watermark.png");
-            if (waterExternal.exists()) watermark = new GLImage(waterExternal);
-            else watermark = new GLImage(PhotonCamera.getAssetLoader().getInputStream("watermark/photoncamera_watermark.png"));
             noise = new GLImage(PhotonCamera.getAssetLoader().getInputStream("noise.png"));
-            watermarkTex = new GLTexture(watermark,GL_LINEAR,GL_CLAMP_TO_EDGE,0);
             noiseTex = new GLTexture(noise,GL_LINEAR,GL_REPEAT,0);
-            glProg.setTexture("Watermark", watermarkTex);
             glProg.setTexture("Noise", noiseTex);
         } catch (IOException e) {
-            Log.d(Name,"Failed to load watermark or noise texture:" + Log.getStackTraceString(e));
+            Log.d(Name,"Failed to load noise texture:" + Log.getStackTraceString(e));
         }
 
         glProg.setTexture("InputBuffer", previousNode.WorkingTexture);

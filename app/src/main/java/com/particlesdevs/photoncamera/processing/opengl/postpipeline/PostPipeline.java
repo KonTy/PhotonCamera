@@ -19,7 +19,6 @@ import com.particlesdevs.photoncamera.processing.opengl.GLImage;
 import com.particlesdevs.photoncamera.processing.opengl.GLInterface;
 import com.particlesdevs.photoncamera.processing.opengl.GLProg;
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
-import com.particlesdevs.photoncamera.processing.opengl.postpipeline.RotateWatermark;
 import com.particlesdevs.photoncamera.processing.opengl.scripts.GLHistogram;
 import com.particlesdevs.photoncamera.processing.parameters.ResolutionSolution;
 import com.particlesdevs.photoncamera.processing.render.NoiseModeler;
@@ -206,7 +205,7 @@ public class PostPipeline extends GLBasePipeline {
 
     @Tunable(
         title = "Tiled Tail Production",
-        description = "T4: render the proven tail segment (CaptureSharpening, Sharpen2, RotateWatermark) in bands with tile-sized scratch, streaming straight to the sink instead of full-frame mains. Default on (device-proven at all rotations); falls back to legacy on any failure.",
+        description = "T4: render the proven tail segment (CaptureSharpening, Sharpen2, Rotate) in bands with tile-sized scratch, streaming straight to the sink instead of full-frame mains. Default on (device-proven at all rotations); falls back to legacy on any failure.",
         category = "Debug",
         min = 0,
         max = 1,
@@ -1536,25 +1535,22 @@ public class PostPipeline extends GLBasePipeline {
         add(new CorrectingFlow());
         add(new Sharpen2());
         int tailRotation = getRotation();
-        add(new RotateWatermark(tailRotation));
+        add(new Rotate(tailRotation));
         // T4 engage: the tail segment is fixed above, so engagement is a pure
         // function of shot params (no chain scan needed). CorrectingFlow must
         // stay passthrough: tiling through its unproven warp is out of scope.
         // T4b fused sink works at every rotation (0/180 tile input rows,
         // 90/270 tile full-height input columns) but still needs no mirror
-        // (mirror branches key off full input dimensions) and no watermark
-        // (its overlay coords normalize by input size); the noise fetch is
+        // (mirror branches key off full input dimensions); the noise fetch is
         // dead code (read, never applied), so it needs no gate.
         tailTiled = tiledTailProduce && mParameters.sensorSpecifics != null
                 && !CorrectingFlow.willCorrect(mParameters)
-                && !mParameters.mirror
-                && !PreferenceKeys.isShowWatermarkOn();
+                && !mParameters.mirror;
         Log.d("TiledHarness",
                 "tail tiling " + (tailTiled ? "engaged" : "legacy")
                 + " produce=" + tiledTailProduce
                 + " specifics=" + (mParameters.sensorSpecifics != null)
                 + " correcting=" + CorrectingFlow.willCorrect(mParameters)
-                + " rotation=" + tailRotation + " mirror=" + mParameters.mirror
-                + " watermark=" + PreferenceKeys.isShowWatermarkOn());
+                + " rotation=" + tailRotation + " mirror=" + mParameters.mirror);
     }
 }

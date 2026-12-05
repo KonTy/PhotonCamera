@@ -37,7 +37,6 @@
     <string name="advanced">고급</string>
     <string name="telegram">텔레그램 그룹 ↗</string>
     <string name="hdrxNR">노이즈 감소</string>
-    <string name="turn_on_watermark">워터마크</string>
     <string name="sure_delete">이 이미지를 삭제하시겠습니까?</string>
     <string name="sure_delete_multiple">%1$s개의 이미지를 삭제하시겠습니까? %2$s의 공간이 확보됩니다.</string>
     <string name="cancel">취소</string>

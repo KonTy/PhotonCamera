@@ -27,7 +27,6 @@
     <string name="advanced">進階</string>
     <string name="telegram">Telegram 群組 ↗</string>
     <string name="hdrxNR">降噪</string>
-    <string name="turn_on_watermark">浮水印</string>
     <string name="sure_delete">你確定要刪除這張照片嗎？</string>
     <string name="sure_delete_multiple">你確定要刪除 %1$s 張照片嗎？ 將釋放 %2$s 空間。</string>
     <string name="cancel">取消</string>

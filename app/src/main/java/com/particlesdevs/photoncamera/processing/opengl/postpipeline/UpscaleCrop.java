@@ -351,7 +351,7 @@ public final class UpscaleCrop extends Node {
         /*
          * Downstream nodes and the final GL output need to use the new texture
          * dimensions rather than the original crop dimensions. (pp.cropSize
-         * intentionally keeps the crop-region size: RotateWatermark sizes its
+         * intentionally keeps the crop-region size: Rotate sizes its
          * sampling from its actual input texture now.)
          */
         resizeMainTextures(target);
