@@ -400,6 +400,13 @@
                 android:summary="Noise-model steered denoise on the merged linear RAW before tone mapping"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_long_stack"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night long stack (tripod)"
+                android:summary="When the phone is still: about 20 frames of up to 1 s each at low ISO for much less noise"
+                />
+        <SwitchPreferenceCompat
                 android:key="night_ai_denoise"
                 android:defaultValue="false"
                 android:layout="@layout/preference_with_margin"

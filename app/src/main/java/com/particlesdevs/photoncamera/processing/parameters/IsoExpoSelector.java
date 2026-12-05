@@ -127,7 +127,12 @@ public class IsoExpoSelector {
                 && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
                 && astrophotographyEnabled;
         long capStart, capEnd;
-        if (astro) {
+        boolean longStack = useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && NightHandheldPolicy.longStack();
+        if (longStack) {
+            capEnd = NightHandheldPolicy.longStackExposureNs(getEXPHIGH());
+            capStart = capEnd / 2;
+        } else if (astro) {
             capEnd = AstroExposurePolicy.trailSafeExposureNs(
                     getEffectiveFocalLengthMm(), getEXPHIGH());
             capStart = AstroExposurePolicy.trailRampStartNs(capEnd, TRIPOD_CAP_START);
@@ -146,7 +151,7 @@ public class IsoExpoSelector {
             capEnd = PHOTO_HANDHELD_CAP_END;
         }
 
-        double dynamicFactor = astro ? 1.0 : getDynamicScalingFactor();
+        double dynamicFactor = (astro || longStack) ? 1.0 : getDynamicScalingFactor();
         // Stability may shorten Night exposures, but it must never extend the
         // advertised handheld ceiling. Previously the generic 2.5x upper bound
         // could turn NIGHT_HANDHELD_CAP_END (1/3s) into ~0.83s.

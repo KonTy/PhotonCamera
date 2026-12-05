@@ -135,6 +135,35 @@ public final class NightHandheldPolicy {
         }
     }
 
+    public static final String PREF_LONG_STACK = "pref_night_long_stack";
+    /** Long-stack tripod Night: frames of up to this length. */
+    public static final long LONG_STACK_FRAME_NS = 1_000_000_000L;
+    public static final int LONG_STACK_FRAMES = 20;
+    /** Last long-stack decision for the NightStream log. */
+    public static volatile String lastStillness = "off";
+
+    public static boolean longStack() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_LONG_STACK, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Frame count for the still-phone long stack: fixed light budget, reduced if memory cannot hold it. */
+    public static int longStackFrames(long budgetBytes) {
+        return (int) Math.max(MIN_FRAMES_FOR_REJECTION,
+                Math.min(LONG_STACK_FRAMES, budgetBytes / FRAME_BYTES_12MP));
+    }
+
+    /** Long-stack exposure ceiling: the longest frame the HAL allows, capped at one second. */
+    public static long longStackExposureNs(long halMaxNs) {
+        return Math.max(1L, Math.min(halMaxNs, LONG_STACK_FRAME_NS));
+    }
+
     public static Preset preset() {
         try {
             android.content.Context c =
@@ -148,6 +177,12 @@ public final class NightHandheldPolicy {
 
     /** Shorter exposures need more frames to collect the same light. */
     public static int frames(int computed, int configured, boolean tripod) {
+        if (tripod && longStack()) {
+            int n = longStackFrames(memoryBudgetBytes());
+            lastStillness = "still frames=" + n;
+            return n;
+        }
+        if (longStack()) lastStillness = "moving->handheld";
         if (tripod) return computed;
         Preset p = preset();
         if (p == Preset.MAX) return streamFrames(memoryBudgetBytes());

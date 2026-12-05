@@ -35,4 +35,12 @@ public class NightFloatLiftTest {
         }
         assertEquals(0, gaps);
     }
+
+    @Test
+    public void longStackBounds() {
+        assertEquals(20, NightHandheldPolicy.longStackFrames(Long.MAX_VALUE));
+        assertEquals(6, NightHandheldPolicy.longStackFrames(0));
+        assertEquals(1_000_000_000L, NightHandheldPolicy.longStackExposureNs(30_000_000_000L));
+        assertEquals(250_000_000L, NightHandheldPolicy.longStackExposureNs(250_000_000L));
+    }
 }
