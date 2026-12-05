@@ -245,7 +245,10 @@ public class HdrxProcessor extends ProcessorBase {
             } catch (RuntimeException e) {
                 Log.w("NightStream", "hot pixel scrub skipped: " + e);
             }
-            Log.d("NightStream", "RAW hot pixel scrub plainFrames=" + plain.size() + " packedFrames=" + packedFrames.size() + " hotPixels="
+            Log.d("NightStream", "RAW hot pixel scrub plainFrames=" + plain.size() + " packedFrames=" + packedFrames.size() + " candidates="
+                    + com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub.lastCandidates + " distinct="
+                    + com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub.lastVoted + " guardTripped="
+                    + com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub.lastGuardTripped + " hotPixels="
                     + hotPixelsReplaced + " elapsed=" + (System.currentTimeMillis() - hpT) + " ms");
         }
         int packBits = processingParameters.whiteLevel > 0

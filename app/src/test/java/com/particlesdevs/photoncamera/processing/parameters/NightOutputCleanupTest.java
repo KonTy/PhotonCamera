@@ -135,6 +135,43 @@ public class NightOutputCleanupTest {
         assertEquals(1000, RawHotPixelScrub.packed(frames.get(2), bits).get(50 * w + 51));
     }
 
+    @Test
+    public void hotPixelScrubFindsPlantedPixelsInHighIsoPackedNoise() {
+        int w = 256, h = 192, bits = 10;
+        ArrayList<ByteBuffer> frames = new ArrayList<>();
+        Random r = new Random(9);
+        int[] planted = new int[40];
+        for (int k = 0; k < planted.length; k++) planted[k] = (10 + k * 4) * w + 10 + (k * 37) % 230;
+        for (int f = 0; f < 6; f++) {
+            ByteBuffer b = ByteBuffer.allocateDirect((w * h * bits + 7) / 8 + 4);
+            RawHotPixelScrub.Px px = RawHotPixelScrub.packed(b, bits);
+            for (int i = 0; i < w * h; i++) px.put(i, Math.max(0, Math.min(1023, (int) (80 + r.nextGaussian() * 25))));
+            for (int i : planted) px.put(i, 700);
+            frames.add(b);
+        }
+        int n = RawHotPixelScrub.scrub(frames, bits, w, h, 64, 1023);
+        assertTrue("replaced " + n, n >= 38 && n <= 60);
+        RawHotPixelScrub.Px px = RawHotPixelScrub.packed(frames.get(0), bits);
+        for (int i : planted) assertTrue(px.get(i) < 250);
+    }
+
+    @Test
+    public void guardTripKeepsStrongestCandidatesInsteadOfDroppingAll() {
+        int w = 128, h = 96, bits = 10;
+        ArrayList<ByteBuffer> frames = new ArrayList<>();
+        for (int f = 0; f < 6; f++) {
+            ByteBuffer b = ByteBuffer.allocateDirect((w * h * bits + 7) / 8 + 4);
+            RawHotPixelScrub.Px px = RawHotPixelScrub.packed(b, bits);
+            for (int i = 0; i < w * h; i++) px.put(i, 80);
+            for (int y = 4; y < 90; y += 4) for (int x = 4; x < 120; x += 4) px.put(y * w + x, 400);
+            px.put(50 * w + 50, 1000);
+            frames.add(b);
+        }
+        int n = RawHotPixelScrub.scrub(frames, bits, w, h, 64, 1023);
+        assertTrue(RawHotPixelScrub.lastGuardTripped);
+        assertTrue(n > 0 && n <= (int) (w * h * 0.005f));
+    }
+
     /** Optional: NIGHT_SAMPLE=in.raw NIGHT_OUT=out.raw (see tools/night-quality/rawio.py). */
     @Test
     public void realSample() throws Exception {

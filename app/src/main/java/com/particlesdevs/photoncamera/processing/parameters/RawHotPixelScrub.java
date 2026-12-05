@@ -60,21 +60,37 @@ public final class RawHotPixelScrub {
         return s.get(i);
     }
 
-    /** Candidate hot pixel indices of one frame. */
-    static int[] candidates(Px s, int w, int h, int black, int white) {
-        int[] out = new int[1024];
+    /** Robust noise sigma from same-colour neighbour differences on a sparse grid. */
+    static float noiseSigma(Px s, int w, int h) {
+        int[] d = new int[4096];
+        int n = 0;
+        for (int y = 2; y < h - 2 && n < d.length; y += 13) {
+            for (int x = 2; x < w - 2 && n < d.length; x += 17) {
+                d[n++] = Math.abs(at(s, y * w + x) - at(s, y * w + x + 2));
+            }
+        }
+        if (n == 0) return 0;
+        java.util.Arrays.sort(d, 0, n);
+        return d[n / 2] / 0.954f; // median|a-b| = 0.6745*sqrt2*sigma
+    }
+
+    /** Candidate hot pixels of one frame as (excess &lt;&lt; 32 | index). */
+    static long[] candidates(Px s, int w, int h, int black, int white) {
+        long[] out = new long[1024];
         int n = 0;
         final float scale = Math.max(1f, white / 1023f);
+        final float sigma = noiseSigma(s, w, h);
         for (int y = 2; y < h - 2; y++) {
             for (int x = 2; x < w - 2; x++) {
                 int i = y * w + x, v = at(s, i);
                 int a = at(s, i - 2), b = at(s, i + 2), c = at(s, i - 2 * w), d = at(s, i + 2 * w);
                 int max = Math.max(Math.max(a, b), Math.max(c, d));
                 if (v <= max) continue;
-                float margin = (48f + 0.25f * Math.max(0, max - black)) * scale;
+                float margin = Math.min((48f + 0.25f * Math.max(0, max - black)) * scale,
+                        5f * sigma + 0.1f * Math.max(0, max - black) + 8f * scale);
                 if (v - max <= margin) continue;
                 if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2);
-                out[n++] = i;
+                out[n++] = ((long) (v - max) << 32) | i;
             }
         }
         return java.util.Arrays.copyOf(out, n);
@@ -89,24 +105,42 @@ public final class RawHotPixelScrub {
     public static int[] buildMap(List<ByteBuffer> frames, int bits, int w, int h, int black, int white) {
         int use = Math.min(SAMPLE_FRAMES, frames.size());
         if (use < 3) return new int[0];
-        int[][] per = new int[use][];
+        long[][] per = new long[use][];
         java.util.stream.IntStream.range(0, use).parallel().forEach(f -> {
             ByteBuffer fb = frames.get(f * frames.size() / use);
             per[f] = candidates(bits == 0 ? plain(fb) : packed(fb, bits), w, h, black, white);
         });
-        java.util.HashMap<Integer, Integer> votes = new java.util.HashMap<>();
-        for (int[] c : per) for (int i : c) votes.merge(i, 1, Integer::sum);
-        int need = (int) Math.ceil(use * MIN_FRACTION);
-        ArrayList<Integer> hot = new ArrayList<>();
-        for (java.util.Map.Entry<Integer, Integer> e : votes.entrySet()) {
-            if (e.getValue() >= need) hot.add(e.getKey());
+        java.util.HashMap<Integer, long[]> votes = new java.util.HashMap<>();
+        long total = 0;
+        for (long[] c : per) for (long e : c) {
+            total++;
+            long[] v = votes.computeIfAbsent((int) e, k -> new long[2]);
+            v[0]++;
+            v[1] += e >>> 32;
         }
-        if (hot.size() > (long) (w * (long) h * MAX_MAP_FRACTION)) return new int[0];
+        int need = (int) Math.ceil(use * MIN_FRACTION);
+        ArrayList<long[]> hot = new ArrayList<>();
+        for (java.util.Map.Entry<Integer, long[]> e : votes.entrySet()) {
+            if (e.getValue()[0] >= need) hot.add(new long[]{e.getKey(), e.getValue()[0], e.getValue()[1]});
+        }
+        int cap = (int) (w * (long) h * MAX_MAP_FRACTION);
+        boolean tripped = hot.size() > cap;
+        if (tripped) {
+            hot.sort((x, y) -> x[1] != y[1] ? Long.compare(y[1], x[1]) : Long.compare(y[2], x[2]));
+            hot = new ArrayList<>(hot.subList(0, cap));
+        }
+        lastCandidates = (int) total;
+        lastVoted = votes.size();
+        lastGuardTripped = tripped;
         int[] map = new int[hot.size()];
-        for (int i = 0; i < map.length; i++) map[i] = hot.get(i);
+        for (int i = 0; i < map.length; i++) map[i] = (int) hot.get(i)[0];
         java.util.Arrays.sort(map);
         return map;
     }
+
+    /** Diagnostics of the last buildMap call (total per-frame candidates, distinct, guard). */
+    public static volatile int lastCandidates, lastVoted;
+    public static volatile boolean lastGuardTripped;
 
     /** Replaces mapped pixels in place by the median of the four same-colour neighbours. */
     public static void apply(ByteBuffer frame, int w, int h, int[] map) {
