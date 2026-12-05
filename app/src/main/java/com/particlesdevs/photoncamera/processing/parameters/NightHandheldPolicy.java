@@ -38,6 +38,29 @@ public final class NightHandheldPolicy {
     private NightHandheldPolicy() {
     }
 
+    public static String label(Preset p) {
+        switch (p) {
+            case STEADY: return "Steady 1/12 s x16";
+            case BRIGHT: return "Bright 1/8 s x12";
+            default: return "Handheld 1/25 s x24";
+        }
+    }
+
+    public static Preset next(Preset p) {
+        Preset[] all = Preset.values();
+        return all[(p.ordinal() + 1) % all.length];
+    }
+
+    public static void savePreset(Preset p) {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .edit().putString(PREF_KEY, p.name()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static Preset preset() {
         try {
             android.content.Context c =

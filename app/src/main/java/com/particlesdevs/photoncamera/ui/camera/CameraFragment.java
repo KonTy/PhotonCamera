@@ -315,6 +315,51 @@ public class CameraFragment extends Fragment {
         surfaceView = cameraFragmentBinding.layoutViewfinder.surfaceView;
         textureView = cameraFragmentBinding.texture;
         mViewfinderHudView = cameraFragmentBinding.layoutViewfinder.viewfinderHudView;
+        installNightPresetChip();
+    }
+
+    private android.widget.TextView nightPresetChip;
+
+    private void installNightPresetChip() {
+        if (mViewfinderHudView == null || !(mViewfinderHudView.getParent() instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
+        androidx.constraintlayout.widget.ConstraintLayout parent =
+                (androidx.constraintlayout.widget.ConstraintLayout) mViewfinderHudView.getParent();
+        android.widget.TextView chip = new android.widget.TextView(requireContext());
+        float d = getResources().getDisplayMetrics().density;
+        chip.setTextColor(0xFFFFFFFF);
+        chip.setTextSize(12);
+        chip.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0x99000000);
+        bg.setCornerRadius(16 * d);
+        chip.setBackground(bg);
+        chip.setVisibility(View.GONE);
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
+                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT);
+        lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.topMargin = (int) (96 * d);
+        chip.setOnClickListener(v -> {
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.Preset next =
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.next(
+                            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset());
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.savePreset(next);
+            chip.setText(com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(next));
+        });
+        parent.addView(chip, lp);
+        nightPresetChip = chip;
+    }
+
+    private void refreshNightPresetChip() {
+        if (nightPresetChip == null) return;
+        boolean night = PreferenceKeys.getCameraModeOrdinal() == CameraMode.NIGHT.ordinal();
+        nightPresetChip.setVisibility(night ? View.VISIBLE : View.GONE);
+        if (night) nightPresetChip.setText(
+                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(
+                        com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset()));
     }
 
     private void setModelsToLayout() {
@@ -1286,6 +1331,7 @@ public class CameraFragment extends Fragment {
         postDiagnosticUi(surfaceView, () -> {
             if (captureController == null || !captureController.isCurrentPreviewObservation(result)) return;
             if (mCameraUIView != null) mCameraUIView.updateConfigurationHud(result);
+            refreshNightPresetChip();
             int orientation = getCameraFragmentViewModel().getCameraFragmentModel().getOrientation();
             if (mHorizonIndicatorView != null) {
                 mHorizonIndicatorView.updateDisplayRotation(activity.getWindowManager().getDefaultDisplay().getRotation());

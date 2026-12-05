@@ -344,6 +344,11 @@ public class HdrxProcessor extends ProcessorBase {
             float[] shake = new float[images.size()];
             for (int i = 0; i < shake.length; i++) shake[i] = images.get(i).frameGyro.shakiness;
             int keep = NightHandheldPolicy.keepCount(shake);
+            for (int i = 0; i < images.size(); i++) {
+                Log.d(TAG, "Night frame " + i + " exposure=" + images.get(i).pair.exposure
+                        + " iso=" + images.get(i).pair.iso + " shakiness=" + shake[i]);
+            }
+            Log.d(TAG, "Night keeping " + keep + " of " + images.size() + " frames, reference index 0");
             while (images.size() > keep) {
                 int last = images.size() - 1;
                 if (images.get(last).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal
