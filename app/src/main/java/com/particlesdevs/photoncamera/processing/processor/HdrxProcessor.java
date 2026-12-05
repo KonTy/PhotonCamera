@@ -27,6 +27,7 @@ import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.ultrahdr.GainMapComputer;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
+import com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy;
 import com.particlesdevs.photoncamera.processing.parameters.CommonRawCrop;
 import com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy;
 import com.particlesdevs.photoncamera.processing.render.Parameters;
@@ -319,6 +320,22 @@ public class HdrxProcessor extends ProcessorBase {
             images.set(highind, frame);
         }
 
+        if (nightPolicy == null && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT
+                && !IsoExpoSelector.useTripod && images.size() >= NightHandheldPolicy.MIN_FRAMES_FOR_REJECTION) {
+            float[] shake = new float[images.size()];
+            for (int i = 0; i < shake.length; i++) shake[i] = images.get(i).frameGyro.shakiness;
+            int keep = NightHandheldPolicy.keepCount(shake);
+            while (images.size() > keep) {
+                int last = images.size() - 1;
+                if (images.get(last).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal
+                        && normalFrames <= 1) break;
+                if (images.get(last).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal)
+                    normalFrames--;
+                Log.d(TAG, "Night rejecting blurred frame:" + images.get(last).frameGyro.shakiness);
+                images.get(last).close();
+                images.remove(last);
+            }
+        }
         if (nightPolicy == null && images.size() > 10) {
             int size = (int) (images.size() - FrameNumberSelector.throwCount);
             Log.d(TAG, "Throw Count:" + size);

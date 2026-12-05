@@ -52,8 +52,8 @@ public class IsoExpoSelector {
     private static final long MOTION_HANDHELD_CAP_START = ExposureIndex.sec / 250; // 1/250s
     private static final long MOTION_HANDHELD_CAP_END   = ExposureIndex.sec / 125; // 1/125s
 
-    private static final long NIGHT_HANDHELD_CAP_START = ExposureIndex.sec / 8;  // 1/8s
-    private static final long NIGHT_HANDHELD_CAP_END   = ExposureIndex.sec / 3;  // 1/3s
+    private static final long NIGHT_HANDHELD_CAP_START = NightHandheldPolicy.CAP_START_NS; // 1/15s
+    private static final long NIGHT_HANDHELD_CAP_END   = NightHandheldPolicy.CAP_END_NS; // 1/8s
 
     private static final long TRIPOD_CAP_START = ExposureIndex.sec / 4;          // 1/4s
     private static final long TRIPOD_CAP_END   = ExposureIndex.sec * 2;          // 2s
