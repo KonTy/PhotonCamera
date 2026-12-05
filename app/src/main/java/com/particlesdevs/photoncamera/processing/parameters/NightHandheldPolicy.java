@@ -5,6 +5,11 @@ import java.util.Arrays;
 /** Hand-held Night sharpness rules: short per-frame exposures, more frames, blurred-frame rejection. */
 public final class NightHandheldPolicy {
     public static final int MAX_FRAMES = 30;
+    /** Hard burst limit for the opt-in MAX preset; the GPU merge consumes one frame at a time. */
+    public static final int STREAM_MAX_FRAMES = 64;
+    /** Frame-count guard shared by capture, metadata and processing. */
+    public static final int HARD_FRAME_LIMIT = STREAM_MAX_FRAMES;
+    private static final long FRAME_BYTES_12MP = 4080L * 3064L * 2L;
     public static final float NIGHT_GAIN_MAX = 16f;
     /** Frames that actually reached the merge in the last Night shot (1 when unknown). */
     public static volatile int lastMergedFrames = 1;
@@ -29,7 +34,8 @@ public final class NightHandheldPolicy {
     public enum Preset {
         HANDHELD(1_000_000_000L / 40, 1_000_000_000L / 25, 24),
         STEADY(1_000_000_000L / 20, 1_000_000_000L / 12, 16),
-        BRIGHT(1_000_000_000L / 15, 1_000_000_000L / 8, 12);
+        BRIGHT(1_000_000_000L / 15, 1_000_000_000L / 8, 12),
+        MAX(1_000_000_000L / 40, 1_000_000_000L / 25, 60);
 
         public final long capStartNs, capEndNs;
         public final int frames;
@@ -55,6 +61,7 @@ public final class NightHandheldPolicy {
         switch (p) {
             case STEADY: return "Steady 1/12 s x16";
             case BRIGHT: return "Bright 1/8 s x12";
+            case MAX: return "Max 1/25 s x60";
             default: return "Handheld 1/25 s x24";
         }
     }
@@ -88,7 +95,57 @@ public final class NightHandheldPolicy {
     /** Shorter exposures need more frames to collect the same light. */
     public static int frames(int computed, int configured, boolean tripod) {
         if (tripod) return computed;
-        return Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), preset().frames));
+        Preset p = preset();
+        if (p == Preset.MAX) return streamFrames(memoryBudgetBytes());
+        return Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), p.frames));
+    }
+
+    /** MAX-preset frame count: the preset's 60, reduced when the memory budget cannot hold them. */
+    public static int streamFrames(long budgetBytes) {
+        long fit = budgetBytes / FRAME_BYTES_12MP;
+        return (int) Math.max(MIN_HANDHELD_FRAMES, Math.min(Preset.MAX.frames, fit));
+    }
+
+    /** Half of the currently available RAM; unknown (tests) allows the full preset. */
+    static long memoryBudgetBytes() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            ((android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE))
+                    .getMemoryInfo(mi);
+            return mi.availMem / 2;
+        } catch (Throwable t) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /** Per-pixel contributor-evidence bit masks; indices past 31 share the top bit. */
+    public static int committedMask(int admitted) {
+        int shift = admitted - 1;
+        return shift >= 32 ? -1 : (1 << shift) - 1;
+    }
+
+    public static int candidateMask(int admitted) {
+        return 1 << Math.min(admitted - 1, 31);
+    }
+
+    /** Total light collected, in milliseconds of integration. */
+    public static double integrationMs(long[] exposuresNs) {
+        double s = 0;
+        for (long e : exposuresNs) s += e;
+        return s / 1e6;
+    }
+
+    /** Mean luma (0..255) of ARGB pixels. */
+    public static double meanLuma(int[] argb, int count) {
+        if (count <= 0) return 0;
+        double s = 0;
+        for (int i = 0; i < count; i++) {
+            int p = argb[i];
+            s += 0.299 * ((p >> 16) & 255) + 0.587 * ((p >> 8) & 255) + 0.114 * (p & 255);
+        }
+        return s / count;
     }
 
     /**

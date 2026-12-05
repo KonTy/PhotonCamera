@@ -1254,8 +1254,8 @@ public class ESD4D extends GLOneScript {
                 var roi = commonCrop.preparedPacked();
                 glProg.setVar("admissionRoi", roi.left(), roi.top(),
                         roi.left() + roi.width(), roi.top() + roi.height());
-                glProg.setVarU("committedContributors", (1 << (admittedFrames - 1)) - 1);
-                glProg.setVarU("candidateContributor", 1 << (admittedFrames - 1));
+                glProg.setVarU("committedContributors", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.committedMask(admittedFrames));
+                glProg.setVarU("candidateContributor", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.candidateMask(admittedFrames));
                 glProg.setTextureCompute("supportTexture", supportTexture, false);
                 android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, admissionStats.mBufferID);
                 android.opengl.GLES31.glBufferSubData(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,

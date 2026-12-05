@@ -34,4 +34,29 @@ public class NightHandheldPolicyTest {
     public void capIsHandheldSafe() {
         assertTrue(NightHandheldPolicy.CAP_END_NS <= 125_000_000L);
     }
+
+    @Test
+    public void maxPresetStreamsUpToSixty() {
+        assertEquals(60, NightHandheldPolicy.Preset.MAX.frames);
+        assertEquals(60, NightHandheldPolicy.streamFrames(Long.MAX_VALUE));
+        assertEquals(NightHandheldPolicy.MIN_HANDHELD_FRAMES, NightHandheldPolicy.streamFrames(0));
+        assertTrue(NightHandheldPolicy.streamFrames(1L << 30) < 60);
+        assertTrue(60 <= NightHandheldPolicy.HARD_FRAME_LIMIT);
+        assertEquals(NightHandheldPolicy.Preset.MAX, NightHandheldPolicy.next(NightHandheldPolicy.Preset.BRIGHT));
+    }
+
+    @Test
+    public void contributorMasksSurviveBeyondThirtyTwoFrames() {
+        assertEquals(0, NightHandheldPolicy.committedMask(1));
+        assertEquals(1, NightHandheldPolicy.candidateMask(1));
+        assertEquals(-1, NightHandheldPolicy.committedMask(40));
+        assertEquals(1 << 31, NightHandheldPolicy.candidateMask(40));
+    }
+
+    @Test
+    public void statsHelpers() {
+        assertEquals(100.0, NightHandheldPolicy.integrationMs(new long[]{40_000_000L, 60_000_000L}), 1e-9);
+        assertEquals(255.0, NightHandheldPolicy.meanLuma(new int[]{0xFFFFFFFF}, 1), 0.01);
+        assertEquals(0.0, NightHandheldPolicy.meanLuma(new int[0], 0), 0);
+    }
 }

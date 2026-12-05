@@ -178,8 +178,8 @@ public class HdrxProcessor extends ProcessorBase {
         NightStackPolicy nightPolicy = captureRequest.getTag() instanceof NightStackPolicy policy
                 && policy.enabled() ? policy : null;
         if (nightPolicy != null && ((long) width * height > 16_000_000L
-                || mImageFramesToProcess.size() > 32)) {
-            throw new IllegalArgumentException("Handheld Night resource budget: at most 16MP and 32 frames");
+                || mImageFramesToProcess.size() > NightHandheldPolicy.HARD_FRAME_LIMIT)) {
+            throw new IllegalArgumentException("Handheld Night resource budget: at most 16MP and " + NightHandheldPolicy.HARD_FRAME_LIMIT + " frames");
         }
         if (nightPolicy != null) {
             if (BurstShakiness.size() != mImageFramesToProcess.size()) {
@@ -491,6 +491,10 @@ public class HdrxProcessor extends ProcessorBase {
             commonCrop = new CommonRawCrop(width, height, processingParameters.cfaPattern,
                     width >= height ? ax : ay, width >= height ? ay : ax, nightPolicy.minimumPercent());
         }
+        final int streamCaptured = mImageFramesToProcess.size();
+        int streamKept = images.size();
+        double streamIntegrationMs = 0;
+        final long streamStartMs = System.currentTimeMillis();
         try {
         if(images.size() > 1) {
             long esdT = System.currentTimeMillis();
@@ -559,6 +563,16 @@ public class HdrxProcessor extends ProcessorBase {
             height = roi.height();
             int contributors = esd4d == null ? 1 : esd4d.admittedFrames;
             ImageFrame reference = images.get(0);
+            streamKept = contributors;
+            long[] admittedExposures = new long[images.size()];
+            int ae = 0;
+            for (ImageFrame f : images) {
+                Long t = f.nightCaptureResult == null ? null
+                        : f.nightCaptureResult.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                if (t != null && (esd4d == null || esd4d.admittedTimestamps.contains(f.timestamp)))
+                    admittedExposures[ae++] = t;
+            }
+            streamIntegrationMs = NightHandheldPolicy.integrationMs(java.util.Arrays.copyOf(admittedExposures, ae));
             processingParameters.nightStackReport = (contributors > 1 ? "geometric-stack" : "single-frame")
                     + " referenceTimestamp=" + reference.timestamp + " referenceIndex=" + reference.number
                     + " measuredExposureProduct=" + exposures.get(reference.timestamp)
@@ -648,6 +662,22 @@ public class HdrxProcessor extends ProcessorBase {
             if (denoised != img) img.recycle();
             img = denoised;
             Log.d("NightStack", "shadow chroma denoise elapsed:" + (System.currentTimeMillis() - cdT) + " ms");
+            int sw = Math.max(1, img.getWidth() / 64), sh = Math.max(1, img.getHeight() / 64);
+            int[] sample = new int[sw * sh];
+            for (int sy = 0; sy < sh; sy++) {
+                for (int sx = 0; sx < sw; sx++) {
+                    sample[sy * sw + sx] = img.getPixel(sx * 64 % img.getWidth(), sy * 64 % img.getHeight());
+                }
+            }
+            Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
+                    + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
+                    + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
+                    + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
+                    + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576
+                    + " peakNativeMB=" + Allocator.getPeakMemoryMB()
+                    + " peakVramMB=" + GLTexture.getPeakVramMB()
+                    + " meanLuma=" + String.format(java.util.Locale.US, "%.1f",
+                            NightHandheldPolicy.meanLuma(sample, sample.length)));
         }
         rendered = img;
         Allocator.logStage(TAG, "post-render");

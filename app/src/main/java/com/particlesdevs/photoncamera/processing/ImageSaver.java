@@ -169,7 +169,8 @@ public class ImageSaver {
             throw new IllegalArgumentException("Night result lacks actual timestamp/exposure/ISO");
         }
         if (nightResults.containsKey(timestamp)) throw new IllegalArgumentException("Duplicate Night timestamp");
-        if (nightResults.size() >= 32) throw new IllegalStateException("Night metadata exceeds 32 frames");
+        if (nightResults.size() >= com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.HARD_FRAME_LIMIT)
+            throw new IllegalStateException("Night metadata exceeds frame limit");
         nightResults.put(timestamp, result);
     }
 

@@ -10020,8 +10020,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     mCameraCharacteristics.get(CameraCharacteristics.LENS_FACING));
             final com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy nightPolicy;
             try {
-                if (handheldNight && frameCount > 32) {
-                    throw new IllegalArgumentException("Handheld Night supports at most 32 frames");
+                if (handheldNight && frameCount > com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.HARD_FRAME_LIMIT) {
+                    throw new IllegalArgumentException("Handheld Night supports at most "
+                            + com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.HARD_FRAME_LIMIT + " frames");
                 }
                 nightPolicy = com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy.snapshot(
                         handheldNight, PhotonCamera.getSettings().aspect169,
