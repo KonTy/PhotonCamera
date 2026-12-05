@@ -82,6 +82,11 @@ public final class AiDenoise {
             boolean gpu = net.isGpu();
             if (!gpu) return fail(model, "no vulkan gpu, cpu too slow", 0, 0, "cpu");
             String backend = "gpu";
+            long warmT = System.currentTimeMillis();
+            java.nio.FloatBuffer wi = AiDenoiseTiler.newTileBuffer(TILE), wo = AiDenoiseTiler.newTileBuffer(TILE);
+            for (int i = 0; i < 3 * TILE * TILE; i++) wi.put(i, 0.5f);
+            if (!net.run(wi, wo, TILE)) return fail(model, "gpu warm-up failed", 0, 0, backend);
+            loadMs += System.currentTimeMillis() - warmT;
             int tiles = 0;
             long aiMs = 0;
             for (int i = 0; i < passes; i++) {

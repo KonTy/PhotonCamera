@@ -6,6 +6,7 @@
 # and the input is assumed to be a multiple of 16 so no padding op is emitted.
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class LayerNorm2d(nn.Module):
@@ -14,15 +15,18 @@ class LayerNorm2d(nn.Module):
         self.weight = nn.Parameter(torch.ones(channels))
         self.bias = nn.Parameter(torch.zeros(channels))
         self.eps = eps
+        # Channel mean as a fixed 1x1 conv: ncnn's Vulkan Reduction shader fails to compile on
+        # Adreno (subgroup ops need SPIR-V 1.3), while Convolution has no such variant.
+        self.register_buffer('avg', torch.full((1, channels, 1, 1), 1.0 / channels), persistent=False)
 
     def forward(self, x):
         c = x.shape[1]
         # Mathematically identical to the upstream form, but the deviation is scaled by 1/8
         # (eps by 1/64) so the squared term stays well inside fp16 range: deviations reach ~300,
         # and 300^2 overflows fp16 storage on the GPU backend.
-        mu = x.mean(1, keepdim=True)
+        mu = F.conv2d(x, self.avg)
         d = (x - mu) * 0.125
-        var = (d * d).mean(1, keepdim=True)
+        var = F.conv2d(d * d, self.avg)
         y = d / (var + self.eps / 64.0).sqrt()
         return self.weight.view(1, c, 1, 1) * y + self.bias.view(1, c, 1, 1)
 
