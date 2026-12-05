@@ -1169,6 +1169,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private Float panoramaLockedFocusDistance;
     private final Runnable panoramaAdvance = this::advancePanoramaCapture;
     private boolean panoramaAdvanceScheduled;
+    private int panoramaFrameFailures;
+    private PanoramaDiagnostics panoramaDiagnostics;
     private final CameraProviderProbe providerProbe;
     private final PreviewFrameWatchdog previewFrameWatchdog =
             new PreviewFrameWatchdog();
@@ -8058,6 +8060,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaFinishRequested = false;
             pendingPanoramaMotion = null;
             panoramaFrameSequence = 0;
+            panoramaFrameFailures = 0;
+            panoramaLog("start fov=" + session.spec().fieldOfViewDegrees());
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
             schedulePanoramaAdvance();
             return true;
@@ -8074,8 +8078,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return true;
             }
             if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
+                panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
                 cancelPanoramaCapture();
-                showToast("Panorama cancelled before two frames");
+                showToast("Panorama needs at least 2 frames; captured "
+                        + session.frames().size() + ". Sweep slowly until the dot reaches the ring");
                 return false;
             }
             beginPanoramaStitch(session);
@@ -8198,6 +8204,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 gyro == null ? 0d : gyro.getAngularSpeedDps());
     }
 
+    private void panoramaLog(String event) {
+        Log.i(TAG, "Panorama: " + event);
+        PanoramaDiagnostics log = panoramaDiagnostics;
+        if (log == null) {
+            Context context = PhotonCamera.getSettingsManagerStatic() == null
+                    ? null : PhotonCamera.getSettingsManagerStatic().getContext();
+            if (context == null) return;
+            log = panoramaDiagnostics = new PanoramaDiagnostics(
+                    new java.io.File(context.getFilesDir(), "panorama.log"));
+        }
+        log.log(event);
+    }
+
     private void notifyPanoramaGuide(PanoramaCaptureSession.Guide guide) {
         cameraEventsListener.onPanoramaGuide(guide);
     }
@@ -8248,6 +8267,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 startPanoramaStillCapture();
             } catch (IllegalArgumentException | IllegalStateException error) {
                 Log.e(TAG, "Panorama frame could not start", error);
+                panoramaLog("frame start FAILED: " + PanoramaDiagnostics.describe(error));
                 cameraEventsListener.onProcessingError(
                         "Panorama capture unavailable: " + error.getMessage());
                 cancelPanoramaCapture();
@@ -8344,11 +8364,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     return;
                 }
                 output = ImagePath.newPanoramaFilePath();
+                panoramaLog("stitch begin frames=" + session.frames().size() + " -> " + output);
                 PanoramaStitcher.Result result = PanoramaStitcher.stitch(
                         session, output,
                         () -> session.state().status() == PanoramaCaptureSession.Status.CANCELLED,
                         progress -> cameraEventsListener.onProcessingChanged(progress));
                 outputOwned = true;
+                panoramaLog("stitch ok " + result.width() + "x" + result.height());
                 manifest = PanoramaManifest.write(session, result);
                 manifestOwned = true;
                 if (!session.finish())
@@ -8376,6 +8398,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     cameraEventsListener.onProcessingFinished("Panorama rendering cancelled");
                 } else {
                     Log.e(TAG, "Panorama rendering failed", error);
+                    panoramaLog("stitch FAILED: " + PanoramaDiagnostics.describe(error));
                     cameraEventsListener.onProcessingError(
                             "Panorama could not be stitched: " + error.getMessage());
                 }
@@ -8990,27 +9013,55 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (session == null || session != panoramaCapture
                 || session.state().status() != PanoramaCaptureSession.Status.CAPTURING)
             return;
+        String rejected = null;
         try {
             Path still = saved && completion != null ? completion.savedStillOutput() : null;
-            if (still == null || !session.accept(still, motion))
-                throw new IllegalStateException("Panorama frame did not meet capture guidance");
-            if (session.frames().size() >= session.spec().frameLimit())
-                panoramaFinishRequested = true;
-            if (panoramaFinishRequested) {
-                if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
-                    cancelPanoramaCapture();
-                    showToast("Panorama cancelled before two frames");
-                } else {
-                    beginPanoramaStitch(session);
-                }
-            } else {
-                notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
-                schedulePanoramaAdvance();
-            }
+            if (still == null) rejected = "frame not saved (saved=" + saved + ")";
+            else if (!session.accept(still, motion))
+                rejected = "frame did not meet guidance: " + session.consider(motion).reason();
         } catch (RuntimeException error) {
             Log.e(TAG, "Panorama frame could not be admitted", error);
-            cameraEventsListener.onProcessingError("Panorama capture failed: " + error.getMessage());
-            cancelPanoramaCapture();
+            rejected = PanoramaDiagnostics.describe(error);
+        }
+        if (rejected == null) {
+            panoramaFrameFailures = 0;
+            panoramaLog("frame " + session.frames().size() + " accepted yaw="
+                    + motion.yawDegrees() + " pitch=" + motion.pitchDegrees()
+                    + " roll=" + motion.rollDegrees());
+        } else {
+            panoramaFrameFailures++;
+            panoramaLog("frame rejected (" + panoramaFrameFailures + "): " + rejected);
+            if (panoramaFrameFailures >= 3) {
+                if (session.frames().size() >= PanoramaCaptureSpec.MIN_FRAMES) {
+                    showToast("Panorama frames kept failing; stitching "
+                            + session.frames().size() + " captured frames");
+                    beginPanoramaStitch(session);
+                } else {
+                    cameraEventsListener.onProcessingError(
+                            "Panorama capture failed: " + rejected);
+                    cancelPanoramaCapture();
+                }
+                return;
+            }
+        }
+        if (session.frames().size() >= session.spec().frameLimit())
+            panoramaFinishRequested = true;
+        if (panoramaFinishRequested) {
+            if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
+                panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
+                cancelPanoramaCapture();
+                showToast("Panorama needs 2+ frames, got " + session.frames().size()
+                        + (rejected == null ? "" : " (" + rejected + ")"));
+            } else {
+                beginPanoramaStitch(session);
+            }
+        } else {
+            try {
+                notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Panorama guide update failed", error);
+            }
+            schedulePanoramaAdvance();
         }
     }
 

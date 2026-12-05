@@ -1,0 +1,60 @@
+package com.particlesdevs.photoncamera.capture;
+
+import java.io.File;
+import java.nio.file.Path;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.*;
+
+public class PanoramaFlowTest {
+    @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void handSweepWithLateCapturesStillYieldsStitchableFrames() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(
+                PanoramaCaptureSpec.phoneSweep(70d));
+        double yaw = 0d;
+        long t = 1_000;
+        // A still takes ~1 s, so the sweep overshoots the ideal step; frames must still be accepted.
+        double[] steps = {0d, 45d, 58d, 40d, 62d};
+        for (int i = 0; i < steps.length; i++) {
+            yaw += steps[i];
+            Path frame = temporary.newFile("f" + i + ".jpg").toPath();
+            PanoramaMotion motion = new PanoramaMotion(t += 1_000, yaw, 2d, -3d, 20d);
+            assertTrue("frame " + i, session.accept(frame, motion));
+        }
+        assertEquals(5, session.frames().size());
+        assertTrue(session.beginStitching());
+    }
+
+    @Test public void overshootBeyondMinimumOverlapIsRejectedButRecoverable() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(
+                PanoramaCaptureSpec.phoneSweep(70d));
+        assertTrue(session.accept(temporary.newFile("a.jpg").toPath(),
+                new PanoramaMotion(1, 0d, 0d, 0d, 1d)));
+        assertFalse(session.accept(temporary.newFile("b.jpg").toPath(),
+                new PanoramaMotion(2, 80d, 0d, 0d, 1d)));
+        assertEquals("overlap_exceeded", session.consider(
+                new PanoramaMotion(3, 80d, 0d, 0d, 1d)).reason());
+        assertTrue(session.accept(temporary.newFile("c.jpg").toPath(),
+                new PanoramaMotion(4, 60d, 0d, 0d, 1d)));
+    }
+
+    @Test public void diagnosticsPersistAndRotate() throws Exception {
+        File file = temporary.newFile("panorama.log");
+        PanoramaDiagnostics log = new PanoramaDiagnostics(file);
+        log.log("start");
+        log.log("stitch FAILED: " + PanoramaDiagnostics.describe(new IllegalStateException("x")));
+        String text = new String(java.nio.file.Files.readAllBytes(file.toPath()));
+        assertTrue(text.contains("start"));
+        assertTrue(text.contains("stitch FAILED: java.lang.IllegalStateException: x"));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 4000; i++) big.append("0123456789012345678901234567890123456789");
+        log.log(big.toString());
+        log.log("after");
+        assertTrue(new File(file.getPath() + ".1").exists());
+        assertTrue(new String(java.nio.file.Files.readAllBytes(file.toPath())).contains("after"));
+    }
+}

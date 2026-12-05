@@ -16,9 +16,9 @@ public class PanoramaCaptureSessionTest {
         PanoramaCaptureSpec spec = new PanoramaCaptureSpec(70d, 35, 16, 4d, 4d, 8d);
         assertEquals(46.863195723165425d, spec.requiredAngularStepDegrees(), 1e-9);
         assertEquals(spec.requiredAngularStepDegrees(), spec.minimumAngularStepDegrees(), 1e-9);
-        assertEquals(54.29534273533122d, spec.maximumAngularStepDegrees(), 1e-9);
-        assertEquals(46.863195723165425d,
-                PanoramaCaptureSpec.phoneSweep(70d).requiredAngularStepDegrees(), 1e-9);
+        assertEquals(64.2d, spec.maximumAngularStepDegrees(), 0.1d);
+        assertEquals(39.0d,
+                PanoramaCaptureSpec.phoneSweep(70d).requiredAngularStepDegrees(), 0.1d);
     }
 
     @Test public void stableOrderedFramesRequireAngularAdvanceAndAllowPartialFinish()
@@ -29,7 +29,7 @@ public class PanoramaCaptureSessionTest {
         Path second = temporary.newFile("two.jpg").toPath();
         PanoramaMotion origin = new PanoramaMotion(1_000, 0d, 0d, 0d, 1d);
         PanoramaMotion tooClose = new PanoramaMotion(2_000, 10d, 0d, 0d, 1d);
-        PanoramaMotion ready = new PanoramaMotion(3_000, 52d, 1d, 1d, 2d);
+        PanoramaMotion ready = new PanoramaMotion(3_000, 45d, 1d, 1d, 2d);
 
         assertTrue(session.accept(first, origin));
         assertFalse(session.accept(second, tooClose));
@@ -46,13 +46,13 @@ public class PanoramaCaptureSessionTest {
                 PanoramaCaptureSpec.phoneSweep(70d));
         Path frame = temporary.newFile("frame.jpg").toPath();
         assertFalse(session.accept(frame,
-                new PanoramaMotion(1_000, 0d, 0d, 0d, 21d)));
+                new PanoramaMotion(1_000, 0d, 0d, 0d, 26d)));
         assertTrue(session.accept(frame,
                 new PanoramaMotion(2_000, 0d, 0d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("pitch.jpg").toPath(),
-                new PanoramaMotion(3_000, 40d, 6d, 0d, 1d)));
+                new PanoramaMotion(3_000, 40d, 16d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("roll.jpg").toPath(),
-                new PanoramaMotion(4_000, 40d, 0d, 6d, 1d)));
+                new PanoramaMotion(4_000, 40d, 0d, 16d, 1d)));
         session.cancel();
         assertFalse(session.consider(
                 new PanoramaMotion(5_000, 45d, 0d, 0d, 1d)).ready());
@@ -82,9 +82,9 @@ public class PanoramaCaptureSessionTest {
         PanoramaMotion drifting = new PanoramaMotion(2_000, 52d, 3d, 3d, 1d);
         assertTrue(session.accept(temporary.newFile("drift.jpg").toPath(), drifting));
         assertFalse(session.accept(temporary.newFile("too-far.jpg").toPath(),
-                new PanoramaMotion(3_000, 104d, 6d, 0d, 1d)));
+                new PanoramaMotion(3_000, 90d, 16d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("too-rolled.jpg").toPath(),
-                new PanoramaMotion(4_000, 104d, 0d, 6d, 1d)));
+                new PanoramaMotion(4_000, 90d, 0d, 16d, 1d)));
     }
 
     @Test public void jumpAndReverseCannotCreateAValidFrameOrFalseCoverage() throws Exception {

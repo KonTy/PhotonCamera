@@ -49,13 +49,13 @@ public class PanoramaGuideStateTest {
                 new PanoramaMotion(2_000, 20d, 1d, 2d, 40d)));
         assertEquals(PanoramaGuideState.Warning.TOO_FAST, fast.warning());
         PanoramaGuideState tilted = session.guideState(session.consider(
-                new PanoramaMotion(3_000, 20d, 1d, 8d, 1d)));
+                new PanoramaMotion(3_000, 20d, 1d, 18d, 1d)));
         assertEquals(PanoramaGuideState.Warning.TILT, tilted.warning());
-        assertEquals(6d, tilted.tiltDegrees(), 1e-9);
+        assertEquals(16d, tilted.tiltDegrees(), 1e-9);
         PanoramaGuideState high = session.guideState(session.consider(
-                new PanoramaMotion(4_000, 20d, 7d, 2d, 1d)));
+                new PanoramaMotion(4_000, 20d, 17d, 2d, 1d)));
         assertEquals(PanoramaGuideState.Warning.HEIGHT, high.warning());
-        assertEquals(6d, high.heightDegrees(), 1e-9);
+        assertEquals(16d, high.heightDegrees(), 1e-9);
     }
 
     @Test public void progressAndFirstFrameStateAreNeutral() throws Exception {
