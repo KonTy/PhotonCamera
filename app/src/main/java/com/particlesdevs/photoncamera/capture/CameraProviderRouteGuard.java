@@ -1,5 +1,7 @@
 package com.particlesdevs.photoncamera.capture;
 
+import android.os.Build;
+
 import androidx.annotation.Nullable;
 
 /**
@@ -13,9 +15,31 @@ public final class CameraProviderRouteGuard {
 
     private CameraProviderRouteGuard() {}
 
+    static final String CPH2841_BUILD_ID = "BP2A.250605.015";
+    static final String CPH2841_INCREMENTAL = "B.R4T2.29f5fc9-54e8c2-574b37";
+
+    /**
+     * The self-built LineageOS image spoofs the stock CPH2841 fingerprint but has a
+     * working camera provider. Its real Build.ID / incremental differ from the
+     * fingerprint segments (apps cannot read ro.lineage.* under SELinux), so only a
+     * runtime whose own build identity matches the stock fingerprint is guarded.
+     */
+    static boolean isLineageRuntime() {
+        String id = Build.ID;
+        String incremental = Build.VERSION.INCREMENTAL;
+        return id != null && incremental != null
+                && (!CPH2841_BUILD_ID.equals(id)
+                || !CPH2841_INCREMENTAL.equals(incremental));
+    }
+
     public static boolean hasKnownProviderFailure(
             @Nullable String fingerprint, @Nullable String cameraId) {
-        return CPH2841_FINGERPRINT.equals(fingerprint)
+        return hasKnownProviderFailure(fingerprint, cameraId, isLineageRuntime());
+    }
+
+    static boolean hasKnownProviderFailure(
+            @Nullable String fingerprint, @Nullable String cameraId, boolean lineage) {
+        return !lineage && CPH2841_FINGERPRINT.equals(fingerprint)
                 && ("0".equals(cameraId)
                 || "2".equals(physicalCameraId(cameraId))
                 || "4".equals(physicalCameraId(cameraId)));

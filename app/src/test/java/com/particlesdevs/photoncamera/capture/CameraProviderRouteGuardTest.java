@@ -52,4 +52,15 @@ public class CameraProviderRouteGuardTest {
                 fingerprint, null));
     }
 
+    @Test
+    public void lineageRuntimeWithSpoofedStockFingerprintIsNotGuarded() {
+        String fingerprint = CameraProviderRouteGuard.CPH2841_FINGERPRINT;
+
+        for (String id : new String[] {"0", "2", "4", "0-2", "0#4"}) {
+            assertTrue(CameraProviderRouteGuard.hasKnownProviderFailure(
+                    fingerprint, id, false));
+            assertFalse(CameraProviderRouteGuard.hasKnownProviderFailure(
+                    fingerprint, id, true));
+        }
+    }
 }

@@ -1,5 +1,15 @@
 # Camera consolidation handoff
 
+## Lighthouse (LineageOS) is not guarded (2026-12-04)
+
+`CameraProviderRouteGuard` was written for stock ColorOS CPH2841, where opening
+physical camera2/4 or logical0 crashes the vendor provider in `camPDInit`. The
+self-built LineageOS `lighthouse` image spoofs that exact fingerprint, so the
+guard also fired there and hid 1x/3x. The guard now applies only when `Build.ID` and `Build.VERSION.INCREMENTAL` also
+match the stock fingerprint segments (lighthouse has its own; apps cannot read
+`ro.lineage.*` under SELinux; a runtime with unknown identity stays guarded). Stock-ColorOS
+protection and the notes below are unchanged. Versioncode 27406.
+
 ## Current OPPO lens-route boundary (2026-11-23)
 
 Release27355 is installed in place with UID10194, original first-install/data
