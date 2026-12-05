@@ -10701,6 +10701,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public int getPreferredAfMode() {
         if (safePreviewWithoutRaw) return CaptureRequest.CONTROL_AF_MODE_OFF;
         int requested = isVideoMode() ? PreferenceKeys.getVideoAfMode() : PreferenceKeys.getAfMode();
+        // Manual focus distance sets AF_OFF directly; a stored OFF preference must never leave Auto blurry.
+        if (requested == CaptureRequest.CONTROL_AF_MODE_OFF)
+            requested = isVideoMode() ? CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                    : CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE;
         int[] supported = mCameraCharacteristics == null ? null
                 : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
         if (supported == null || supported.length == 0) return requested;

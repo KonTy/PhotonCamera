@@ -185,6 +185,7 @@ final class CameraUIController implements CameraUIEventsListener,
                         .setInterpolator(Motion.emphasized(view.getContext())).start();
                 //cameraFragment.textureView.animate().rotationBy(360).setDuration(450).start();
                 //PreferenceKeys.setCameraID(cycler(PreferenceKeys.getCameraID()));
+                resetManualToAuto("lens switch");
                 setID(flipTarget);
                 this.restartCamera();
                 break;
@@ -267,6 +268,7 @@ final class CameraUIController implements CameraUIEventsListener,
         }
         int previousMode = PreferenceKeys.getCameraModeOrdinal();
         if (previousMode == cameraMode.ordinal()) return true;
+        resetManualToAuto("mode switch");
         PreferenceKeys.setCameraModeOrdinal(cameraMode.ordinal());
         Log.d(TAG, "onCameraModeChanged() called with: cameraMode = [" + cameraMode + "]");
         switch (cameraMode) {
@@ -308,6 +310,16 @@ final class CameraUIController implements CameraUIEventsListener,
                 cameraFragment.captureController.cancelSuperSteadyRender();
             stopIntervalCapture();
         }
+    }
+
+    /** Manual focus/ISO/shutter must not leak into Auto after a mode or lens change. */
+    private void resetManualToAuto(String reason) {
+        var console = cameraFragment.getManualModeConsole();
+        if (console == null) return;
+        var model = console.getManualParamModel();
+        if (model == null || !model.isManualMode()) return;
+        Log.d(TAG, "Auto restored (" + reason + "): dropping manual focus/ISO/shutter");
+        model.reset(true);
     }
 
     private void restartCamera() {
