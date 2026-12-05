@@ -128,6 +128,9 @@ public class VideoLabRecorderTest {
         set(controller, "isDualSession", true);
         controller.mIsRecordingVideo = true;
         Activity activity = (Activity) get(controller, "activity");
+        doReturn("slow-motion detail").when(activity).getString(
+                com.particlesdevs.photoncamera.R.string.video_lab_slow_motion_record_only_detail);
+        com.particlesdevs.photoncamera.util.UserMessages.resetRepeatWindow();
         Method configure = CaptureController.class.getDeclaredMethod("configureSurfaces", boolean.class);
         configure.setAccessible(true);
         try (MockedConstruction<android.os.Handler> handlers =

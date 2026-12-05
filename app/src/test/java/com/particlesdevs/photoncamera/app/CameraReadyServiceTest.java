@@ -55,6 +55,7 @@ public class CameraReadyServiceTest {
     }
 
     @Before public void setUp() {
+        com.particlesdevs.photoncamera.util.UserMessages.resetRepeatWindow();
         app = RuntimeEnvironment.getApplication();
         manager = app.getSystemService(NotificationManager.class);
         notifications = Shadows.shadowOf(manager);
@@ -69,6 +70,12 @@ public class CameraReadyServiceTest {
         if (owner != null) owner.destroy();
         CameraReadyMode.disable(app);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    // UserMessages posts toasts to the main looper and collapses repeats inside a 6 s window.
+    private static String latestToast() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        return String.valueOf(ShadowToast.getTextOfLatestToast());
     }
 
     private Intent enable() {
@@ -126,7 +133,7 @@ public class CameraReadyServiceTest {
         assertFalse(CameraReadyMode.enable(activity));
         assertFalse(CameraReadyMode.selected(app));
         assertNull(Shadows.shadowOf(app).getNextStartedService());
-        assertEquals(app.getString(R.string.camera_ready_notifications_required), ShadowToast.getTextOfLatestToast());
+        assertEquals(app.getString(R.string.camera_ready_notifications_required), latestToast());
     }
 
     @Test public void blockedNotificationsAndDisabledOrMinChannelFailClosed() {
@@ -182,7 +189,7 @@ public class CameraReadyServiceTest {
                 .startForeground(anyInt(), any(Notification.class), anyInt());
         assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 1));
         assertFalse(CameraReadyMode.selected(app));
-        assertEquals(app.getString(R.string.camera_ready_start_failed), ShadowToast.getTextOfLatestToast());
+        assertEquals(app.getString(R.string.camera_ready_start_failed), latestToast());
     }
 
     @Test public void permissionRevokedBetweenRequestAndServiceStartNeverPromotes() {
@@ -209,7 +216,7 @@ public class CameraReadyServiceTest {
         doReturn(rejecting).when(optIn).getApplicationContext();
         assertFalse(CameraReadyMode.enable(optIn));
         assertFalse(CameraReadyMode.selected(app));
-        assertEquals(app.getString(R.string.camera_ready_start_failed), ShadowToast.getTextOfLatestToast());
+        assertEquals(app.getString(R.string.camera_ready_start_failed), latestToast());
     }
 
     @Test public void unavailableServiceResultCannotLeaveSuccessShapedSelection() {
@@ -219,7 +226,7 @@ public class CameraReadyServiceTest {
         doReturn(missing).when(optIn).getApplicationContext();
         assertFalse(CameraReadyMode.enable(optIn));
         assertFalse(CameraReadyMode.selected(app));
-        assertEquals(app.getString(R.string.camera_ready_start_failed), ShadowToast.getTextOfLatestToast());
+        assertEquals(app.getString(R.string.camera_ready_start_failed), latestToast());
     }
 
     @Test public void unavailableNotificationManagerFailsClosed() {

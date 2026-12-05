@@ -38,6 +38,13 @@ public final class UserMessages {
         });
     }
 
+    /** Forgets the last message so tests are not affected by repeats from earlier tests. */
+    public static void resetRepeatWindow() {
+        lastText = null;
+        lastShownMs = Long.MIN_VALUE;
+        current = null;
+    }
+
     public static void show(Context context, int stringRes, int duration) {
         if (context != null) show(context, context.getString(stringRes), duration);
     }

@@ -23,7 +23,19 @@ import static org.mockito.Mockito.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = Application.class)
 public class CameraOrientationLifecycleTest {
+    /** The debug variant's manifest strips every activity (recovery build); only release declares configChanges. */
+    private static void assumeManifestDeclaresCameraActivity() {
+        try {
+            ActivityInfo info = RuntimeEnvironment.getApplication().getPackageManager().getActivityInfo(
+                    new android.content.ComponentName(RuntimeEnvironment.getApplication(), CameraActivity.class), 0);
+            org.junit.Assume.assumeTrue(info.configChanges != 0);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            org.junit.Assume.assumeNoException(e);
+        }
+    }
+
     @Test public void actualActivityUsesSensorOrientationAndHandlesConfigurationWithoutRecreation() {
+        assumeManifestDeclaresCameraActivity();
         try (MockedStatic<PhotonCamera> app = mockStatic(PhotonCamera.class)) {
             app.when(() -> PhotonCamera.getStringStatic(anyInt())).thenAnswer(
                     call -> RuntimeEnvironment.getApplication().getString(call.getArgument(0)));
