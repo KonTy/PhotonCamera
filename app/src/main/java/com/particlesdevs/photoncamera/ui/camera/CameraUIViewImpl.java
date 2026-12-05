@@ -529,6 +529,8 @@ public class CameraUIViewImpl implements CameraUIView {
     String captureModeUnavailableReason(String id) {
         if (!QuickModeOrder.available(id))
             return cameraFragment.getString(R.string.capture_mode_unavailable);
+        // The controller is created after this view; defer capability checks until it exists.
+        if (cameraFragment.captureController == null) return null;
         if (CaptureModeIds.SLOW_MOTION.equals(id)) {
             var capability = cameraFragment.captureController.slowMotionCapability();
             return capability.available() ? null : capability.reason();
