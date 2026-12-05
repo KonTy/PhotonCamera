@@ -78,7 +78,8 @@ return mix(value,contr,contrast);
 }
 
 float sampleExposureCurve(float x) {
-return texture(ExposureCurve, vec2(x, 0.5)).r;
+float n = float(textureSize(ExposureCurve, 0).x);
+return texture(ExposureCurve, vec2((clamp(x, 0.0, 1.0) * (n - 1.0) + 0.5) / n, 0.5)).r;
 }
 
 // Raw-editor style curve application: only the min and max channels pass

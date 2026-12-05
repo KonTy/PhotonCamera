@@ -620,7 +620,9 @@ vec3 desaturateHighlights(vec3 rgb) {
 }
 
 float sampleExposureCurve(float x) {
-    return texture(ExposureCurve, vec2(x, 0.5)).r;
+    // The LUT holds curve[i] for x = i/(N-1); map to texel centres so dark values are not shifted by half a texel.
+    float n = float(textureSize(ExposureCurve, 0).x);
+    return texture(ExposureCurve, vec2((clamp(x, 0.0, 1.0) * (n - 1.0) + 0.5) / n, 0.5)).r;
 }
 
 // Raw-editor style curve application: only the min and max channels pass
