@@ -556,6 +556,10 @@ public class CameraUIViewImpl implements CameraUIView {
         return mDisplayedQuickModes;
     }
 
+    void onCaptureControllerReady() {
+        rebuildModePicker();
+    }
+
     private void rebuildModePicker() {
         mDisplayedQuickModes = capabilityFilteredQuickModes();
         java.util.List<String> modes = displayedQuickModes();

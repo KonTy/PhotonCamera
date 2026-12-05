@@ -19,6 +19,7 @@
  */
 
 package com.particlesdevs.photoncamera.ui.camera;
+import com.particlesdevs.photoncamera.util.UserMessages;
 import android.graphics.Bitmap;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -409,6 +410,7 @@ public class CameraFragment extends Fragment {
         this.manualModeConsole.addParamObserver(captureController.getParamController());
         this.textureView.setManualModeConsole(manualModeConsole);
         PhotonCamera.setCaptureController(captureController);
+        ((CameraUIViewImpl) this.mCameraUIView).onCaptureControllerReady();
         captureController.isDualSession = supportedDevice.specific.specificSetting.isDualSessionSupported;
         mHorizonIndicatorView = cameraFragmentBinding.layoutViewfinder.horizonIndicatorView;
         this.mSwipe = new Swipe(this);
@@ -1681,7 +1683,7 @@ public class CameraFragment extends Fragment {
      */
     public void showToast(final String text) {
         if (activity != null) {
-            activity.runOnUiThread(() -> Toast.makeText(activity, text, Toast.LENGTH_SHORT).show());
+            UserMessages.show(activity, text, Toast.LENGTH_SHORT);
         }
     }
 

@@ -15,6 +15,7 @@ package com.particlesdevs.photoncamera.capture;
  * limitations under the License.
  */
 
+import com.particlesdevs.photoncamera.util.UserMessages;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -983,7 +984,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 synchronized (mVideoLock) {
                     if (session != mCaptureSession || epoch != mSubjectFocus.epoch()
                             || status != mSubjectFocus.status() || !isCameraResumed) return;
-                    Toast.makeText(activity, activity.getString(resource), Toast.LENGTH_SHORT).show();
+                    UserMessages.show(activity, resource, Toast.LENGTH_SHORT);
                 }
             });
         }
@@ -1897,6 +1898,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         long superSteadyRuntimeSampleMs = Long.MIN_VALUE;
         Gyro.SuperSteadyMotionData superSteadyMotion;
         VideoCaptureCadence.SlowMotionEvidence slowMotionCadence;
+        int highSpeedCaptureFailures;
         String superSteadyCameraId;
         String superSteadyPhysicalId;
         VideoRouteGuard.Key routeKey;
@@ -2549,6 +2551,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     attempt.cadence.failed(attempt.started && !attempt.closing);
                     Log.w(TAG, "VIDEO_CAPTURE_FAILED attempt=" + attempt.generation
                             + " frame=" + failure.getFrameNumber() + " reason=" + failure.getReason());
+                    if (attempt.started && !attempt.closing && isSlowMotionInput(attempt.input)
+                            && ++attempt.highSpeedCaptureFailures == HIGH_SPEED_FAILURE_LIMIT) {
+                        // The HFR pipeline keeps rejecting requests: stop once with one message
+                        // instead of letting error callbacks and recovery retries stream toasts.
+                        showToast("Slow motion is not supported by this camera pipeline");
+                        stopRecordingFromForegroundService();
+                    }
                 }
             }
         }
@@ -4007,7 +4016,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         mCameraOpening.set(false);
         isCameraResumed = false;
-        if (previewBlur != null) previewBlur.reset();
+        if (previewBlur != null && !lensSwitchScheduler.isActive()) previewBlur.reset();
         cancelLogicalZoom();
         mLogicalRenderRatio = 0f;
         // Cancel any queued/delayed lens switch and invalidate in-flight
@@ -4925,6 +4934,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (mLiveModeGeneration != 0 && isLivePreviewChangePending())
                     traceLiveMode(7, 0, 0, -1, false);
                 mLiveBeginNs = SystemClock.elapsedRealtimeNanos();
+                if (previewBlur != null && mTextureView != null) {
+                    previewBlur.begin(mTextureView);
+                    previewBlur.endAfter(450);
+                }
                 PhotonCamera.getSettings().selectedMode = targetMode;
                 CameraFragment.mSelectedMode = targetMode;
                 boolean video = targetMode == CameraMode.VIDEO;
@@ -7868,9 +7881,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private static final int HIGH_SPEED_FAILURE_LIMIT = 3;
+
     private void showToast(String msg) {
         if (activity != null) {
-            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show());
+            UserMessages.show(activity, msg, Toast.LENGTH_SHORT);
         }
     }
 

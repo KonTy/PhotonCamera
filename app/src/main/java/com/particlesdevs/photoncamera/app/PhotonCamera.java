@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.app;
 
+import com.particlesdevs.photoncamera.util.UserMessages;
 import android.app.Activity;
 import android.app.Application;
 import android.content.ComponentName;
@@ -163,15 +164,15 @@ public class PhotonCamera extends Application {
     }
 
     public static void showToast(String msg) {
-        getMainHandler().post(() -> Toast.makeText(sPhotonCamera, msg, Toast.LENGTH_LONG).show());
+        UserMessages.show(sPhotonCamera, msg, Toast.LENGTH_LONG);
     }
 
     public static void showToast(@StringRes int stringRes) {
-        getMainHandler().post(() -> Toast.makeText(sPhotonCamera, stringRes, Toast.LENGTH_LONG).show());
+        UserMessages.show(sPhotonCamera, stringRes, Toast.LENGTH_LONG);
     }
 
     public static void showToastFast(@StringRes int stringRes) {
-        getMainHandler().post(() -> Toast.makeText(sPhotonCamera, stringRes, Toast.LENGTH_SHORT).show());
+        UserMessages.show(sPhotonCamera, stringRes, Toast.LENGTH_SHORT);
     }
 
     public static Resources getResourcesStatic() {

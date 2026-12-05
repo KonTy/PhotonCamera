@@ -1,0 +1,44 @@
+package com.particlesdevs.photoncamera.util;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.widget.Toast;
+
+/** Single path for on-screen messages: every toast is also logged and repeats are collapsed. */
+public final class UserMessages {
+    public static final String TAG = "PhotonUserMsg";
+    static final long REPEAT_WINDOW_MS = 6000;
+
+    private static String lastText;
+    private static long lastShownMs = Long.MIN_VALUE;
+    private static Toast current;
+
+    private UserMessages() {}
+
+    /** Pure policy: an identical message inside the window is suppressed. */
+    static boolean shouldShow(String text, String lastText, long lastShownMs, long nowMs) {
+        return lastText == null || !lastText.equals(text) || nowMs - lastShownMs >= REPEAT_WINDOW_MS;
+    }
+
+    public static void show(Context context, CharSequence text, int duration) {
+        if (context == null || text == null) return;
+        String msg = text.toString();
+        Log.w(TAG, msg);
+        Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!shouldShow(msg, lastText, lastShownMs, now)) return;
+            lastText = msg;
+            lastShownMs = now;
+            if (current != null) current.cancel();
+            current = Toast.makeText(app, msg, duration);
+            current.show();
+        });
+    }
+
+    public static void show(Context context, int stringRes, int duration) {
+        if (context != null) show(context, context.getString(stringRes), duration);
+    }
+}

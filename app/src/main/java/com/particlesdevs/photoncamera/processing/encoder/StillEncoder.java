@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing.encoder;
 
+import com.particlesdevs.photoncamera.util.UserMessages;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Handler;
@@ -48,8 +49,7 @@ public final class StillEncoder {
                 return;
             }
             String msg = ctx.getString(R.string.heic_failed_saved_jpeg);
-            new Handler(Looper.getMainLooper()).post(
-                    () -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show());
+            UserMessages.show(ctx, msg, Toast.LENGTH_LONG);
         } catch (Throwable ignored) {
         }
     }

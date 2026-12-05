@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.PixelCopy;
 import android.view.View;
 
@@ -44,6 +45,7 @@ public final class PreviewBlurOverlay extends View {
     public void begin(GLPreview source) {
         if (onWrongThread(() -> begin(source))) return;
         int gen = state.begin();
+        Log.d("PreviewBlur", "begin gen=" + gen);
         if (gen < 0) return;
         int w = source.getWidth();
         int h = source.getHeight();
@@ -63,6 +65,7 @@ public final class PreviewBlurOverlay extends View {
         postDelayed(timeout, TIMEOUT_MS);
         try {
             PixelCopy.request(source, copy, result -> {
+                Log.d("PreviewBlur", "snapshot result=" + result);
                 if (result == PixelCopy.SUCCESS && state.snapshotReady(gen)) {
                     bitmap = copy;
                     animate().cancel();
@@ -77,6 +80,13 @@ public final class PreviewBlurOverlay extends View {
         } catch (IllegalArgumentException e) {
             end();
         }
+    }
+
+    /** For live switches that emit no new-stream signal: unblur after a fixed delay. */
+    public void endAfter(long ms) {
+        if (onWrongThread(() -> endAfter(ms))) return;
+        removeCallbacks(timeout);
+        postDelayed(timeout, ms);
     }
 
     /** A new preview frame arrived: remember it and unblur. */
@@ -94,6 +104,7 @@ public final class PreviewBlurOverlay extends View {
     }
 
     private void end() {
+        Log.d("PreviewBlur", "end");
         removeCallbacks(timeout);
         if (!state.end()) return;
         animate().cancel();

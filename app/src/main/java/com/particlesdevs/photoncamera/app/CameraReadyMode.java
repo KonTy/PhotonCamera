@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.app;
 
+import com.particlesdevs.photoncamera.util.UserMessages;
 import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
@@ -120,6 +121,6 @@ public final class CameraReadyMode {
 
     static void report(Context context, int message) {
         Log.e("CameraReadyMode", context.getString(message));
-        Toast.makeText(context.getApplicationContext(), message, Toast.LENGTH_LONG).show();
+        UserMessages.show(context, message, Toast.LENGTH_LONG);
     }
 }
