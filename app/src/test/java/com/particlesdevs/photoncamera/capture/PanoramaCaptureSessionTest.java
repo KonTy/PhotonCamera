@@ -46,7 +46,7 @@ public class PanoramaCaptureSessionTest {
                 PanoramaCaptureSpec.phoneSweep(70d));
         Path frame = temporary.newFile("frame.jpg").toPath();
         assertFalse(session.accept(frame,
-                new PanoramaMotion(1_000, 0d, 0d, 0d, 9d)));
+                new PanoramaMotion(1_000, 0d, 0d, 0d, 21d)));
         assertTrue(session.accept(frame,
                 new PanoramaMotion(2_000, 0d, 0d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("pitch.jpg").toPath(),

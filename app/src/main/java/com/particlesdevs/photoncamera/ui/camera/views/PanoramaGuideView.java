@@ -1,0 +1,106 @@
+package com.particlesdevs.photoncamera.ui.camera.views;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.util.AttributeSet;
+import android.view.View;
+
+import androidx.annotation.Nullable;
+
+import com.particlesdevs.photoncamera.capture.PanoramaGuideState;
+
+/**
+ * Panorama sweep overlay: level line, target dot to steer into the centre ring,
+ * direction chevrons and a frame progress bar. Draws only while a state is set.
+ */
+public class PanoramaGuideView extends View {
+    private static final int OK = 0xFF7BE495;
+    private static final int WARN = 0xFFFFB4AB;
+    private static final int NEUTRAL = 0xE6FFFFFF;
+    private static final float PIXELS_PER_HEIGHT_DEGREE = 8f;
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path chevron = new Path();
+    private PanoramaGuideState state;
+
+    public PanoramaGuideView(Context context, @Nullable AttributeSet attrs) {
+        super(context, attrs);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    public void setState(@Nullable PanoramaGuideState next) {
+        state = next;
+        setVisibility(next == null ? GONE : VISIBLE);
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        PanoramaGuideState current = state;
+        if (current == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        float width = getWidth();
+        float height = getHeight();
+        float cx = width / 2f;
+        float cy = height / 2f;
+        float span = Math.min(width * 0.32f, 220f * density);
+        boolean levelWarn = current.warning() == PanoramaGuideState.Warning.TILT
+                || current.warning() == PanoramaGuideState.Warning.HEIGHT;
+        int levelColor = levelWarn ? WARN : OK;
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f * density);
+        paint.setColor(levelColor);
+        canvas.save();
+        canvas.translate(0f, (float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE);
+        canvas.rotate((float) -current.tiltDegrees(), cx, cy);
+        canvas.drawLine(cx - span, cy, cx + span, cy, paint);
+        canvas.restore();
+
+        float ring = 18f * density;
+        paint.setColor(current.aligned() ? OK : NEUTRAL);
+        paint.setStrokeWidth(3f * density);
+        canvas.drawCircle(cx, cy, ring, paint);
+
+        if (current.direction() != 0 || current.targetOffset() != 0d) {
+            float dotX = cx + (float) current.dotPosition() * span;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(current.aligned() ? OK : NEUTRAL);
+            canvas.drawCircle(dotX, cy, 7f * density, paint);
+        }
+
+        drawChevrons(canvas, cx, cy, span, density, current.direction());
+        drawProgress(canvas, cx, density, (float) current.progress());
+    }
+
+    private void drawChevrons(Canvas canvas, float cx, float cy, float span, float density,
+                              int direction) {
+        float size = 9f * density;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(3f * density);
+        paint.setColor(NEUTRAL);
+        for (int side : direction == 0 ? new int[]{-1, 1} : new int[]{direction}) {
+            float tip = cx + side * (span + 4f * size);
+            chevron.rewind();
+            chevron.moveTo(tip - side * size, cy - size);
+            chevron.lineTo(tip, cy);
+            chevron.lineTo(tip - side * size, cy + size);
+            canvas.drawPath(chevron, paint);
+        }
+    }
+
+    private void drawProgress(Canvas canvas, float cx, float density, float progress) {
+        float barWidth = 160f * density;
+        float top = 72f * density;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x66FFFFFF);
+        canvas.drawRoundRect(cx - barWidth / 2f, top, cx + barWidth / 2f, top + 5f * density,
+                3f * density, 3f * density, paint);
+        paint.setColor(OK);
+        canvas.drawRoundRect(cx - barWidth / 2f, top,
+                cx - barWidth / 2f + barWidth * progress, top + 5f * density,
+                3f * density, 3f * density, paint);
+    }
+}

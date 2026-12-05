@@ -81,6 +81,10 @@ public final class PanoramaCaptureSession {
         return true;
     }
 
+    public synchronized PanoramaGuideState guideState(Guide guide) {
+        return PanoramaGuideState.from(guide, frames.size(), spec, sweepDirection, first, last);
+    }
+
     public synchronized boolean beginStitching() {
         if (status != Status.CAPTURING || frames.size() < PanoramaCaptureSpec.MIN_FRAMES)
             return false;

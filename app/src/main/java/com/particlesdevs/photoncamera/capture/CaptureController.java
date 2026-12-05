@@ -7995,6 +7995,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    public PanoramaGuideState getPanoramaGuideState(PanoramaCaptureSession.Guide guide) {
+        synchronized (mVideoLock) {
+            PanoramaCaptureSession session = panoramaCapture;
+            return session == null ? null : session.guideState(guide);
+        }
+    }
+
     public boolean isPanoramaCaptureActive() {
         synchronized (mVideoLock) {
             return panoramaCapture != null

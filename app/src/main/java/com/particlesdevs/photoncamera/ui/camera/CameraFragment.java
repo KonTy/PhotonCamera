@@ -42,6 +42,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 
+import com.particlesdevs.photoncamera.ui.camera.views.PanoramaGuideView;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.HorizonIndicatorView;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.ViewfinderHudView;
 import com.particlesdevs.photoncamera.util.Log;
@@ -2140,7 +2141,9 @@ public class CameraFragment extends Fragment {
                 if (getView() == null || cameraFragmentBinding == null
                         || captureController == null || mCameraUIView == null) return;
                 TextView guideView = cameraFragmentBinding.layoutViewfinder.panoramaGuide;
+                PanoramaGuideView overlay = cameraFragmentBinding.layoutViewfinder.panoramaGuideOverlay;
                 if (guide == null) {
+                    overlay.setState(null);
                     guideView.setVisibility(View.GONE);
                     mCameraUIView.setShutterRecording(false);
                     mCameraUIView.activateShutterButton(false);
@@ -2148,6 +2151,7 @@ public class CameraFragment extends Fragment {
                     return;
                 }
                 PanoramaCaptureSession.State state = captureController.getPanoramaCaptureState();
+                overlay.setState(captureController.getPanoramaGuideState(guide));
                 int message = switch (guide.reason()) {
                     case "first_frame" -> R.string.panorama_guide_first;
                     case "overlap_ready" -> R.string.panorama_guide_ready;

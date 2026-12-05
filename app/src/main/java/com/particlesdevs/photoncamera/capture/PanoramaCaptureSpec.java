@@ -38,7 +38,7 @@ public final class PanoramaCaptureSpec {
     }
 
     public static PanoramaCaptureSpec phoneSweep(double fieldOfViewDegrees) {
-        return new PanoramaCaptureSpec(fieldOfViewDegrees, 35, MAX_FRAMES, 4d, 4d, 8d);
+        return new PanoramaCaptureSpec(fieldOfViewDegrees, 35, MAX_FRAMES, 4d, 4d, 20d);
     }
 
     public double fieldOfViewDegrees() { return fieldOfViewDegrees; }
