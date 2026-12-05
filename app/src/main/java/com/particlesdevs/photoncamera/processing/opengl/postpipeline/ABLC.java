@@ -122,6 +122,11 @@ public class ABLC extends Node {
                 input
         );
 
+        float[] host = ((PostPipeline) basePipeline).nightBlackLevels;
+        if (host != null) {
+            levels = host.clone();
+            Log.d(TAG, "Night host black levels override");
+        }
         Log.d(TAG, String.format("Bruteforce Black Levels - R: %.4f, G: %.4f, B: %.4f",
                levels[0], levels[1], levels[2]));
         return levels;

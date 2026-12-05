@@ -63,4 +63,52 @@ public final class NightNoiseProbe {
         double sg = ss[k / 2], mu = mm[k / 2];
         return new Result(sg, mu, Math.sqrt(Math.max(shot * mu + read, 0)));
     }
+
+    /** CFA channel (0=R,1=G,2=B) of the photosite at (x, y) for cfaPattern 0..3 (RGGB, GRBG, GBRG, BGGR); -1 if unsupported. */
+    static int channelAt(int cfa, int x, int y) {
+        int fx = x & 1, fy = y & 1;
+        switch (cfa) {
+            case 0: return (fx + fy == 1) ? 1 : (fx == 0 ? 0 : 2);
+            case 1: return (fx + fy == 0 || fx + fy == 2) ? 1 : (fx == 1 ? 0 : 2);
+            case 2: return (fx + fy == 0 || fx + fy == 2) ? 1 : (fx == 0 ? 2 : 0);
+            case 3: return (fx + fy == 1) ? 1 : (fx == 0 ? 2 : 0);
+            default: return -1;
+        }
+    }
+
+    /**
+     * Per-CFA-channel dark pedestal (normalized, pre-white-balance) of a merged frame: the mean of the
+     * darkest 2% of 16x16 block means per channel, so the estimate is noise-averaged. Null when the
+     * pattern is unsupported. (xOff, yOff) is the crop origin parity relative to the sensor pattern.
+     */
+    public static float[] darkPedestal(ByteBuffer f16, int width, int height, int cfa, int xOff, int yOff) {
+        if (channelAt(cfa, 0, 0) < 0) return null;
+        ByteBuffer b = f16.duplicate().order(ByteOrder.nativeOrder());
+        int bw = width / 16, bh = height / 16;
+        if (bw < 8 || bh < 8) return null;
+        double[][] means = new double[3][bw * bh];
+        for (int by = 0; by < bh; by++) {
+            for (int bx = 0; bx < bw; bx++) {
+                double[] sum = new double[3];
+                int[] cnt = new int[3];
+                for (int y = by * 16; y < by * 16 + 16; y++) {
+                    for (int x = bx * 16; x < bx * 16 + 16; x++) {
+                        int c = channelAt(cfa, x + xOff, y + yOff);
+                        sum[c] += half(b.getShort((y * width + x) * 2));
+                        cnt[c]++;
+                    }
+                }
+                for (int c = 0; c < 3; c++) means[c][by * bw + bx] = sum[c] / Math.max(1, cnt[c]);
+            }
+        }
+        float[] out = new float[3];
+        int k = Math.max(4, bw * bh / 50);
+        for (int c = 0; c < 3; c++) {
+            Arrays.sort(means[c]);
+            double a = 0;
+            for (int i = 0; i < k; i++) a += means[c][i];
+            out[c] = (float) Math.max(0, a / k);
+        }
+        return out;
+    }
 }

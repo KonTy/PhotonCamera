@@ -266,7 +266,9 @@
                 long[] ws = new long[bins * 3];
                 for (int c = 0; c < 3; c++) {
                     for (int i = 0; i < bins; i++) {
-                        float x = mapped[c][i] / (bins - 1.0f);
+                        // The shader samples this curve with linear luma (after the adaptive white division),
+                        // not with the sRGB-encoded histogram value.
+                        float x = Math.min(1.0f, (i + 0.5f) / (bins - 1.0f) * extent[c] / adaptiveWhitePoint);
                         float g = Math2.mix(x, (float) Math.sqrt(x), applyGammaMix);
                         float r = g * mpyF;
                         r = r * (1.0f + r / (whiteF * whiteF)) / (1.0f + r);

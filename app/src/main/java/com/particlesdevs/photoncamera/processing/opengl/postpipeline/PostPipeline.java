@@ -231,6 +231,8 @@ public class PostPipeline extends GLBasePipeline {
     // streamed to the sink bitmap (nothing left for runAll to draw).
     // Assigned every shot (never stale); only the produce path sets it.
     boolean tailFusedSink = false;
+    /** Night per-channel black levels (post white balance), measured from the merged RAW; null = ABL search. */
+    public float[] nightBlackLevels = null;
     // Output bitmap owned by Run(); the fused driver streams bands into it
     // mid-pipeline (the same pixels runAll would stream into afterwards).
     Bitmap sinkBitmap = null;

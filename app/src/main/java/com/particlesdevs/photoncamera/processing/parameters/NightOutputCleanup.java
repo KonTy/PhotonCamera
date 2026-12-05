@@ -138,6 +138,17 @@ public final class NightOutputCleanup {
                 break;
             }
         }
+        // The stretch lifts upper midtones too; never let it overshoot the target mean.
+        for (int it = 0; it < 24 && stretch > 1.001 && hn > 0; it++) {
+            double est = 0;
+            for (int v = 0; v < 256; v++) {
+                if (hist[v] == 0) continue;
+                int m = liftValue(v / 255.0, gamma);
+                est += hist[v] * Math.min(255.0, m * (1 + (stretch - 1) * smooth((m - 40) / 100.0)));
+            }
+            if (est / hn <= TARGET_LUMA * 1.1) break;
+            stretch = 1 + (stretch - 1) * 0.8;
+        }
         s.stretch = stretch;
         int[][] lut = new int[3][256];
         for (int c = 0; c < 3; c++) {

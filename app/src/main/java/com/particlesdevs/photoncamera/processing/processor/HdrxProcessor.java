@@ -700,6 +700,24 @@ public class HdrxProcessor extends ProcessorBase {
             }
         }
         pipeline = new PostPipeline();
+        if (nightPolicy != null && output != null && outputF16) {
+            try {
+                CommonRawCrop.Roi r = commonCrop != null ? commonCrop.retained() : null;
+                int pw = r != null ? r.width() : width, ph = r != null ? r.height() : height;
+                float[] ped = NightNoiseProbe.darkPedestal(output, pw, ph, processingParameters.cfaPattern,
+                        r != null ? r.left() : 0, r != null ? r.top() : 0);
+                float[] wp = processingParameters.whitePoint;
+                if (ped != null && wp != null && wp.length >= 3) {
+                    float[] lv = new float[3];
+                    for (int c = 0; c < 3; c++) lv[c] = Math.min(0.03f, ped[c] / Math.max(wp[c], 1e-3f));
+                    pipeline.nightBlackLevels = lv;
+                    NightHandheldPolicy.lastNoiseProbe += String.format(java.util.Locale.US,
+                            " nightBlackLevels=%.5f/%.5f/%.5f", lv[0], lv[1], lv[2]);
+                }
+            } catch (RuntimeException e) {
+                Log.d(TAG, "night black levels skipped: " + e);
+            }
+        }
         pipeline.kernelParams = esd4d != null ? esd4d.kernelsMapCPU : null;
         pipeline.kernelParamsSize = esd4d != null ? esd4d.kernelsMapCPUSize : null;
         pipeline.kernelParamsBase = esd4d != null ? esd4d.kernelsMapBase : null;

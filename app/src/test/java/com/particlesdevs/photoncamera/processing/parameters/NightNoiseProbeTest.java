@@ -29,4 +29,21 @@ public class NightNoiseProbeTest {
         NightNoiseProbe.Result res = NightNoiseProbe.measure(b, w, h, shot, read);
         assertEquals(Math.sqrt(frames), res.ratio, 0.8);
     }
+
+    @Test
+    public void pedestalPerChannelRecovered() {
+        int w = 512, h = 512;
+        float[] ped = {0.010f, 0.001f, 0.012f};
+        Random r = new Random(2);
+        ByteBuffer b = ByteBuffer.allocate(w * h * 2).order(ByteOrder.nativeOrder());
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int c = NightNoiseProbe.channelAt(0, x, y);
+                float v = ped[c] + (float) r.nextGaussian() * 0.0005f;
+                b.putShort((y * w + x) * 2, toHalf(Math.max(v, 0f)));
+            }
+        }
+        float[] got = NightNoiseProbe.darkPedestal(b, w, h, 0, 0, 0);
+        for (int c = 0; c < 3; c++) assertEquals(ped[c], got[c], 0.0015f);
+    }
 }
