@@ -81,10 +81,10 @@ public final class VideoLab {
             this.regularSlowMotion = regularSlowMotion;
             playbackFps = slowMotion ? 30 : this.fps;
             if (slowMotion) {
-                if (hevc || !"sdr8".equals(color) || this.fps != 240
+                if (hevc || !"sdr8".equals(color) || (this.fps != 240 && this.fps != 120)
                         || (!"1280x720".equals(resolution) && !"1920x1080".equals(resolution))) {
                     throw new IllegalArgumentException(
-                            "Slow-motion trial requires AVC SDR8, 720p/1080p240, silent 30fps playback");
+                            "Slow-motion trial requires AVC SDR8, 720p/1080p at 240 or 120 fps, silent 30fps playback");
                 }
                 profile = MediaCodecInfo.CodecProfileLevel.AVCProfileHigh;
             } else switch (color) {

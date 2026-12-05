@@ -510,11 +510,9 @@ public class InitialVideoRequestBatchTest {
                         org.robolectric.util.ReflectionHelpers.ClassParameter.from(
                                 android.util.Range.class, range));
                 assertEquals(range, params.get(CONTROL_AE_TARGET_FPS_RANGE));
-                assertEquals(Integer.valueOf(eis ? CONTROL_VIDEO_STABILIZATION_MODE_ON
-                        : CONTROL_VIDEO_STABILIZATION_MODE_OFF),
+                assertEquals(Integer.valueOf(CONTROL_VIDEO_STABILIZATION_MODE_OFF),
                         params.get(CONTROL_VIDEO_STABILIZATION_MODE));
-                assertEquals(Integer.valueOf(ois ? LENS_OPTICAL_STABILIZATION_MODE_ON
-                        : LENS_OPTICAL_STABILIZATION_MODE_OFF),
+                assertEquals(Integer.valueOf(LENS_OPTICAL_STABILIZATION_MODE_OFF),
                         params.get(LENS_OPTICAL_STABILIZATION_MODE));
             }
         }
@@ -549,11 +547,9 @@ public class InitialVideoRequestBatchTest {
                             controller, "buildSessionParams");
                     assertNotNull(params);
                     assertEquals(new android.util.Range<>(240, 240), params.get(CONTROL_AE_TARGET_FPS_RANGE));
-                    assertEquals(Integer.valueOf(eis ? CONTROL_VIDEO_STABILIZATION_MODE_ON
-                            : CONTROL_VIDEO_STABILIZATION_MODE_OFF),
+                    assertEquals(Integer.valueOf(CONTROL_VIDEO_STABILIZATION_MODE_OFF),
                             params.get(CONTROL_VIDEO_STABILIZATION_MODE));
-                    assertEquals(Integer.valueOf(ois ? LENS_OPTICAL_STABILIZATION_MODE_ON
-                            : LENS_OPTICAL_STABILIZATION_MODE_OFF),
+                    assertEquals(Integer.valueOf(LENS_OPTICAL_STABILIZATION_MODE_OFF),
                             params.get(LENS_OPTICAL_STABILIZATION_MODE));
                 }
             }

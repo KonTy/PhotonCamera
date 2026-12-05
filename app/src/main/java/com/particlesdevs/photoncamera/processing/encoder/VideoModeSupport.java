@@ -19,6 +19,21 @@ public final class VideoModeSupport {
     private static final Size[] SLOW_MOTION_PREFERRED_SIZES = {
             new Size(1920, 1080), new Size(1280, 720)};
     public static final int SLOW_MOTION_CAPTURE_FPS = 240;
+    public static final int SLOW_MOTION_FALLBACK_FPS = 120;
+    private static volatile boolean slowMotion240Failed;
+
+    /** After the HAL faults at 240 fps, later slow-motion attempts use the advertised 120 fps route. */
+    public static void markSlowMotion240Failed() {
+        slowMotion240Failed = true;
+    }
+
+    public static void resetSlowMotionFallback() {
+        slowMotion240Failed = false;
+    }
+
+    public static boolean slowMotion240Failed() {
+        return slowMotion240Failed;
+    }
     public static final int SLOW_MOTION_PLAYBACK_FPS = 30;
     public static final int SLOW_MOTION_BITRATE_MBPS = 15;
 
@@ -49,13 +64,13 @@ public final class VideoModeSupport {
         }
 
         public int slowdownFactor() {
-            return SLOW_MOTION_CAPTURE_FPS / SLOW_MOTION_PLAYBACK_FPS;
+            return (selected == null ? SLOW_MOTION_CAPTURE_FPS : selected.lowerFps()) / SLOW_MOTION_PLAYBACK_FPS;
         }
 
         public String presetValue() {
             if (!available)
                 throw new IllegalStateException("Slow motion is unavailable: " + reason);
-            return selected.size().toString() + "|" + SLOW_MOTION_CAPTURE_FPS + "|"
+            return selected.size().toString() + "|" + selected.lowerFps() + "|"
                     + SLOW_MOTION_BITRATE_MBPS + "|sdr8|true|slow";
         }
     }
@@ -141,17 +156,22 @@ public final class VideoModeSupport {
         } else {
             unavailable = "No fixed 720p or 1080p 240 fps constrained high-speed route is advertised";
         }
-        for (Size preferred : SLOW_MOTION_PREFERRED_SIZES) {
-            for (HighSpeedRange range : advertised) {
-                if (preferred.equals(range.size()) && range.fixed()
-                        && range.lowerFps() == SLOW_MOTION_CAPTURE_FPS) {
-                    return new SlowMotionCapability(
-                            true, range, advertised,
-                            "CAMERA2_CONSTRAINED_HIGH_SPEED",
-                            "MEDIARECORDER_AVC_RETIMING",
-                            "Exact " + range.size() + " at " + SLOW_MOTION_CAPTURE_FPS
-                                    + " fps is available for " + SLOW_MOTION_PLAYBACK_FPS
-                                    + " fps playback");
+        int[] rates = slowMotion240Failed
+                ? new int[]{SLOW_MOTION_FALLBACK_FPS}
+                : new int[]{SLOW_MOTION_CAPTURE_FPS, SLOW_MOTION_FALLBACK_FPS};
+        for (int rate : rates) {
+            for (Size preferred : SLOW_MOTION_PREFERRED_SIZES) {
+                for (HighSpeedRange range : advertised) {
+                    if (preferred.equals(range.size()) && range.fixed()
+                            && range.lowerFps() == rate) {
+                        return new SlowMotionCapability(
+                                true, range, advertised,
+                                "CAMERA2_CONSTRAINED_HIGH_SPEED",
+                                "MEDIARECORDER_AVC_RETIMING",
+                                "Exact " + range.size() + " at " + rate
+                                        + " fps is available for " + SLOW_MOTION_PLAYBACK_FPS
+                                        + " fps playback");
+                    }
                 }
             }
         }

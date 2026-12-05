@@ -2557,7 +2557,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             && ++attempt.highSpeedCaptureFailures == HIGH_SPEED_FAILURE_LIMIT) {
                         // The HFR pipeline keeps rejecting requests: stop once with one message
                         // instead of letting error callbacks and recovery retries stream toasts.
-                        showToast("Slow motion is not supported by this camera pipeline");
+                        boolean retry120 = attempt.input.labRequest != null
+                                && attempt.input.labRequest.fps == VideoModeSupport.SLOW_MOTION_CAPTURE_FPS;
+                        if (retry120) VideoModeSupport.markSlowMotion240Failed();
+                        showToast(retry120
+                                ? "240 fps slow motion failed; next recording uses 120 fps"
+                                : "Slow motion is not supported by this camera pipeline");
                         stopRecordingFromForegroundService();
                     }
                 }
@@ -2790,10 +2795,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (!isCameraResumed) return;
         // A device error while recording must not leave the UI stuck in a
         // recording state; unwind the recorder before recovering.
+        boolean slowMotionFault;
+        synchronized (mVideoLock) {
+            VideoAttempt failing = mVideoAttempt;
+            slowMotionFault = failing != null && failing.device == cameraDevice
+                    && isSlowMotionInput(failing.input);
+            if (slowMotionFault && failing.input.labRequest != null
+                    && failing.input.labRequest.fps == VideoModeSupport.SLOW_MOTION_CAPTURE_FPS) {
+                VideoModeSupport.markSlowMotion240Failed();
+                showToast("240 fps slow motion failed; next recording uses 120 fps");
+            }
+        }
         failVideoForCameraDevice(cameraDevice, token, "camera error " + error);
         boolean deviceVanished = error == CameraDevice.StateCallback.ERROR_CAMERA_DEVICE
                 || error == CameraDevice.StateCallback.ERROR_CAMERA_SERVICE;
-        if (deviceVanished) {
+        // A slow-motion HFR pipeline fault is not a provider crash: the main camera still
+        // supports RAW, so Photo/Night must not be left on the RAW-less JPEG path.
+        if (deviceVanished && !slowMotionFault) {
             activateSafePreviewWithoutRaw();
             lensSwitchScheduler.cancel();
         }
@@ -7197,14 +7215,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void applySlowMotionSessionStabilization(CaptureRequest.Builder builder) {
         VideoAttempt attempt = mVideoAttempt;
         if (attempt != null && attempt.input.lab && attempt.input.labRequest.slowMotion) {
+            // The HFR pipeline (MCTFE node) faults with stabilization on; always request it off.
             builder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn()
-                            ? CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                            : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
             builder.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                    PreferenceKeys.isVideoOisOn()
-                            ? CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
-                            : CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF);
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF);
             Log.d(TAG, "slow-motion session stabilization eis="
                     + builder.get(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE)
                     + " ois=" + builder.get(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE));
@@ -11446,7 +11461,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         try {
             VideoLab.inspect(new VideoLab.Request(
                     camera.selected().size().toString(),
-                    Integer.toString(VideoModeSupport.SLOW_MOTION_CAPTURE_FPS),
+                    Integer.toString(camera.selected().lowerFps()),
                     Integer.toString(VideoModeSupport.SLOW_MOTION_BITRATE_MBPS),
                     "sdr8", false, true, true));
             return camera;

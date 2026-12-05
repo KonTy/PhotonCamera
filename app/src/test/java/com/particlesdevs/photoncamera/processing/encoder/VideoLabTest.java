@@ -96,7 +96,7 @@ public class VideoLabTest {
             assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
                     resolution, "240", "15", "sdr8", false, false, true));
         }
-        for (String fps : new String[]{"30", "120", "480", "520", "560"}) {
+        for (String fps : new String[]{"30", "60", "480", "520", "560"}) {
             assertThrows(IllegalArgumentException.class, () -> new VideoLab.Request(
                     "1280x720", fps, "15", "sdr8", false, false, true));
         }

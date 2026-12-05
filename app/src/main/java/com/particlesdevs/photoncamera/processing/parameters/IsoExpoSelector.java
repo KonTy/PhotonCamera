@@ -169,7 +169,9 @@ public class IsoExpoSelector {
 
         if (!useTripod && currentManExpForCap(captureController) == 0
                 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO) {
+            double wantedEnergy = (double) pair.exposure * pair.iso;
             pair.capExposurePreservingEnergy(capEnd);
+            pair.extendWhenIsoSaturated(wantedEnergy, ExposureIndex.sec / 30);
         }
         if (pair.normalizedIso() >= 12700.0/mpy1) {
             pair.ReduceIso();
@@ -631,6 +633,20 @@ public class IsoExpoSelector {
                     " -> exposure=" + ExposureIndex.sec2string(ExposureIndex.time2sec(exposure)) +
                     " iso=" + iso);
         }        
+
+        /**
+         * When ISO is already at the sensor ceiling and the frame is still under the metered
+         * energy, lengthen the shutter (at most two stops, never beyond ceiling) to restore brightness.
+         */
+        public void extendWhenIsoSaturated(double wantedEnergy, long ceiling) {
+            double isoHighNormalized = normalizedIsoHigh();
+            if (iso < isoHighNormalized * 0.98 || exposure <= 0) return;
+            double deficit = wantedEnergy / ((double) exposure * iso);
+            if (deficit <= 1.0) return;
+            long extended = (long) (exposure * Math.min(deficit, 4.0));
+            extended = Math.min(extended, Math.min(ceiling, exposurehigh));
+            if (extended > exposure) exposure = extended;
+        }
 
         /**
          * Enforces a final shutter ceiling while retaining as much of the

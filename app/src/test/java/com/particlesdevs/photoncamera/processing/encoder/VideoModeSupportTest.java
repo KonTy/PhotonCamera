@@ -154,6 +154,24 @@ public class VideoModeSupportTest {
                         fullHd, 60, 240)));
     }
 
+    @Test public void slowMotionFallsBackTo120AfterThe240RouteFaults() {
+        Size fullHd = new Size(1920, 1080);
+        when(streams.getHighSpeedVideoSizes()).thenReturn(new Size[]{fullHd});
+        when(streams.getHighSpeedVideoFpsRangesFor(fullHd)).thenReturn(new Range[]{
+                new Range<>(120, 120), new Range<>(240, 240)});
+        VideoModeSupport.markSlowMotion240Failed();
+        try {
+            VideoModeSupport.SlowMotionCapability capability =
+                    VideoModeSupport.slowMotionCapability(camera);
+            assertTrue(capability.available());
+            assertEquals(120, capability.selected().lowerFps());
+            assertEquals(4, capability.slowdownFactor());
+            assertEquals("1920x1080|120|15|sdr8|true|slow", capability.presetValue());
+        } finally {
+            VideoModeSupport.resetSlowMotionFallback();
+        }
+    }
+
     @Test public void slowMotionCapabilityReportsWhyUnsupportedRoutesCannotStandIn() {
         when(streams.getHighSpeedVideoSizes()).thenReturn(new Size[]{uhd});
         when(streams.getHighSpeedVideoFpsRangesFor(uhd))
