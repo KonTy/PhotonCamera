@@ -65,6 +65,9 @@
         <activity
             android:name="com.particlesdevs.photoncamera.ui.SplashActivity"
             android:theme="@style/Theme.Photon.Splash"
+            android:taskAffinity="com.particlesdevs.photoncamera.camera"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
                 android:exported="true">
@@ -178,6 +181,15 @@
 
         <activity
             android:name="com.particlesdevs.photoncamera.ui.camera.CameraActivity"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.particlesdevs.photoncamera.camera"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <!-- IMAGE_CAPTURE needs its own task so the result reaches the calling app. -->
+        <activity
+            android:name="com.particlesdevs.photoncamera.ui.camera.ExternalCaptureActivity"
+            android:taskAffinity="com.particlesdevs.photoncamera.camera.external"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
