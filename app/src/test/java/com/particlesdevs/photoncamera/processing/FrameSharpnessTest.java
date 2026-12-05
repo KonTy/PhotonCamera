@@ -36,4 +36,14 @@ public class FrameSharpnessTest {
         boolean[] d2 = FrameSharpness.blurredToDrop(new double[]{100, 1, 1}, none, 0.5, 3);
         for (boolean x : d2) assertFalse(x);
     }
+
+    @Test public void nearEqualExposuresStayEligibleSoReferenceIsTrueArgmax() {
+        float[] mpy = {1.02f, 1.0f, 1.0f, 1.0f, 1.01f, 1.0f, 1.0f, 1.0f};
+        double[] sc = {10, 20, 39.17, 5, 6, 7, 42.66, 8};
+        boolean[] el = new boolean[8];
+        for (int i = 0; i < 8; i++) el[i] = FrameSharpness.exposureComparable(mpy[i], 1.0f);
+        assertEquals(FrameSharpness.argmax(sc), FrameSharpness.sharpest(sc, el));
+        assertEquals(6, FrameSharpness.argmax(sc));
+        assertFalse(FrameSharpness.exposureComparable(2.0f, 1.0f));
+    }
 }

@@ -432,12 +432,14 @@ public class HdrxProcessor extends ProcessorBase {
         }
         if (nightPolicy == null && sharpScores != null && sharpScores.length == images.size()) {
             boolean[] elig = new boolean[images.size()];
-            for (int i = 0; i < elig.length; i++) elig[i] = images.get(i).pair.layerMpy == minMpy;
+            for (int i = 0; i < elig.length; i++) elig[i] = FrameSharpness.exposureComparable(images.get(i).pair.layerMpy, minMpy);
             int best = FrameSharpness.sharpest(sharpScores, elig);
             if (best >= 0) {
                 selected = best;
-                Log.d(TAG, "Sharpest reference: number:" + images.get(best).number
-                        + " score:" + sharpScores[best] + " of " + sharpScores.length);
+                int argmax = FrameSharpness.argmax(sharpScores);
+                Log.d(TAG, "Sharpest reference: index:" + best + " number:" + images.get(best).number
+                        + " score:" + sharpScores[best] + " of " + sharpScores.length
+                        + " trueArgmax:" + argmax + " score:" + sharpScores[argmax]);
             }
         }
         if (nightPolicy != null) {

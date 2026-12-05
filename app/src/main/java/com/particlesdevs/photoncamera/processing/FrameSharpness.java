@@ -67,4 +67,16 @@ public final class FrameSharpness {
         }
         return drop;
     }
+
+    /** Burst frames differ by a few percent in ISO/shutter; only real brackets (>25%) are excluded. */
+    public static boolean exposureComparable(float layerMpy, float minMpy) {
+        return layerMpy <= minMpy * 1.25f;
+    }
+
+    /** Highest score over all frames, for logging next to the chosen reference. */
+    public static int argmax(double[] scores) {
+        boolean[] all = new boolean[scores.length];
+        java.util.Arrays.fill(all, true);
+        return sharpest(scores, all);
+    }
 }
