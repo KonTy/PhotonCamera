@@ -26,14 +26,15 @@ public final class NightOutputCleanup {
         public double noiseSigma;
         public double rangeSigma;
         public int impulses;
+        public double columnBandRms;
         public long elapsedMs;
 
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d cleanupMs=%d",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
-                    impulses, elapsedMs);
+                    impulses, columnBandRms, elapsedMs);
         }
     }
 
@@ -52,6 +53,7 @@ public final class NightOutputCleanup {
         long t0 = System.currentTimeMillis();
         Stats s = new Stats();
         blackPoint(px, s);
+        s.columnBandRms = removeColumnBanding(px, w, h);
         int[] y = lumaPlane(px, w, h);
         s.noiseSigma = estimateNoise(y, w, h);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
@@ -171,6 +173,70 @@ public final class NightOutputCleanup {
         int total = 0;
         for (int c : counts) total += c;
         return total;
+    }
+
+    static final int BAND_DARK = 90;
+    static final int BAND_MAX = 12;
+    static final int BAND_RADIUS = 16;
+
+    /**
+     * Vertical column banding (per-column readout offset): per column and channel, the
+     * median of dark pixels minus a +-16 column moving average of those medians is the
+     * offset; it is subtracted from dark pixels only. Returns the RMS offset removed.
+     */
+    static double removeColumnBanding(int[] px, int w, int h) {
+        if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
+        float[][] med = new float[3][w];
+        boolean[] ok = new boolean[w];
+        int[] hist = new int[256];
+        for (int x = 0; x < w; x++) {
+            int n0 = 0;
+            for (int c = 0; c < 3; c++) {
+                java.util.Arrays.fill(hist, 0);
+                int n = 0, sh = 16 - 8 * c;
+                for (int yy = 0; yy < h; yy += 2) {
+                    int v = (px[yy * w + x] >> sh) & 0xFF;
+                    if (v < BAND_DARK) { hist[v]++; n++; }
+                }
+                if (c == 0) n0 = n;
+                int acc = 0, half = n / 2, m = 0;
+                while (m < 255 && acc + hist[m] <= half) acc += hist[m++];
+                med[c][x] = m;
+            }
+            ok[x] = n0 >= h / 8;
+        }
+        float[][] off = new float[3][w];
+        double sq = 0;
+        long cnt = 0;
+        for (int x = 0; x < w; x++) {
+            if (!ok[x]) continue;
+            for (int c = 0; c < 3; c++) {
+                double sum = 0;
+                int n = 0;
+                for (int k = Math.max(0, x - BAND_RADIUS); k <= Math.min(w - 1, x + BAND_RADIUS); k++) {
+                    if (ok[k]) { sum += med[c][k]; n++; }
+                }
+                float o = (float) (med[c][x] - sum / n);
+                o = Math.max(-BAND_MAX, Math.min(BAND_MAX, o));
+                off[c][x] = o;
+                sq += o * o;
+                cnt++;
+            }
+        }
+        if (cnt == 0) return 0;
+        for (int yy = 0; yy < h; yy++) {
+            for (int x = 0; x < w; x++) {
+                if (!ok[x]) continue;
+                int p = px[yy * w + x], out = p & 0xFF000000;
+                for (int c = 0; c < 3; c++) {
+                    int sh = 16 - 8 * c, v = (p >> sh) & 0xFF;
+                    if (v < BAND_DARK + BAND_MAX) v = cl(Math.round(v - off[c][x]));
+                    out |= v << sh;
+                }
+                px[yy * w + x] = out;
+            }
+        }
+        return Math.sqrt(sq / cnt);
     }
 
     private static int cl(int v) {

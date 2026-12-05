@@ -172,6 +172,39 @@ public class NightOutputCleanupTest {
         assertTrue(n > 0 && n <= (int) (w * h * 0.005f));
     }
 
+    @Test
+    public void columnBandingIsRemovedWithoutTouchingBrightDetail() {
+        int w = 200, h = 160;
+        int[] px = new int[w * h];
+        Random r = new Random(4);
+        double[] band = new double[w];
+        for (int x = 0; x < w; x++) band[x] = r.nextGaussian() * 3;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int v = (int) Math.max(0, Math.min(255, 40 + band[x] + r.nextGaussian() * 2));
+            px[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
+        }
+        for (int y = 60; y < 100; y++) for (int x = 90; x < 110; x++) px[y * w + x] = 0xFFE0E0E0;
+        double before = colStd(px, w, 0, 50);
+        double rms = NightOutputCleanup.removeColumnBanding(px, w, h);
+        double after = colStd(px, w, 0, 50);
+        assertTrue("rms " + rms, rms > 1.5);
+        assertTrue(before + " -> " + after, after < before * 0.5);
+        assertEquals(0xFFE0E0E0, px[80 * w + 100]);
+    }
+
+    private static double colStd(int[] px, int w, int y0, int y1) {
+        double[] m = new double[w];
+        double mean = 0;
+        for (int x = 0; x < w; x++) {
+            for (int y = y0; y < y1; y++) m[x] += (px[y * w + x] >> 8) & 0xFF;
+            m[x] /= (y1 - y0);
+            mean += m[x] / w;
+        }
+        double s = 0;
+        for (double v : m) s += (v - mean) * (v - mean);
+        return Math.sqrt(s / w);
+    }
+
     /** Optional: NIGHT_SAMPLE=in.raw NIGHT_OUT=out.raw (see tools/night-quality/rawio.py). */
     @Test
     public void realSample() throws Exception {
