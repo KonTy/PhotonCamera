@@ -20,6 +20,7 @@ public final class NightOutputCleanup {
     static final float BLACK_PERCENTILE = 0.005f;
     static final int BLACK_BRIGHT_GUARD = 60;
     static final double TARGET_LUMA = 95;
+    static final double HIGHLIGHT_TARGET = 235, MAX_STRETCH = 1.7;
     static final double MIN_GAMMA = 0.30;
     static final double MAX_BALANCE = 1.4;
     static final double BLACK_PIN = 4;
@@ -29,6 +30,7 @@ public final class NightOutputCleanup {
         public final int[] blackOffsets = new int[3];
         public boolean blackApplied;
         public double noiseSigma;
+        public double stretch = 1;
         public double rangeSigma;
         public int impulses;
         public double columnBandRms;
@@ -39,10 +41,10 @@ public final class NightOutputCleanup {
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s neutralGainsRGB=%.2f/%.2f/%.2f",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s highlightStretch=%.2f neutralGainsRGB=%.2f/%.2f/%.2f",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
                     impulses, columnBandRms, elapsedMs, meanBefore, meanAfter, liftGamma,
-                    liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-3 ? "liftGammaFloor" : "targetLuma") : "none",
+                    liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-3 ? "liftGammaFloor" : "targetLuma") : "none", stretch,
                     balance[0], balance[1], balance[2]);
         }
     }
@@ -67,8 +69,8 @@ public final class NightOutputCleanup {
         int[] y = lumaPlane(px, w, h);
         s.noiseSigma = estimateNoise(y, w, h);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
-        s.rangeSigma = Math.max(0, Math.min(28, 2.2 * s.noiseSigma));
-        if (s.rangeSigma >= 3) bilateral(px, w, h, s.rangeSigma);
+        s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
+        if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }
@@ -110,9 +112,9 @@ public final class NightOutputCleanup {
             if (ly > 0) for (int c = 0; c < 3; c++) gain[c] *= l0 / ly;
         }
         double gamma = 1;
+        int[] hist = new int[256];
+        long hn = 0;
         if (s.meanBefore >= 1 && s.meanBefore < TARGET_LUMA) {
-            int[] hist = new int[256];
-            long hn = 0;
             for (int i = 0; i < px.length; i += 7, hn++) hist[luma(px[i])]++;
             double lo = MIN_GAMMA, hi = 1;
             for (int it = 0; it < 14; it++) {
@@ -125,11 +127,25 @@ public final class NightOutputCleanup {
         s.liftGamma = gamma;
         System.arraycopy(gain, 0, s.balance, 0, 3);
         if (gamma >= 0.999 && Math.abs(gain[0] - 1) + Math.abs(gain[1] - 1) + Math.abs(gain[2] - 1) < 0.02) return;
+        if (hn == 0) for (int i = 0; i < px.length; i += 7, hn++) hist[luma(px[i])]++;
+        double stretch = 1;
+        long acc = 0;
+        for (int v = 0; v < 256; v++) {
+            acc += hist[v];
+            if (acc >= hn * 0.995) {
+                int lifted = liftValue(v / 255.0, gamma);
+                if (lifted > 8) stretch = Math.max(1, Math.min(MAX_STRETCH, HIGHLIGHT_TARGET / lifted));
+                break;
+            }
+        }
+        s.stretch = stretch;
         int[][] lut = new int[3][256];
         for (int c = 0; c < 3; c++) {
             for (int v = 0; v < 256; v++) {
-                double x = Math.min(1.0, v * gain[c] / 255.0);
-                lut[c][v] = liftValue(x, gamma);
+                double wt = smooth((v - BLACK_PIN) / (2 * TOE_WIDTH));
+                double x = Math.min(1.0, v * (1 + (gain[c] - 1) * wt) / 255.0);
+                int m = liftValue(x, gamma);
+                lut[c][v] = (int) Math.min(255, Math.round(m * (1 + (stretch - 1) * smooth((m - 40) / 100.0))));
             }
         }
         IntStream.range(0, px.length / 1024 + 1).parallel().forEach(b -> {
@@ -149,6 +165,11 @@ public final class NightOutputCleanup {
      * Gamma lift that fades in over the toe: a pixel at or below BLACK_PIN stays where it was, so the
      * black floor is not raised, while midtones receive the full lift.
      */
+    static double smooth(double t) {
+        t = Math.min(1.0, Math.max(0.0, t));
+        return t * t * (3 - 2 * t);
+    }
+
     static int liftValue(double x, double gamma) {
         double lifted = Math.pow(x, gamma);
         double t = Math.min(1.0, Math.max(0.0, (x * 255.0 - BLACK_PIN) / TOE_WIDTH));
@@ -232,7 +253,7 @@ public final class NightOutputCleanup {
 
     /** Replaces pixels more than k*sigma from the 5x5 median; returns how many were replaced. */
     static int removeImpulses(int[] px, int[] y, int w, int h, double sigma) {
-        final int thr = (int) Math.max(10, Math.round(4.0 * sigma));
+        final int thr = (int) Math.max(16, Math.round(4.0 * sigma));
         final int pre = thr * 6 / 10;
         int[] out = px.clone();
         int[] counts = new int[h];

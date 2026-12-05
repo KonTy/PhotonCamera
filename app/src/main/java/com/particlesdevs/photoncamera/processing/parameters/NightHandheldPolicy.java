@@ -10,11 +10,12 @@ public final class NightHandheldPolicy {
     /** Frame-count guard shared by capture, metadata and processing. */
     public static final int HARD_FRAME_LIMIT = STREAM_MAX_FRAMES;
     private static final long FRAME_BYTES_12MP = 4080L * 3064L * 2L;
-    public static final float NIGHT_GAIN_MAX = 16f;
+    public static final float NIGHT_GAIN_MAX = 24f;
     /** Frames that actually reached the merge in the last Night shot (1 when unknown). */
     public static volatile int lastMergedFrames = 1;
     /** Linear mean luminance the Night exposure gain aims for (about 100/255 once encoded and tone-mapped). */
     public static final float NIGHT_TARGET_LINEAR = 0.07f;
+    public static volatile float lastFloatLiftGamma = 1f;
     public static volatile String lastGainCapReason = "n/a";
 
     /**
@@ -26,6 +27,36 @@ public final class NightHandheldPolicy {
         float limit = Math.max(1f, noiseLimitedGain) * (float) Math.sqrt(frames);
         return Math.min(limit, Math.max(gainMax, NIGHT_GAIN_MAX));
     }
+    /** Float-domain toe + gamma lift: values near black stay put, midtones get the full lift. */
+    public static float nightLift(float o, float gamma) {
+        float t = Math.min(1.0f, Math.max(0.0f, (o - 0.0003f) / 0.015f));
+        t = t * t * (3 - 2 * t);
+        return o + ((float) Math.pow(o, gamma) - o) * t;
+    }
+
+    /** Gamma that brings the expected encoded mean luma to ~95/255; 1 when already bright enough. */
+    public static float nightGamma(double[] outs, long[] weights, long count) {
+        if (count <= 0) return 1.0f;
+        double target = 95.0 / 255.0;
+        double lo = 0.30, hi = 1.0;
+        if (meanEncoded(outs, weights, count, 1.0f) >= target) return 1.0f;
+        for (int it = 0; it < 16; it++) {
+            double mid = (lo + hi) / 2;
+            if (meanEncoded(outs, weights, count, (float) mid) > target) lo = mid; else hi = mid;
+        }
+        return (float) hi;
+    }
+
+    private static double meanEncoded(double[] outs, long[] weights, long count, float gamma) {
+        double m = 0;
+        for (int i = 0; i < outs.length; i++) {
+            if (weights[i] == 0) continue;
+            m += weights[i] * Math.pow(nightLift((float) outs[i], gamma), 1.0 / 2.2);
+        }
+        return m / count;
+    }
+
+
     public static final String PREF_KEY = "pref_night_preset_key";
     public static final long CAP_START_NS = Preset.HANDHELD.capStartNs;
     public static final long CAP_END_NS = Preset.HANDHELD.capEndNs;

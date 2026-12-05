@@ -716,7 +716,7 @@ public class HdrxProcessor extends ProcessorBase {
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup);
             Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
-                    + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
+                    + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)
                     + " mergeMs=" + (System.currentTimeMillis() - streamStartMs)
                     + " nativeHeapMB=" + android.os.Debug.getNativeHeapAllocatedSize() / 1048576

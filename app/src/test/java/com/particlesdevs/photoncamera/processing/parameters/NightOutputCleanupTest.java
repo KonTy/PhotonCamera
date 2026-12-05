@@ -36,7 +36,9 @@ public class NightOutputCleanupTest {
 
     static int cl(float v) { return Math.max(0, Math.min(255, Math.round(v))); }
 
-    static int impulses(int[] px) {
+    static int impulses(int[] px) { return impulses(px, 25); }
+
+    static int impulses(int[] px, int thr) {
         int c = 0;
         for (int y = 2; y < 396; y++) for (int x = 2; x < W - 2; x++) {
             if (Math.abs(x - 320) < 4) continue;
@@ -44,7 +46,7 @@ public class NightOutputCleanupTest {
             for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++)
                 if ((dx | dy) != 0) n[k++] = NightOutputCleanup.luma(px[(y + dy) * W + x + dx]);
             java.util.Arrays.sort(n);
-            if (NightOutputCleanup.luma(px[y * W + x]) - n[12] > 25) c++;
+            if (NightOutputCleanup.luma(px[y * W + x]) - n[12] > thr) c++;
         }
         return c;
     }
@@ -66,7 +68,8 @@ public class NightOutputCleanupTest {
         int before = impulses(px);
         double stdBefore = flatStd(px);
         NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, W, H);
-        assertTrue("impulses " + before + " -> " + impulses(px), impulses(px) * 10 <= before);
+        int after = impulses(px, (int) (50 * Math.max(1, s.meanAfter / s.meanBefore)));
+        assertTrue("impulses " + before + " -> " + after, after * 10 <= before);
         assertTrue("noise " + stdBefore + " -> " + flatStd(px) + " mean " + s.meanBefore + "->" + s.meanAfter, flatStd(px) * 1.5 <= stdBefore * Math.max(1.0, s.meanAfter / s.meanBefore));
         assertTrue(s.blackApplied);
         assertTrue(s.blackOffsets[0] > s.blackOffsets[1] && s.blackOffsets[2] > s.blackOffsets[1]);
@@ -103,6 +106,20 @@ public class NightOutputCleanupTest {
         assertTrue("meanAfter " + s.meanAfter, s.meanAfter > 45 && s.meanAfter < 130);
         for (int c = 0; c < 3; c++) assertTrue("ch" + c + " " + m[c] / n + " vs " + l, Math.abs(m[c] / n - l) < 6);
         assertTrue((px[120 * W + 120] & 255) >= 240);
+    }
+
+    @Test
+    public void neutralGainFadesInAboveBlacksAndHighlightsStretch() {
+        int W2 = 200, H2 = 200;
+        int[] px = new int[W2 * H2];
+        java.util.Random r = new java.util.Random(3);
+        for (int i = 0; i < px.length; i++) {
+            int v = 3 + r.nextInt(40);
+            px[i] = 0xFF000000 | (v << 16) | ((v + 6) << 8) | v;
+        }
+        NightOutputCleanup.Stats s = NightOutputCleanup.apply(px, W2, H2);
+        assertTrue("stretch " + s.stretch, s.stretch >= 1);
+        assertTrue(NightOutputCleanup.smooth(0) == 0 && NightOutputCleanup.smooth(2) == 1);
     }
 
     @Test

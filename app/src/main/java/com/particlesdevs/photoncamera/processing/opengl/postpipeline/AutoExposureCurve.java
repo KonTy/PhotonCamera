@@ -257,6 +257,30 @@
 
             // Bake the per-channel exposure response into a 1D curve over the
             // display-encoded [0,1] range.
+            float nightGamma = 1.0f;
+            if (night) {
+                final float kneeF = knee;
+                final float mpyF = mpy, whiteF = whiteEff;
+                long cnt = 0;
+                double[] os = new double[bins * 3];
+                long[] ws = new long[bins * 3];
+                for (int c = 0; c < 3; c++) {
+                    for (int i = 0; i < bins; i++) {
+                        float x = mapped[c][i] / (bins - 1.0f);
+                        float g = Math2.mix(x, (float) Math.sqrt(x), applyGammaMix);
+                        float r = g * mpyF;
+                        r = r * (1.0f + r / (whiteF * whiteF)) / (1.0f + r);
+                        float o = Math2.mix(r, r * r, applyGammaMix);
+                        if (kneeF < 1.0f) o = softShoulder(o, kneeF);
+                        os[c * bins + i] = Math.min(Math.max(o, 0.0f), 1.0f);
+                        ws[c * bins + i] = result[c][i];
+                        cnt += result[c][i];
+                    }
+                }
+                nightGamma = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.nightGamma(os, ws, cnt);
+                Log.d(Name, "Night float tone lift gamma:" + nightGamma);
+            }
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.lastFloatLiftGamma = nightGamma;
             float[] curve = new float[CURVE_SIZE];
             for (int i = 0; i < CURVE_SIZE; i++) {
                 float x = i / (CURVE_SIZE - 1.0f);
@@ -265,6 +289,7 @@
                 r = r * (1.0f + r / (whiteEff * whiteEff)) / (1.0f + r);
                 float o = Math2.mix(r, r * r, applyGammaMix);
                 if (knee < 1.0f) o = softShoulder(o, knee);
+                if (nightGamma < 1.0f) o = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.nightLift(Math.min(Math.max(o, 0.0f), 1.0f), nightGamma);
                 curve[i] = Math.min(Math.max(o, 0.0f), 1.0f);
             }
             Log.d(Name, "Exposure curve: " + (CURVE_SIZE - 1) + " -> " + curve[CURVE_SIZE - 1]);
