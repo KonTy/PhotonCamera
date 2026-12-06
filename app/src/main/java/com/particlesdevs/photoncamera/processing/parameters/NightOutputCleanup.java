@@ -84,6 +84,7 @@ public final class NightOutputCleanup {
         s.noiseSigma = estimateNoise(y, w, h);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
+        com.particlesdevs.photoncamera.processing.ml.AiDenoise.sigmaHint = s.noiseSigma;
         if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
         else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         s.elapsedMs = System.currentTimeMillis() - t0;

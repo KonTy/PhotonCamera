@@ -112,4 +112,12 @@ public class AiDenoiseTilerTest {
     public void badGeometryRejected() {
         assertFalse(AiDenoiseTiler.apply(new int[100], 10, 10, 50, 8, 1f, (a, b, c) -> true, 0).ok);
     }
+
+    @org.junit.Test
+    public void adaptivePassesScaleWithNoise() {
+        org.junit.Assert.assertEquals(1, AiDenoise.adaptivePasses(1, 8));
+        org.junit.Assert.assertEquals(2, AiDenoise.adaptivePasses(1, 15));
+        org.junit.Assert.assertEquals(3, AiDenoise.adaptivePasses(1, 31));
+        org.junit.Assert.assertEquals(2, AiDenoise.adaptivePasses(2, 8));
+    }
 }

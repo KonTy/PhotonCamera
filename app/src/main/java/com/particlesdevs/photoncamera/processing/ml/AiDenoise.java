@@ -23,6 +23,15 @@ public final class AiDenoise {
     private static final long BUDGET_MS = 45_000;
 
     /** Last run summary for the NightStream log. */
+    /** 8-bit luma noise sigma measured by NightOutputCleanup just before the hook runs. */
+    public static volatile double sigmaHint = 0;
+
+    /** Very noisy input gets extra passes: the model is trained for milder noise, so one pass leaves residue. */
+    public static int adaptivePasses(int requested, double sigma) {
+        int n = sigma >= 24 ? 3 : sigma >= 14 ? 2 : 1;
+        return Math.max(requested, n);
+    }
+
     private static volatile String lastLog = "aiDenoise=off";
 
     private AiDenoise() {
@@ -72,6 +81,7 @@ public final class AiDenoise {
             lastLog = "aiDenoise=on model=" + model + " strength=0 skipped";
             return false;
         }
+        passes = adaptivePasses(passes, sigmaHint);
         long t0 = System.currentTimeMillis();
         AiDenoiseNcnn net = null;
         try {
@@ -99,8 +109,8 @@ public final class AiDenoise {
                 }
             }
             lastLog = String.format(Locale.US,
-                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d loadMs=%d",
-                    model, tiles, aiMs, backend, strength, passes, loadMs);
+                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f loadMs=%d",
+                    model, tiles, aiMs, backend, strength, passes, sigmaHint, loadMs);
             Log.i("NightStream", lastLog);
             return true;
         } catch (Throwable t) {
