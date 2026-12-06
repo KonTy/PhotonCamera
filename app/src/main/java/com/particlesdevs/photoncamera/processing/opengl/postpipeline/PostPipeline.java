@@ -222,6 +222,66 @@ public class PostPipeline extends GLBasePipeline {
     // writes it (to disable). tailTiled implies the user flag was on.
     boolean tailTiled = false;
 
+    // Night debug stage dumps (pref_night_debug_dump): non-null tag forces the legacy untiled tail.
+    String stageDumpTag = null;
+
+    @Override
+    protected void afterNodeDebug(com.particlesdevs.photoncamera.processing.opengl.nodes.Node node) {
+        String tag = stageDumpTag;
+        if (tag == null || node.WorkingTexture == null) return;
+        String stage;
+        boolean sqrt = false, bayer = false;
+        if (node instanceof Bayer2Float) { stage = "0a_bayer_binned"; sqrt = true; bayer = true; }
+        else if (node instanceof ESD3D2) { stage = "0b_after_amaze_esd3d"; sqrt = true; }
+        else if (node instanceof NightFloatLift) stage = "0c_after_floatlift";
+        else if (node instanceof LocalLaplacian2) stage = "0d_after_locallaplacian";
+        else if (node instanceof CaptureSharpening) stage = "0e_after_capturesharpen";
+        else if (node instanceof Sharpen2) stage = "0f_after_sharpen2";
+        else return;
+        int[] prev = new int[1];
+        try {
+            GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, prev, 0);
+            GLTexture t = node.WorkingTexture;
+            if (t.mFormat.getGLType() != GLES30.GL_FLOAT) return;
+            int ch = t.mFormat.mChannels, w = t.mSize.x, h = t.mSize.y;
+            t.BindBuffer();
+            java.nio.FloatBuffer f = t.textureBuffer(t.mFormat).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+            // 2x2 box to ~3 MP (the Bayer stage is binned RGGB -> RGB), like the final downscale
+            int ow = w / 2, oh = h / 2;
+            int[] out = new int[ow * oh];
+            for (int y = 0; y < oh; y++) {
+                for (int x = 0; x < ow; x++) {
+                    int i00 = (2 * y * w + 2 * x) * ch, i01 = i00 + ch, i10 = i00 + w * ch, i11 = i10 + ch;
+                    float r, g, b;
+                    if (bayer) {
+                        r = f.get(i00);
+                        g = 0.5f * (f.get(i01) + f.get(i10));
+                        b = f.get(i11);
+                    } else {
+                        r = g = b = 0;
+                        for (int k : new int[]{i00, i01, i10, i11}) {
+                            r += f.get(k);
+                            g += f.get(k + (ch > 1 ? 1 : 0));
+                            b += f.get(k + (ch > 2 ? 2 : 0));
+                        }
+                        r *= 0.25f; g *= 0.25f; b *= 0.25f;
+                    }
+                    out[y * ow + x] = 0xFF000000 | (q(r, sqrt) << 16) | (q(g, sqrt) << 8) | q(b, sqrt);
+                }
+            }
+            com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup.writeStagePng(tag, stage, out, ow, oh);
+        } catch (Throwable ignored) {
+        } finally {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, prev[0]);
+        }
+    }
+
+    private static int q(float v, boolean sqrt) {
+        if (!(v > 0f)) return 0;
+        if (sqrt) v = (float) Math.sqrt(v);
+        return Math.min(255, (int) (v * 255f + 0.5f));
+    }
+
     // T3a A/B ferry: exact tail-entry snapshot for the tiled tail proof.
     // Created and consumed mid-render (GL context current); never survives
     // a shot (snapshot closes stale, proof consumes).
@@ -1555,7 +1615,8 @@ public class PostPipeline extends GLBasePipeline {
         // 90/270 tile full-height input columns) but still needs no mirror
         // (mirror branches key off full input dimensions); the noise fetch is
         // dead code (read, never applied), so it needs no gate.
-        tailTiled = tiledTailProduce && mParameters.sensorSpecifics != null
+        stageDumpTag = nightMode ? com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup.beginStageDump() : null;
+        tailTiled = stageDumpTag == null && tiledTailProduce && mParameters.sensorSpecifics != null
                 && !CorrectingFlow.willCorrect(mParameters)
                 && !mParameters.mirror;
         Log.d("TiledHarness",

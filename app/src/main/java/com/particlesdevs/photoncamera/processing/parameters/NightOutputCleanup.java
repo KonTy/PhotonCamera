@@ -408,11 +408,43 @@ public final class NightOutputCleanup {
     static final int IMPULSE_MIN_THRESHOLD = 28;
     public static final String PREF_DEBUG_DUMP = "pref_night_debug_dump";
     private static volatile String dumpTag;
+    private static volatile String pendingTag;
+
+    /** Returns the shared dump tag for this shot when the debug pref is on (else null); used by GL stage dumps. */
+    public static String beginStageDump() {
+        try {
+            android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                    .getSettingsManagerStatic().getContext();
+            boolean on = androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_DEBUG_DUMP, false);
+            pendingTag = on ? String.valueOf(System.currentTimeMillis()) : null;
+        } catch (Throwable t) {
+            pendingTag = null;
+        }
+        return pendingTag;
+    }
+
+    /** Writes an ARGB bitmap as night_<tag>_<stage>.png into DCIM/PhotonDebug. */
+    public static void writeStagePng(String tag, String stage, int[] px, int w, int h) {
+        try {
+            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            dir.mkdirs();
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, "night_" + tag + "_" + stage + ".png"))) {
+                bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            }
+            bm.recycle();
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** Debug (default off): writes 8-bit PNGs of the pipeline stages to /sdcard/DCIM/PhotonDebug/. */
     static void dump(int[] px, int w, int h, String stage, boolean first) {
         try {
-            if (first) {
+            if (first && pendingTag != null) {
+                dumpTag = pendingTag;
+                pendingTag = null;
+            } else if (first) {
                 android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
                         .getSettingsManagerStatic().getContext();
                 boolean on = androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)

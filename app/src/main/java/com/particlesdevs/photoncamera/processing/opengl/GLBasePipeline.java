@@ -225,6 +225,7 @@ public class GLBasePipeline implements AutoCloseable {
                 drawProgramTexture(Nodes.get(i));
             }
             Nodes.get(i).postDrawOracle();
+            if (i != Nodes.size() - 1) afterNodeDebug(Nodes.get(i));
             Nodes.get(i).AfterRun();
         }
         if(texnum == 1){
@@ -294,6 +295,10 @@ public class GLBasePipeline implements AutoCloseable {
      * Default no-op; PostPipeline overrides under its debug tunable.
      */
     protected void replayForHarness(Bitmap sink) {
+    }
+
+    /** Debug hook: called after each non-final node has rendered. Default no-op. */
+    protected void afterNodeDebug(Node node) {
     }
 
     /**
