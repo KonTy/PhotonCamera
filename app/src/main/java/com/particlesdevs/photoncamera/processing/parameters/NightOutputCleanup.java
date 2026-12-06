@@ -41,7 +41,7 @@ public final class NightOutputCleanup {
         public double noiseSigma;
         public double stretch = 1;
         public double rangeSigma;
-        public int impulses;
+        public int impulses, speckles;
         public double columnBandRms;
         public long elapsedMs;
         public double shadowGain = 1;
@@ -52,11 +52,11 @@ public final class NightOutputCleanup {
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s highlightStretch=%.2f neutralGainsRGB=%.2f/%.2f/%.2f shadowLiftGain=%.2f lowFreqChroma=%.2f",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s highlightStretch=%.2f neutralGainsRGB=%.2f/%.2f/%.2f shadowLiftGain=%.2f lowFreqChroma=%.2f darkSpeckles=%d",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
                     impulses, columnBandRms, elapsedMs, meanBefore, meanAfter, liftGamma,
                     liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-3 ? "liftGammaFloor" : "targetLuma") : "none", stretch,
-                    balance[0], balance[1], balance[2], shadowGain, chromaLf);
+                    balance[0], balance[1], balance[2], shadowGain, chromaLf, speckles);
         }
     }
 
@@ -87,6 +87,7 @@ public final class NightOutputCleanup {
     public static Stats apply(int[] px, int w, int h, PostLiftDenoiser hook) {
         long t0 = System.currentTimeMillis();
         Stats s = new Stats();
+        dump(px, w, h, "1_merge", true);
         blackPoint(px, s);
         s.columnBandRms = removeColumnBanding(px, w, h);
         neutralizeAndLift(px, w, h, s);
@@ -99,12 +100,15 @@ public final class NightOutputCleanup {
                 s.noiseSigma = estimateNoise(y, w, h);
             }
         }
+        dump(px, w, h, "2_cleanup_pre", false);
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma, s.meanBefore < DARK_FRAME_LUMA);
+        s.speckles = suppressDarkSpeckles(px, y, w, h, s.noiseSigma);
         s.chromaLf = NightLowFreqChroma.apply(px, w, h, s.noiseSigma);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
         com.particlesdevs.photoncamera.processing.ml.AiDenoise.sigmaHint = s.noiseSigma;
         if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
         else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
+        dump(px, w, h, "3_after_ai", false);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }
@@ -402,6 +406,82 @@ public final class NightOutputCleanup {
     }
 
     static final int IMPULSE_MIN_THRESHOLD = 28;
+    public static final String PREF_DEBUG_DUMP = "pref_night_debug_dump";
+    private static volatile String dumpTag;
+
+    /** Debug (default off): writes 8-bit PNGs of the pipeline stages to /sdcard/DCIM/PhotonDebug/. */
+    static void dump(int[] px, int w, int h, String stage, boolean first) {
+        try {
+            if (first) {
+                android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                        .getSettingsManagerStatic().getContext();
+                boolean on = androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                        .getBoolean(PREF_DEBUG_DUMP, false);
+                dumpTag = on ? String.valueOf(System.currentTimeMillis()) : null;
+            }
+            String tag = dumpTag;
+            if (tag == null) return;
+            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            dir.mkdirs();
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, "night_" + tag + "_" + stage + ".png"))) {
+                bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            }
+            bm.recycle();
+        } catch (Throwable t) {
+            dumpTag = null;
+        }
+    }
+
+    static final int SPECKLE_BG_R = 15, SPECKLE_BLOB_R = 2, SPECKLE_DARK = 32;
+
+    /**
+     * Multi-pixel bright blobs (amplified raw spikes grown by demosaic) on flat dark ground: a 5x5 mean that
+     * exceeds the 31x31 background by a noise-scaled margin, in a window with low variance (no wires/edges),
+     * is pulled back to the background. Textured or bright surroundings are never touched.
+     */
+    static int suppressDarkSpeckles(int[] px, int[] y, int w, int h, double sigma) {
+        if (w < 64 || h < 64) return 0;
+        long[] sum = new long[(w + 1) * (h + 1)], sq = new long[(w + 1) * (h + 1)];
+        for (int r = 0; r < h; r++) {
+            long rs = 0, rq = 0;
+            for (int x = 0; x < w; x++) {
+                int v = y[r * w + x];
+                rs += v; rq += (long) v * v;
+                sum[(r + 1) * (w + 1) + x + 1] = sum[r * (w + 1) + x + 1] + rs;
+                sq[(r + 1) * (w + 1) + x + 1] = sq[r * (w + 1) + x + 1] + rq;
+            }
+        }
+        final double blobThr = Math.max(8, 2.5 * sigma), pixThr = Math.max(6, 1.5 * sigma);
+        int[] out = px.clone();
+        int[] counts = new int[h];
+        IntStream.range(SPECKLE_BG_R, h - SPECKLE_BG_R).parallel().forEach(r -> {
+            int c = 0;
+            for (int x = SPECKLE_BG_R; x < w - SPECKLE_BG_R; x++) {
+                int i = r * w + x, v = y[i];
+                if (v > SPECKLE_DARK + 40) continue;
+                double m5 = box(sum, w, x, r, SPECKLE_BLOB_R);
+                double bg = box(sum, w, x, r, SPECKLE_BG_R);
+                if (bg > SPECKLE_DARK || m5 - bg <= blobThr || v - bg <= pixThr) continue;
+                double var = box(sq, w, x, r, SPECKLE_BG_R) - bg * bg;
+                if (var > 9 * sigma * sigma + 25) continue;
+                int d = (int) Math.round(v - bg), p = px[i];
+                out[i] = 0xFF000000 | (cl(((p >> 16) & 255) - d) << 16) | (cl(((p >> 8) & 255) - d) << 8) | cl((p & 255) - d);
+                c++;
+            }
+            counts[r] = c;
+        });
+        System.arraycopy(out, 0, px, 0, px.length);
+        int total = 0;
+        for (int c : counts) total += c;
+        return total;
+    }
+
+    private static double box(long[] t, int w, int x, int r, int rad) {
+        int x0 = x - rad, x1 = x + rad + 1, y0 = r - rad, y1 = r + rad + 1, W = w + 1;
+        long a = t[y1 * W + x1] - t[y0 * W + x1] - t[y1 * W + x0] + t[y0 * W + x0];
+        return a / (double) ((2 * rad + 1) * (2 * rad + 1));
+    }
     static final int STRICT_LOCAL_LUMA = 45;
     static final int BAND_DARK = 90;
     static final int BAND_MAX = 12;

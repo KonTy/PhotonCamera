@@ -459,4 +459,20 @@ public class NightOutputCleanupTest {
         assertTrue(n >= 1);
         assertEquals(5, px[dot] & 255);
     }
+
+    @Test
+    public void darkSpeckleBlobsRemovedButEdgesKept() {
+        int w = 128, h = 128;
+        int[] px = new int[w * h], y = new int[w * h];
+        java.util.Arrays.fill(px, 0xFF060606);
+        java.util.Arrays.fill(y, 6);
+        for (int j = 60; j < 63; j++) for (int i = 40; i < 43; i++) { px[j * w + i] = 0xFF282828; y[j * w + i] = 40; }
+        for (int j = 60; j < 63; j++) for (int i = 100; i < 103; i++) { px[j * w + i] = 0xFF282828; y[j * w + i] = 40; }
+        for (int j = 40; j < 80; j++) for (int i = 94; i < 99; i++) { px[j * w + i] = 0xFFE0E0E0; y[j * w + i] = 224; }
+        int n = NightOutputCleanup.suppressDarkSpeckles(px, y, w, h, 2.0);
+        assertTrue(n >= 9);
+        assertEquals(6, px[61 * w + 41] & 255);
+        assertEquals(0x28, px[61 * w + 101] & 255);
+        assertEquals(0xE0, px[50 * w + 96] & 255);
+    }
 }

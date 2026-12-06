@@ -421,6 +421,13 @@
                 android:summary="Drop merge samples more than 3 sigma from the running estimate (hot pixels, planes, passing lights)"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_debug_dump"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night stage dumps (debug)"
+                android:summary="Write PNGs of merge, cleanup and post-AI stages to DCIM/PhotonDebug"
+                />
+        <SwitchPreferenceCompat
                 android:key="pref_night_still_stab_off"
                 android:defaultValue="true"
                 android:layout="@layout/preference_with_margin"
