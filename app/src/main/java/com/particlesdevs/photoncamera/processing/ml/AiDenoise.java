@@ -81,6 +81,7 @@ public final class AiDenoise {
             lastLog = "aiDenoise=on model=" + model + " strength=0 skipped";
             return false;
         }
+        sigmaHint = measureSigma(px, w, h);
         passes = adaptivePasses(passes, sigmaHint);
         long t0 = System.currentTimeMillis();
         AiDenoiseNcnn net = null;
@@ -97,20 +98,28 @@ public final class AiDenoise {
             for (int i = 0; i < 3 * TILE * TILE; i++) wi.put(i, 0.5f);
             if (!net.run(wi, wo, TILE)) return fail(model, "gpu warm-up failed", 0, 0, backend);
             loadMs += System.currentTimeMillis() - warmT;
+            int[] original = px.clone();
             int tiles = 0;
+            int tileFallbacks = 0;
             long aiMs = 0;
             for (int i = 0; i < passes; i++) {
                 AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, w, h, TILE, OVERLAP, strength, net,
                         BUDGET_MS);
                 tiles += r.tiles;
+                tileFallbacks += r.tileFallbacks;
                 aiMs += r.ms;
                 if (!r.ok) {
                     return fail(model, r.error + (i > 0 ? " (pass " + (i + 1) + ")" : ""), tiles, aiMs, backend);
                 }
             }
+            if (tileFallbacks * 2 > tiles) {
+                System.arraycopy(original, 0, px, 0, px.length);
+                return fail(model, "unreliable on this input aiTileFallback=" + tileFallbacks + "/" + tiles,
+                        tiles, aiMs, backend);
+            }
             lastLog = String.format(Locale.US,
-                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f loadMs=%d",
-                    model, tiles, aiMs, backend, strength, passes, sigmaHint, loadMs);
+                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f aiTileFallback=%d loadMs=%d",
+                    model, tiles, aiMs, backend, strength, passes, sigmaHint, tileFallbacks, loadMs);
             Log.i("NightStream", lastLog);
             return true;
         } catch (Throwable t) {
@@ -118,6 +127,29 @@ public final class AiDenoise {
         } finally {
             if (net != null) net.close();
         }
+    }
+
+    /** Noise sigma (8-bit levels) of the actual AI input: MAD of a 3x3 Laplacian-style high-pass on luma. */
+    static float measureSigma(int[] px, int w, int h) {
+        int[] hist = new int[256];
+        int n = 0;
+        for (int y = 1; y < h - 1; y += 2) {
+            for (int x = 1; x < w - 1; x += 2) {
+                int i = y * w + x;
+                int c = luma(px[i]);
+                int d = Math.abs(4 * c - luma(px[i - 1]) - luma(px[i + 1]) - luma(px[i - w]) - luma(px[i + w]));
+                hist[Math.min(255, d / 4)]++;
+                n++;
+            }
+        }
+        if (n == 0) return 0f;
+        int acc = 0, m = 0;
+        while (m < 255 && acc + hist[m] < n / 2) acc += hist[m++];
+        return (float) (1.4826 * (m + 0.5) / Math.sqrt(1.25));
+    }
+
+    private static int luma(int p) {
+        return (((p >> 16) & 255) * 77 + ((p >> 8) & 255) * 150 + (p & 255) * 29) >> 8;
     }
 
     private static boolean fail(String model, String why, int tiles, long ms) {

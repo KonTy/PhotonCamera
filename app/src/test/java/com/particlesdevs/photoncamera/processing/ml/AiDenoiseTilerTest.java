@@ -120,4 +120,62 @@ public class AiDenoiseTilerTest {
         org.junit.Assert.assertEquals(3, AiDenoise.adaptivePasses(1, 31));
         org.junit.Assert.assertEquals(2, AiDenoise.adaptivePasses(2, 8));
     }
+
+    @org.junit.Test
+    public void saneRejectsBlowUpCheckerAndNan() {
+        int t = 32, n = 3 * t * t;
+        java.nio.FloatBuffer in = AiDenoiseTiler.newTileBuffer(t), out = AiDenoiseTiler.newTileBuffer(t);
+        java.util.Random rnd = new java.util.Random(1);
+        for (int i = 0; i < n; i++) in.put(i, 0.2f + 0.05f * (float) rnd.nextGaussian());
+        for (int i = 0; i < n; i++) out.put(i, in.get(i) * 0.5f + 0.1f);
+        org.junit.Assert.assertTrue(AiDenoiseTiler.sane(in, out, t));
+        out.put(5, Float.NaN);
+        org.junit.Assert.assertFalse(AiDenoiseTiler.sane(in, out, t));
+        for (int i = 0; i < n; i++) out.put(i, ((i % t + i / t) % 2 == 0) ? 0.9f : 0.0f);
+        org.junit.Assert.assertFalse(AiDenoiseTiler.sane(in, out, t));
+        for (int i = 0; i < n; i++) out.put(i, 0.8f);
+        org.junit.Assert.assertFalse(AiDenoiseTiler.sane(in, out, t));
+    }
+
+    @org.junit.Test
+    public void badTileFallsBackAndIsCounted() {
+        int w = 64, h = 64;
+        int[] px = new int[w * h];
+        java.util.Arrays.fill(px, 0xFF303030);
+        AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, w, h, 64, 16, 1f, (in, out, t) -> {
+            for (int i = 0; i < 3 * t * t; i++) out.put(i, Float.POSITIVE_INFINITY);
+            return true;
+        }, 0);
+        org.junit.Assert.assertTrue(r.ok);
+        org.junit.Assert.assertEquals(1, r.tileFallbacks);
+        for (int v : px) org.junit.Assert.assertEquals(0xFF303030, v);
+    }
+
+    @org.junit.Test
+    public void localisedCheckerInOneBlockIsRejected() {
+        int t = 64, plane = t * t;
+        java.nio.FloatBuffer in = AiDenoiseTiler.newTileBuffer(t), out = AiDenoiseTiler.newTileBuffer(t);
+        for (int i = 0; i < 3 * plane; i++) { in.put(i, 0.3f); out.put(i, 0.3f); }
+        org.junit.Assert.assertTrue(AiDenoiseTiler.sane(in, out, t));
+        for (int c = 0; c < 3; c++)
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                    out.put(c * plane + y * t + x, ((x + y) & 1) == 0 ? 0.45f : 0.15f);
+        org.junit.Assert.assertFalse(AiDenoiseTiler.sane(in, out, t));
+    }
+
+    @org.junit.Test
+    public void measuredSigmaTracksNoise() {
+        int w = 128, h = 128;
+        java.util.Random r = new java.util.Random(3);
+        int[] px = new int[w * h];
+        for (int i = 0; i < px.length; i++) {
+            int v = Math.max(0, Math.min(255, (int) (100 + 20 * r.nextGaussian())));
+            px[i] = 0xFF000000 | v << 16 | v << 8 | v;
+        }
+        float s = AiDenoise.measureSigma(px, w, h);
+        org.junit.Assert.assertTrue("sigma " + s, s > 15 && s < 25);
+        java.util.Arrays.fill(px, 0xFF646464);
+        org.junit.Assert.assertTrue(AiDenoise.measureSigma(px, w, h) < 2);
+    }
 }

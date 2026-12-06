@@ -24,6 +24,8 @@ public final class AiDenoiseTiler {
         public boolean overBudget;
         public int tiles;
         public int totalTiles;
+        /** Tiles whose model output failed the sanity check and were replaced by a conservative result. */
+        public int tileFallbacks;
         public long ms;
         public String error;
     }
@@ -140,6 +142,17 @@ public final class AiDenoiseTiler {
                     r.ms = (System.nanoTime() - t0) / 1_000_000;
                     return r;
                 }
+                if (!sane(in, out, tile)) {
+                    r.tileFallbacks++;
+                    boxBlur3(in, tile);
+                    boolean ok2;
+                    try {
+                        ok2 = model.run(in, out, tile) && sane(in, out, tile);
+                    } catch (Throwable t) {
+                        ok2 = false;
+                    }
+                    if (!ok2) out.put(0, in, 0, 3 * plane);
+                }
                 for (int j = 0; j < tile && y0 + j < h; j++) {
                     int rowBase = (y0 + j - bandStart) * w;
                     float wyj = wy[j];
@@ -166,6 +179,91 @@ public final class AiDenoiseTiler {
         r.ok = true;
         r.ms = (System.nanoTime() - t0) / 1_000_000;
         return r;
+    }
+
+    /**
+     * Rejects a tile whose output cannot be a denoised version of its input. The model is trained on
+     * mild sensor noise and extrapolates wildly (huge values, solid colour, checkerboards) on very
+     * high-amplitude or quantised noise, so check for non-finite values, range, a mean/chroma shift,
+     * a large residual and added high-frequency energy.
+     */
+    public static boolean sane(FloatBuffer in, FloatBuffer out, int tile) {
+        int plane = tile * tile;
+        int outside = 0;
+        double absDiff = 0;
+        double roughIn = 0, roughOut = 0;
+        for (int c = 0; c < 3; c++) {
+            int b = c * plane;
+            double mi = 0, mo = 0;
+            for (int i = 0; i < plane; i++) {
+                float v = out.get(b + i);
+                if (!(v > -1e4f && v < 1e4f)) return false;
+                if (v < -0.1f || v > 1.1f) outside++;
+                float u = in.get(b + i);
+                mi += u;
+                mo += v;
+                absDiff += Math.abs(v - u);
+            }
+            if (Math.abs(mo - mi) / plane > 0.05) return false;
+        }
+        if (outside > 0.005 * 3 * plane) return false;
+        if (absDiff / (3.0 * plane) > 0.15) return false;
+        int b = plane;
+        for (int y = 0; y + 1 < tile; y++) {
+            for (int x = 0; x + 1 < tile; x++) {
+                int i = b + y * tile + x;
+                roughIn += Math.abs(in.get(i + 1) - in.get(i)) + Math.abs(in.get(i + tile) - in.get(i));
+                roughOut += Math.abs(out.get(i + 1) - out.get(i)) + Math.abs(out.get(i + tile) - out.get(i));
+            }
+        }
+        double n = 2.0 * plane;
+        if (roughOut / n > roughIn / n + 0.02) return false;
+        return !hasRoughBlock(in, out, tile);
+    }
+
+    /** A localised checkerboard in one block must not hide behind a smooth rest of the tile. */
+    private static boolean hasRoughBlock(FloatBuffer in, FloatBuffer out, int tile) {
+        final int bs = 32;
+        int plane = tile * tile;
+        for (int by = 0; by + bs <= tile; by += bs) {
+            for (int bx = 0; bx + bs <= tile; bx += bs) {
+                double ri = 0, ro = 0;
+                for (int c = 0; c < 3; c++) {
+                    for (int y = by; y < by + bs - 1; y++) {
+                        for (int x = bx; x < bx + bs - 1; x++) {
+                            int i = c * plane + y * tile + x;
+                            ri += Math.abs(in.get(i + 1) - in.get(i)) + Math.abs(in.get(i + tile) - in.get(i));
+                            ro += Math.abs(out.get(i + 1) - out.get(i)) + Math.abs(out.get(i + tile) - out.get(i));
+                        }
+                    }
+                }
+                double n = 6.0 * (bs - 1) * (bs - 1);
+                if (ro / n > ri / n + 0.04) return true;
+            }
+        }
+        return false;
+    }
+
+    /** In-place 3x3 box blur of each planar channel (edges clamped). */
+    static void boxBlur3(FloatBuffer buf, int tile) {
+        int plane = tile * tile;
+        float[] src = new float[plane];
+        for (int c = 0; c < 3; c++) {
+            int b = c * plane;
+            for (int i = 0; i < plane; i++) src[i] = buf.get(b + i);
+            for (int y = 0; y < tile; y++) {
+                for (int x = 0; x < tile; x++) {
+                    float sum = 0;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int yy = Math.max(0, Math.min(tile - 1, y + dy));
+                        for (int dx = -1; dx <= 1; dx++) {
+                            sum += src[yy * tile + Math.max(0, Math.min(tile - 1, x + dx))];
+                        }
+                    }
+                    buf.put(b + y * tile + x, sum / 9f);
+                }
+            }
+        }
     }
 
     private static float clamp01(float v) {
