@@ -414,6 +414,13 @@
                 android:summary="Average 2x2 pixels in linear light for about half the noise (output 1/4 of the pixels, no Ultra HDR)"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_sigma_clip"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night sigma clipping"
+                android:summary="Drop merge samples more than 3 sigma from the running estimate (hot pixels, planes, passing lights)"
+                />
+        <SwitchPreferenceCompat
                 android:key="pref_night_use_dark"
                 android:defaultValue="false"
                 android:layout="@layout/preference_with_margin"

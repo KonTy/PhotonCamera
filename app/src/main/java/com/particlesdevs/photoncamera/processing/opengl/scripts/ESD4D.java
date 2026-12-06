@@ -315,6 +315,8 @@ public class ESD4D extends GLOneScript {
     public final ArrayList<String> rejectedFrames = new ArrayList<>();
     private GLTexture supportTexture;
     private GLBuffer admissionStats;
+    private GLBuffer clipStats;
+    private boolean sigmaClipOn;
     private ByteBuffer supportReadback;
     private Thread kernelNetThread;
     private boolean cleaned;
@@ -655,6 +657,12 @@ public class ESD4D extends GLOneScript {
             admissionStats = new GLBuffer(Math.addExact(3, Math.multiplyExact(packedSize.x, packedSize.y)),
                     new GLFormat(GLFormat.DataType.UNSIGNED_32),
                     android.opengl.GLES31.GL_DYNAMIC_DRAW, 0);
+            sigmaClipOn = com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.enabled();
+            com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.reset();
+            if (sigmaClipOn) {
+                clipStats = new GLBuffer(2, new GLFormat(GLFormat.DataType.UNSIGNED_32),
+                        android.opengl.GLES31.GL_DYNAMIC_DRAW, 1);
+            }
             int[] allocated = new int[1];
             android.opengl.GLES31.glGetBufferParameteriv(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
                     android.opengl.GLES31.GL_BUFFER_SIZE, allocated, 0);
@@ -1249,7 +1257,17 @@ public class ESD4D extends GLOneScript {
             glProg.setLayout(tile, tile, 1);
             stageT = System.currentTimeMillis();
             glProg.setDefine("STRICT_SUPPORT", commonCrop != null ? 1 : 0);
-            glProg.useAssetProgram("merge/mergeCombineWeight1", true);
+            glProg.setDefine("SIGMA_CLIP", sigmaClipOn ? 1 : 0);
+            try {
+                glProg.useAssetProgram("merge/mergeCombineWeight1", true);
+            } catch (RuntimeException clipFail) {
+                if (!sigmaClipOn) throw clipFail;
+                Log.w("ESD4D", "sigma clip shader failed, falling back: " + clipFail);
+                sigmaClipOn = false;
+                com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.fallback = true;
+                glProg.setDefine("SIGMA_CLIP", 0);
+                glProg.useAssetProgram("merge/mergeCombineWeight1", true);
+            }
             if (commonCrop != null) {
                 var roi = commonCrop.preparedPacked();
                 glProg.setVar("admissionRoi", roi.left(), roi.top(),
@@ -1264,6 +1282,13 @@ public class ESD4D extends GLOneScript {
                     throw new IllegalStateException("Night admission statistics reset failed");
                 }
                 glProg.setBufferCompute("admissionStats", admissionStats);
+                if (sigmaClipOn) {
+                    android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, clipStats.mBufferID);
+                    android.opengl.GLES31.glBufferSubData(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
+                            0, 2 * Integer.BYTES, clipStats.byteBuffer);
+                    glProg.setBufferCompute("clipStats", clipStats);
+                    glProg.setVar("sigmaClipKappa", com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.KAPPA);
+                }
             }
             glProg.setVar("cfaPattern", parameters.cfaPattern);
             glProg.setTexture("inTex", inputBase);
@@ -1294,6 +1319,7 @@ public class ESD4D extends GLOneScript {
             if (commonCrop != null) {
                 android.opengl.GLES31.glMemoryBarrier(android.opengl.GLES31.GL_ALL_BARRIER_BITS);
                 int[] stats = readAdmissionStats();
+                if (sigmaClipOn) readClipStats(stats[2] == 0 && stats[0] != 0 && stats[1] != 0);
                 if (stats[0] == 0 || stats[1] == 0 || stats[2] != 0 || stats[3] == 0) {
                     getBase();
                     rejectFrame(ind, stats[2] != 0 ? "nonfinite-residual"
@@ -1354,6 +1380,22 @@ public class ESD4D extends GLOneScript {
         AfterRun();
         Log.d("ESD4D", "Stage[afterrun] elapsed:" + (System.currentTimeMillis() - teardownT) + " ms");
         com.particlesdevs.photoncamera.util.Allocator.logStage("ESD4D", "post-merge");
+    }
+
+    private void readClipStats(boolean frameAccepted) {
+        android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, clipStats.mBufferID);
+        ByteBuffer mapped = (ByteBuffer) android.opengl.GLES31.glMapBufferRange(
+                android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0, 2 * Integer.BYTES,
+                android.opengl.GLES31.GL_MAP_READ_BIT);
+        if (mapped == null) {
+            android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0);
+            return;
+        }
+        var ints = mapped.order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
+        long c = ints.get(0) & 0xFFFFFFFFL, t = ints.get(1) & 0xFFFFFFFFL;
+        android.opengl.GLES31.glUnmapBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER);
+        android.opengl.GLES31.glBindBuffer(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER, 0);
+        if (frameAccepted) com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.add(c, t);
     }
 
     private int[] readAdmissionStats() {
@@ -1482,6 +1524,7 @@ public class ESD4D extends GLOneScript {
         if (result != null) result.close();
         if (supportTexture != null) supportTexture.close();
         if (admissionStats != null) admissionStats.close();
+        if (clipStats != null) clipStats.close();
         KernelNetResult unusedKernel = kernelNetResult.getAndSet(null);
         if (unusedKernel != null) Allocator.free(unusedKernel.params());
         if (supportReadback != null) {

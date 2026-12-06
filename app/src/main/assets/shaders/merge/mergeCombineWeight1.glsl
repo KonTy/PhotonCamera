@@ -9,6 +9,7 @@ layout(rgba16f, binding = 0) uniform highp readonly image2D inTexture;
 layout(rgba16f, binding = 1) uniform highp readonly image2D diffTexture;
 layout(rgba16f, binding = 2) uniform highp writeonly image2D outTexture;
 #define STRICT_SUPPORT 0
+#define SIGMA_CLIP 0
 #if STRICT_SUPPORT == 1
 layout(rgba8, binding = 3) uniform highp readonly image2D supportTexture;
 layout(std430, binding = 0) buffer admissionStats {
@@ -20,6 +21,13 @@ layout(std430, binding = 0) buffer admissionStats {
 uniform ivec4 admissionRoi;
 uniform uint committedContributors;
 uniform uint candidateContributor;
+#if SIGMA_CLIP == 1
+layout(std430, binding = 1) buffer clipStats {
+    uint clippedSamples;
+    uint totalSamples;
+};
+uniform float sigmaClipKappa;
+#endif
 #endif
 #define TILE 2
 #define CONCAT 1
@@ -218,6 +226,16 @@ void main() {
     // diff at the center tap. Convolving the output with the kernel
     // (localDiff2/Z) low-passes texture in direct proportion to the kernel
     // size, which is blur by construction, not a robustness gain.
-    imageStore(outTexture, xy, mix(base, diff, weight * comb));
+    vec4 outv = mix(base, diff, weight * comb);
+#if STRICT_SUPPORT == 1 && SIGMA_CLIP == 1
+    // Per-sample kappa-sigma clip: a hot pixel, plane or other outlier is left at the running estimate.
+    bvec4 clipped = greaterThan(abs(diff - base), vec4(sigmaClipKappa) * sigmaR);
+    if (comb.r > 0.0) {
+        atomicAdd(totalSamples, 4u);
+        atomicAdd(clippedSamples, uint(clipped.x) + uint(clipped.y) + uint(clipped.z) + uint(clipped.w));
+    }
+    outv = mix(outv, base, vec4(clipped));
+#endif
+    imageStore(outTexture, xy, outv);
     //imageStore(outTexture, xy, localDiff2 / Z); // blur test(check kernels)
 }
