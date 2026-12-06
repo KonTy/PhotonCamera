@@ -26,5 +26,6 @@ public class NightTestDefaultsTest {
         m.put("pref_night_3mp", false);
         assertFalse(NightTestDefaults.migrate(p));
         assertEquals(Boolean.FALSE, m.get("pref_night_3mp"));
+        assertEquals(Boolean.TRUE, m.get("night_test_defaults_v2"));
     }
 }

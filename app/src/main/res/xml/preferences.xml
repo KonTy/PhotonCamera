@@ -438,7 +438,7 @@
                 android:key="night_ai_denoise_strength"
                 android:layout="@layout/preference_seekbar"
                 android:title="@string/night_ai_denoise_strength"
-                android:defaultValue="70"
+                android:defaultValue="100"
                 app:minValue="0"
                 app:maxValue="100"
                 app:stepPerUnit="1"
