@@ -659,16 +659,30 @@ public class ESD4D extends GLOneScript {
                     android.opengl.GLES31.GL_DYNAMIC_DRAW, 0);
             sigmaClipOn = com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.enabled();
             com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.reset();
-            if (sigmaClipOn) {
-                clipStats = new GLBuffer(2, new GLFormat(GLFormat.DataType.UNSIGNED_32),
-                        android.opengl.GLES31.GL_DYNAMIC_DRAW, 1);
-            }
             int[] allocated = new int[1];
             android.opengl.GLES31.glGetBufferParameteriv(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
                     android.opengl.GLES31.GL_BUFFER_SIZE, allocated, 0);
             if (allocated[0] != admissionStats.byteSize
                     || android.opengl.GLES31.glGetError() != android.opengl.GLES31.GL_NO_ERROR) {
                 throw new IllegalStateException("Night contributor evidence allocation failed");
+            }
+            if (sigmaClipOn) {
+                try {
+                    clipStats = new GLBuffer(2, new GLFormat(GLFormat.DataType.UNSIGNED_32),
+                            android.opengl.GLES31.GL_DYNAMIC_DRAW, 1);
+                    int[] clipSize = new int[1];
+                    android.opengl.GLES31.glGetBufferParameteriv(android.opengl.GLES31.GL_SHADER_STORAGE_BUFFER,
+                            android.opengl.GLES31.GL_BUFFER_SIZE, clipSize, 0);
+                    if (clipSize[0] != clipStats.byteSize
+                            || android.opengl.GLES31.glGetError() != android.opengl.GLES31.GL_NO_ERROR) {
+                        throw new IllegalStateException("sigma clip buffer allocation failed");
+                    }
+                } catch (RuntimeException e) {
+                    Log.w("ESD4D", "sigma clip disabled: " + e);
+                    if (clipStats != null) { clipStats.close(); clipStats = null; }
+                    sigmaClipOn = false;
+                    com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.fallback = true;
+                }
             }
         }
         result = new GLTexture(raw,new GLFormat(GLFormat.DataType.FLOAT_16,1), null, GL_NEAREST, GL_CLAMP_TO_EDGE);
