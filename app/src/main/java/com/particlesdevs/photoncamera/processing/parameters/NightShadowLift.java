@@ -23,6 +23,10 @@ final class NightShadowLift {
 
     /** Returns the maximum gain applied, 1 when the scene did not need it. */
     static double apply(int[] px, int w, int h) {
+        return apply(px, w, h, MAX_GAIN);
+    }
+
+    static double apply(int[] px, int w, int h, double limit) {
         int[] hist = new int[256];
         long n = 0;
         double sum = 0;
@@ -40,7 +44,8 @@ final class NightShadowLift {
         }
         double mean = sum / n;
         if (median >= TARGET_MEDIAN || mean < median * TRIGGER_RATIO) return 1;
-        final double gmax = Math.min(MAX_GAIN, TARGET_MEDIAN / Math.max(median, 6));
+        if (limit < 1.05) return 1;
+        final double gmax = Math.min(limit, TARGET_MEDIAN / Math.max(median, 6));
 
         final int gw = (w + CELL - 1) / CELL, gh = (h + CELL - 1) / CELL;
         double[] grid = new double[gw * gh];

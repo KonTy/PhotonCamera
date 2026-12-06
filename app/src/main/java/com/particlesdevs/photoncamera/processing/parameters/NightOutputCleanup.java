@@ -21,14 +21,17 @@ public final class NightOutputCleanup {
     static final int BLACK_BRIGHT_GUARD = 90;
     static final double TARGET_LUMA = 75;
     static final double HIGHLIGHT_TARGET = 235, MAX_STRETCH = 2.0;
-    static final double MIN_GAMMA = 0.30;
+    static final double MIN_GAMMA = 0.50;
     /** A noise-limited float lift that still leaves the frame near black must be rescued in 8 bit. */
     static final double NOISE_LIMITED_MIN_LUMA = 20;
     static final double DARK_RESCUE_TARGET = 45;
     static final double MAX_BALANCE = 1.08;
     /** Dominant (e.g. green sky) channels may be pulled down further than weak ones are pushed up. */
     static final double MIN_BALANCE_GAIN = 1 / 1.12;
-    static final double MAX_LIFTED_BALANCE = 1.15;
+    static final double MAX_LIFTED_BALANCE = 1.10;
+    /** Frames this dark before the lift are noise-dominated: strict dot removal, capped shadow gain. */
+    static final double DARK_FRAME_LUMA = 30;
+    static final double SHADOW_SNR_SIGMA = 6;
     static final double BLACK_PIN = 4;
     static final double TOE_WIDTH = 28;
 
@@ -86,10 +89,16 @@ public final class NightOutputCleanup {
         blackPoint(px, s);
         s.columnBandRms = removeColumnBanding(px, w, h);
         neutralizeAndLift(px, w, h, s);
-        s.shadowGain = NightShadowLift.apply(px, w, h);
         int[] y = lumaPlane(px, w, h);
         s.noiseSigma = estimateNoise(y, w, h);
-        s.impulses = removeImpulses(px, y, w, h, s.noiseSigma);
+        if (s.liftGamma >= 1) {
+            s.shadowGain = NightShadowLift.apply(px, w, h, shadowGainLimit(s.noiseSigma));
+            if (s.shadowGain > 1) {
+                y = lumaPlane(px, w, h);
+                s.noiseSigma = estimateNoise(y, w, h);
+            }
+        }
+        s.impulses = removeImpulses(px, y, w, h, s.noiseSigma, s.meanBefore < DARK_FRAME_LUMA);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
         com.particlesdevs.photoncamera.processing.ml.AiDenoise.sigmaHint = s.noiseSigma;
         if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
@@ -336,8 +345,21 @@ public final class NightOutputCleanup {
 
     /** Replaces pixels more than k*sigma from the 5x5 median; returns how many were replaced. */
     static int removeImpulses(int[] px, int[] y, int w, int h, double sigma) {
-        // Real impulses are rare and extreme; a low threshold treated foliage texture as impulses and smeared it.
-        final int thr = (int) Math.max(IMPULSE_MIN_THRESHOLD, Math.round(6.0 * sigma));
+        return removeImpulses(px, y, w, h, sigma, false);
+    }
+
+    /** Largest local shadow gain that keeps the amplified noise sigma below SHADOW_SNR_SIGMA. */
+    static double shadowGainLimit(double sigma) {
+        return Math.max(1, Math.min(NightShadowLift.MAX_GAIN, SHADOW_SNR_SIGMA / Math.max(sigma, 0.5)));
+    }
+
+    /**
+     * Real impulses are rare and extreme; a low threshold treated foliage texture as impulses and smeared it.
+     * Near-black frames have no texture to protect, so they use the strict threshold and no extreme rule.
+     */
+    static int removeImpulses(int[] px, int[] y, int w, int h, double sigma, boolean dark) {
+        final int thr = dark ? (int) Math.max(16, Math.round(4.0 * sigma))
+                : (int) Math.max(IMPULSE_MIN_THRESHOLD, Math.round(6.0 * sigma));
         final int pre = thr * 6 / 10;
         int[] out = px.clone();
         int[] counts = new int[h];
@@ -358,7 +380,7 @@ public final class NightOutputCleanup {
                 int mean = sum / 24;
                 if (Math.abs(v - mean) <= pre) continue;
                 Arrays.sort(win);
-                if (v <= win[23] && v >= win[0]) continue;
+                if (!dark && v <= win[23] && v >= win[0]) continue;
                 int med = (win[11] + win[12]) >> 1;
                 if (Math.abs(v - med) <= thr) continue;
                 int d = med - v, p = px[i];
