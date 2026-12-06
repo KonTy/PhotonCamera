@@ -9,6 +9,7 @@ uniform sampler2D u_chroma;   // D0', D1', rgbgreen
 uniform sampler2D u_hvwt;     // firmed hvwt
 uniform ivec2 u_outsize;      // tile interior size (tw, th)
 uniform ivec2 u_outoff;       // tile origin in the output image
+uniform float u_ped;          // Night pedestal added in pad
 uniform ivec2 u_inner;        // interior origin in window coords (PAD + BORDER)
 
 const int HALO = 2;   // half-grid reads hpos(q) can land one column left of q
@@ -61,5 +62,5 @@ void main() {
         r = g - D0(p);
         b = g - D1(p);
     }
-    imageStore(img_out, o + u_outoff, vec4(max(r, 0.0), max(g, 0.0), max(b, 0.0), 1.0));
+    imageStore(img_out, o + u_outoff, vec4(max(r - u_ped, 0.0), max(g - u_ped, 0.0), max(b - u_ped, 0.0), 1.0));
 }

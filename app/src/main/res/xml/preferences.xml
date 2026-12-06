@@ -421,6 +421,13 @@
                 android:summary="Drop merge samples more than 3 sigma from the running estimate (hot pixels, planes, passing lights)"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_amaze_pedestal"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night demosaic pedestal (debug)"
+                android:summary="Offset the Bayer by a small constant before AMaZE in Night to avoid divide-by-near-zero spikes"
+                />
+        <SwitchPreferenceCompat
                 android:key="pref_night_debug_dump"
                 android:defaultValue="false"
                 android:layout="@layout/preference_with_margin"

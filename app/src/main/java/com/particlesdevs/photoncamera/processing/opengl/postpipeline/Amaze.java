@@ -87,11 +87,28 @@ public class Amaze extends Node {
     private GLTexture inTex;
     private int imgW, imgH;
 
+    public static final String PREF_PEDESTAL = "pref_night_amaze_pedestal";
+    /** Night CFA pedestal: keeps the ratio/EPS divisions of AMaZE away from ~0 and negative samples. */
+    public static final float NIGHT_PEDESTAL = 0.01f;
+
+    static float pedestal() {
+        try {
+            if (com.particlesdevs.photoncamera.app.PhotonCamera.getSettings().selectedMode
+                    != com.particlesdevs.photoncamera.api.CameraMode.NIGHT) return 0f;
+            android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                    .getSettingsManagerStatic().getContext();
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_PEDESTAL, true) ? NIGHT_PEDESTAL : 0f;
+        } catch (Throwable t) {
+            return 0f;
+        }
+    }
+
     private void setAmazeUniforms() {
         glProg.setVar("u_size", window.x, window.y);
         // Bayer2Float re-anchors every sensor pattern to an RGGB output phase
         glProg.setVar("u_fc", 0, 1, 1, 2);
-        glProg.setVar("u_clip", 1.0f);
+        glProg.setVar("u_clip", 1.0f + pedestal());
     }
 
     @Override
@@ -219,6 +236,7 @@ public class Amaze extends Node {
         glProg.useAssetProgram("amaze/pad", true);
         glProg.setTexture("u_in", inTex);
         glProg.setVar("u_insize", imgW, imgH);
+        glProg.setVar("u_ped", pedestal());
         glProg.setVar("u_off", ox - BORDER - PAD, oy - BORDER - PAD);
         glProg.setVar("u_size", window.x, window.y);
         glProg.setTextureCompute("img_out", cfa, true);
@@ -328,6 +346,7 @@ public class Amaze extends Node {
         glProg.setVar("u_size", window.x, window.y);
         glProg.setVar("u_fc", 0, 1, 1, 2);
         glProg.setVar("u_inner", inner.x, inner.y);
+        glProg.setVar("u_ped", pedestal());
         glProg.setVar("u_outsize", tw, th);
         glProg.setVar("u_outoff", ox, storeOY);
         glProg.setTexture("u_chroma", dgrb01);

@@ -20,6 +20,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D u_in;       // full-resolution CFA (rgba16f), mosaic in .r, [0, 1]
 uniform ivec2 u_insize;       // full (W, H)
 uniform ivec2 u_off;          // window origin in full-image coords (ox - B - 16, oy - B - 16)
+uniform float u_ped;          // Night pedestal added to the CFA (removed in final)
 uniform ivec2 u_size;         // padded window size (tile + 2*B + 32)
 layout(binding = 0, r32f) writeonly uniform highp image2D img_out;
 
@@ -41,5 +42,5 @@ void main() {
     ivec2 fp = clamp(p + u_off + ivec2(16), ivec2(0), u_insize + ivec2(31));
     ivec2 s = ivec2(srcCol(fp.x, u_insize.x), srcRow(fp.y, u_insize.y));
     s = clamp(s, ivec2(0), u_insize - 1);
-    imageStore(img_out, p, vec4(texelFetch(u_in, s, 0).r));
+    imageStore(img_out, p, vec4(max(texelFetch(u_in, s, 0).r + u_ped, 1e-4)));
 }
