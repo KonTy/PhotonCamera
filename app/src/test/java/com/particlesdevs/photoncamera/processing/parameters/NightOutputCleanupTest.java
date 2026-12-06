@@ -414,4 +414,36 @@ public class NightOutputCleanupTest {
         assertEquals(NightShadowLift.MAX_GAIN, NightOutputCleanup.shadowGainLimit(1.0), 1e-9);
         assertEquals(1.0, NightOutputCleanup.shadowGainLimit(12.0), 1e-9);
     }
+
+    private static double[] chromaMean(int[] px, int w, int x0, int y0, int bw, int bh) {
+        double b = 0, r = 0;
+        for (int y = y0; y < y0 + bh; y++) for (int x = x0; x < x0 + bw; x++) {
+            int p = px[y * w + x];
+            double l = NightOutputCleanup.luma(p);
+            b += (p & 255) - l;
+            r += ((p >> 16) & 255) - l;
+        }
+        return new double[]{b / (bw * bh), r / (bw * bh)};
+    }
+
+    @Test
+    public void lowFreqChromaBlotchRemovedButRealColourKept() {
+        int w = 480, h = 320;
+        int[] px = new int[w * h];
+        java.util.Arrays.fill(px, 0xFF000000 | (50 << 16) | (50 << 8) | 50);
+        for (int y = 60; y < 108; y++) for (int x = 60; x < 108; x++) px[y * w + x] = 0xFF000000 | (70 << 16) | (40 << 8) | 70;
+        for (int y = 200; y < 280; y++) for (int x = 300; x < 440; x++) px[y * w + x] = 0xFF000000 | (140 << 16) | (40 << 8) | 40;
+        double before = Math.abs(chromaMean(px, w, 76, 76, 16, 16)[1]);
+        assertTrue(NightLowFreqChroma.apply(px, w, h, 16) > 0);
+        assertTrue(Math.abs(chromaMean(px, w, 76, 76, 16, 16)[1]) < before * 0.75);
+        assertTrue(chromaMean(px, w, 330, 220, 60, 40)[1] > 30);
+    }
+
+    @Test
+    public void lowFreqChromaSkippedAtLowNoise() {
+        int[] px = new int[200 * 200];
+        java.util.Arrays.fill(px, 0xFF402030);
+        assertEquals(0.0, NightLowFreqChroma.apply(px, 200, 200, 5), 0.0);
+        assertEquals(0xFF402030, px[100]);
+    }
 }

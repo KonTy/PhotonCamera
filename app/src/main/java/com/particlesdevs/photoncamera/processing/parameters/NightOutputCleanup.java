@@ -45,17 +45,18 @@ public final class NightOutputCleanup {
         public double columnBandRms;
         public long elapsedMs;
         public double shadowGain = 1;
+        public double chromaLf;
         public double meanBefore, meanAfter, liftGamma = 1;
         public final double[] balance = {1, 1, 1};
 
         @Override
         public String toString() {
             return String.format(Locale.US,
-                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s highlightStretch=%.2f neutralGainsRGB=%.2f/%.2f/%.2f shadowLiftGain=%.2f",
+                    "blackOffsetsRGB=%d/%d/%d blackApplied=%b noiseSigma=%.2f denoiseStrength=%.1f impulsesFiltered=%d columnBandRms=%.2f cleanupMs=%d lumaBeforeLift=%.1f lumaAfterLift=%.1f liftGamma=%.2f liftReason=%s highlightStretch=%.2f neutralGainsRGB=%.2f/%.2f/%.2f shadowLiftGain=%.2f lowFreqChroma=%.2f",
                     blackOffsets[0], blackOffsets[1], blackOffsets[2], blackApplied, noiseSigma, rangeSigma,
                     impulses, columnBandRms, elapsedMs, meanBefore, meanAfter, liftGamma,
                     liftGamma < 1 ? (liftGamma <= MIN_GAMMA + 1e-3 ? "liftGammaFloor" : "targetLuma") : "none", stretch,
-                    balance[0], balance[1], balance[2], shadowGain);
+                    balance[0], balance[1], balance[2], shadowGain, chromaLf);
         }
     }
 
@@ -99,6 +100,7 @@ public final class NightOutputCleanup {
             }
         }
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma, s.meanBefore < DARK_FRAME_LUMA);
+        s.chromaLf = NightLowFreqChroma.apply(px, w, h, s.noiseSigma);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
         com.particlesdevs.photoncamera.processing.ml.AiDenoise.sigmaHint = s.noiseSigma;
         if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
