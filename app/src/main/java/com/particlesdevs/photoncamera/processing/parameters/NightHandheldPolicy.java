@@ -199,6 +199,41 @@ public final class NightHandheldPolicy {
     public static volatile long lastHandheldExposureNs = 0;
     public static volatile String lastExposureReason = "n/a";
     private static volatile double gyroSq = -1;
+    public static final String PREF_TUNING = "pref_night_tuning";
+    public static volatile long lastHandheldIso = 0;
+    public static volatile String lastTargetIntegration = "n/a";
+    public static final double TARGET_INTEGRATION_MS = 4000, ISO_MORE_LIGHT = 2000;
+    public static final int EXPERIMENTAL_MAX_FRAMES = 24;
+
+    /** "Night tuning" setting: false = baseline (27484 behaviour), true = experimental (default). */
+    public static boolean experimental() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            return !"baseline".equals(androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getString(PREF_TUNING, "experimental"));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Frames needed to reach the target integration at this exposure, clamped to [base, maxFrames]. */
+    public static int framesForIntegration(int base, long exposureNs, double targetMs, int maxFrames) {
+        if (exposureNs <= 0) return base;
+        int n = (int) Math.ceil(targetMs * 1e6 / exposureNs);
+        return Math.max(base, Math.min(maxFrames, n));
+    }
+
+    /** Lowest RMS of 250 ms sub-windows over the 1.5 s ending {@code endNs}; 99 when none is valid. */
+    public static double minSubWindowRms(long endNs) {
+        double best = 99;
+        for (int i = 0; i < 6; i++) {
+            double r = gyroWindow(endNs - i * 250_000_000L, 250_000_000L)[0];
+            if (r < best) best = r;
+        }
+        return best;
+    }
+
     public static final String PREF_STILL_STAB_OFF = "pref_night_still_stab_off";
     public static volatile double captureGyroRms = 99;
 
@@ -257,7 +292,10 @@ public final class NightHandheldPolicy {
         double[] w = gyroWindow(now - WINDOW_END_LAG_NS, WINDOW_LEN_NS);
         lastGyroWindow = String.format(java.util.Locale.US, "windowMs=%d-%d bias=%.2f raw=%.2f n=%d",
                 (WINDOW_END_LAG_NS + WINDOW_LEN_NS) / 1_000_000, WINDOW_END_LAG_NS / 1_000_000, w[1], w[2], (int) w[3]);
-        return w[0];
+        if (!experimental()) return w[0];
+        double m = minSubWindowRms(now - WINDOW_END_LAG_NS);
+        lastGyroWindow += String.format(java.util.Locale.US, " oldRms=%.2f subMinRms=%.2f", w[0], m);
+        return Math.min(w[0], m);
     }
 
     /** Bias-removed gyro RMS over one frame's exposure window ending at its sensor timestamp. */
@@ -394,7 +432,16 @@ public final class NightHandheldPolicy {
         Preset p = preset();
         int base = p == Preset.MAX ? streamFrames(memoryBudgetBytes())
                 : Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), p.frames));
-        return framesForExposure(base, p.capEndNs, lastHandheldExposureNs);
+        int n = framesForExposure(base, p.capEndNs, lastHandheldExposureNs);
+        lastTargetIntegration = "n/a";
+        if (experimental() && lastHandheldIso > ISO_MORE_LIGHT && lastHandheldExposureNs > 0) {
+            int more = framesForIntegration(n, lastHandheldExposureNs, TARGET_INTEGRATION_MS,
+                    Math.min(EXPERIMENTAL_MAX_FRAMES, Math.max(n, streamFrames(memoryBudgetBytes()))));
+            lastTargetIntegration = "targetIntegrationMs=" + (int) TARGET_INTEGRATION_MS + " frames " + n + "->" + more;
+            com.particlesdevs.photoncamera.util.Log.d("NightHandheldPolicy", lastTargetIntegration);
+            n = more;
+        }
+        return n;
     }
 
     /** MAX-preset frame count: the preset's 60, reduced when the memory budget cannot hold them. */

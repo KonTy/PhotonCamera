@@ -310,6 +310,7 @@ public class IsoExpoSelector {
         if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
             NightHandheldPolicy.lastHandheldExposureNs = pair.exposure;
             double realIso = pair.iso / getMPY();
+            NightHandheldPolicy.lastHandheldIso = (long) realIso;
             Log.d(TAG, "NightExposure chosen exposureMs=" + pair.exposure / 1_000_000
                     + " iso=" + (int) realIso + (realIso > NightHandheldPolicy.ISO_SOFT_MAX
                     ? " isoCapReason=exposureAtGyroCeiling" : " isoCapReason=none"));

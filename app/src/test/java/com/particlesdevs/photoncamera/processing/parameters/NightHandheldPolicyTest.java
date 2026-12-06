@@ -1,6 +1,7 @@
 package com.particlesdevs.photoncamera.processing.parameters;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -159,5 +160,33 @@ public class NightHandheldPolicyTest {
         assertEquals(500_000_000L, NightHandheldPolicy.tripodExposureNs(250_000_000L, 1600, 800, 1_000_000_000L));
         assertEquals(1_000_000_000L, NightHandheldPolicy.tripodExposureNs(500_000_000L, 6400, 800, 1_000_000_000L));
         assertEquals(300_000_000L, NightHandheldPolicy.tripodExposureNs(300_000_000L, 400, 800, 1_000_000_000L));
+    }
+
+    @Test
+    public void subWindowMinIgnoresReachForShutter() {
+        NightHandheldPolicy.resetGyro();
+        long end = 2_000_000_000L;
+        for (long t = end - 1_500_000_000L; t <= end; t += 5_000_000L) {
+            boolean reach = t > end - 500_000_000L;
+            float v = (float) Math.toRadians(reach ? (((t / 5_000_000L) % 2 == 0) ? 6 : -6) : (((t / 5_000_000L) % 2 == 0) ? 0.4 : -0.4));
+            NightHandheldPolicy.observeGyro(t, v, 0, 0);
+        }
+        double whole = NightHandheldPolicy.gyroWindow(end, 500_000_000L)[0];
+        double min = NightHandheldPolicy.minSubWindowRms(end);
+        assertTrue(whole > 3);
+        assertTrue(min < 0.6);
+    }
+
+    @Test
+    public void integrationTargetRaisesFramesWithinCap() {
+        long e = 220_000_000L;
+        assertEquals(19, NightHandheldPolicy.framesForIntegration(15, e, 4000, 24));
+        assertEquals(24, NightHandheldPolicy.framesForIntegration(15, 100_000_000L, 4000, 24));
+        assertEquals(15, NightHandheldPolicy.framesForIntegration(15, 500_000_000L, 4000, 24));
+    }
+
+    @Test
+    public void baselineIsDefaultOutsideAndroid() {
+        assertFalse(NightHandheldPolicy.experimental());
     }
 }

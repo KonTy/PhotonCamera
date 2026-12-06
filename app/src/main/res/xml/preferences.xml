@@ -434,6 +434,15 @@
                 android:title="Night stage dumps (debug)"
                 android:summary="Write PNGs of merge, cleanup and post-AI stages to DCIM/PhotonDebug"
                 />
+        <ListPreference
+                android:key="pref_night_tuning"
+                android:defaultValue="experimental"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night tuning"
+                app:useSimpleSummaryProvider="true"
+                android:entries="@array/night_tuning_entries"
+                android:entryValues="@array/night_tuning_values"
+                />
         <SwitchPreferenceCompat
                 android:key="pref_night_still_stab_off"
                 android:defaultValue="true"
