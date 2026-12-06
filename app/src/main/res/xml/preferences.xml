@@ -421,6 +421,13 @@
                 android:summary="Drop merge samples more than 3 sigma from the running estimate (hot pixels, planes, passing lights)"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_still_stab_off"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night stills: stabilization off (debug)"
+                android:summary="Request video stabilization off for Night stills; logs per-frame sharpness with exposure and gyro to judge hardware OIS"
+                />
+        <SwitchPreferenceCompat
                 android:key="pref_night_use_dark"
                 android:defaultValue="false"
                 android:layout="@layout/preference_with_margin"

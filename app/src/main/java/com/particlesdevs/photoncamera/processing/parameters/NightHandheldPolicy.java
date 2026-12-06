@@ -198,6 +198,20 @@ public final class NightHandheldPolicy {
     public static volatile long lastHandheldExposureNs = 0;
     public static volatile String lastExposureReason = "n/a";
     private static volatile double gyroSq = -1;
+    public static final String PREF_STILL_STAB_OFF = "pref_night_still_stab_off";
+    public static volatile double captureGyroRms = 99;
+
+    /** Debug: request video stabilization off for Night stills so OIS (if any) can be judged alone. */
+    public static boolean stillStabilizationOff() {
+        try {
+            android.content.Context c =
+                    com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_STILL_STAB_OFF, true);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     /** Smoothed angular-speed energy (about 1 s window at gyro rates). */
     public static void observeGyro(double dps) {

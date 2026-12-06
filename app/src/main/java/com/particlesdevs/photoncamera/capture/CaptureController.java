@@ -9911,6 +9911,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 captureBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, getSelectedFpsRange());
             } else {
                 captureBuilder = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                if (PhotonCamera.getSettings().selectedMode.equals(CameraMode.NIGHT)) {
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms =
+                            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.gyroRmsDps();
+                    if (com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.stillStabilizationOff())
+                        captureBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                }
             }
             float focus = mFocus;
             double frametime = ExposureIndex.time2sec(IsoExpoSelector.GenerateExpoPair(-1, this).exposure);

@@ -475,6 +475,14 @@ public class HdrxProcessor extends ProcessorBase {
         if (images.size() >= 2) {
             sharpScores = scoreSharpness(images);
             if (sharpScores != null) {
+                if (nightPolicy != null)
+                    for (int i = 0; i < sharpScores.length; i++) {
+                        ImageFrame f = images.get(i);
+                        Log.d(TAG, String.format(java.util.Locale.US,
+                                "NightSharp n=%d score=%.1f exposureNs=%d iso=%d gyroRms=%.2f",
+                                f.number, sharpScores[i], f.pair.exposure, f.pair.iso,
+                                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms));
+                    }
                 boolean[] prot = new boolean[images.size()];
                 int normals = 0;
                 for (ImageFrame f : images)
