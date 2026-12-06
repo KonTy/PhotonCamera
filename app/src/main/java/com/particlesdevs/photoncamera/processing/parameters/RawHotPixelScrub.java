@@ -87,7 +87,7 @@ public final class RawHotPixelScrub {
                 int max = Math.max(Math.max(a, b), Math.max(c, d));
                 if (v <= max) continue;
                 float margin = Math.min((48f + 0.25f * Math.max(0, max - black)) * scale,
-                        5f * sigma + 0.1f * Math.max(0, max - black) + 8f * scale);
+                        3.5f * sigma + 0.05f * Math.max(0, max - black) + 4f * scale);
                 if (v - max <= margin) continue;
                 if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2);
                 out[n++] = ((long) (v - max) << 32) | i;

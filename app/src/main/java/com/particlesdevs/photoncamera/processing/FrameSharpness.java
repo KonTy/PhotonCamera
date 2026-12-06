@@ -44,17 +44,25 @@ public final class FrameSharpness {
         int mask = (1 << bits) - 1;
         double sum = 0;
         long n = 0;
-        final int dist = 6;
-        for (int y = 0; y < height - dist; y += STEP) {
-            for (int x = 0; x < width - dist; x += STEP) {
-                int c = packedAt(d, bits, mask, y * width + x);
-                int dx = packedAt(d, bits, mask, y * width + x + dist) - c;
-                int dy = packedAt(d, bits, mask, (y + dist) * width + x) - c;
-                sum += (double) dx * dx + (double) dy * dy;
+        // 4x4 block means (all CFA colours) over an 8 px baseline: noise averages down, blur does not.
+        final int dist = 8, blk = 4;
+        for (int y = 0; y < height - dist - blk; y += STEP * 2) {
+            for (int x = 0; x < width - dist - blk; x += STEP * 2) {
+                double c = blockMean(d, bits, mask, width, x, y, blk);
+                double dx = blockMean(d, bits, mask, width, x + dist, y, blk) - c;
+                double dy = blockMean(d, bits, mask, width, x, y + dist, blk) - c;
+                sum += dx * dx + dy * dy;
                 n++;
             }
         }
         return n == 0 ? 0 : sum / n;
+    }
+
+    private static double blockMean(ByteBuffer d, int bits, int mask, int width, int x, int y, int blk) {
+        int t = 0;
+        for (int j = 0; j < blk; j++)
+            for (int i = 0; i < blk; i++) t += packedAt(d, bits, mask, (y + j) * width + x + i);
+        return (double) t / (blk * blk);
     }
 
     private static int packedAt(ByteBuffer d, int bits, int mask, int i) {

@@ -11,7 +11,7 @@ import java.util.stream.IntStream;
 final class NightLowFreqChroma {
     static final int CELL = 8;
     static final int RADIUS = 8;
-    static final double MIN_SIGMA = 8, FULL_SIGMA = 14;
+    static final double MIN_SIGMA = 4, FULL_SIGMA = 8;
     static final double LUMA_FULL = 90, LUMA_ZERO = 150;
 
     private NightLowFreqChroma() {}

@@ -362,7 +362,8 @@ public final class NightOutputCleanup {
     static int removeImpulses(int[] px, int[] y, int w, int h, double sigma, boolean dark) {
         final int thr = dark ? (int) Math.max(16, Math.round(4.0 * sigma))
                 : (int) Math.max(IMPULSE_MIN_THRESHOLD, Math.round(6.0 * sigma));
-        final int pre = thr * 6 / 10;
+        final int strictThr = (int) Math.max(16, Math.round(4.0 * sigma));
+        final int pre = Math.min(thr, strictThr) * 6 / 10;
         int[] out = px.clone();
         int[] counts = new int[h];
         IntStream.range(2, h - 2).parallel().forEach(r -> {
@@ -382,9 +383,11 @@ public final class NightOutputCleanup {
                 int mean = sum / 24;
                 if (Math.abs(v - mean) <= pre) continue;
                 Arrays.sort(win);
-                if (!dark && v <= win[23] && v >= win[0]) continue;
+                // Dark flat neighbourhoods (lifted shadows) have no texture to protect: strict there regardless of the global mean.
+                boolean strict = dark || (mean < STRICT_LOCAL_LUMA && win[23] - win[0] < 2.5 * strictThr);
+                if (!strict && v <= win[23] && v >= win[0]) continue;
                 int med = (win[11] + win[12]) >> 1;
-                if (Math.abs(v - med) <= thr) continue;
+                if (Math.abs(v - med) <= (strict ? strictThr : thr)) continue;
                 int d = med - v, p = px[i];
                 out[i] = 0xFF000000 | (cl(((p >> 16) & 255) + d) << 16) | (cl(((p >> 8) & 255) + d) << 8)
                         | cl((p & 255) + d);
@@ -399,6 +402,7 @@ public final class NightOutputCleanup {
     }
 
     static final int IMPULSE_MIN_THRESHOLD = 28;
+    static final int STRICT_LOCAL_LUMA = 45;
     static final int BAND_DARK = 90;
     static final int BAND_MAX = 12;
     static final double BAND_MAX_MEAN_LUMA = 60;

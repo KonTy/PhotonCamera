@@ -27,7 +27,7 @@ public class FrameSharpnessPackedTest {
         Random r = new Random(seed);
         int[] v = new int[W * H];
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-            int s = ((x / 4 + y / 4) & 1) == 0 ? 300 : 500;
+            int s = ((x / 6 + y / 6) & 1) == 0 ? 300 : 500;
             v[y * W + x] = s;
         }
         for (int p = 0; p < blur; p++) {
@@ -42,7 +42,7 @@ public class FrameSharpnessPackedTest {
     @Test
     public void packedScoreRanksBlurredFrameLowerAndDropsIt() {
         double sharp = FrameSharpness.gradientEnergyPacked(pack(frame(0, 1)), BITS, W, H);
-        double blurred = FrameSharpness.gradientEnergyPacked(pack(frame(5, 2)), BITS, W, H);
+        double blurred = FrameSharpness.gradientEnergyPacked(pack(frame(25, 2)), BITS, W, H);
         assertTrue(sharp + " vs " + blurred, blurred < sharp * FrameSharpness.NIGHT_DROP_RATIO);
         double[] scores = {sharp, sharp * 0.98, blurred, sharp * 0.95, sharp};
         boolean[] drop = FrameSharpness.blurredToDrop(scores, new boolean[5], FrameSharpness.NIGHT_DROP_RATIO, 3);

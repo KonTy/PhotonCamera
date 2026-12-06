@@ -479,9 +479,11 @@ public class HdrxProcessor extends ProcessorBase {
                     for (int i = 0; i < sharpScores.length; i++) {
                         ImageFrame f = images.get(i);
                         Log.d(TAG, String.format(java.util.Locale.US,
-                                "NightSharp n=%d score=%.1f exposureNs=%d iso=%d gyroRms=%.2f",
+                                "NightSharp n=%d score=%.2f exposureNs=%d iso=%d viewfinderGyroRms=%.2f frameGyroRms=%.2f",
                                 f.number, sharpScores[i], f.pair.exposure, f.pair.iso,
-                                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms));
+                                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms,
+                                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.frameGyroRmsDps(
+                                        f.timestamp, f.pair.exposure)));
                     }
                 boolean[] prot = new boolean[images.size()];
                 int normals = 0;

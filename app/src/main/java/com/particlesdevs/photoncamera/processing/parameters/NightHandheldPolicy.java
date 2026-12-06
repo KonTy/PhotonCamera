@@ -191,9 +191,10 @@ public final class NightHandheldPolicy {
     private NightHandheldPolicy() {
     }
 
-    public static final double STEADY_DPS = 0.6, SHAKY_DPS = 2.0;
+    public static final double STEADY_DPS = 1.2, SHAKY_DPS = 3.5;
     public static final long STEADY_CEILING_NS = 1_000_000_000L / 3;
-    public static final double ISO_TARGET = 1600, ISO_SOFT_MAX = 3200;
+    public static final double ISO_TARGET = 1600, ISO_SOFT_MAX = 3200, TRIPOD_ISO_TARGET = 800;
+    public static final long TRIPOD_CEILING_NS = 1_000_000_000L;
     public static final int MIN_STEADY_FRAMES = 12;
     public static volatile long lastHandheldExposureNs = 0;
     public static volatile String lastExposureReason = "n/a";
@@ -213,16 +214,63 @@ public final class NightHandheldPolicy {
         }
     }
 
-    /** Smoothed angular-speed energy (about 1 s window at gyro rates). */
-    public static void observeGyro(double dps) {
-        double s = dps * dps, p = gyroSq;
-        gyroSq = p < 0 ? s : p + 0.02 * (s - p);
+    private static final int RING = 4096;
+    private static final long[] ringT = new long[RING];
+    private static final float[] ringX = new float[RING], ringY = new float[RING], ringZ = new float[RING];
+    private static int ringN = 0;
+    public static final long WINDOW_END_LAG_NS = 300_000_000L, WINDOW_LEN_NS = 500_000_000L;
+    public static volatile String lastGyroWindow = "n/a";
+
+    /** Gyro sample in rad/s with its sensor timestamp (ns). */
+    public static synchronized void observeGyro(long tsNs, float x, float y, float z) {
+        int k = ringN++ % RING;
+        ringT[k] = tsNs; ringX[k] = x; ringY[k] = y; ringZ[k] = z;
     }
 
-    /** RMS angular speed in deg/s; large when the gyro has not reported. */
+    /** Test hook. */
+    static synchronized void resetGyro() { ringN = 0; }
+
+    /**
+     * Bias-removed RMS angular speed (deg/s) over [endNs-lenNs, endNs]; {rms, biasDps, rawRms, samples}.
+     * rms is 99 when the window holds fewer than 5 samples.
+     */
+    public static synchronized double[] gyroWindow(long endNs, long lenNs) {
+        int n = Math.min(ringN, RING);
+        double sx = 0, sy = 0, sz = 0, sq = 0;
+        int c = 0;
+        for (int i = 0; i < n; i++) {
+            if (ringT[i] < endNs - lenNs || ringT[i] > endNs) continue;
+            sx += ringX[i]; sy += ringY[i]; sz += ringZ[i];
+            sq += (double) ringX[i] * ringX[i] + (double) ringY[i] * ringY[i] + (double) ringZ[i] * ringZ[i];
+            c++;
+        }
+        if (c < 5) return new double[]{99, 0, 99, c};
+        double mx = sx / c, my = sy / c, mz = sz / c;
+        double raw = sq / c, bias = mx * mx + my * my + mz * mz;
+        double k = 180 / Math.PI;
+        return new double[]{Math.sqrt(Math.max(0, raw - bias)) * k, Math.sqrt(bias) * k, Math.sqrt(raw) * k, c};
+    }
+
+    /** Viewfinder gyro RMS ending before the shutter tap, in deg/s; logs window, bias and raw RMS. */
     public static double gyroRmsDps() {
-        double s = gyroSq;
-        return s < 0 ? 99 : Math.sqrt(s);
+        long now = android.os.SystemClock.elapsedRealtimeNanos();
+        double[] w = gyroWindow(now - WINDOW_END_LAG_NS, WINDOW_LEN_NS);
+        lastGyroWindow = String.format(java.util.Locale.US, "windowMs=%d-%d bias=%.2f raw=%.2f n=%d",
+                (WINDOW_END_LAG_NS + WINDOW_LEN_NS) / 1_000_000, WINDOW_END_LAG_NS / 1_000_000, w[1], w[2], (int) w[3]);
+        return w[0];
+    }
+
+    /** Bias-removed gyro RMS over one frame's exposure window ending at its sensor timestamp. */
+    public static double frameGyroRmsDps(long frameTsNs, long exposureNs) {
+        long len = Math.max(exposureNs, 1_000_000L);
+        return gyroWindow(frameTsNs + len, len)[0];
+    }
+
+    /** Tripod: keep ISO at the target by lengthening frames up to the ceiling. */
+    public static long tripodExposureNs(long exposureNs, double isoNorm, double isoTargetNorm, long ceilingNs) {
+        if (isoNorm <= isoTargetNorm) return exposureNs;
+        long need = (long) (exposureNs * isoNorm / isoTargetNorm);
+        return Math.max(exposureNs, Math.min(ceilingNs, need));
     }
 
     /** Longest per-frame exposure the measured hand shake allows; OIS is not assumed. */

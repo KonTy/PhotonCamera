@@ -108,7 +108,7 @@ public class NightHandheldPolicyTest {
         double energy = preset * 4800.0;
         long steady = NightHandheldPolicy.handheldCapEndNs(preset, 0.2, energy, 1600);
         assertEquals(1_000_000_000L / 3, steady);
-        assertEquals(preset, NightHandheldPolicy.handheldCapEndNs(preset, 3.0, energy, 1600));
+        assertEquals(preset, NightHandheldPolicy.handheldCapEndNs(preset, 3.6, energy, 1600));
         long mid = NightHandheldPolicy.handheldCapEndNs(preset, 1.3, energy, 1600);
         assertTrue(mid > preset && mid < steady);
     }
@@ -129,5 +129,35 @@ public class NightHandheldPolicyTest {
         assertEquals(12, NightHandheldPolicy.framesForExposure(24, preset, 1_000_000_000L / 3));
         assertEquals(18, NightHandheldPolicy.framesForExposure(24, preset, 166_666_667L));
         assertEquals(10, NightHandheldPolicy.framesForExposure(10, preset, 1_000_000_000L / 3));
+    }
+
+    @Test
+    public void gyroWindowRemovesBiasAndIgnoresTap() {
+        NightHandheldPolicy.resetGyro();
+        double bias = Math.toRadians(2.5);
+        for (int i = 0; i < 200; i++) {
+            long t = i * 5_000_000L;
+            double tap = t > 900_000_000L ? Math.toRadians(40) : 0;
+            double tremor = Math.toRadians(0.4) * Math.sin(i);
+            NightHandheldPolicy.observeGyro(t, (float) (bias + tremor + tap), 0f, 0f);
+        }
+        double[] w = NightHandheldPolicy.gyroWindow(800_000_000L, 500_000_000L);
+        assertTrue("rms " + w[0], w[0] < 0.6 && w[0] > 0.1);
+        assertEquals(2.5, w[1], 0.2);
+        assertEquals(99, NightHandheldPolicy.gyroWindow(5_000_000_000L, 100_000_000L)[0], 0);
+    }
+
+    @Test
+    public void steadyThresholdsAllowLongFrames() {
+        long preset = 125_000_000L;
+        assertEquals(1_000_000_000L / 3, NightHandheldPolicy.gyroCeilingNs(preset, 1.1));
+        assertEquals(preset, NightHandheldPolicy.gyroCeilingNs(preset, 3.5));
+    }
+
+    @Test
+    public void tripodKeepsIsoAtTargetWithinOneSecond() {
+        assertEquals(500_000_000L, NightHandheldPolicy.tripodExposureNs(250_000_000L, 1600, 800, 1_000_000_000L));
+        assertEquals(1_000_000_000L, NightHandheldPolicy.tripodExposureNs(500_000_000L, 6400, 800, 1_000_000_000L));
+        assertEquals(300_000_000L, NightHandheldPolicy.tripodExposureNs(300_000_000L, 400, 800, 1_000_000_000L));
     }
 }

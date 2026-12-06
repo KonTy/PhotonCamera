@@ -163,7 +163,7 @@ public class Gyro {
             mAngles = sensorEvent.values;
             if (sensorEvent.sensor.getType() == Sensor.TYPE_GYROSCOPE && mAngles.length >= 3) {
                 com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.observeGyro(
-                        Math.toDegrees(Math.sqrt(mAngles[0] * mAngles[0] + mAngles[1] * mAngles[1] + mAngles[2] * mAngles[2])));
+                        sensorEvent.timestamp, mAngles[0], mAngles[1], mAngles[2]);
             }
             SuperSteadyMotionCapture steady = superSteadyMotionCapture;
             if (steady != null && sensorEvent.sensor.getType() == Sensor.TYPE_GYROSCOPE) {

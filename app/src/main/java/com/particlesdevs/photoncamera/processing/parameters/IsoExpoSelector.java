@@ -148,7 +148,7 @@ public class IsoExpoSelector {
                     (double) pair.exposure * pair.iso, NightHandheldPolicy.ISO_TARGET * getMPY());
             NightHandheldPolicy.lastExposureReason = lengthened > capEnd ? "steady-lowIso" : (rms >= NightHandheldPolicy.SHAKY_DPS ? "shaky" : "isoTargetMet");
             Log.d(TAG, "NightExposure gyroRms=" + String.format(java.util.Locale.US, "%.2f", rms)
-                    + " capEndMs=" + lengthened / 1_000_000 + " presetEndMs=" + capEnd / 1_000_000
+                    + " " + NightHandheldPolicy.lastGyroWindow + " capEndMs=" + lengthened / 1_000_000 + " presetEndMs=" + capEnd / 1_000_000
                     + " reason=" + NightHandheldPolicy.lastExposureReason);
             if (lengthened > capEnd) {
                 capEnd = lengthened;
@@ -194,6 +194,18 @@ public class IsoExpoSelector {
             double wantedEnergy = (double) pair.exposure * pair.iso;
             pair.capExposurePreservingEnergy(capEnd);
             pair.extendWhenIsoSaturated(wantedEnergy, ExposureIndex.sec / 30);
+        }
+        if (useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT && !astro
+                && currentManExpForCap(captureController) == 0) {
+            long ceiling = Math.min(NightHandheldPolicy.TRIPOD_CEILING_NS, pair.exposurehigh);
+            long e = NightHandheldPolicy.tripodExposureNs(pair.exposure, pair.iso,
+                    NightHandheldPolicy.TRIPOD_ISO_TARGET * getMPY(), ceiling);
+            if (e > pair.exposure) {
+                double energy = (double) pair.exposure * pair.iso;
+                pair.exposure = e;
+                pair.iso = (int) Math.max(MIN_ISO_NORMALIZED, Math.ceil(energy / e));
+            }
+            Log.d(TAG, "NightExposure tripod exposureMs=" + pair.exposure / 1_000_000 + " iso=" + (int) (pair.iso / getMPY()));
         }
         if (pair.normalizedIso() >= 12700.0/mpy1) {
             pair.ReduceIso();

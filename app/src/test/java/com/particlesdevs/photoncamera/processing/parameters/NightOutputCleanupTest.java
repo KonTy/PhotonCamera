@@ -443,7 +443,20 @@ public class NightOutputCleanupTest {
     public void lowFreqChromaSkippedAtLowNoise() {
         int[] px = new int[200 * 200];
         java.util.Arrays.fill(px, 0xFF402030);
-        assertEquals(0.0, NightLowFreqChroma.apply(px, 200, 200, 5), 0.0);
+        assertEquals(0.0, NightLowFreqChroma.apply(px, 200, 200, 3), 0.0);
         assertEquals(0xFF402030, px[100]);
+    }
+
+    @Test
+    public void strictImpulseFilterAppliesInDarkRegionOfBrightFrame() {
+        int w = 64, h = 64;
+        int[] px = new int[w * h], y = new int[w * h];
+        for (int i = 0; i < px.length; i++) { px[i] = 0xFF050505; y[i] = 5; }
+        for (int i = 0; i < px.length / 2; i++) { px[i] = 0xFFC0C0C0; y[i] = 192; }
+        int dot = 50 * w + 32;
+        px[dot] = 0xFF202020; y[dot] = 32;
+        int n = NightOutputCleanup.removeImpulses(px, y, w, h, 2.0, false);
+        assertTrue(n >= 1);
+        assertEquals(5, px[dot] & 255);
     }
 }
