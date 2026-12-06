@@ -482,8 +482,9 @@ public class HdrxProcessor extends ProcessorBase {
                 for (int i = 0; i < prot.length; i++)
                     prot[i] = normals <= 1
                             && images.get(i).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal;
-                boolean[] drop = FrameSharpness.blurredToDrop(sharpScores, prot,
-                        nightPolicy != null ? FrameSharpness.NIGHT_DROP_RATIO : FrameSharpness.DROP_RATIO,
+                boolean[] drop = nightPolicy != null
+                        ? FrameSharpness.nightBlurredToDrop(sharpScores, prot, FrameSharpness.NIGHT_DROP_RATIO)
+                        : FrameSharpness.blurredToDrop(sharpScores, prot, FrameSharpness.DROP_RATIO,
                         FrameSharpness.MIN_KEEP);
                 for (int i = drop.length - 1; i >= 0; i--) {
                     if (!drop[i]) continue;

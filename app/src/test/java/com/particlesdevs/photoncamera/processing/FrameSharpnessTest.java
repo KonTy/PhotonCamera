@@ -46,4 +46,21 @@ public class FrameSharpnessTest {
         assertEquals(6, FrameSharpness.argmax(sc));
         assertFalse(FrameSharpness.exposureComparable(2.0f, 1.0f));
     }
+
+    @Test
+    public void nightGateKeepsSixtyPercentAndIgnoresNoisyOutlier() {
+        double[] s = new double[24];
+        java.util.Arrays.fill(s, 14);
+        s[1] = 27.7;
+        boolean[] d = FrameSharpness.nightBlurredToDrop(s, new boolean[24], FrameSharpness.NIGHT_DROP_RATIO);
+        int dropped = 0;
+        for (boolean b : d) if (b) dropped++;
+        assertEquals(0, dropped);
+        double[] t = new double[20];
+        for (int i = 0; i < 20; i++) t[i] = 1 + i;
+        boolean[] d2 = FrameSharpness.nightBlurredToDrop(t, new boolean[20], FrameSharpness.NIGHT_DROP_RATIO);
+        int kept = 0;
+        for (boolean b : d2) if (!b) kept++;
+        assertTrue(kept >= 12);
+    }
 }

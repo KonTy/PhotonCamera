@@ -330,4 +330,57 @@ public class NightOutputCleanupTest {
         assertEquals(0.0, NightOutputCleanup.removeColumnBanding(px, w, h), 0.0);
         org.junit.Assert.assertArrayEquals(before, px);
     }
+
+    @Test
+    public void darkFrameWithNoiseLimitedFloatLiftIsRescuedIn8Bit() {
+        NightHandheldPolicy.lastFloatLiftGamma = NightHandheldPolicy.MIN_FLOAT_GAMMA;
+        try {
+            int[] px = new int[400 * 300];
+            java.util.Arrays.fill(px, 0xFF000000 | (14 << 16) | (14 << 8) | 14);
+            NightOutputCleanup.Stats st = new NightOutputCleanup.Stats();
+            NightOutputCleanup.neutralizeAndLift(px, 400, 300, st);
+            assertTrue(st.liftGamma < 1.0);
+            assertTrue(st.meanAfter > 20);
+        } finally {
+            NightHandheldPolicy.lastFloatLiftGamma = 1f;
+        }
+    }
+
+    @Test
+    public void shadowLiftRaisesDarkForegroundAndKeepsSky() {
+        int w = 640, h = 480;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int v = y < h / 3 ? 200 : 12;
+                px[y * w + x] = 0xFF000000 | (v << 16) | (v << 8) | v;
+            }
+        double g = NightShadowLift.apply(px, w, h);
+        assertTrue(g > 1.5);
+        assertEquals(200, px[10 * w + 320] & 255);
+        assertTrue((px[(h - 10) * w + 320] & 255) > 12);
+    }
+
+    @Test
+    public void shadowLiftSkipsUniformDarkAndBrightScenes() {
+        int[] dark = new int[320 * 240];
+        java.util.Arrays.fill(dark, 0xFF0A0A0A);
+        assertEquals(1.0, NightShadowLift.apply(dark, 320, 240), 1e-9);
+        int[] bright = new int[320 * 240];
+        java.util.Arrays.fill(bright, 0xFF808080);
+        assertEquals(1.0, NightShadowLift.apply(bright, 320, 240), 1e-9);
+    }
+
+    @Test
+    public void impulseRemovalLeavesModerateTextureAlone() {
+        int w = 64, h = 64;
+        int[] px = new int[w * h];
+        java.util.Arrays.fill(px, 0xFF000000 | (80 << 16) | (80 << 8) | 80);
+        px[32 * w + 32] = 0xFF000000 | (100 << 16) | (100 << 8) | 100;
+        int n = NightOutputCleanup.removeImpulses(px, NightOutputCleanup.lumaPlane(px, w, h), w, h, 2.0);
+        assertEquals(0, n);
+        px[10 * w + 10] = 0xFFFFFFFF;
+        n = NightOutputCleanup.removeImpulses(px, NightOutputCleanup.lumaPlane(px, w, h), w, h, 2.0);
+        assertEquals(1, n);
+    }
 }

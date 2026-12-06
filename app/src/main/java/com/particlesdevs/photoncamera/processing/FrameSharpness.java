@@ -9,6 +9,7 @@ public final class FrameSharpness {
     public static final double DROP_RATIO = 0.5;
     public static final double NIGHT_DROP_RATIO = 0.7;
     public static final int MIN_KEEP = 3;
+    public static final double NIGHT_MIN_KEEP_FRACTION = 0.6;
     private static final int STEP = 8;
 
     private FrameSharpness() {}
@@ -95,6 +96,21 @@ public final class FrameSharpness {
             remaining--;
         }
         return drop;
+    }
+
+    /**
+     * Night blur gate: handheld long frames are all slightly soft and one noisy outlier can top the
+     * scores, so compare with the 75th-percentile score and always keep the sharpest ~60%.
+     */
+    public static boolean[] nightBlurredToDrop(double[] scores, boolean[] protectedFrame, double ratio) {
+        int n = scores.length;
+        if (n == 0) return new boolean[0];
+        double[] sorted = scores.clone();
+        java.util.Arrays.sort(sorted);
+        double ref = sorted[Math.min(n - 1, (int) Math.floor(0.75 * (n - 1)))];
+        double[] capped = new double[n];
+        for (int i = 0; i < n; i++) capped[i] = Math.min(scores[i], ref);
+        return blurredToDrop(capped, protectedFrame, ratio, Math.max(MIN_KEEP, (int) Math.ceil(NIGHT_MIN_KEEP_FRACTION * n)));
     }
 
     /** Burst frames differ by a few percent in ISO/shutter; only real brackets (>25%) are excluded. */
