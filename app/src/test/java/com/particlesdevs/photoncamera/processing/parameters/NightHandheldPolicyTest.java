@@ -37,10 +37,10 @@ public class NightHandheldPolicyTest {
 
     @Test
     public void maxPresetStreamsUpToSixty() {
-        assertEquals(60, NightHandheldPolicy.Preset.MAX.frames);
-        assertEquals(60, NightHandheldPolicy.streamFrames(Long.MAX_VALUE));
+        assertEquals(24, NightHandheldPolicy.Preset.MAX.frames);
+        assertEquals(24, NightHandheldPolicy.streamFrames(Long.MAX_VALUE));
         assertEquals(NightHandheldPolicy.MIN_HANDHELD_FRAMES, NightHandheldPolicy.streamFrames(0));
-        assertTrue(NightHandheldPolicy.streamFrames(1L << 30) < 60);
+        assertTrue(NightHandheldPolicy.streamFrames(1L << 30) <= 24);
         assertTrue(60 <= NightHandheldPolicy.HARD_FRAME_LIMIT);
         assertEquals(NightHandheldPolicy.Preset.MAX, NightHandheldPolicy.next(NightHandheldPolicy.Preset.BRIGHT));
     }

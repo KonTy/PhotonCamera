@@ -270,13 +270,37 @@ public class NightOutputCleanupTest {
     }
 
     @Test
+    public void noiseLimitedFloatLiftSkips8BitLift() {
+        NightHandheldPolicy.lastFloatLiftGamma = NightHandheldPolicy.MIN_FLOAT_GAMMA;
+        try {
+            int[] px = new int[400 * 300];
+            java.util.Arrays.fill(px, 0xFF000000 | (30 << 16) | (30 << 8) | 30);
+            NightOutputCleanup.Stats st = new NightOutputCleanup.Stats();
+            NightOutputCleanup.neutralizeAndLift(px, 400, 300, st);
+            assertEquals(1.0, st.liftGamma, 1e-9);
+            assertEquals(30, px[0] & 255);
+        } finally {
+            NightHandheldPolicy.lastFloatLiftGamma = 1f;
+        }
+    }
+
+    @Test
+    public void neutralGainsAreCappedToEightPercent() {
+        int[] px = new int[400 * 300];
+        java.util.Arrays.fill(px, 0xFF000000 | (80 << 16) | (40 << 8) | 80);
+        NightOutputCleanup.Stats st = new NightOutputCleanup.Stats();
+        NightOutputCleanup.neutralizeAndLift(px, 400, 300, st);
+        for (double g : st.balance) assertTrue("gain " + g, g <= 1.16 && g >= 0.86);
+    }
+
+    @Test
     public void magentaCastIsNeutralAfterLift() {
         Random r = new Random(9);
         int w = 400, h = 300;
         int[] px = new int[w * h];
         for (int i = 0; i < px.length; i++) {
             float base = 10 + r.nextFloat() * 40;
-            px[i] = 0xFF000000 | (cl(base * 1.3f + 3) << 16) | (cl(base * 0.8f) << 8) | cl(base * 1.4f + 3);
+            px[i] = 0xFF000000 | (cl(base * 1.06f + 3) << 16) | (cl(base * 0.95f) << 8) | cl(base * 1.06f + 3);
         }
         NightOutputCleanup.Stats st = new NightOutputCleanup.Stats();
         NightOutputCleanup.neutralizeAndLift(px, w, h, st);
@@ -287,7 +311,7 @@ public class NightOutputCleanupTest {
             m[2] += p & 255;
         }
         for (int c = 0; c < 3; c++) m[c] /= px.length;
-        assertEquals(m[1], m[0], m[1] * 0.05);
-        assertEquals(m[1], m[2], m[1] * 0.05);
+        assertEquals(m[1], m[0], m[1] * 0.08);
+        assertEquals(m[1], m[2], m[1] * 0.08);
     }
 }

@@ -17,13 +17,13 @@ import java.util.stream.IntStream;
  */
 public final class NightOutputCleanup {
     static final int MAX_BLACK_OFFSET = 40;
-    static final float BLACK_PERCENTILE = 0.005f;
-    static final int BLACK_BRIGHT_GUARD = 60;
-    static final double TARGET_LUMA = 95;
+    static final float BLACK_PERCENTILE = 0.02f;
+    static final int BLACK_BRIGHT_GUARD = 90;
+    static final double TARGET_LUMA = 75;
     static final double HIGHLIGHT_TARGET = 235, MAX_STRETCH = 2.0;
     static final double MIN_GAMMA = 0.30;
-    static final double MAX_BALANCE = 1.4;
-    static final double MAX_LIFTED_BALANCE = 2.5;
+    static final double MAX_BALANCE = 1.08;
+    static final double MAX_LIFTED_BALANCE = 1.15;
     static final double BLACK_PIN = 4;
     static final double TOE_WIDTH = 28;
 
@@ -95,6 +95,12 @@ public final class NightOutputCleanup {
      * Gray-world balance of the midtones (bounded) plus a closed-loop gamma lift towards TARGET_LUMA.
      * The gamma curve keeps 255 fixed, so highlights are not clipped.
      */
+    /** A floored float lift means the scene is noise-limited; lifting again in 8 bit only amplifies and bands noise. */
+    static boolean floatLiftNoiseLimited() {
+        return NightHandheldPolicy.lastFloatLiftGamma <= NightHandheldPolicy.MIN_FLOAT_GAMMA + 0.01f
+                && NightHandheldPolicy.lastFloatLiftGamma < 1f;
+    }
+
     static void neutralizeAndLift(int[] px, int w, int h, Stats s) {
         double[] sum = new double[3];
         long n = 0;
@@ -130,7 +136,7 @@ public final class NightOutputCleanup {
         double gamma = 1;
         int[] hist = new int[256];
         long hn = 0;
-        if (s.meanBefore >= 1 && s.meanBefore < TARGET_LUMA) {
+        if (s.meanBefore >= 1 && s.meanBefore < TARGET_LUMA && !floatLiftNoiseLimited()) {
             for (int i = 0; i < px.length; i += 7, hn++) hist[luma(px[i])]++;
             double lo = MIN_GAMMA, hi = 1;
             for (int it = 0; it < 14; it++) {

@@ -174,8 +174,8 @@ public class NightCaptureTest {
     @Test public void tripodChipShowsRealLongStack() {
         var h = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.Preset.MAX;
         assertEquals("Tripod up to 1 s x20", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, true, true, 20));
-        assertEquals("Max 1/25 s x60", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, false, true, 20));
-        assertEquals("Max 1/25 s x60", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, true, false, 20));
+        assertEquals("Max 1/8 s x24", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, false, true, 20));
+        assertEquals("Max 1/8 s x24", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, true, false, 20));
     }
 
     @Test public void cleanCallbackDeliversOnlyToItsShotSaverAndSnapshotsOnePolicy() throws Exception {

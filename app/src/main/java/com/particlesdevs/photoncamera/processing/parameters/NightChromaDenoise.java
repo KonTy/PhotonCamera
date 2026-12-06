@@ -10,7 +10,7 @@ import android.graphics.Bitmap;
  * luma is untouched, so detail stays.
  */
 public final class NightChromaDenoise {
-    public static final int BLOCK = 16;
+    public static final int BLOCK = 32;
     private static final int BAND = 256;
 
     private final int width, height, bw, bh;
@@ -28,7 +28,7 @@ public final class NightChromaDenoise {
 
     /** Weight of a pixel: 1 in deep shadow, 0 above mid-grey. */
     static float shadowWeight(float y) {
-        float w = (0.5f - y) / 0.4f;
+        float w = (0.75f - y) / 0.4f;
         return w < 0f ? 0f : Math.min(w, 1f);
     }
 

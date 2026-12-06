@@ -22,7 +22,7 @@ public final class NightHandheldPolicy {
     public static volatile String lastStageMeans = "n/a";
     public static volatile double lastPredictedMean = 0;
     public static final int MEASURE_BINS = 256;
-    public static final double MEASURE_TARGET_LUMA = 82;
+    public static final double MEASURE_TARGET_LUMA = 70;
     public static volatile String lastGainCapReason = "n/a";
 
     /**
@@ -169,7 +169,7 @@ public final class NightHandheldPolicy {
         HANDHELD(1_000_000_000L / 40, 1_000_000_000L / 25, 24),
         STEADY(1_000_000_000L / 20, 1_000_000_000L / 12, 16),
         BRIGHT(1_000_000_000L / 15, 1_000_000_000L / 8, 12),
-        MAX(1_000_000_000L / 40, 1_000_000_000L / 25, 60);
+        MAX(1_000_000_000L / 15, 1_000_000_000L / 8, 24);
 
         public final long capStartNs, capEndNs;
         public final int frames;
@@ -195,7 +195,7 @@ public final class NightHandheldPolicy {
         switch (p) {
             case STEADY: return "Steady 1/12 s x16";
             case BRIGHT: return "Bright 1/8 s x12";
-            case MAX: return "Max 1/25 s x60";
+            case MAX: return "Max 1/8 s x24";
             default: return "Handheld 1/25 s x24";
         }
     }
