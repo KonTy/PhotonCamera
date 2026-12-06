@@ -762,6 +762,20 @@ public class HdrxProcessor extends ProcessorBase {
                 NightHandheldPolicy.lastNoiseProbe = "mergeNoiseRatio=n/a";
             }
         }
+        if (nightPolicy != null && output != null && outputF16) {
+            try {
+                var nm = processingParameters.noiseModeler.baseModel;
+                int pw = commonCrop != null ? commonCrop.retained().width() : width;
+                int ph = commonCrop != null ? commonCrop.retained().height() : height;
+                long wt = System.currentTimeMillis();
+                int warm = com.particlesdevs.photoncamera.processing.parameters.NightWarmPixelScrub.scrub(output, pw, ph,
+                        (nm[0].first + nm[1].first + nm[2].first) / 3.0, (nm[0].second + nm[1].second + nm[2].second) / 3.0);
+                Log.i("NightStream", "warmPixelsReplaced=" + warm + " ms=" + (System.currentTimeMillis() - wt));
+                NightHandheldPolicy.lastNoiseProbe += " warmPixelsReplaced=" + warm;
+            } catch (RuntimeException e) {
+                Log.d(TAG, "warm pixel scrub skipped: " + e);
+            }
+        }
         pipeline = new PostPipeline();
         if (nightPolicy != null && output != null && outputF16) {
             try {
