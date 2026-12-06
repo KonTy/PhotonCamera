@@ -269,6 +269,17 @@ final class CameraUIController implements CameraUIEventsListener,
         int previousMode = PreferenceKeys.getCameraModeOrdinal();
         if (previousMode == cameraMode.ordinal()) return true;
         resetManualToAuto("mode switch");
+        boolean lensChanged = false;
+        if (cameraMode == CameraMode.NIGHT) {
+            String cur = PreferenceKeys.getCameraID();
+            String main = com.particlesdevs.photoncamera.ui.camera.data.NightMainLens
+                    .forNight(cameraFragment.mCameraLensDataMap, cur);
+            if (!main.equals(cur)) {
+                PreferenceKeys.setCameraID(main);
+                com.particlesdevs.photoncamera.ui.camera.CameraFragment.sActiveBackCamId = main;
+                lensChanged = true;
+            }
+        }
         PreferenceKeys.setCameraModeOrdinal(cameraMode.ordinal());
         Log.d(TAG, "onCameraModeChanged() called with: cameraMode = [" + cameraMode + "]");
         switch (cameraMode) {
@@ -284,7 +295,7 @@ final class CameraUIController implements CameraUIEventsListener,
                 PreferenceKeys.setCameraModeOrdinal(CameraMode.VIDEO.ordinal());
                 break;
         }
-        if (cameraFragment.captureController.trySwitchIdlePreview(
+        if (!lensChanged && cameraFragment.captureController.trySwitchIdlePreview(
                 CameraMode.valueOf(previousMode), cameraMode)) {
             resetTimer();
             return PreferenceKeys.getCameraModeOrdinal() == cameraMode.ordinal();
