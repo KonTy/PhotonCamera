@@ -143,6 +143,17 @@ public class IsoExpoSelector {
             NightHandheldPolicy.Preset night = NightHandheldPolicy.preset();
             capStart = night.capStartNs;
             capEnd = night.capEndNs;
+            double rms = NightHandheldPolicy.gyroRmsDps();
+            long lengthened = NightHandheldPolicy.handheldCapEndNs(capEnd, rms,
+                    (double) pair.exposure * pair.iso, NightHandheldPolicy.ISO_TARGET * getMPY());
+            NightHandheldPolicy.lastExposureReason = lengthened > capEnd ? "steady-lowIso" : (rms >= NightHandheldPolicy.SHAKY_DPS ? "shaky" : "isoTargetMet");
+            Log.d(TAG, "NightExposure gyroRms=" + String.format(java.util.Locale.US, "%.2f", rms)
+                    + " capEndMs=" + lengthened / 1_000_000 + " presetEndMs=" + capEnd / 1_000_000
+                    + " reason=" + NightHandheldPolicy.lastExposureReason);
+            if (lengthened > capEnd) {
+                capEnd = lengthened;
+                capStart = Math.max(capStart, capEnd / 2);
+            }
         } else if (PhotonCamera.getSettings().selectedMode == CameraMode.MOTION) {
             capStart = MOTION_HANDHELD_CAP_START;
             capEnd = MOTION_HANDHELD_CAP_END;
@@ -175,7 +186,7 @@ public class IsoExpoSelector {
         pair.applyShutterPriorityCurve(capStart, capEnd, CAP_RAMP_STOPS);
         if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
             // ISO ran out of range: recover brightness with up to 2 stops more shutter (<= 1/8 s).
-            pair.extendWhenIsoSaturated(energyBeforeCurve, Math.min(capEnd * 3 / 2, ExposureIndex.sec / 8));
+            pair.extendWhenIsoSaturated(energyBeforeCurve, Math.min(capEnd * 3 / 2, Math.max(capEnd, ExposureIndex.sec / 8)));
         }
 
         if (!useTripod && currentManExpForCap(captureController) == 0
@@ -282,6 +293,14 @@ public class IsoExpoSelector {
                 && currentManExp == 0)
                 || (astro && currentManExp == 0)) {
             pair.capExposurePreservingEnergy(capEnd);
+        }
+
+        if (!useTripod && PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT) {
+            NightHandheldPolicy.lastHandheldExposureNs = pair.exposure;
+            double realIso = pair.iso / getMPY();
+            Log.d(TAG, "NightExposure chosen exposureMs=" + pair.exposure / 1_000_000
+                    + " iso=" + (int) realIso + (realIso > NightHandheldPolicy.ISO_SOFT_MAX
+                    ? " isoCapReason=exposureAtGyroCeiling" : " isoCapReason=none"));
         }
 
         if (pair.exposure < ExposureIndex.sec / 90 && PhotonCamera.getSettings().eisPhoto) {

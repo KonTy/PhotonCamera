@@ -100,4 +100,34 @@ public class NightHandheldPolicyTest {
         float hi = NightHandheldPolicy.liftEncoded(NightHandheldPolicy.percentile(sub[1], 0.995), g) * st;
         assertTrue("p99.5 " + hi, hi * 255 >= 150);
     }
+
+    @Test
+    public void steadyHandsLengthenFramesToHitIsoTarget() {
+        long preset = 125_000_000L;
+        // Scene needing 1/8 s @ ISO 4800 (normalised): steady hands -> 1/3 s @ ~1800.
+        double energy = preset * 4800.0;
+        long steady = NightHandheldPolicy.handheldCapEndNs(preset, 0.2, energy, 1600);
+        assertEquals(1_000_000_000L / 3, steady);
+        assertEquals(preset, NightHandheldPolicy.handheldCapEndNs(preset, 3.0, energy, 1600));
+        long mid = NightHandheldPolicy.handheldCapEndNs(preset, 1.3, energy, 1600);
+        assertTrue(mid > preset && mid < steady);
+    }
+
+    @Test
+    public void exposureNeverLongerThanNeededForIsoTarget() {
+        long preset = 125_000_000L;
+        double energy = preset * 1000.0;
+        assertEquals(preset, NightHandheldPolicy.handheldCapEndNs(preset, 0.1, energy, 1600));
+        long l = NightHandheldPolicy.handheldCapEndNs(preset, 0.1, 200_000_000L * 1600.0, 1600);
+        assertEquals(200_000_000L, l, 1);
+    }
+
+    @Test
+    public void longerFramesReduceCountButKeepFloor() {
+        long preset = 125_000_000L;
+        assertEquals(24, NightHandheldPolicy.framesForExposure(24, preset, preset));
+        assertEquals(12, NightHandheldPolicy.framesForExposure(24, preset, 1_000_000_000L / 3));
+        assertEquals(18, NightHandheldPolicy.framesForExposure(24, preset, 166_666_667L));
+        assertEquals(10, NightHandheldPolicy.framesForExposure(10, preset, 1_000_000_000L / 3));
+    }
 }

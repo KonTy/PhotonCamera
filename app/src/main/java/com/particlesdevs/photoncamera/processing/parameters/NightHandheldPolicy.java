@@ -191,6 +191,47 @@ public final class NightHandheldPolicy {
     private NightHandheldPolicy() {
     }
 
+    public static final double STEADY_DPS = 0.6, SHAKY_DPS = 2.0;
+    public static final long STEADY_CEILING_NS = 1_000_000_000L / 3;
+    public static final double ISO_TARGET = 1600, ISO_SOFT_MAX = 3200;
+    public static final int MIN_STEADY_FRAMES = 12;
+    public static volatile long lastHandheldExposureNs = 0;
+    public static volatile String lastExposureReason = "n/a";
+    private static volatile double gyroSq = -1;
+
+    /** Smoothed angular-speed energy (about 1 s window at gyro rates). */
+    public static void observeGyro(double dps) {
+        double s = dps * dps, p = gyroSq;
+        gyroSq = p < 0 ? s : p + 0.02 * (s - p);
+    }
+
+    /** RMS angular speed in deg/s; large when the gyro has not reported. */
+    public static double gyroRmsDps() {
+        double s = gyroSq;
+        return s < 0 ? 99 : Math.sqrt(s);
+    }
+
+    /** Longest per-frame exposure the measured hand shake allows; OIS is not assumed. */
+    public static long gyroCeilingNs(long presetEndNs, double rmsDps) {
+        if (rmsDps >= SHAKY_DPS) return presetEndNs;
+        if (rmsDps <= STEADY_DPS) return Math.max(presetEndNs, STEADY_CEILING_NS);
+        double t = (rmsDps - STEADY_DPS) / (SHAKY_DPS - STEADY_DPS);
+        return Math.max(presetEndNs, (long) (STEADY_CEILING_NS + t * (presetEndNs - STEADY_CEILING_NS)));
+    }
+
+    /** Lengthens the per-frame cap just enough to keep ISO at the target, within the gyro ceiling. */
+    public static long handheldCapEndNs(long presetEndNs, double rmsDps, double energy, double isoTargetNorm) {
+        long need = (long) (energy / Math.max(1, isoTargetNorm));
+        return Math.max(presetEndNs, Math.min(gyroCeilingNs(presetEndNs, rmsDps), need));
+    }
+
+    /** Fewer, longer frames keep the total light the same; never below MIN_STEADY_FRAMES. */
+    public static int framesForExposure(int base, long presetEndNs, long exposureNs) {
+        if (exposureNs <= presetEndNs || presetEndNs <= 0) return base;
+        int n = (int) Math.ceil((double) base * presetEndNs / exposureNs);
+        return Math.max(Math.min(base, MIN_STEADY_FRAMES), Math.min(base, n));
+    }
+
     public static String label(Preset p) {
         switch (p) {
             case STEADY: return "Steady 1/12 s x16";
@@ -289,8 +330,9 @@ public final class NightHandheldPolicy {
         if (longStack()) lastStillness = "moving->handheld";
         if (tripod) return computed;
         Preset p = preset();
-        if (p == Preset.MAX) return streamFrames(memoryBudgetBytes());
-        return Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), p.frames));
+        int base = p == Preset.MAX ? streamFrames(memoryBudgetBytes())
+                : Math.min(MAX_FRAMES, Math.max(Math.max(computed, configured), p.frames));
+        return framesForExposure(base, p.capEndNs, lastHandheldExposureNs);
     }
 
     /** MAX-preset frame count: the preset's 60, reduced when the memory budget cannot hold them. */
