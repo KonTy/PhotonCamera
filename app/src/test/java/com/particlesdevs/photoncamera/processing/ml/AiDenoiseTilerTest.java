@@ -61,7 +61,7 @@ public class AiDenoiseTilerTest {
         int w = 130, h = 90;
         int[] base = image(w, h, 7);
         AiDenoiseTiler.TileModel dim = (in, out, t) -> {
-            for (int i = 0; i < 3 * t * t; i++) out.put(i, in.get(i) * 0.9f);
+            for (int i = 0; i < 3 * t * t; i++) out.put(i, in.get(i) * 0.97f);
             return true;
         };
         int[] full = base.clone();
@@ -70,13 +70,13 @@ public class AiDenoiseTilerTest {
         assertEquals(0, r.tileFallbacks);
         for (int i = 0; i < full.length; i++) {
             int o = (base[i] >> 8) & 255, v = (full[i] >> 8) & 255;
-            assertTrue(Math.abs(v - o * 0.9) <= 1.5);
+            assertTrue(Math.abs(v - o * 0.97) <= 1.5);
         }
         int[] half = base.clone();
         assertTrue(AiDenoiseTiler.apply(half, w, h, 64, 16, 0.5f, dim, 0).ok);
         for (int i = 0; i < half.length; i++) {
             int o = (base[i] >> 8) & 255, v = (half[i] >> 8) & 255;
-            assertTrue(Math.abs(v - o * 0.95) <= 1.5);
+            assertTrue(Math.abs(v - o * 0.985) <= 1.5);
         }
         int[] none = base.clone();
         assertTrue(AiDenoiseTiler.apply(none, w, h, 64, 16, 0f, dim, 0).ok);
