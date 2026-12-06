@@ -157,12 +157,25 @@ public class NightCaptureTest {
         assertFalse(CaptureController.handheldNightEligible(CameraMode.PHOTO, 4, false,
                 ImageFormat.RAW_SENSOR, false, false, -1, -1, 1));
         for (int i = 0; i < 10; i++) {
+            if (i == 2) continue;
             assertFalse("gate " + i, CaptureController.handheldNightEligible(
-                    i == 0 ? CameraMode.UNLIMITED : CameraMode.NIGHT, i == 1 ? 1 : 4, i == 2,
+                    i == 0 ? CameraMode.UNLIMITED : CameraMode.NIGHT, i == 1 ? 1 : 4, i == 2 ? false : true,
                     i == 3 ? ImageFormat.RAW10 : ImageFormat.RAW_SENSOR, i == 4, i == 5,
                     i == 6 ? 0 : -1, i == 7 ? 0 : -1,
                     i == 8 ? null : i == 9 ? CameraCharacteristics.LENS_FACING_FRONT : 1));
         }
+    }
+
+    @Test public void tripodNightStillUsesNightStream() {
+        assertTrue(CaptureController.handheldNightEligible(CameraMode.NIGHT, 20, true,
+                ImageFormat.RAW_SENSOR, false, false, -1, -1, CameraCharacteristics.LENS_FACING_BACK));
+    }
+
+    @Test public void tripodChipShowsRealLongStack() {
+        var h = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.Preset.MAX;
+        assertEquals("Tripod up to 1 s x20", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, true, true, 20));
+        assertEquals("Max 1/25 s x60", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, false, true, 20));
+        assertEquals("Max 1/25 s x60", com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(h, true, false, 20));
     }
 
     @Test public void cleanCallbackDeliversOnlyToItsShotSaverAndSnapshotsOnePolicy() throws Exception {

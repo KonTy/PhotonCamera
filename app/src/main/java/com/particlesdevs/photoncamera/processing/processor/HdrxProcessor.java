@@ -806,7 +806,7 @@ public class HdrxProcessor extends ProcessorBase {
             }
             Log.i("NightStream", "hotPixelsReplaced=" + hotPixelsReplaced + " " + cleanup
                     + " stageMeans=" + NightHandheldPolicy.lastStageMeans + String.format(java.util.Locale.US, ",u8:%.1f,predicted:%.1f", cleanup.meanBefore, NightHandheldPolicy.lastPredictedMean));
-            Log.i("NightStream", "preset=" + NightHandheldPolicy.preset() + " captured=" + streamCaptured
+            Log.i("NightStream", "preset=" + NightHandheldPolicy.routeName(IsoExpoSelector.useTripod) + " refExposureNs=" + images.get(0).pair.exposure + " refIso=" + images.get(0).pair.iso + " captured=" + streamCaptured
                     + " kept=" + streamKept + " rejected=" + (streamCaptured - streamKept)
                     + " " + NightHandheldPolicy.lastNoiseProbe + " linearDenoise=" + NightHandheldPolicy.linearDenoise() + " " + com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.log() + " activeSet[sigmaClip=" + com.particlesdevs.photoncamera.processing.parameters.NightSigmaClip.enabled() + " ai=" + aiDenoise + " linear=" + NightHandheldPolicy.linearDenoise() + " longStack=" + NightHandheldPolicy.longStack() + " 3mp=" + night3mp + "] night3mp=" + night3mp + " longStack=" + NightHandheldPolicy.longStack() + "(" + NightHandheldPolicy.lastStillness + ")" + " floatLiftGamma=" + NightHandheldPolicy.lastFloatLiftGamma + " gainCapReason=" + NightHandheldPolicy.lastGainCapReason + " blurRejected=" + blurRejected + " gyroRejected=" + gyroRejected
                     + " integrationMs=" + String.format(java.util.Locale.US, "%.0f", streamIntegrationMs)

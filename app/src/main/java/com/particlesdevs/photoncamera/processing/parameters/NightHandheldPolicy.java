@@ -200,6 +200,17 @@ public final class NightHandheldPolicy {
         }
     }
 
+    /** Route name for logs: still phone with the long stack on runs as TRIPOD. */
+    public static String routeName(boolean tripod) {
+        return tripod && longStack() ? "TRIPOD" : preset().name();
+    }
+
+    /** Chip text that shows what the next shot will really use. */
+    public static String chipLabel(Preset p, boolean tripod, boolean longStack, int frames) {
+        if (tripod && longStack) return "Tripod up to 1 s x" + frames;
+        return label(p);
+    }
+
     public static Preset next(Preset p) {
         Preset[] all = Preset.values();
         return all[(p.ordinal() + 1) % all.length];
@@ -289,7 +300,7 @@ public final class NightHandheldPolicy {
     }
 
     /** Half of the currently available RAM; unknown (tests) allows the full preset. */
-    static long memoryBudgetBytes() {
+    public static long memoryBudgetBytes() {
         try {
             android.content.Context c =
                     com.particlesdevs.photoncamera.app.PhotonCamera.getSettingsManagerStatic().getContext();

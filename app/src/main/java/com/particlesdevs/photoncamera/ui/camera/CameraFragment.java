@@ -357,9 +357,14 @@ public class CameraFragment extends Fragment {
         if (nightPresetChip == null) return;
         boolean night = PreferenceKeys.getCameraModeOrdinal() == CameraMode.NIGHT.ordinal();
         nightPresetChip.setVisibility(night ? View.VISIBLE : View.GONE);
-        if (night) nightPresetChip.setText(
-                com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(
-                        com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset()));
+        if (night) {
+            boolean still = PhotonCamera.getGyro() != null && PhotonCamera.getGyro().getTripod();
+            nightPresetChip.setText(com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.chipLabel(
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset(), still,
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.longStack(),
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.longStackFrames(
+                            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.memoryBudgetBytes())));
+        }
     }
 
     private void setModelsToLayout() {

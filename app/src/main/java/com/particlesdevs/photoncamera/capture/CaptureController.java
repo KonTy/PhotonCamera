@@ -10755,10 +10755,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Tripod is eligible too: still Night shots take the full Night stream path. */
     static boolean handheldNightEligible(CameraMode mode, int frames, boolean tripod, int format,
                                          boolean quad, boolean binning, long shutter, int iso,
                                          Integer facing) {
-        return mode == CameraMode.NIGHT && frames > 1 && !tripod && format == ImageFormat.RAW_SENSOR
+        return mode == CameraMode.NIGHT && frames > 1 && format == ImageFormat.RAW_SENSOR
                 && !quad && !binning && shutter == -1 && iso == -1
                 && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(facing);
     }
