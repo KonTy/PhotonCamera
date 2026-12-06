@@ -22,7 +22,7 @@ public final class NightHandheldPolicy {
     public static volatile String lastStageMeans = "n/a";
     public static volatile double lastPredictedMean = 0;
     public static final int MEASURE_BINS = 256;
-    public static final double MEASURE_TARGET_LUMA = 98;
+    public static final double MEASURE_TARGET_LUMA = 82;
     public static volatile String lastGainCapReason = "n/a";
 
     /**
@@ -41,7 +41,7 @@ public final class NightHandheldPolicy {
         return o + ((float) Math.pow(o, gamma) - o) * t;
     }
 
-    public static final double BLACK_PERCENTILE = 0.005, WHITE_PERCENTILE = 0.995, WHITE_TARGET = 228.0 / 255.0;
+    public static final double BLACK_PERCENTILE = 0.03, WHITE_PERCENTILE = 0.995, WHITE_TARGET = 228.0 / 255.0;
     public static final float MAX_FLOAT_BLACK = 0.25f, MAX_FLOAT_STRETCH = 2.0f;
 
     /** Encoded value (0-1) at the given cumulative fraction of one channel histogram. */
@@ -89,6 +89,10 @@ public final class NightHandheldPolicy {
 
     /** Mean luma (0-255) of per-channel encoded-value histograms after the float lift at the given gamma. */
     public static double measuredLuma(int[][] hist, float gamma) {
+        return measuredLuma(hist, gamma, 1f);
+    }
+
+    public static double measuredLuma(int[][] hist, float gamma, float stretch) {
         double[] w = {0.2126, 0.7152, 0.0722};
         double m = 0;
         for (int c = 0; c < 3; c++) {
@@ -99,7 +103,7 @@ public final class NightHandheldPolicy {
                 if (hist[c][i] == 0) continue;
                 float x = i / (bins - 1.0f);
                 n += hist[c][i];
-                sum += hist[c][i] * (double) liftEncoded(x, gamma);
+                sum += hist[c][i] * (double) Math.min(1f, liftEncoded(x, gamma) * stretch);
             }
             if (n > 0) m += w[c] * sum / n;
         }
@@ -108,18 +112,20 @@ public final class NightHandheldPolicy {
 
     /** Lift of an already display-encoded value; mirrors nightlift.glsl. */
     public static float liftEncoded(float x, float gamma) {
-        float t = Math.min(1.0f, Math.max(0.0f, (x - 0.004f) / 0.03f));
+        float t = Math.min(1.0f, Math.max(0.0f, (x - 0.03f) / 0.22f));
         t = t * t * (3 - 2 * t);
         return Math.min(1f, x + ((float) Math.pow(x, gamma) - x) * t);
     }
 
-    /** Gamma bringing the measured encoded mean luma to MEASURE_TARGET_LUMA; 1 when already bright enough. */
+    public static final float MIN_FLOAT_GAMMA = 0.5f;
+
+    /** Gamma (floored) such that the mean after lift and white stretch hits MEASURE_TARGET_LUMA; 1 when already bright enough. */
     public static float measuredGamma(int[][] hist) {
-        if (measuredLuma(hist, 1.0f) >= MEASURE_TARGET_LUMA) return 1.0f;
-        double lo = 0.30, hi = 1.0;
+        if (measuredLuma(hist, 1.0f, floatStretch(hist, 1.0f)) >= MEASURE_TARGET_LUMA) return 1.0f;
+        double lo = MIN_FLOAT_GAMMA, hi = 1.0;
         for (int it = 0; it < 16; it++) {
             double mid = (lo + hi) / 2;
-            if (measuredLuma(hist, (float) mid) > MEASURE_TARGET_LUMA) lo = mid; else hi = mid;
+            if (measuredLuma(hist, (float) mid, floatStretch(hist, (float) mid)) > MEASURE_TARGET_LUMA) lo = mid; else hi = mid;
         }
         return (float) hi;
     }

@@ -70,8 +70,8 @@ public class NightHandheldPolicyTest {
     public void measuredLiftEngagesOnDarkRenderAndHitsTarget() {
         int[][] h = flatHist(28);
         float g = NightHandheldPolicy.measuredGamma(h);
-        assertTrue("gamma " + g, g < 0.5f);
-        double after = NightHandheldPolicy.measuredLuma(h, g);
+        assertTrue("gamma " + g, g >= NightHandheldPolicy.MIN_FLOAT_GAMMA && g < 1f);
+        double after = NightHandheldPolicy.measuredLuma(h, g, NightHandheldPolicy.floatStretch(h, g));
         assertEquals(NightHandheldPolicy.MEASURE_TARGET_LUMA, after, 1.0);
     }
 
@@ -94,7 +94,10 @@ public class NightHandheldPolicyTest {
         assertTrue(black[0] > 0.04f && black[2] > black[0]);
         assertTrue(NightHandheldPolicy.percentile(sub[0], 0.005) < 0.03f);
         assertTrue(st >= 1f && st <= 2f);
+        assertTrue(g >= NightHandheldPolicy.MIN_FLOAT_GAMMA);
+        double mean = NightHandheldPolicy.measuredLuma(sub, g, st);
+        assertTrue("mean " + mean, mean < 100);
         float hi = NightHandheldPolicy.liftEncoded(NightHandheldPolicy.percentile(sub[1], 0.995), g) * st;
-        assertTrue("p99.5 " + hi, hi * 255 >= 200);
+        assertTrue("p99.5 " + hi, hi * 255 >= 150);
     }
 }

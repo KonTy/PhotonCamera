@@ -43,7 +43,7 @@ public class NightFloatLift extends Node {
         double before = NightHandheldPolicy.measuredLuma(hist, 1.0f);
         float gamma = NightHandheldPolicy.measuredGamma(sub);
         float stretch = NightHandheldPolicy.floatStretch(sub, gamma);
-        double after = NightHandheldPolicy.measuredLuma(sub, gamma) * stretch;
+        double after = NightHandheldPolicy.measuredLuma(sub, gamma, stretch);
         NightHandheldPolicy.lastFloatLiftGamma = gamma;
         NightHandheldPolicy.lastStageMeans = String.format(java.util.Locale.US,
                 "initial:%.1f,lifted:%.1f floatBlack=%.3f/%.3f/%.3f floatWhite=%.2f", before, after,
