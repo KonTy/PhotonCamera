@@ -314,4 +314,20 @@ public class NightOutputCleanupTest {
         assertEquals(m[1], m[0], m[1] * 0.08);
         assertEquals(m[1], m[2], m[1] * 0.08);
     }
+
+    @Test
+    public void columnBandingSkippedInWellLitFrames() {
+        int w = 400, h = 300;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int v = (x / 40) % 2 == 0 ? 70 : 85;
+                if (y > h / 2) v = 200;
+                px[y * w + x] = 0xFF000000 | (v << 16) | (v << 8) | v;
+            }
+        }
+        int[] before = px.clone();
+        assertEquals(0.0, NightOutputCleanup.removeColumnBanding(px, w, h), 0.0);
+        org.junit.Assert.assertArrayEquals(before, px);
+    }
 }

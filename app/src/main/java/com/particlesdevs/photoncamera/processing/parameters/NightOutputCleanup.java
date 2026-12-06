@@ -365,6 +365,7 @@ public final class NightOutputCleanup {
 
     static final int BAND_DARK = 90;
     static final int BAND_MAX = 12;
+    static final double BAND_MAX_MEAN_LUMA = 60;
     static final int BAND_RADIUS = 16;
 
     /**
@@ -374,6 +375,9 @@ public final class NightOutputCleanup {
      */
     static double removeColumnBanding(int[] px, int w, int h) {
         if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
+        // Scene content, not readout offset, dominates the dark-pixel column medians in a well-lit frame;
+        // correcting them paints segmented vertical lines on edges and flat surfaces.
+        if (meanLuma(px) > BAND_MAX_MEAN_LUMA) return 0;
         float[][] med = new float[3][w];
         boolean[] ok = new boolean[w];
         int[] hist = new int[256];
@@ -425,6 +429,13 @@ public final class NightOutputCleanup {
             }
         }
         return Math.sqrt(sq / cnt);
+    }
+
+    static double meanLuma(int[] px) {
+        double sum = 0;
+        long n = 0;
+        for (int i = 0; i < px.length; i += 7, n++) sum += luma(px[i]);
+        return n == 0 ? 0 : sum / n;
     }
 
     private static int cl(int v) {
