@@ -60,21 +60,26 @@ public class AiDenoiseTilerTest {
     public void constantModelAndStrengthBlend() {
         int w = 130, h = 90;
         int[] base = image(w, h, 7);
-        AiDenoiseTiler.TileModel black = (in, out, t) -> {
-            for (int i = 0; i < 3 * t * t; i++) out.put(i, 0f);
+        AiDenoiseTiler.TileModel dim = (in, out, t) -> {
+            for (int i = 0; i < 3 * t * t; i++) out.put(i, in.get(i) * 0.9f);
             return true;
         };
         int[] full = base.clone();
-        assertTrue(AiDenoiseTiler.apply(full, w, h, 64, 16, 1f, black, 0).ok);
-        for (int p : full) assertEquals(0xFF000000, p);
+        AiDenoiseTiler.Result r = AiDenoiseTiler.apply(full, w, h, 64, 16, 1f, dim, 0);
+        assertTrue(r.ok);
+        assertEquals(0, r.tileFallbacks);
+        for (int i = 0; i < full.length; i++) {
+            int o = (base[i] >> 8) & 255, v = (full[i] >> 8) & 255;
+            assertTrue(Math.abs(v - o * 0.9) <= 1.5);
+        }
         int[] half = base.clone();
-        assertTrue(AiDenoiseTiler.apply(half, w, h, 64, 16, 0.5f, black, 0).ok);
+        assertTrue(AiDenoiseTiler.apply(half, w, h, 64, 16, 0.5f, dim, 0).ok);
         for (int i = 0; i < half.length; i++) {
             int o = (base[i] >> 8) & 255, v = (half[i] >> 8) & 255;
-            assertTrue(Math.abs(v - o * 0.5) <= 1.0);
+            assertTrue(Math.abs(v - o * 0.95) <= 1.5);
         }
         int[] none = base.clone();
-        assertTrue(AiDenoiseTiler.apply(none, w, h, 64, 16, 0f, black, 0).ok);
+        assertTrue(AiDenoiseTiler.apply(none, w, h, 64, 16, 0f, dim, 0).ok);
         assertArrayEquals(base, none);
     }
 
