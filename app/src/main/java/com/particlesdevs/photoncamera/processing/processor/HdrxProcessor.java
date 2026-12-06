@@ -292,6 +292,13 @@ public class HdrxProcessor extends ProcessorBase {
                     hotPixelsReplaced += com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                             .scrub(packedFrames, packedBitsUsed, width, height, black, processingParameters.whiteLevel);
                 }
+                int spikes = com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
+                        .scrubTemporalSpikes(plain, 0, width, height, 5f);
+                if (packedFrames.size() >= 5) {
+                    spikes += com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
+                            .scrubTemporalSpikes(packedFrames, packedBitsUsed, width, height, 5f);
+                }
+                Log.i("NightStream", "temporalSpikesReplaced=" + spikes);
             } catch (RuntimeException e) {
                 Log.w("NightStream", "hot pixel scrub skipped: " + e);
             }

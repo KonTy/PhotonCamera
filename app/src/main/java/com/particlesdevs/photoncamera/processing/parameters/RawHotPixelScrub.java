@@ -168,4 +168,59 @@ public final class RawHotPixelScrub {
         for (ByteBuffer f : frames) apply(f, bits, w, h, map);
         return map.length;
     }
+
+    public static volatile int lastSpikes;
+
+    /**
+     * Temporal spike rejection before the merge: a sample far above the per-pixel median (and MAD) of all
+     * frames AND above its four same-colour neighbours in its own frame is a random-telegraph/read spike and is
+     * replaced by the median. Real point sources are consistent across frames so they equal the median and survive.
+     * Returns the number of samples replaced.
+     */
+    public static int scrubTemporalSpikes(List<ByteBuffer> frames, int bits, int w, int h, float kappa) {
+        final int n = frames.size();
+        if (n < 5 || n > 64) return 0;
+        final Px[] px = new Px[n];
+        for (int f = 0; f < n; f++) px[f] = bits == 0 ? plain(frames.get(f)) : packed(frames.get(f), bits);
+        float[] sg = new float[n];
+        for (int f = 0; f < n; f++) sg[f] = noiseSigma(px[f], w, h);
+        java.util.Arrays.sort(sg);
+        final float sigma = sg[n / 2];
+        final long[][] rows = new long[h][];
+        java.util.stream.IntStream.range(2, h - 2).parallel().forEach(y -> {
+            int[] v = new int[n], sorted = new int[n], dev = new int[n];
+            long[] out = new long[16];
+            int c = 0;
+            for (int x = 2; x < w - 2; x++) {
+                int i = y * w + x;
+                int mx = 0;
+                for (int f = 0; f < n; f++) { v[f] = px[f].get(i); if (v[f] > mx) mx = v[f]; }
+                System.arraycopy(v, 0, sorted, 0, n);
+                java.util.Arrays.sort(sorted);
+                int med = (sorted[(n - 1) / 2] + sorted[n / 2]) >> 1;
+                if (mx - med <= kappa * sigma) continue;
+                for (int f = 0; f < n; f++) dev[f] = Math.abs(v[f] - med);
+                java.util.Arrays.sort(dev);
+                float thr = kappa * Math.max(1.4826f * dev[n / 2], sigma);
+                for (int f = 0; f < n; f++) {
+                    if (v[f] - med <= thr) continue;
+                    int a = px[f].get(i - 2), b2 = px[f].get(i + 2), cc = px[f].get(i - 2 * w), d = px[f].get(i + 2 * w);
+                    if (v[f] <= Math.max(Math.max(a, b2), Math.max(cc, d))) continue;
+                    if (c == out.length) out = java.util.Arrays.copyOf(out, c * 2);
+                    out[c++] = (long) i | ((long) f << 32) | ((long) med << 40);
+                }
+            }
+            rows[y] = java.util.Arrays.copyOf(out, c);
+        });
+        int total = 0;
+        for (long[] r : rows) {
+            if (r == null) continue;
+            for (long e : r) {
+                px[(int) ((e >> 32) & 0xFF)].put((int) e, (int) (e >>> 40));
+                total++;
+            }
+        }
+        lastSpikes = total;
+        return total;
+    }
 }
