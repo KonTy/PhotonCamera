@@ -48,6 +48,15 @@ public final class PreviewBlackout extends View {
         if (state.isActive()) scheduleEnd(ms);
     }
 
+    /** For live switches: replaces any longer safety deadline set by an earlier begin(). */
+    public void endIn(long ms) {
+        if (onWrongThread(() -> endIn(ms))) return;
+        if (!state.isActive()) return;
+        deadline = SystemClock.uptimeMillis() + ms;
+        removeCallbacks(timeout);
+        postDelayed(timeout, ms);
+    }
+
     private void scheduleEnd(long ms) {
         long now = SystemClock.uptimeMillis();
         long next = PreviewBlackoutState.extendDeadline(deadline, now, ms);

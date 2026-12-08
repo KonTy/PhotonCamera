@@ -5153,7 +5153,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         enqueueLensSwitch(PhotonCamera.getSettings().mCameraID, false);
     }
 
+    /** Covers the preview synchronously on the UI thread, before any camera work. */
+    public void blackoutNow() {
+        if (previewBlackout != null && mTextureView != null) {
+            Log.d(TAG, "BLACKOUT_TAP uptime=" + SystemClock.uptimeMillis());
+            previewBlackout.begin();
+        }
+    }
+
     public void beginPreviewModeChange() {
+        blackoutNow();
         synchronized (mVideoLock) {
             if (mTextureView == null) return;
             mPreviewImageChangeGeneration = mTextureView.beginPreviewImageChange();
@@ -5207,7 +5216,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mLiveBeginNs = SystemClock.elapsedRealtimeNanos();
                 if (previewBlackout != null && mTextureView != null) {
                     previewBlackout.begin();
-                    previewBlackout.endAfter(450);
+                    previewBlackout.endIn(450);
                 }
                 PhotonCamera.getSettings().selectedMode = targetMode;
                 CameraFragment.mSelectedMode = targetMode;

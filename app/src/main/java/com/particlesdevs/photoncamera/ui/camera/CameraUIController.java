@@ -268,6 +268,7 @@ final class CameraUIController implements CameraUIEventsListener,
         }
         int previousMode = PreferenceKeys.getCameraModeOrdinal();
         if (previousMode == cameraMode.ordinal()) return true;
+        cameraFragment.captureController.blackoutNow();
         saveManual(previousMode);
         resetManualToAuto("mode switch");
         boolean lensChanged = false;
