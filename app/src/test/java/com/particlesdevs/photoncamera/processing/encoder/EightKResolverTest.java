@@ -38,4 +38,10 @@ public class EightKResolverTest {
         assertEquals(first.settings, again.settings);
         assertTrue(again.changes.isEmpty());
     }
+
+    @Test public void eightKFpsIsCappedAtThirtyForAnyCodec() {
+        int sixty = VideoModeSupport.modeForFps(60);
+        assertEquals(VideoModeSupport.modeForFps(30), EightKResolver.capFpsMode("7680x4320", sixty));
+        assertEquals(sixty, EightKResolver.capFpsMode("3840x2160", sixty));
+    }
 }

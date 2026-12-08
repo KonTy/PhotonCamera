@@ -584,13 +584,11 @@ public class PreferenceKeys {
         return apv8kFpsCap(mode);
     }
 
-    /** The APV encoder does 8K at 30 fps at most; the stored choice is kept and capped on read. */
+    /** 8K output is 30 fps at most for every codec; the stored choice is kept and capped on read. */
     private static int apv8kFpsCap(int mode) {
         try {
-            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO
-                    && isVideoApv() && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(getVideoResolution())
-                    && com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode) > 30)
-                return com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(30);
+            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO)
+                return com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode);
         } catch (RuntimeException ignored) {
         }
         return mode;

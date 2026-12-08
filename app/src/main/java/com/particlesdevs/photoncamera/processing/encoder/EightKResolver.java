@@ -39,6 +39,13 @@ public final class EightKResolver {
         Result(Settings s, List<String> c) { settings = s; changes = c; }
     }
 
+    /** 8K output cannot exceed 30 fps with any codec; other resolutions are unchanged. */
+    public static int capFpsMode(String resolution, int fpsMode) {
+        if (VideoCodecSupport.isEightKOutput(resolution) && VideoModeSupport.fpsForMode(fpsMode) > 30)
+            return VideoModeSupport.modeForFps(30);
+        return fpsMode;
+    }
+
     public static Result toEightK(Settings in, String[] fpsLabels) {
         List<String> ch = new ArrayList<>();
         boolean hevc = true;

@@ -6186,3 +6186,9 @@ stop when recording ends).
 
 ## 27600
 APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab was silently overriding APV, producing HEVC). Selecting APV resets the manual bitrate to Auto so the APV auto bitrate (~1.6 bit/px) is used. Device ffprobe verification of 4K30/8K30 APV clips is pending.
+
+## 27601 - no red errors for transient states
+- Setting changes during a reconfigure are queued (`PendingSelection`, latest wins) and applied once idle; only recording shows "Stop recording to change this setting."
+- 8K output is capped to 30 fps on read for every codec (`EightKResolver.capFpsMode`); the stored choice is kept.
+- APV treats a stored manual bitrate below 200 Mbit/s as Auto. The 12-bit option is hidden.
+- Open: banner overlap with menus, double recorder stop, on-device verification.

@@ -606,31 +606,26 @@ final class CameraQuickSettings {
         }
     }
 
-    private Field pendingField;
-    private String pendingValue;
-    private int pendingTries;
+    private final PendingSelection<Field> pending = new PendingSelection<>();
     private final android.os.Handler pendingHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pendingRetry = new Runnable() {
         @Override public void run() {
-            Field f = pendingField;
             CaptureController camera = fragment.captureController;
-            if (f == null || camera == null) return;
-            if (camera.canEditCaptureConfiguration()) {
-                String v = pendingValue;
-                pendingField = null;
-                select(f, v);
-            } else if (camera.mIsRecordingVideo || ++pendingTries > 60) {
-                pendingField = null;
-                PhotonCamera.showToast(camera.mIsRecordingVideo ? R.string.quick_stop_recording : R.string.quick_busy);
-            } else pendingHandler.postDelayed(this, 150);
+            if (camera == null) { pending.clear(); return; }
+            if (pending.poll(new PendingSelection.Env<Field>() {
+                @Override public boolean idle() { return camera.canEditCaptureConfiguration(); }
+                @Override public boolean recording() { return camera.mIsRecordingVideo; }
+                @Override public void apply(Field f, String v) { select(f, v); }
+                @Override public void failed(boolean rec) {
+                    PhotonCamera.showToast(rec ? R.string.quick_stop_recording : R.string.quick_busy);
+                }
+            })) pendingHandler.postDelayed(this, 150);
         }
     };
 
     /** A change requested while the session reconfigures is applied once idle; the latest request wins. */
     private void deferSelection(Field field, String value) {
-        pendingField = field;
-        pendingValue = value;
-        pendingTries = 0;
+        pending.queue(field, value);
         pendingHandler.removeCallbacks(pendingRetry);
         pendingHandler.postDelayed(pendingRetry, 150);
     }
@@ -645,7 +640,7 @@ final class CameraQuickSettings {
             else deferSelection(field, value);
             return false;
         }
-        pendingField = null;
+        pending.clear();
         Entry entry = safeEntry(field);
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;
