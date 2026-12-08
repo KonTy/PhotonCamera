@@ -72,6 +72,18 @@ final class CameraControlsController {
             return insets;
         });
         androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
+        // Landscape: the R4 column sits under the top row, so the scrolling chips stop at its left edge.
+        r4Host.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
+            View rootView = fragment.cameraFragmentBinding.getRoot();
+            boolean land = rootView.getWidth() > rootView.getHeight();
+            int margin = land ? Math.max(0, overlayRow.getWidth() - pinned.getWidth() - v.getLeft()) : 0;
+            android.widget.LinearLayout.LayoutParams lp =
+                    (android.widget.LinearLayout.LayoutParams) overlay.getLayoutParams();
+            if (lp.rightMargin != margin) {
+                lp.rightMargin = margin;
+                overlay.setLayoutParams(lp);
+            }
+        });
         slider.setVisibility(View.GONE);
         layout = root.findViewById(R.id.textureHolder) instanceof CameraLayout
                 ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
