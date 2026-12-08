@@ -3,6 +3,7 @@ package com.particlesdevs.photoncamera.ui.camera.controls;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -64,6 +65,9 @@ public final class ControlSliderView extends LinearLayout {
     }
 
     private void arrange() {
+        for (View v : new View[]{dial, auto, value}) {
+            if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+        }
         removeAllViews();
         setOrientation(VERTICAL);
         dial.setVertical(vertical);
