@@ -12,20 +12,36 @@ import android.view.WindowManager;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 /** Applies {@link ViewfinderBrightnessPolicy} to the camera window while it is resumed. */
-final class ViewfinderBrightnessController implements SensorEventListener {
+public final class ViewfinderBrightnessController implements SensorEventListener {
     private static final int SAMPLING_US = 1_000_000;
 
     private final Activity activity;
     private ViewfinderBrightnessPolicy policy;
     private SensorManager sensorManager;
     private float applied = Float.NaN;
+    private static volatile float lastRequested = Float.NaN;
 
     ViewfinderBrightnessController(Activity activity) {
         this.activity = activity;
     }
 
+    /**
+     * Gives a window opened from the camera (the gallery viewer) the brightness the viewfinder
+     * last held, so a just-taken photo is not shown darker than the preview. The override ends
+     * with the window; nothing needs restoring.
+     */
+    public static void matchViewfinder(Activity target) {
+        float b = lastRequested;
+        if (Float.isNaN(b) || b < 0f) return;
+        Window window = target.getWindow();
+        WindowManager.LayoutParams lp = window.getAttributes();
+        lp.screenBrightness = b;
+        window.setAttributes(lp);
+    }
+
     void start() {
         policy = new ViewfinderBrightnessPolicy(PreferenceKeys.getViewfinderBrightnessMode());
+        if (policy.initial() < 0f) lastRequested = Float.NaN;
         apply(policy.initial());
         sensorManager = activity.getSystemService(SensorManager.class);
         Sensor light = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
@@ -58,6 +74,7 @@ final class ViewfinderBrightnessController implements SensorEventListener {
             return;
         }
         applied = brightness;
+        if (brightness >= 0f) lastRequested = brightness;
         Window window = activity.getWindow();
         WindowManager.LayoutParams lp = window.getAttributes();
         lp.screenBrightness = brightness;

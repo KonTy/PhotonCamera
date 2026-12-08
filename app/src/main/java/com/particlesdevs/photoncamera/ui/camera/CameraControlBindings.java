@@ -5,7 +5,9 @@ import android.util.Range;
 
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlBinding;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlOption;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.BindingKey;
 
 import java.util.EnumMap;
@@ -20,11 +22,26 @@ final class CameraControlBindings {
                                                   CameraQuickSettings quick, Runnable openQuick) {
         Map<BindingKey, ControlBinding> map = new EnumMap<>(BindingKey.class);
         android.view.View root = fragment.cameraFragmentBinding.getRoot();
-        map.put(BindingKey.TIMER, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.countdown_timer_button)));
-        map.put(BindingKey.GRID, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.grid_toggle_button)));
-        map.put(BindingKey.FLASH, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.flash_button)));
-        map.put(BindingKey.FPS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.fps_toggle_button)));
-        map.put(BindingKey.QUAD, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.quad_res_toggle_button)));
+        android.content.res.Resources res = root.getResources();
+        map.put(BindingKey.TIMER, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.countdown_timer_button),
+                () -> {
+                    int[] secs = res.getIntArray(com.particlesdevs.photoncamera.R.array.countdowntimer_entryvalues);
+                    java.util.List<String> labels = new java.util.ArrayList<>();
+                    for (int s : secs) labels.add(s == 0 ? res.getString(com.particlesdevs.photoncamera.R.string.off) : s + " s");
+                    return labels;
+                }, () -> PreferenceKeys.getCountdownTimerIndex()));
+        map.put(BindingKey.GRID, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.grid_toggle_button),
+                () -> java.util.Arrays.asList(res.getStringArray(com.particlesdevs.photoncamera.R.array.vf_grid_entries)),
+                () -> PreferenceKeys.getGridValue()));
+        // aeMode: 0 = torch, 1 = off
+        map.put(BindingKey.FLASH, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.flash_button),
+                () -> java.util.Arrays.asList(res.getString(com.particlesdevs.photoncamera.R.string.torch),
+                        res.getString(com.particlesdevs.photoncamera.R.string.off)),
+                () -> PreferenceKeys.getAeMode()));
+        map.put(BindingKey.FPS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.fps_toggle_button),
+                () -> java.util.Arrays.asList("Auto", "24", "30", "60"),
+                () -> PreferenceKeys.getFpsMode()));
+        map.put(BindingKey.QUAD, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.quad_res_toggle_button), null, null));
         map.put(BindingKey.SETTINGS, new ControlBinding() {
             @Override public void apply(float value) {}
             @Override public void setAuto() {}
@@ -155,8 +172,37 @@ final class CameraControlBindings {
     /** Chip mirroring an inflated legacy top bar button, which keeps holding the real state. */
     private static final class Legacy implements ControlBinding {
         private final android.view.View button;
+        private final java.util.function.Supplier<List<String>> labels;
+        private final java.util.function.IntSupplier index;
 
-        Legacy(android.view.View button) { this.button = button; }
+        Legacy(android.view.View button, java.util.function.Supplier<List<String>> labels,
+               java.util.function.IntSupplier index) {
+            this.button = button;
+            this.labels = labels;
+            this.index = index;
+        }
+
+        @Override public List<ControlOption> options() {
+            if (labels == null) return null;
+            List<String> names = labels.get();
+            int now = index.getAsInt();
+            List<ControlOption> out = new java.util.ArrayList<>();
+            for (int i = 0; i < names.size(); i++) out.add(new ControlOption(Integer.toString(i), names.get(i), true, i == now));
+            return out;
+        }
+
+        /** The legacy button owns the side effects, so step it until the stored index matches. */
+        @Override public boolean select(String value) {
+            if (button == null || labels == null) return false;
+            int target = Integer.parseInt(value);
+            int n = labels.get().size();
+            for (int i = 0; i < n && index.getAsInt() != target; i++) {
+                int before = index.getAsInt();
+                button.performClick();
+                if (index.getAsInt() == before) return false;
+            }
+            return index.getAsInt() == target;
+        }
 
         @Override public void apply(float value) {}
         @Override public void setAuto() {}
@@ -183,6 +229,10 @@ final class CameraControlBindings {
         @Override public void activate() {
             if (button != null) button.performClick();
         }
+    }
+
+    private static String shortOption(CameraQuickSettings.Field field, CameraQuickSettings.Choice c) {
+        return field == CameraQuickSettings.Field.AF_AREA ? shortLabel(field, c.value, c.label) : c.label;
     }
 
     private static String shortLabel(CameraQuickSettings.Field field, String value, String label) {
@@ -239,6 +289,20 @@ final class CameraControlBindings {
         @Override public String label() {
             CameraQuickSettings.Entry e = entry();
             return e == null ? null : shortLabel(field, e.value, e.label());
+        }
+
+        @Override public List<ControlOption> options() {
+            CameraQuickSettings.Entry e = open != null ? null : entry();
+            if (e == null) return null;
+            List<ControlOption> out = new java.util.ArrayList<>();
+            for (CameraQuickSettings.Choice c : e.choices) {
+                out.add(new ControlOption(c.value, shortOption(field, c), c.enabled, c.value.equals(e.value)));
+            }
+            return out;
+        }
+
+        @Override public boolean select(String value) {
+            return quick.select(field, value);
         }
 
         @Override public void activate() {

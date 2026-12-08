@@ -31,6 +31,8 @@ public final class PreviewBlurOverlay extends View {
     private final RectF dest = new RectF();
     private final Runnable timeout = this::end;
     private Bitmap bitmap;
+    private long beganAt;
+    private long deadline;
 
     public PreviewBlurOverlay(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -46,7 +48,13 @@ public final class PreviewBlurOverlay extends View {
         if (onWrongThread(() -> begin(source))) return;
         int gen = state.begin();
         Log.d("PreviewBlur", "begin gen=" + gen);
-        if (gen < 0) return;
+        if (gen < 0) {
+            // Already blurred: a further reconfigure only extends the same transition.
+            if (state.isActive()) scheduleEnd(TIMEOUT_MS);
+            return;
+        }
+        beganAt = android.os.SystemClock.uptimeMillis();
+        deadline = 0L;
         int w = source.getWidth();
         int h = source.getHeight();
         if (w <= 0 || h <= 0 || !source.getHolder().getSurface().isValid()) {
@@ -62,14 +70,14 @@ public final class PreviewBlurOverlay extends View {
         Bitmap copy = Bitmap.createBitmap(
                 Math.max(1, w / DOWNSCALE), Math.max(1, h / DOWNSCALE),
                 Bitmap.Config.ARGB_8888);
-        postDelayed(timeout, TIMEOUT_MS);
+        scheduleEnd(TIMEOUT_MS);
         try {
             PixelCopy.request(source, copy, result -> {
                 Log.d("PreviewBlur", "snapshot result=" + result);
                 if (result == PixelCopy.SUCCESS && state.snapshotReady(gen)) {
                     bitmap = copy;
                     animate().cancel();
-                    setAlpha(0f);
+                    if (getVisibility() != VISIBLE) setAlpha(0f);
                     setVisibility(VISIBLE);
                     invalidate();
                     animate().alpha(1f).setDuration(FADE_IN_MS);
@@ -85,15 +93,32 @@ public final class PreviewBlurOverlay extends View {
     /** For live switches that emit no new-stream signal: unblur after a fixed delay. */
     public void endAfter(long ms) {
         if (onWrongThread(() -> endAfter(ms))) return;
+        scheduleEnd(ms);
+    }
+
+    private void scheduleEnd(long ms) {
+        long now = android.os.SystemClock.uptimeMillis();
+        long next = PreviewBlurState.extendDeadline(deadline, now, ms);
+        if (next == deadline && deadline > now) return;
+        deadline = next;
         removeCallbacks(timeout);
-        postDelayed(timeout, ms);
+        postDelayed(timeout, next - now);
     }
 
     /** A new preview frame arrived: remember it and unblur. */
     public void onFrame() {
         if (onWrongThread(this::onFrame)) return;
         state.frameObserved();
-        end();
+        if (!state.isActive()) return;
+        long wait = PreviewBlurState.holdRemaining(beganAt, android.os.SystemClock.uptimeMillis());
+        if (wait > 0) {
+            // A frame from the old stream: unblur once, after the minimum hold.
+            deadline = android.os.SystemClock.uptimeMillis() + wait;
+            removeCallbacks(timeout);
+            postDelayed(timeout, wait);
+        } else {
+            end();
+        }
     }
 
     /** The preview surface is gone; there is no frame to freeze until a new one arrives. */
@@ -106,6 +131,7 @@ public final class PreviewBlurOverlay extends View {
     private void end() {
         Log.d("PreviewBlur", "end");
         removeCallbacks(timeout);
+        deadline = 0L;
         if (!state.end()) return;
         animate().cancel();
         animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(() -> {

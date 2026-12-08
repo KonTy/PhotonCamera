@@ -39,4 +39,16 @@ public class PreviewBlurStateTest {
         assertFalse(s.isActive());
         assertEquals(-1, s.begin());
     }
+
+    @Test public void staleFrameIsHeldUntilMinimumBlurTime() {
+        assertEquals(PreviewBlurState.MIN_HOLD_MS, PreviewBlurState.holdRemaining(1000, 1000));
+        assertEquals(120, PreviewBlurState.holdRemaining(1000, 1100));
+        assertEquals(0, PreviewBlurState.holdRemaining(1000, 1500));
+    }
+
+    @Test public void laterDeadlineAlwaysWins() {
+        assertEquals(2500, PreviewBlurState.extendDeadline(2500, 1000, 450));
+        assertEquals(1450, PreviewBlurState.extendDeadline(0, 1000, 450));
+        assertEquals(2500, PreviewBlurState.extendDeadline(1450, 1000, 1500));
+    }
 }

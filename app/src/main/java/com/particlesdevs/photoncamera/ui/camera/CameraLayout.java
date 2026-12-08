@@ -224,7 +224,7 @@ public class CameraLayout extends ConstraintLayout {
             panel.endToEnd = UNSET;
             panel.endToStart = R.id.layout_bottombar;
         }
-        // Columns from the bottom bar's edge inward: shutter column, lens column, R4 column, adjuster.
+        // Columns from the bottom bar's edge inward: shutter column, lens column, R4 column (the adjuster replaces it in place).
         LayoutParams lens = edit(R.id.lens_zoom_bar);
         lens.topToTop = LayoutParams.PARENT_ID;
         lens.bottomToTop = UNSET;
@@ -241,14 +241,6 @@ public class CameraLayout extends ConstraintLayout {
         r4.startToStart = UNSET;
         r4.endToEnd = UNSET;
         r4.endToStart = R.id.lens_zoom_bar;
-        LayoutParams adjuster = edit(R.id.controls_slider_host);
-        adjuster.width = dp(280);
-        adjuster.topToTop = LayoutParams.PARENT_ID;
-        adjuster.bottomToTop = UNSET;
-        adjuster.bottomToBottom = LayoutParams.PARENT_ID;
-        adjuster.startToStart = UNSET;
-        adjuster.endToEnd = UNSET;
-        adjuster.endToStart = R.id.controls_r4_host;
 
         ViewGroup barRoot = findViewById(R.id.layout_bottombar);
         ViewGroup stack = (ViewGroup) barRoot.getChildAt(0);

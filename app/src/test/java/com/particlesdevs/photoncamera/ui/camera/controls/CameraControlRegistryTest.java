@@ -39,6 +39,15 @@ public class CameraControlRegistryTest {
     }
 
     @Test
+    public void everyOverlayChipHasAnOptionListOrIsDeclaredAToggle() {
+        for (ControlDescriptor d : CameraControlRegistry.all().values()) {
+            if (d.defaultSlot != Slot.OVERLAY) continue;
+            assertTrue(d.id + " must be exactly one of picker/toggle",
+                    CameraControlRegistry.isPicker(d.id) ^ CameraControlRegistry.isToggle(d.id));
+        }
+    }
+
+    @Test
     public void resolveHonoursModeVisibility() {
         assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.PHOTO, Orientation.PORTRAIT)
                 .stream().noneMatch(d -> d.id.equals("stabilization")));

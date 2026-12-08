@@ -209,6 +209,7 @@ public class GalleryActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.particlesdevs.photoncamera.ui.camera.ViewfinderBrightnessController.matchViewfinder(this);
         // Apply hideSystemUI in onResume to prevent flickering when returning to the gallery
         hideSystemUI();
     }

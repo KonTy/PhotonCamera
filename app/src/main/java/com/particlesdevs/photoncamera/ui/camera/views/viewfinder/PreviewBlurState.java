@@ -44,4 +44,17 @@ final class PreviewBlurState {
     boolean isActive() {
         return active;
     }
+
+    /** Frames of the old stream can land right after a transition starts; hold the blur this long. */
+    static final long MIN_HOLD_MS = 220L;
+
+    /** Delay before a frame may end a transition that began at {@code beganAt}. */
+    static long holdRemaining(long beganAt, long now) {
+        return Math.max(0L, beganAt + MIN_HOLD_MS - now);
+    }
+
+    /** A later deadline always wins, so one caller never cuts another's transition short. */
+    static long extendDeadline(long current, long now, long ms) {
+        return Math.max(current, now + ms);
+    }
 }

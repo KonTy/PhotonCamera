@@ -214,25 +214,13 @@
                         bindRotate="@{uimodel}" />
             </LinearLayout>
 
-            <!--    Registry-rendered controls: R4 row, adjuster (overlay row lives at the root) -->
+            <!--    Registry-rendered controls: R4 row, replaced in place by its adjuster (overlay row lives at the root) -->
             <FrameLayout
                     android:id="@+id/controls_r4_host"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="4dp"
                     app:layout_constraintBottom_toTopOf="@id/lens_zoom_bar"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent" />
-
-            <FrameLayout
-                    android:id="@+id/controls_slider_host"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:layout_marginStart="12dp"
-                    android:layout_marginEnd="12dp"
-                    android:visibility="gone"
-                    app:layout_constraintBottom_toTopOf="@id/controls_r4_host"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent" />
 

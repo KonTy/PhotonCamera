@@ -28,6 +28,7 @@ public final class ControlStripView extends FrameLayout {
     private Consumer<ControlDescriptor> onTap;
     private Runnable onAllAuto;
     private String selectedId;
+    private View lastTapped;
 
     public ControlStripView(@NonNull Context context, boolean chips) {
         super(context);
@@ -76,6 +77,9 @@ public final class ControlStripView extends FrameLayout {
     /** Adds a trailing reset-everything item (R4 only). */
     public void setOnAllAuto(Runnable onAllAuto) { this.onAllAuto = onAllAuto; }
 
+    /** The chip view of the most recent tap, for anchoring a popup. */
+    public View lastTappedView() { return lastTapped; }
+
     public void setSelectedId(String id) {
         selectedId = id;
         render();
@@ -101,6 +105,7 @@ public final class ControlStripView extends FrameLayout {
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
             row.addView(item(valueText(d, b), d.label, iconFor(d, b), manual, d.id.equals(selectedId), v -> {
+                lastTapped = v;
                 if (onTap != null) onTap.accept(d);
             }));
         }

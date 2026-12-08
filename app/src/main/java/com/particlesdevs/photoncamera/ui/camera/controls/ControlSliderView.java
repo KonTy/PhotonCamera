@@ -19,7 +19,10 @@ public final class ControlSliderView extends LinearLayout {
     private ControlBinding binding;
     private float min, max;
     private boolean updating;
-    private Runnable onChanged;
+    private Runnable onChanged, onClose;
+    private TextView close;
+    private Turner turner;
+    private boolean vertical;
 
     public ControlSliderView(@NonNull Context context) {
         super(context);
@@ -52,16 +55,78 @@ public final class ControlSliderView extends LinearLayout {
             if (!fromUser || updating || binding == null) return;
             float v = fromPosition(pos);
             binding.apply(v);
-            value.setText(descriptor.formatter.format(v));
+            value.setText(label(descriptor.formatter.format(v)));
             refreshAutoLook();
             if (onChanged != null) onChanged.run();
         });
-        addView(slider, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        turner = new Turner(context);
+        turner.addView(slider, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         value = new TextView(context);
         value.setTextColor(0xFFFFFFFF);
-        value.setTextSize(13);
+        value.setTextSize(12);
         value.setGravity(Gravity.CENTER);
-        addView(value, new LayoutParams(dp(56), LayoutParams.WRAP_CONTENT));
+        close = new TextView(context);
+        close.setText("\u2715");
+        close.setGravity(Gravity.CENTER);
+        close.setTextSize(16);
+        close.setTextColor(0xFFFFFFFF);
+        close.setContentDescription("Close");
+        close.setOnClickListener(v -> { if (onClose != null) onClose.run(); });
+        arrange();
+    }
+
+    /** Horizontal in portrait, a vertical column in landscape; the adjuster fills whatever host it is given. */
+    public void setVertical(boolean vertical) {
+        if (this.vertical == vertical) return;
+        this.vertical = vertical;
+        arrange();
+    }
+
+    private void arrange() {
+        removeAllViews();
+        setOrientation(vertical ? VERTICAL : HORIZONTAL);
+        turner.vertical = vertical;
+        int box = dp(36);
+        addView(close, new LayoutParams(box, box));
+        addView(auto, new LayoutParams(box, box));
+        if (vertical) {
+            addView(turner, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+            addView(value, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        } else {
+            addView(turner, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            addView(value, new LayoutParams(dp(64), LayoutParams.WRAP_CONTENT));
+        }
+        turner.requestLayout();
+    }
+
+    public void setOnClose(Runnable onClose) { this.onClose = onClose; }
+
+    /** Hosts the slider, turning it a quarter turn when the adjuster is a column. */
+    private static final class Turner extends android.widget.FrameLayout {
+        boolean vertical;
+
+        Turner(Context c) { super(c); }
+
+        @Override protected void onMeasure(int w, int h) {
+            if (!vertical) {
+                getChildAt(0).setRotation(0);
+                super.onMeasure(w, h);
+                return;
+            }
+            int width = MeasureSpec.getSize(w), height = MeasureSpec.getSize(h);
+            getChildAt(0).measure(MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST));
+            setMeasuredDimension(width, height);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            android.view.View c = getChildAt(0);
+            if (!vertical) { super.onLayout(changed, l, t, r, b); return; }
+            int cx = (r - l) / 2, cy = (b - t) / 2;
+            int cw = c.getMeasuredWidth(), ch = c.getMeasuredHeight();
+            c.layout(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2);
+            c.setRotation(270);
+        }
     }
 
     public void setOnChanged(Runnable onChanged) { this.onChanged = onChanged; }
@@ -81,10 +146,12 @@ public final class ControlSliderView extends LinearLayout {
         updating = true;
         float cur = binding.isAuto() ? defaultPosition() : binding.current();
         slider.setValue(Math.max(0, Math.min(STEPS, toPosition(cur))));
-        value.setText(binding.isAuto() && descriptor.autoCapable ? "AUTO" : descriptor.formatter.format(binding.current()));
+        value.setText(label(binding.isAuto() && descriptor.autoCapable ? "AUTO" : descriptor.formatter.format(binding.current())));
         updating = false;
         refreshAutoLook();
     }
+
+    private String label(String v) { return descriptor.label + "\n" + v; }
 
     private void refreshAutoLook() {
         boolean isAuto = binding != null && binding.isAuto();

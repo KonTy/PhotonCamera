@@ -26,4 +26,10 @@ public interface ControlBinding {
 
     /** Tap action of controls that have no slider (cycle a choice, open a panel). */
     default void activate() {}
+
+    /** Discrete values valid right now for the current mode and lens; null for toggles and actions. */
+    default java.util.List<ControlOption> options() { return null; }
+
+    /** Applies an option previously listed by {@link #options()}; false when it was rejected. */
+    default boolean select(String value) { return false; }
 }

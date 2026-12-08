@@ -14,6 +14,8 @@ import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Bindi
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Mode;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Slot;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlOption;
+import com.particlesdevs.photoncamera.ui.camera.controls.OverlayOptionsPopup;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig.Orientation;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlSliderView;
 import com.particlesdevs.photoncamera.ui.camera.controls.ControlStripView;
@@ -26,7 +28,7 @@ final class CameraControlsController {
     private final CameraFragment fragment;
     private final ManualParamModel model;
     private final Map<BindingKey, ControlBinding> bindings;
-    private final FrameLayout sliderHost;
+    private FrameLayout r4Host;
     private final ControlStripView r4, overlay, pinned;
     private final ControlSliderView slider;
     private final Observer observer = (o, arg) -> refresh();
@@ -35,6 +37,7 @@ final class CameraControlsController {
     private Orientation orientation = Orientation.PORTRAIT;
     private String openId;
     private boolean destroyed;
+    private OverlayOptionsPopup popup;
 
     CameraControlsController(CameraFragment fragment, ManualParamModel model, CameraQuickSettings quick,
                              Runnable openQuick, Runnable allAuto) {
@@ -46,8 +49,8 @@ final class CameraControlsController {
         r4 = new ControlStripView(root.getContext(), false);
         overlay = new ControlStripView(root.getContext(), true);
         slider = new ControlSliderView(root.getContext());
-        sliderHost = root.findViewById(R.id.controls_slider_host);
-        ((FrameLayout) root.findViewById(R.id.controls_r4_host)).addView(r4,
+        r4Host = root.findViewById(R.id.controls_r4_host);
+        r4Host.addView(r4,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         pinned = new ControlStripView(root.getContext(), true);
         android.widget.LinearLayout overlayRow = new android.widget.LinearLayout(root.getContext());
@@ -67,21 +70,17 @@ final class CameraControlsController {
             return insets;
         });
         androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
-        sliderHost.addView(slider);
+        slider.setVisibility(View.GONE);
+        slider.setOnClose(this::closeSlider);
+        r4Host.addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         r4.setOnTap(this::onR4Tap);
         r4.setOnAllAuto(() -> {
             allAuto.run();
             closeSlider();
             refresh();
         });
-        java.util.function.Consumer<ControlDescriptor> chipTap = d -> {
-            ControlBinding b = bindings.get(d.binding);
-            if (b != null) b.activate();
-            refresh();
-            overlay.postDelayed(this::refresh, 200);
-        };
-        overlay.setOnTap(chipTap);
-        pinned.setOnTap(chipTap);
+        overlay.setOnTap(d -> chipTap(d, overlay));
+        pinned.setOnTap(d -> chipTap(d, pinned));
         slider.setOnChanged(this::refreshStrips);
         model.addObserver(observer);
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -90,10 +89,34 @@ final class CameraControlsController {
             if (now != orientation) {
                 orientation = now;
                 r4.setVertical(now == Orientation.LANDSCAPE);
+                slider.setVertical(now == Orientation.LANDSCAPE);
                 refresh();
             }
         });
         refresh();
+    }
+
+    private void chipTap(ControlDescriptor d, ControlStripView strip) {
+        ControlBinding b = bindings.get(d.binding);
+        if (popup != null) popup.dismiss();
+        java.util.List<ControlOption> options = b == null || !CameraControlRegistry.isPicker(d.id)
+                ? null : b.options();
+        View anchor = strip.lastTappedView();
+        if (options != null && !options.isEmpty() && anchor != null) {
+            overlay.setSelectedId(d.id);
+            popup = OverlayOptionsPopup.show(anchor, d.label, options, value -> {
+                b.select(value);
+                refresh();
+                overlay.postDelayed(this::refresh, 200);
+            }, () -> {
+                popup = null;
+                overlay.setSelectedId(null);
+            });
+            return;
+        }
+        if (b != null) b.activate();
+        refresh();
+        overlay.postDelayed(this::refresh, 200);
     }
 
     static Mode toMode(CameraMode m) {
@@ -108,6 +131,7 @@ final class CameraControlsController {
         Mode next = toMode(m);
         if (next == mode) return;
         mode = next;
+        if (popup != null) popup.dismiss();
         closeSlider();
         refresh();
     }
@@ -126,13 +150,15 @@ final class CameraControlsController {
         }
         openId = d.id;
         slider.show(d, b);
-        sliderHost.setVisibility(View.VISIBLE);
+        slider.setVisibility(View.VISIBLE);
+        r4.setVisibility(View.INVISIBLE);
         r4.setSelectedId(openId);
     }
 
     private void closeSlider() {
         openId = null;
-        sliderHost.setVisibility(View.GONE);
+        slider.setVisibility(View.GONE);
+        r4.setVisibility(View.VISIBLE);
         r4.setSelectedId(null);
     }
 
@@ -154,6 +180,7 @@ final class CameraControlsController {
 
     void destroy() {
         destroyed = true;
+        if (popup != null) popup.dismiss();
         model.deleteObserver(observer);
     }
 }

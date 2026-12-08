@@ -52,6 +52,16 @@ public final class CameraControlRegistry {
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
     }
 
+    /** Overlay chips that open the options popup. */
+    private static final java.util.Set<String> PICKERS = java.util.Set.of(
+            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps");
+    /** Chips with a single on/off meaning that stay one-tap toggles. */
+    private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
+
+    public static boolean isPicker(String id) { return PICKERS.contains(id); }
+
+    public static boolean isToggle(String id) { return TOGGLES.contains(id); }
+
     private CameraControlRegistry() {}
 
     static String formatShutter(float seconds) {
