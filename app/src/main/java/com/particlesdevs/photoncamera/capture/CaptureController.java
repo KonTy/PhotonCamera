@@ -931,7 +931,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void publishTrackBox() {
         com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
-        if (box == null || mTextureView == null) return;
+        if (box == null || mTextureView == null || mObjectLoop) return;
         SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
                 mBufferSize == null ? 0 : mBufferSize.getHeight(), mBufferSize == null ? 0 : mBufferSize.getWidth());
         box.post(() -> {

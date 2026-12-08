@@ -5,60 +5,61 @@ import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 
-/** Box that follows the tracked subject: dashed white while acquiring, solid yellow when focus is locked. */
+/** The single drawer of the track box: redrawn every vsync from a smoothed model, never cleared between tracker updates. */
 public class TrackBoxView extends View {
     public static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TrackBoxModel model = new TrackBoxModel();
     private final RectF box = new RectF();
     private int state = NONE;
-    private static final long LOST_SHOW_MS = 700;
 
     public TrackBoxView(Context c, AttributeSet a) {
         super(c, a);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(3f * c.getResources().getDisplayMetrics().density);
-        setVisibility(GONE);
+        setLayerType(LAYER_TYPE_HARDWARE, null);
         setClickable(false);
     }
 
-    /** Rect is in window coordinates; state is one of the constants above. Safe on the UI thread only. */
+    /** Rect is in window coordinates; null rect with LOST/ACQUIRING keeps the last box (held, then faded). UI thread only. */
     public void update(int newState, float[] windowRect) {
-        removeCallbacks(hide);
-        if (newState == NONE || windowRect == null) {
-            if (newState == LOST && state != NONE && state != LOST) {
-                state = LOST;
-                postDelayed(hide, LOST_SHOW_MS);
-                invalidate();
-                return;
-            }
-            hide.run();
+        if (newState == NONE) {
+            state = NONE;
+            model.reset();
+            setVisibility(GONE);
             return;
         }
-        int[] o = new int[2];
-        getLocationInWindow(o);
-        RectF next = new RectF(windowRect[0] - o[0], windowRect[1] - o[1], windowRect[2] - o[0], windowRect[3] - o[1]);
-        if (newState == state && next.equals(box) && getVisibility() == VISIBLE) return;
-        box.set(next);
-        state = newState;
-        setVisibility(VISIBLE);
-        invalidate();
+        if (windowRect != null) {
+            int[] o = new int[2];
+            getLocationInWindow(o);
+            state = newState;
+            model.setTarget(new float[]{windowRect[0] - o[0], windowRect[1] - o[1],
+                    windowRect[2] - o[0], windowRect[3] - o[1]}, SystemClock.uptimeMillis());
+        }
+        if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        postInvalidateOnAnimation();
     }
 
-    private final Runnable hide = () -> {
-        state = NONE;
-        setVisibility(GONE);
-    };
-
-    int state() { return state; }
-
     @Override protected void onDraw(Canvas canvas) {
-        if (state == NONE || box.isEmpty()) return;
-        paint.setColor(state == LOCKED ? 0xFFFFD600 : state == LOST ? 0xFFFF5252 : 0xFFFFFFFF);
-        paint.setPathEffect(state == LOCKED ? null : new DashPathEffect(new float[]{18f, 12f}, 0f));
-        float r = Math.min(box.width(), box.height()) / 8f;
-        canvas.drawRoundRect(box, r, r, paint);
+        if (state == NONE) return;
+        boolean live = model.step(SystemClock.uptimeMillis());
+        if (!live) {
+            state = NONE;
+            setVisibility(GONE);
+            return;
+        }
+        box.set(model.rect[0], model.rect[1], model.rect[2], model.rect[3]);
+        if (!box.isEmpty()) {
+            paint.setColor(state == ACQUIRING ? 0xFFFFFFFF : 0xFF00E676);
+            paint.setAlpha(Math.round(255 * model.alpha));
+            paint.setPathEffect(state == ACQUIRING ? new DashPathEffect(new float[]{18f, 12f}, 0f) : null);
+            float r = Math.min(box.width(), box.height()) / 8f;
+            canvas.drawRoundRect(box, r, r, paint);
+        }
+        postInvalidateOnAnimation();
     }
 }
