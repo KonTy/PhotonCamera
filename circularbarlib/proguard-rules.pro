@@ -57,3 +57,6 @@
 -keep class com.particlesdevs.photoncamera.circularbarlib.ui.views.ManualPaletteBackground {
     public *;
 }
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops {
+    public *;
+}

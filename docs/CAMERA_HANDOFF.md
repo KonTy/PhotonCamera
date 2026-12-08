@@ -6162,3 +6162,10 @@ intrinsics scaling.
 `SENSOR_ROLLING_SHUTTER_SKEW` availability; A/V sync; 4K30 sustained fps, heat and battery; look-ahead ring
 memory; behaviour with zoom changes; Standard/Super/Off switching without leaks (GL thread and gyro listener
 stop when recording ends).
+
+## 27596 shutter dial
+
+- `circularbarlib/.../control/ShutterStops` is the canonical shutter model: 1/3-stop series merged with video/flicker values (1/24..1/1000 incl. 1/48, 1/50, 1/120, 1/180, 1/240), clean integer denominators, clamped to the sensor range and, in video, to 1/fps.
+- The dial (`ShutterModel`) uses it; the 180° stop for the current fps (set via `ShutterStops.setVideoFps` before `manualModeConsole.init`) is marked with a diamond and labels carry the shutter angle. `ParamController.setShutter` clamps with it (the old 1/5 s cap is gone).
+- Helpers ready for UI use: `angleToNs/nsToAngle`, `fineStep` (1/10 stop), `parse` (numeric entry "180" → 1/180). Not yet wired: fine/numeric entry UI, haptic detent, real-value readout, angle/speed toggle.
+- `ShutterStops` has a keep rule in `circularbarlib/proguard-rules.pro` (library is minified).

@@ -2523,6 +2523,10 @@ public class CameraFragment extends Fragment {
             manualModeConsole.setPreserveManualWb(PreferenceKeys.isPreserveManualWbOn());
             try (var trace = captureController.traceStartupInitialManualUi()) {
                 try {
+                    com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.setVideoFps(
+                            captureController.isVideoMode()
+                                    ? com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(PreferenceKeys.getFpsMode())
+                                    : 0);
                     if (!preserveIntervalManual) manualModeConsole.init(activity, characteristics);
                 } finally {
                     captureController.traceStartupManualUiEnd();

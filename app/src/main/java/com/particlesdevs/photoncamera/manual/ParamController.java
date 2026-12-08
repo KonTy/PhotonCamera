@@ -73,7 +73,8 @@ public class ParamController implements Observer {
             }
         } else {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
-            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, Math.min(shutterNs, ExposureIndex.sec / 5));
+            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.clamp(shutterNs, 1000L, Long.MAX_VALUE,
+                    com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps()));
             builder.set(CaptureRequest.SENSOR_SENSITIVITY, captureController.mPreviewIso);
         }
         captureController.rebuildPreviewBuilder();
