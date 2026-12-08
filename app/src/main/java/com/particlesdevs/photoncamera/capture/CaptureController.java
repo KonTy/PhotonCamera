@@ -1914,7 +1914,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             screenOffRecordOnly = !qualification && !hyperlapse && !superSteady
                     && owner.screenOffRecordingRequested
                     && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO;
-            lab = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoLab();
+            boolean apvChosen = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoApv()
+                    && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
+            lab = !qualification && !hyperlapse && !superSteady && !apvChosen && PreferenceKeys.isVideoLab();
             resolution = qualification || hyperlapse
                     ? "1920x1080"
                     : superSteady
@@ -1925,8 +1927,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             forcedEightK = VideoCodecSupport.FORCED_EIGHT_K_OUTPUT.equals(resolution);
             eightK = VideoCodecSupport.isEightKOutput(resolution);
             hevc = !qualification && (superSteady || PreferenceKeys.isVideoHevc());
-            apv = !qualification && !hyperlapse && !superSteady && !lab && PreferenceKeys.isVideoApv()
-                    && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
+            apv = apvChosen;
             hdr = !qualification && !hyperlapse && !superSteady && !apv && PreferenceKeys.isVideoHdr();
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();

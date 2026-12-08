@@ -6183,3 +6183,6 @@ stop when recording ends).
 - Shutter: double-tap the value for exact entry (180, 1/180, 0.5s, 180°); dialog button toggles speed/angle readout order (persisted). `SENSOR_EXPOSURE_TIME` is shown when the HAL differs >2% from the request.
 - Preview brightness (`pref_viewfinder_brightness_key`): new default `keep` freezes the window brightness read from Settings at camera open (window override only; Settings are never written, override cleared in `stop()`). Other values: system, steady, max (existing). Users with a stored value keep it.
 
+
+## 27600
+APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab was silently overriding APV, producing HEVC). Selecting APV resets the manual bitrate to Auto so the APV auto bitrate (~1.6 bit/px) is used. Device ffprobe verification of 4K30/8K30 APV clips is pending.

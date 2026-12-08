@@ -180,7 +180,8 @@ final class CameraControlBindings {
         }
         @Override public boolean select(String value) {
             switch (value) {
-                case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true); return true;
+                case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true);
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(0); return true;
                 case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(false);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(false);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
