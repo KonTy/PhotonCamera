@@ -109,6 +109,17 @@ public final class StillHeicEncoder {
         return false;
     }
 
+    /** Luma bit depth from the first hvcC box, or -1 when absent. */
+    static int hvcLumaBitDepth(byte[] f) {
+        for (int i = 4; i + 4 < f.length; i++) {
+            if (f[i] == 'h' && f[i + 1] == 'v' && f[i + 2] == 'c' && f[i + 3] == 'C') {
+                int o = i + 4 + 13 + 4;
+                return o < f.length ? (f[o] & 7) + 8 : -1;
+            }
+        }
+        return -1;
+    }
+
     private static boolean supportsP010(String codecName) {
         try {
             MediaCodecInfo.CodecCapabilities caps = null;
@@ -181,6 +192,11 @@ public final class StillHeicEncoder {
                             int[] size = UltraHdrHeicContainer.primarySize(dest);
                             if (size[0] != width || size[1] != height) {
                                 throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
+                            }
+                            int real = hvcLumaBitDepth(Files.readAllBytes(dest));
+                            if (real != 10) {
+                                throw new IllegalStateException("encoder emitted " + real
+                                        + "-bit hvcC despite 10-bit request");
                             }
                             sLastBitDepth = 10;
                             Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
