@@ -78,9 +78,12 @@ public class TappedSubjectTrackerTest {
                 1,1_000_000_000L));
         assertEquals(TappedSubjectTracker.State.FACE, tracker.state());
         tracker.reset();
-        assertFalse(tracker.selectAutomatic(List.of(face(7,100),face(8,400)), true,
+        tracker.forgetPerson();
+        assertTrue(tracker.selectAutomatic(List.of(face(7,100),face(8,400)), true,
                 2,1_033_000_000L));
-        assertFalse(tracker.active());
+        assertTrue(tracker.provisional());
+        tracker.reset();
+        tracker.forgetPerson();
         assertFalse(tracker.selectAutomatic(List.of(), true,3,1_066_000_000L));
     }
 

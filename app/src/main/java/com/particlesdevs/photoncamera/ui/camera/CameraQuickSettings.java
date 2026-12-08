@@ -657,7 +657,7 @@ final class CameraQuickSettings {
             case FOCUS: changes.put(video() ? Key.KEY_VIDEO_AF_MODE : Key.KEY_AF_MODE, value); break;
             case AF_AREA:
                 changes.put(Key.KEY_AF_REGION_POLICY, value);
-                if ("person".equals(value)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "EYE");
+                if ("person".equals(value)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE");
                 break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;

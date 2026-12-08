@@ -47,6 +47,8 @@ public final class TappedSubjectTracker {
     private boolean full;
     private int eyeSide;
     private Box region;
+    private final PersonMemory memory = new PersonMemory();
+    private boolean provisional;
     private SubjectFocusPolicy.Target targetPolicy = SubjectFocusPolicy.Target.EYE;
 
     public void setTargetPolicy(SubjectFocusPolicy.Target policy) {
@@ -58,13 +60,18 @@ public final class TappedSubjectTracker {
     }
 
     public State state() { return state; }
+    /** True while an arbitrary face is shown before the user has chosen a person. */
+    public boolean provisional() { return provisional; }
+    public PersonMemory memory() { return memory; }
+    /** Forget the chosen person, e.g. on mode or lens change. */
+    public void forgetPerson() { memory.clear(); }
     public boolean active() { return state == State.FACE || state == State.EYE; }
     public Box region() { return region; }
     public long generation() { return generation; }
 
     public void reset() {
         generation++;
-        target = null; region = null; state = State.NONE;
+        target = null; region = null; state = State.NONE; provisional = false;
         lastFrame = -1; lastTimestamp = -1;
     }
 
@@ -89,6 +96,7 @@ public final class TappedSubjectTracker {
         double leftDistance = eyeValid(selected.leftEye) ? distance(selected.leftEye, x, y) : Double.POSITIVE_INFINITY;
         double rightDistance = eyeValid(selected.rightEye) ? distance(selected.rightEye, x, y) : Double.POSITIVE_INFINITY;
         eyeSide = leftDistance <= rightDistance ? 0 : 1;
+        memory.remember(selected.bounds, null);
         chooseRegion();
         return true;
     }
@@ -100,18 +108,34 @@ public final class TappedSubjectTracker {
     public boolean selectAutomatic(List<Face> faces, boolean full, long frame, long timestamp) {
         if (frame < 0 || timestamp <= 0 || faces == null || faces.size() > MAX_FACES) return false;
         Face selected = null;
+        int valid = 0;
+        Face largest = null;
         for (Face face : faces) {
             if (face == null || !face.valid()) continue;
-            if (selected != null) return false;
+            valid++;
             selected = face;
+            if (largest == null || face.bounds.area() > largest.bounds.area()) largest = face;
         }
-        if (selected == null || ambiguous(faces, selected) || (full && selected.id < 0)) return false;
+        boolean chosenBefore = memory.isSet();
+        boolean isProvisional = false;
+        if (valid == 0) return false;
+        if (chosenBefore) {
+            // Only the remembered person; a non-matching decoy keeps full-frame AF.
+            selected = memory.best(faces);
+            if (selected == null) return false;
+        } else if (valid > 1) {
+            selected = largest;
+            isProvisional = true;
+        }
+        if (full && selected.id < 0) return false;
         reset();
         this.full = full;
         target = selected;
+        provisional = isProvisional;
         lastFrame = frame;
         lastTimestamp = timestamp;
         eyeSide = eyeValid(selected.leftEye) ? 0 : eyeValid(selected.rightEye) ? 1 : 0;
+        if (!isProvisional) memory.remember(selected.bounds, null);
         chooseRegion();
         return true;
     }
@@ -134,6 +158,7 @@ public final class TappedSubjectTracker {
         if (candidates > 1) return stop(State.AMBIGUOUS);
         if (next == null) return stop(State.LOST);
         if (ambiguous(faces, next)) return stop(State.AMBIGUOUS);
+        if (!provisional) memory.remember(next.bounds, null);
         target = next; lastFrame = frame; lastTimestamp = timestamp;
         chooseRegion();
         return true;

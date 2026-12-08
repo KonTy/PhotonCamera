@@ -71,7 +71,7 @@ public final class SubjectAutoFocus {
         Integer af = last.afState;
         boolean locked = af != null && (af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
                 || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED);
-        return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : locked ? TrackSnapshot.LOCKED
+        return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : locked && !tracker.provisional() ? TrackSnapshot.LOCKED
                 : TrackSnapshot.ACQUIRING, rect);
     }
     boolean active() { return tracker.active(); }
@@ -92,7 +92,7 @@ public final class SubjectAutoFocus {
     }
 
     void invalidate() {
-        epoch++; tracker.reset(); frames.clear(); session = null; builder = null;
+        epoch++; tracker.reset(); tracker.forgetPerson(); frames.clear(); session = null; builder = null;
         characteristics = null; configured = false; writtenRegions = null;
         savedAfRegions = null; savedAfMode = null;
         savedDetectionMode = null;
