@@ -6104,3 +6104,11 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 - `CameraLayout`: bar width = shutter + 24dp gap + 52dp mode column (`barWidthPx()`); controls keep `marginEnd = MODE_COLUMN_DP`.
 - `CameraFragment.syncBarGap()`: the space between the preview frame and the bars (landscape: right of the frame; portrait: below it) is a view filled by `BarStyle.apply` and blurred like the bars, so Blur and Black match. Measured at 4:3 Blur: gap (20,19,18) vs bars (20-22,19-20,18). Known residual: the top bar over the gap samples black GL there and reads ~16 levels darker.
 - Black mode was not screenshotted: the phone was locked and Settings refused to open.
+
+## Follow-person re-acquire (face tracker)
+
+- `PersonMemory` remembers the chosen person: HSV face+torso histogram (EMA), last box, constant-velocity motion, last-seen time. `best()` scores candidates (geometry 0.25, colour 0.6, predicted proximity 0.15); geometry relaxes from 0.6 to 0.3 over a 2 s absence (scale change, edge-clipped re-entry); a runner-up within 0.05 makes the result ambiguous so a look-alike is never claimed. Memory expires after 30 s.
+- `TappedSubjectTracker.update()` rejects an overlapping face whose colour is below 0.4 of the remembered person, so crossing people do not steal the lock.
+- `SubjectAutoFocus` now has a SEARCHING state: when the face is lost but a person is remembered, the AF region/mode stay held on the last box for up to 3 s (no hunting) while every frame tries to re-acquire. This works for tap modes too (previously only AUTO_* re-acquired). The user tapping/cancelling focus forgets the person (no surprise re-lock).
+- Tests: `PersonFollowSequenceTest` (exit/re-entry with scale+edge clip, occlusion, other person in the old spot, crossing, twins, timeout, gradual scale).
+- Needs device verification: SIMPLE face-detect flicker on real clips, histogram sampling (~3 Hz PixelCopy) freshness at re-entry, AF hold/release feel, box UI during SEARCHING (shown as LOST), CPU/battery.

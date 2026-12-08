@@ -1012,7 +1012,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Called before another focus/zoom owner writes; never restores over an external AF write. */
     public void clearSubjectFocusOwnership() {
         synchronized (mVideoLock) {
-            if (!mSubjectFocus.active()) return;
+            if (!mSubjectFocus.active()) { mSubjectFocus.forgetPerson(); return; }
         }
         subjectWrite("subjectFocus.clear", () -> {
             if (burst || mState != STATE_PREVIEW) {
