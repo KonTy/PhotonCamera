@@ -274,8 +274,15 @@ public class CameraLayout extends ConstraintLayout {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    /** Shutter column width; the lens bar sits flush against it. */
-    private static final int BAR_WIDTH_DP = 140;
+    /** The mode strip owns the right-most column; the shutter column sits left of it with a clear gap. */
+    private static final int MODE_COLUMN_DP = 52;
+    private static final int SHUTTER_GAP_DP = 24;
+
+    /** Shutter column width: shutter + gap + mode column; the lens bar sits flush against it. */
+    private int barWidthPx() {
+        return Math.round(getResources().getDimension(R.dimen.shutter_button_size))
+                + dp(MODE_COLUMN_DP + SHUTTER_GAP_DP);
+    }
 
     private void arrangeLandscape(int screenHeight) {
         HorizontalPicker picker = findViewById(R.id.mode_picker_view);
@@ -288,7 +295,7 @@ public class CameraLayout extends ConstraintLayout {
         container.topToBottom = UNSET;
         container.topMargin = 0;
         LayoutParams bar = edit(R.id.layout_bottombar);
-        bar.width = dp(BAR_WIDTH_DP);
+        bar.width = barWidthPx();
         bar.height = 0;
         bar.startToStart = UNSET;
         bar.topToBottom = UNSET;
@@ -336,7 +343,13 @@ public class CameraLayout extends ConstraintLayout {
         ViewGroup barRoot = findViewById(R.id.layout_bottombar);
         ViewGroup stack = (ViewGroup) barRoot.getChildAt(0);
         LayoutParams stackParams = edit(stack);
-        stackParams.width = stackParams.height = 0;
+        stackParams.width = barWidthPx();
+        stackParams.height = 0;
+        stackParams.horizontalBias = 0f;
+        stackParams.startToStart = stackParams.endToEnd = LayoutParams.PARENT_ID;
+        stackParams.setMarginStart(0);
+        stackParams.setMarginEnd(0);
+        stackParams.leftMargin = stackParams.rightMargin = 0;
         LayoutParams buttonParams = edit(R.id.bottom_buttons);
         buttonParams.height = 0;
         buttonParams.topMargin = 0;
@@ -358,7 +371,7 @@ public class CameraLayout extends ConstraintLayout {
         modeBox.setPivotX(listLength / 2f);
         modeBox.setPivotY(dp(24));
         modeBox.setRotation(270);
-        modeBox.setTranslationX(dp(BAR_WIDTH_DP) - dp(28) - listLength / 2f);
+        modeBox.setTranslationX(barWidthPx() - dp(28) - listLength / 2f);
         int[] controls = {R.id.camera_switch_container, R.id.shutter_button_container, R.id.galery_button_container};
         for (int index = 0; index < controls.length; index++) {
             LayoutParams control = edit(controls[index]);
@@ -371,7 +384,7 @@ public class CameraLayout extends ConstraintLayout {
             control.bottomToBottom = index == controls.length - 1 ? LayoutParams.PARENT_ID : UNSET;
             control.bottomToTop = index == controls.length - 1 ? UNSET : controls[index + 1];
             control.verticalChainStyle = LayoutParams.CHAIN_SPREAD;
-            control.setMarginEnd(dp(BAR_WIDTH_DP - 112));
+            control.setMarginEnd(dp(MODE_COLUMN_DP));
         }
     }
 }

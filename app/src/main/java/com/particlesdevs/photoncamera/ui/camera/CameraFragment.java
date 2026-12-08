@@ -441,7 +441,13 @@ public class CameraFragment extends Fragment {
         // The viewfinder itself stays full-bleed behind it.
         View bottomBar = view.findViewById(R.id.layout_bottombar);
         if (bottomBar != null) {
-            SystemBarsHelper.padBottomForNavBar(bottomBar);
+            // Side insets are applied as margins by CameraLayout; padding them here pushed the landscape column inward.
+            int initialBottom = bottomBar.getPaddingBottom();
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bottomBar, (v, insets) -> {
+                int navBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom;
+                v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), initialBottom + navBottom);
+                return insets;
+            });
         }
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_INSETS_READY);
@@ -809,6 +815,53 @@ public class CameraFragment extends Fragment {
     private static final int[] BAR_IDS = {R.id.controls_overlay_host, R.id.controls_r4_host, R.id.layout_bottombar,
             R.id.lens_zoom_bar};
     private BarStyle.Mode appliedBarMode;
+    private View barGap;
+    private final int[] gapRect = new int[4];
+
+    /** Letterbox space between the preview and the bars is one more bar surface: same BarStyle tint and blur. */
+    private void syncBarGap() {
+        ViewGroup container = cameraFragmentBinding.cameraContainer;
+        View frame = cameraFragmentBinding.layoutViewfinder.viewfinderFrame;
+        View bar = cameraFragmentBinding.layoutBottombar.getRoot();
+        if (frame.getWidth() == 0 || bar.getWidth() == 0) return;
+        if (barGap == null) {
+            barGap = new View(container.getContext());
+            barGap.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            barGap.setLayoutParams(new ConstraintLayout.LayoutParams(0, 0));
+            container.addView(barGap, 0);
+            BarStyle.apply(barGap);
+        }
+        boolean landscape = cameraFragmentBinding.textureHolder.isLandscapeLayout();
+        int left, top, right, bottom;
+        if (landscape) {
+            int edge = bar.getLeft();
+            for (View other : new View[]{cameraFragmentBinding.lensZoomBar,
+                    container.findViewById(R.id.controls_r4_host)}) {
+                if (other != null && other.getVisibility() == View.VISIBLE && other.getAlpha() > 0.5f) {
+                    edge = Math.min(edge, other.getLeft());
+                }
+            }
+            left = frame.getRight();
+            right = edge;
+            View topBar = container.findViewById(R.id.controls_overlay_host);
+            top = topBar != null && topBar.getVisibility() == View.VISIBLE ? topBar.getBottom() : 0;
+            bottom = container.getHeight();
+        } else {
+            left = 0;
+            right = container.getWidth();
+            top = frame.getBottom();
+            bottom = bar.getTop();
+        }
+        boolean show = right - left > 1 && bottom - top > 1;
+        barGap.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show || (gapRect[0] == left && gapRect[1] == top && gapRect[2] == right && gapRect[3] == bottom)) return;
+        gapRect[0] = left; gapRect[1] = top; gapRect[2] = right; gapRect[3] = bottom;
+        ConstraintLayout.LayoutParams params = new ConstraintLayout.LayoutParams(right - left, bottom - top);
+        params.topToTop = params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
+        params.leftMargin = left;
+        params.topMargin = top;
+        barGap.setLayoutParams(params);
+    }
 
     /** Every bar background comes from BarStyle; blur regions are added per frame while BLUR. */
     private void applyBarBackgrounds(BarStyle.Mode mode) {
@@ -817,6 +870,7 @@ public class CameraFragment extends Fragment {
         for (int id : BAR_IDS) {
             BarStyle.apply(root.findViewById(id));
         }
+        BarStyle.apply(barGap);
         appliedBlurSpecs = null;
     }
 
@@ -833,7 +887,9 @@ public class CameraFragment extends Fragment {
         if (barMode != appliedBarMode) {
             applyBarBackgrounds(barMode);
         }
+        syncBarGap();
         if (textureView.isAvailable() && BarStyle.blurs(barMode)) {
+            addRoundedBlurSpec(barGap, 0f, 1f);
             for (int id : BAR_IDS) {
                 addRoundedBlurSpec(cameraFragmentBinding.getRoot().findViewById(id), 0f, 1f);
             }

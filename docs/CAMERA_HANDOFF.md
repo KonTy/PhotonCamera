@@ -6097,3 +6097,10 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 ## 27569 layout
 - Lens bar is a flat, full-length BarStyle bar with plain number cells (selected = bright text + 2dp underline), flush against the 140dp shutter column. Portrait: full-width flat row.
 - R4 is collapsible: arrow cell on the lens bar or a flick (FlickLinearLayout, >=700dp/s along the bar axis; landscape left opens/right closes, portrait up opens/down closes). It translates over the preview in 200 ms (EasingCurve.IN_OUT) and never resizes the TextureView. State persists in pref_r4_collapsed (default open); the arrow is yellow while collapsed with any manual R4 value.
+
+## 27575 column layout and letterbox gap
+
+- The bottom bar's landscape column was shifted right by the display-cutout left inset, because `SystemBarsHelper.padBottomForNavBar` padded all sides. `CameraFragment` now pads only the bottom; side insets are margins from `CameraLayout.applySafeInsets`. This made the shutter clip at the left and overlap the mode strip.
+- `CameraLayout`: bar width = shutter + 24dp gap + 52dp mode column (`barWidthPx()`); controls keep `marginEnd = MODE_COLUMN_DP`.
+- `CameraFragment.syncBarGap()`: the space between the preview frame and the bars (landscape: right of the frame; portrait: below it) is a view filled by `BarStyle.apply` and blurred like the bars, so Blur and Black match. Measured at 4:3 Blur: gap (20,19,18) vs bars (20-22,19-20,18). Known residual: the top bar over the gap samples black GL there and reads ~16 levels darker.
+- Black mode was not screenshotted: the phone was locked and Settings refused to open.
