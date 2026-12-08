@@ -48,6 +48,8 @@ public final class NightOutputCleanup {
         public double chromaLf;
         public double meanBefore, meanAfter, liftGamma = 1;
         public final double[] balance = {1, 1, 1};
+        NightFloatTone tone;
+        int[] pre8;
 
         @Override
         public String toString() {
@@ -85,22 +87,32 @@ public final class NightOutputCleanup {
     }
 
     public static Stats apply(int[] px, int w, int h, PostLiftDenoiser hook) {
+        return apply(px, w, h, hook, null);
+    }
+
+    /**
+     * With {@code tone} set, the tone stages record their parameters and the pixels before the spatial stages are
+     * kept in {@code Stats.pre8}; the 8-bit shadow dither is skipped because the output is native 10-bit.
+     */
+    public static Stats apply(int[] px, int w, int h, PostLiftDenoiser hook, NightFloatTone tone) {
         long t0 = System.currentTimeMillis();
         Stats s = new Stats();
+        s.tone = tone;
         dump(px, w, h, "1_merge", true);
         blackPoint(px, s);
-        s.columnBandRms = removeColumnBanding(px, w, h);
+        s.columnBandRms = removeColumnBanding(px, w, h, tone);
         neutralizeAndLift(px, w, h, s);
         int[] y = lumaPlane(px, w, h);
         s.noiseSigma = estimateNoise(y, w, h);
         if (s.liftGamma >= 1) {
-            s.shadowGain = NightShadowLift.apply(px, w, h, shadowGainLimit(s.noiseSigma));
+            s.shadowGain = NightShadowLift.apply(px, w, h, shadowGainLimit(s.noiseSigma), tone);
             if (s.shadowGain > 1) {
                 y = lumaPlane(px, w, h);
                 s.noiseSigma = estimateNoise(y, w, h);
             }
         }
         dump(px, w, h, "2_cleanup_pre", false);
+        if (tone != null) s.pre8 = px.clone();
         s.impulses = removeImpulses(px, y, w, h, s.noiseSigma, s.meanBefore < DARK_FRAME_LUMA);
         s.speckles = suppressDarkSpeckles(px, y, w, h, s.noiseSigma);
         s.chromaLf = NightLowFreqChroma.apply(px, w, h, s.noiseSigma);
@@ -120,7 +132,7 @@ public final class NightOutputCleanup {
             }
         } else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         if (preAi == null) dump(px, w, h, "3_after_ai", false);
-        if (NightHandheldPolicy.experimental()) shadowDither(px, 0x9E3779B9);
+        if (tone == null && NightHandheldPolicy.experimental()) shadowDither(px, 0x9E3779B9);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }
@@ -244,6 +256,12 @@ public final class NightOutputCleanup {
             }
             System.arraycopy(gain, 0, s.balance, 0, 3);
         }
+        if (s.tone != null) {
+            s.tone.gain = gain.clone();
+            s.tone.gamma = gamma;
+            s.tone.stretch = stretch;
+            s.tone.lutApplied = true;
+        }
         final int[][] fl = lut;
         IntStream.range(0, px.length / 1024 + 1).parallel().forEach(b -> {
             for (int i = b * 1024, e = Math.min(px.length, i + 1024); i < e; i++) {
@@ -324,6 +342,7 @@ public final class NightOutputCleanup {
         s.blackOffsets[2] = off[2];
         if (off[0] + off[1] + off[2] == 0) return;
         s.blackApplied = true;
+        if (s.tone != null) s.tone.blackOff = off.clone();
         int[][] lut = new int[3][256];
         for (int c = 0; c < 3; c++) {
             for (int v = 0; v < 256; v++) {
@@ -570,6 +589,10 @@ public final class NightOutputCleanup {
     private static int clamp8(int v) { return v < 0 ? 0 : Math.min(v, 255); }
 
     static double removeColumnBanding(int[] px, int w, int h) {
+        return removeColumnBanding(px, w, h, null);
+    }
+
+    static double removeColumnBanding(int[] px, int w, int h, NightFloatTone tone) {
         if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
         // Scene content, not readout offset, dominates the dark-pixel column medians in a well-lit frame;
         // correcting them paints segmented vertical lines on edges and flat surfaces.
@@ -612,6 +635,10 @@ public final class NightOutputCleanup {
             }
         }
         if (cnt == 0) return 0;
+        if (tone != null) {
+            tone.bandOff = off;
+            tone.bandOk = ok;
+        }
         for (int yy = 0; yy < h; yy++) {
             for (int x = 0; x < w; x++) {
                 if (!ok[x]) continue;

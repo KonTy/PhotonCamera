@@ -838,16 +838,30 @@ public class HdrxProcessor extends ProcessorBase {
             esd4d.kernelsMapBase = null;
         }
 
-        pipeline.nativeTenBit = nightPolicy == null && useHeic
+        boolean tenAvail = useHeic
                 && com.particlesdevs.photoncamera.processing.encoder.StillHeicEncoder.tenBitAvailable();
+        boolean nightFloat = nightPolicy != null
+                && com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.planned(useHeic, tenAvail);
+        com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.reset();
+        pipeline.nativeTenBit = (nightPolicy == null && tenAvail) || nightFloat;
         Bitmap img = pipeline.Run(output, processingParameters);
+        nightFloat &= img != null && img.getConfig() == Bitmap.Config.RGBA_1010102;
         boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
-        if (night3mp) {
+        com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.Result floatResult = null;
+        if (nightFloat) {
+            boolean aiDn = com.particlesdevs.photoncamera.processing.ml.AiDenoise.isEnabled();
+            long fT = System.currentTimeMillis();
+            floatResult = com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.process(
+                    img, night3mp, aiDn, aiDn ? com.particlesdevs.photoncamera.processing.ml.AiDenoise::denoise : null);
+            img = floatResult.bitmap;
+            Log.i("NightStream", "floatChain precision=native ms=" + (System.currentTimeMillis() - fT)
+                    + " " + floatResult.stats);
+        } else if (night3mp) {
             Bitmap small = NightDownscale.apply(img);
             img.recycle();
             img = small;
         }
-        if (nightPolicy != null && img != null && !img.isRecycled()) {
+        if (nightPolicy != null && floatResult == null && img != null && !img.isRecycled()) {
             long cdT = System.currentTimeMillis();
             boolean aiDenoise = com.particlesdevs.photoncamera.processing.ml.AiDenoise.isEnabled();
             if (!aiDenoise) {

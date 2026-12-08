@@ -12,7 +12,7 @@ final class NightShadowLift {
     static final double MAX_GAIN = 2.2;
     static final double TRIGGER_RATIO = 1.6;
     static final int CELL = 32;
-    private static final double FLOOR = 8, FLOOR_RAMP = 30;
+    static final double FLOOR = 8, FLOOR_RAMP = 30;
 
     private NightShadowLift() {}
 
@@ -27,6 +27,10 @@ final class NightShadowLift {
     }
 
     static double apply(int[] px, int w, int h, double limit) {
+        return apply(px, w, h, limit, null);
+    }
+
+    static double apply(int[] px, int w, int h, double limit, NightFloatTone tone) {
         int[] hist = new int[256];
         long n = 0;
         double sum = 0;
@@ -76,6 +80,14 @@ final class NightShadowLift {
                 }
                 gain[gy * gw + gx] = regionGain(a / wsum, gmax);
             }
+        }
+        if (tone != null) {
+            float[] g = new float[gain.length];
+            for (int i = 0; i < g.length; i++) g[i] = (float) gain[i];
+            tone.shadowGrid = g;
+            tone.shadowGw = gw;
+            tone.shadowGh = gh;
+            tone.shadowGmax = gmax;
         }
         IntStream.range(0, h).parallel().forEach(y -> {
             double fy = (y + 0.5) / CELL - 0.5;
