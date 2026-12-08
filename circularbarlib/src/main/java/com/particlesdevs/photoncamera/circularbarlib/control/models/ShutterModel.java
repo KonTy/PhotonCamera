@@ -80,9 +80,9 @@ public class ShutterModel extends ManualModel<Long> {
 
     }
 
-    @Override
     public static volatile android.view.View hapticView;
 
+    @Override
     public void onSelectedKnobItemChanged(KnobItemInfo knobItemInfo) {
         currentInfo = knobItemInfo;
         int fps = ShutterStops.videoFps();
