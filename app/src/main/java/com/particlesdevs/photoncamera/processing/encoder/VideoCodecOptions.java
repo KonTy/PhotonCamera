@@ -93,4 +93,17 @@ public final class VideoCodecOptions {
         }
         return out;
     }
+
+    /** Auto bitrate: HEVC anchors 1080p30=20, 4K30=80, 8K30=200 Mbit/s, x1.5 at 60 fps, x1.5 for H.264, x1.2 for 10-bit. */
+    public static int autoBitrateMbps(int width, int height, int fps, boolean hevc, boolean tenBit) {
+        double mp = Math.max(1, width) * (double) Math.max(1, height) / 1e6;
+        double base;
+        if (mp <= 2.07) base = 20 * mp / 2.07;
+        else if (mp <= 8.29) base = 20 + 60 * (mp - 2.07) / (8.29 - 2.07);
+        else base = 80 + 120 * (mp - 8.29) / (33.18 - 8.29);
+        if (fps > 30) base *= 1 + (fps - 30) / 60.0;
+        if (!hevc) base *= 1.5;
+        if (tenBit) base *= 1.2;
+        return (int) Math.max(8, Math.min(400, Math.round(base)));
+    }
 }

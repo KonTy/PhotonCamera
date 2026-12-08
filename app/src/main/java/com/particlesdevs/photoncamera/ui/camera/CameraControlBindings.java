@@ -175,7 +175,8 @@ final class CameraControlBindings {
             } catch (NumberFormatException e) { return false; }
         }
         @Override public String label() {
-            return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto() ? "Auto"
+            return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
+                    ? "AUTO " + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
                     : com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s";
         }
     }

@@ -772,8 +772,17 @@ public class PreferenceKeys {
             if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
-        return isVideoHevc() ? (isVideoHdr() ? 40 : 30) : 30;
+        int fps = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());
+        int w = 1920, h = 1080;
+        try {
+            String[] wh = getVideoResolution().split("x");
+            w = Integer.parseInt(wh[0].trim());
+            h = Integer.parseInt(wh[1].trim());
+        } catch (RuntimeException ignored) {
+        }
+        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && isVideoHdr());
     }
+
 
     public static boolean isVideoLab() {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false);
