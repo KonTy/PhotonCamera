@@ -94,6 +94,7 @@ public class CameraUIViewImpl implements CameraUIView {
     private CameraQuickControlsView mQuickControls;
     private TextView mConfigurationHud;
     private View mAutoButton;
+    private CameraControlsController mControls;
     private ManualParamModel mAutoParams;
     private Observer mAutoObserver;
 
@@ -157,6 +158,8 @@ public class CameraUIViewImpl implements CameraUIView {
         }
         mQuickControls = root.findViewById(R.id.capture_quick_controls);
         mConfigurationHud = root.findViewById(R.id.capture_configuration_hud);
+        // Overlay chips replace the textual HUD; it stays laid out as the quick-controls anchor.
+        if (mConfigurationHud != null) mConfigurationHud.setAlpha(0f);
         if (mQuickControls != null && mConfigurationHud != null) {
             mQuickSettings = new CameraQuickSettings(cameraFragment, this);
             mQuickControls.bind(mQuickSettings, this::closeQuickControls);
@@ -167,9 +170,14 @@ public class CameraUIViewImpl implements CameraUIView {
                     cameraFragment.onQuickControlsVisibilityChanged();
                 }
             };
-            root.findViewById(R.id.capture_fn_button).setOnClickListener(toggleQuick);
             View colorButton = root.findViewById(R.id.color_profile_button);
             if (colorButton != null) colorButton.setOnClickListener(toggleQuick);
+            if (cameraFragment.getManualModeConsole() != null) {
+                mControls = new CameraControlsController(cameraFragment,
+                        cameraFragment.getManualModeConsole().getManualParamModel(), mQuickSettings,
+                        () -> toggleQuick.onClick(null), this::selectAutoControls);
+                mControls.setMode(sessionMode());
+            }
             refreshQuickControls();
         }
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
@@ -196,6 +204,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 break;
         }
         currentState.reConfigureModeViews(mode);
+        if (mControls != null) mControls.setMode(mode);
         syncShutterDescription(mode);
         syncFpsButton(mode);
     }
@@ -1228,6 +1237,7 @@ public class CameraUIViewImpl implements CameraUIView {
         mDestroyed = true;
         cancelSavedRecall();
         if (mAutoParams != null && mAutoObserver != null) mAutoParams.deleteObserver(mAutoObserver);
+        if (mControls != null) mControls.destroy();
         closeQuickControls();
         restoreModePickerSelection();
         if (mMoreModes != null) mMoreModes.close();
@@ -1256,6 +1266,7 @@ public class CameraUIViewImpl implements CameraUIView {
     void refreshQuickControls() {
         if (mDestroyed || mQuickSettings == null) return;
         mQuickControls.refresh();
+        if (mControls != null) mControls.refresh();
         updateConfigurationHud(null);
     }
 

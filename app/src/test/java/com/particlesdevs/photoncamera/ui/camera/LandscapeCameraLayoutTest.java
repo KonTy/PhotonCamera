@@ -98,7 +98,7 @@ public class LandscapeCameraLayoutTest {
             Rect window = new Rect(0, 0, size[0], size[1]);
             for (int id : new int[]{R.id.layout_topbar, R.id.layout_viewfinder, R.id.dummy_reference_view, R.id.viewfinder_frame,
                     R.id.shutter_button, R.id.flip_camera_button, R.id.gallery_image_button,
-                    R.id.mode_picker_view, R.id.capture_fn_button, R.id.capture_configuration_hud,
+                    R.id.mode_picker_view, R.id.capture_configuration_hud,
                     R.id.open_close_manual}) {
                 Rect rect = bounds(id);
                 assertTrue("empty " + id + " " + rect, rect.width() > 0 && rect.height() > 0);

@@ -23,7 +23,7 @@ final class QuickControlsViewport {
                 || !(scroll.getParent() instanceof View frame)
                 || frame.getWidth() == 0 || frame.getHeight() == 0) return false;
         RectF image = bounds(root, frame);
-        RectF header = bounds(root, root.findViewById(R.id.capture_fn_button));
+        RectF header = bounds(root, root.findViewById(R.id.capture_configuration_hud));
         float top = Math.max(image.top, header.bottom);
         float bottom = image.bottom;
         float gap = 8 * root.getResources().getDisplayMetrics().density;

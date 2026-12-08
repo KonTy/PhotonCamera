@@ -15,8 +15,16 @@ public final class CameraControlRegistry {
     private static final EnumSet<Mode> ALL = EnumSet.allOf(Mode.class);
     private static final Map<String, ControlDescriptor> BY_ID = new LinkedHashMap<>();
 
+    private static final Map<String, String> LABELS = Map.ofEntries(
+            Map.entry("ev", "EV"), Map.entry("iso", "ISO"), Map.entry("shutter", "SHUTTER"),
+            Map.entry("wb", "WB"), Map.entry("focus", "FOCUS"), Map.entry("histogram", "HIST"),
+            Map.entry("format", "FORMAT"), Map.entry("resolution", "RES"), Map.entry("aspect", "ASPECT"),
+            Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"),
+            Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
+            Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"));
+
     static {
-        add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 0.1f, true, BindingKey.EV, ALL, Slot.R4);
+        add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 0f, true, BindingKey.EV, ALL, Slot.R4);
         add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, ALL, Slot.R4);
         add("shutter", CameraControlRegistry::formatShutter, 1e-5f, 30f, 0f, true,
                 BindingKey.SHUTTER, ALL, Slot.R4);
@@ -46,7 +54,7 @@ public final class CameraControlRegistry {
 
     private static void add(String id, ControlDescriptor.Formatter f, float min, float max, float step,
                             boolean auto, BindingKey key, EnumSet<Mode> modes, Slot slot) {
-        BY_ID.put(id, new ControlDescriptor(id, 0, f, min, max, step, auto, key, modes, slot));
+        BY_ID.put(id, new ControlDescriptor(id, LABELS.getOrDefault(id, id), 0, f, min, max, step, auto, key, modes, slot));
     }
 
     public static ControlDescriptor get(String id) { return BY_ID.get(id); }

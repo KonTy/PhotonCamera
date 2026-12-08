@@ -221,6 +221,11 @@ public class CameraLayout extends ConstraintLayout {
             panel.endToEnd = UNSET;
             panel.endToStart = R.id.layout_bottombar;
         }
+        for (int id : new int[]{R.id.controls_r4_host, R.id.controls_slider_host}) {
+            LayoutParams strip = edit(id);
+            strip.endToEnd = UNSET;
+            strip.endToStart = R.id.layout_bottombar;
+        }
         LayoutParams lens = edit(R.id.lens_zoom_bar);
         lens.bottomToTop = UNSET;
         lens.bottomToBottom = LayoutParams.PARENT_ID;

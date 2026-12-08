@@ -1,0 +1,137 @@
+package com.particlesdevs.photoncamera.ui.camera;
+
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+
+import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.api.CameraMode;
+import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
+import com.particlesdevs.photoncamera.ui.camera.controls.CameraControlRegistry;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlBinding;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.BindingKey;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Mode;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Slot;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig.Orientation;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlSliderView;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlStripView;
+
+import java.util.Map;
+import java.util.Observer;
+
+/** Hosts the registry-driven R4 row, overlay chips and adjuster; owns no capture logic. */
+final class CameraControlsController {
+    private final CameraFragment fragment;
+    private final ManualParamModel model;
+    private final Map<BindingKey, ControlBinding> bindings;
+    private final FrameLayout sliderHost;
+    private final ControlStripView r4, overlay;
+    private final ControlSliderView slider;
+    private final Observer observer = (o, arg) -> refresh();
+    private final Runnable allAuto;
+    private Mode mode = Mode.PHOTO;
+    private Orientation orientation = Orientation.PORTRAIT;
+    private String openId;
+    private boolean destroyed;
+
+    CameraControlsController(CameraFragment fragment, ManualParamModel model, CameraQuickSettings quick,
+                             Runnable openQuick, Runnable allAuto) {
+        this.fragment = fragment;
+        this.model = model;
+        this.allAuto = allAuto;
+        View root = fragment.cameraFragmentBinding.getRoot();
+        bindings = CameraControlBindings.create(fragment, model, quick, openQuick);
+        r4 = new ControlStripView(root.getContext(), false);
+        overlay = new ControlStripView(root.getContext(), true);
+        slider = new ControlSliderView(root.getContext());
+        sliderHost = root.findViewById(R.id.controls_slider_host);
+        ((FrameLayout) root.findViewById(R.id.controls_r4_host)).addView(r4,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ((FrameLayout) root.findViewById(R.id.controls_overlay_host)).addView(overlay,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sliderHost.addView(slider);
+        r4.setOnTap(this::onR4Tap);
+        r4.setOnAllAuto(() -> {
+            allAuto.run();
+            closeSlider();
+            refresh();
+        });
+        overlay.setOnTap(d -> {
+            ControlBinding b = bindings.get(d.binding);
+            if (b != null) b.activate();
+            refresh();
+        });
+        slider.setOnChanged(this::refreshStrips);
+        model.addObserver(observer);
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            Orientation now = fragment.cameraFragmentBinding.textureHolder.isLandscapeLayout()
+                    ? Orientation.LANDSCAPE : Orientation.PORTRAIT;
+            if (now != orientation) {
+                orientation = now;
+                refresh();
+            }
+        });
+        refresh();
+    }
+
+    static Mode toMode(CameraMode m) {
+        switch (m) {
+            case VIDEO: case UNLIMITED: case RAWVIDEO: return Mode.VIDEO;
+            case NIGHT: return Mode.NIGHT;
+            default: return Mode.PHOTO;
+        }
+    }
+
+    void setMode(CameraMode m) {
+        Mode next = toMode(m);
+        if (next == mode) return;
+        mode = next;
+        closeSlider();
+        refresh();
+    }
+
+    private void onR4Tap(ControlDescriptor d) {
+        ControlBinding b = bindings.get(d.binding);
+        if (b == null) return;
+        if (!d.adjustable()) {
+            b.activate();
+            refresh();
+            return;
+        }
+        if (d.id.equals(openId)) {
+            closeSlider();
+            return;
+        }
+        openId = d.id;
+        slider.show(d, b);
+        sliderHost.setVisibility(View.VISIBLE);
+        r4.setSelectedId(openId);
+    }
+
+    private void closeSlider() {
+        openId = null;
+        sliderHost.setVisibility(View.GONE);
+        r4.setSelectedId(null);
+    }
+
+    private void refreshStrips() {
+        r4.render();
+        overlay.render();
+    }
+
+    void refresh() {
+        if (destroyed) return;
+        r4.post(() -> {
+            if (destroyed) return;
+            r4.bind(ControlLayoutConfig.resolve(Slot.R4, mode, orientation), bindings);
+            overlay.bind(ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), bindings);
+        });
+    }
+
+    void destroy() {
+        destroyed = true;
+        model.deleteObserver(observer);
+    }
+}

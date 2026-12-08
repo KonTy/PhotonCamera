@@ -139,8 +139,9 @@
                 android:textSize="11sp"
                 android:maxLines="2"
                 android:importantForAccessibility="yes"
+                android:visibility="invisible"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintEnd_toStartOf="@id/capture_auto_button"
+                app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
             <com.google.android.material.button.MaterialButton
@@ -151,6 +152,7 @@
                 android:minWidth="0dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:visibility="gone"
                 android:text="@string/quick_auto"
                 android:contentDescription="@string/quick_auto_reset"
                 app:layout_constraintEnd_toStartOf="@id/capture_fn_button"
@@ -164,6 +166,7 @@
                 android:minWidth="0dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:visibility="gone"
                 android:text="@string/quick_fn"
                 android:contentDescription="@string/quick_controls"
                 app:layout_constraintEnd_toEndOf="parent"
@@ -178,7 +181,7 @@
                 app:layout_constraintVertical_bias="1"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/capture_fn_button"
+                app:layout_constraintTop_toBottomOf="@id/capture_configuration_hud"
                 app:layout_constraintBottom_toBottomOf="parent">
                 <com.particlesdevs.photoncamera.ui.camera.CameraQuickControlsView
                     android:id="@+id/capture_quick_controls"

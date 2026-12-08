@@ -19,7 +19,7 @@ public final class ControlDescriptor {
     /** Formats a raw control value for display. */
     public interface Formatter { String format(float value); }
 
-    public final String id;
+    public final String id, label;
     public final int iconRes;
     public final Formatter formatter;
     public final float min, max, step;
@@ -28,10 +28,11 @@ public final class ControlDescriptor {
     public final Set<Mode> modes;
     public final Slot defaultSlot;
 
-    public ControlDescriptor(String id, int iconRes, Formatter formatter, float min, float max,
+    public ControlDescriptor(String id, String label, int iconRes, Formatter formatter, float min, float max,
                              float step, boolean autoCapable, BindingKey binding,
                              Set<Mode> modes, Slot defaultSlot) {
         this.id = id;
+        this.label = label;
         this.iconRes = iconRes;
         this.formatter = formatter;
         this.min = min;
