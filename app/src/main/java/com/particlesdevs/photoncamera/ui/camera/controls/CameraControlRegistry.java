@@ -27,6 +27,11 @@ public final class CameraControlRegistry {
             Map.entry("bit_depth", "BIT DEPTH"));
 
     private static final Map<String, Integer> ICONS = Map.of(
+            "ev", com.particlesdevs.photoncamera.R.drawable.ic_r4_ev,
+            "iso", com.particlesdevs.photoncamera.R.drawable.ic_r4_iso,
+            "shutter", com.particlesdevs.photoncamera.R.drawable.ic_r4_shutter,
+            "wb", com.particlesdevs.photoncamera.R.drawable.ic_r4_wb,
+            "focus", com.particlesdevs.photoncamera.R.drawable.ic_r4_focus,
             "color_profile", com.particlesdevs.photoncamera.R.drawable.ic_color_profile,
             "settings", com.particlesdevs.photoncamera.R.drawable.ic_settings);
 

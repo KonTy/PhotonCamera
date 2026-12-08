@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 
 /** Generic horizontal strip: renders any list of descriptors as value-over-label items. */
 public final class ControlStripView extends FrameLayout {
+    private static final int MANUAL = 0xFFFFD54F;
     private LinearLayout row;
     private boolean vertical;
     private final boolean chips;
@@ -29,9 +30,9 @@ public final class ControlStripView extends FrameLayout {
     private Runnable onAllAuto;
     private String selectedId;
     private View lastTapped;
-    private int cellHeight = Math.round(46 * getResources().getDisplayMetrics().density);
+    private int cellHeight = Math.round(48 * getResources().getDisplayMetrics().density);
 
-    /** Cell height that fits {@code count} rows into {@code available} px, never above the nominal 46 dp. */
+    /** Cell height that fits {@code count} rows into {@code available} px, never above the nominal 48 dp. */
     public static int fitCellHeight(int available, int count, int marginPx, int minPx, int maxPx) {
         if (count <= 0 || available <= 0) return maxPx;
         return Math.max(minPx, Math.min(maxPx, available / count - marginPx));
@@ -41,7 +42,7 @@ public final class ControlStripView extends FrameLayout {
         super.onSizeChanged(w, h, oldw, oldh);
         if (!vertical || chips || row == null) return;
         float dp = getResources().getDisplayMetrics().density;
-        int fit = fitCellHeight(h, row.getChildCount(), Math.round(4 * dp), Math.round(30 * dp), Math.round(46 * dp));
+        int fit = fitCellHeight(h, row.getChildCount(), Math.round(4 * dp), Math.round(40 * dp), Math.round(48 * dp));
         if (fit != cellHeight) {
             cellHeight = fit;
             post(this::render);
@@ -122,21 +123,30 @@ public final class ControlStripView extends FrameLayout {
             ControlBinding b = bindings.get(d.binding);
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
-            row.addView(item(valueText(d, b), d.label, iconFor(d, b), manual, d.id.equals(selectedId), v -> {
+            String value = valueText(d, b);
+            if (!chips && d.autoCapable && !manual && !value.startsWith("A") && value.length() <= 4) value = "A " + value;
+            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), v -> {
                 lastTapped = v;
                 if (onTap != null) onTap.accept(d);
             }));
         }
-        if (onAllAuto != null) row.addView(item("A", "ALL AUTO", null, false, false, v -> onAllAuto.run()));
+        if (onAllAuto != null) row.addView(item("AUTO", "ALL AUTO", autoIcon(), false, false, v -> onAllAuto.run()));
     }
 
-    private android.graphics.drawable.Drawable iconFor(ControlDescriptor d, ControlBinding b) {
+    private android.graphics.drawable.Drawable autoIcon() {
+        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(
+                getContext(), com.particlesdevs.photoncamera.R.drawable.ic_r4_auto);
+        if (icon != null) { icon = icon.mutate(); icon.setTint(Color.WHITE); }
+        return icon;
+    }
+
+    private android.graphics.drawable.Drawable iconFor(ControlDescriptor d, ControlBinding b, boolean manual) {
         android.graphics.drawable.Drawable icon = b.icon();
         if (icon == null && d.iconRes != 0) {
             icon = androidx.core.content.ContextCompat.getDrawable(getContext(), d.iconRes);
             if (icon != null) icon = icon.mutate();
         }
-        if (icon != null) icon.setTint(Color.WHITE);
+        if (icon != null) icon.setTint(manual ? MANUAL : Color.WHITE);
         return icon;
     }
 
@@ -144,40 +154,51 @@ public final class ControlStripView extends FrameLayout {
         LinearLayout cell = new LinearLayout(getContext());
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
-        int pad = dp(chips ? 4 : 8);
-        cell.setPadding(pad, dp(4), pad, dp(4));
+        int pad = dp(chips ? 4 : 3);
+        cell.setPadding(pad, dp(2), pad, dp(2));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        bg.setColor(selected ? 0x55A8C7FA : 0x66000000);
+        bg.setColor(selected ? 0xFF2E4466 : 0xFF1C1C1E);
         cell.setBackground(bg);
-        if (icon != null) {
-            android.widget.ImageView iv = new android.widget.ImageView(getContext());
-            iv.setImageDrawable(icon);
-            cell.addView(iv, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        }
+        boolean iconOnly = chips && icon != null;
         TextView v = new TextView(getContext());
         v.setText(value);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        v.setMaxWidth(dp(chips ? 84 : 56));
-        if (icon != null) v.setVisibility(View.GONE);
-        v.setTextSize(chips ? 11 : 14);
-        v.setTextColor(manual ? 0xFFA8C7FA : Color.WHITE);
+        v.setTextColor(manual ? MANUAL : Color.WHITE);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine();
-        cell.addView(v);
-        TextView l = new TextView(getContext());
-        l.setText(label);
-        l.setTextSize(8);
-        l.setTextColor(0xFFC8C8C8);
-        l.setGravity(Gravity.CENTER);
-        l.setSingleLine();
-        cell.addView(l);
-        cell.setContentDescription(label + " " + value);
+        if (!chips) {
+            v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            v.setTextSize(18);
+            v.setAutoSizeTextTypeUniformWithConfiguration(11, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        } else {
+            v.setMaxWidth(dp(84));
+            v.setTextSize(11);
+        }
+        if (iconOnly) v.setVisibility(View.GONE);
+        else cell.addView(v, new LinearLayout.LayoutParams(chips ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT,
+                chips ? LayoutParams.WRAP_CONTENT : 0, chips ? 0 : 1));
+        if (icon != null) {
+            android.widget.ImageView iv = new android.widget.ImageView(getContext());
+            iv.setImageDrawable(icon);
+            int size = dp(chips ? 16 : 20);
+            if (iconOnly) cell.addView(iv, 0, new LinearLayout.LayoutParams(size, size));
+            else cell.addView(iv, new LinearLayout.LayoutParams(size, size));
+        } else {
+            TextView l = new TextView(getContext());
+            l.setText(label);
+            l.setTextSize(chips ? 9 : 11);
+            l.setTextColor(0xFFC8C8C8);
+            l.setGravity(Gravity.CENTER);
+            l.setSingleLine();
+            cell.addView(l);
+        }
+        cell.setContentDescription(label + " " + value + (manual ? ", manual" : ""));
         cell.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                chips ? LayoutParams.WRAP_CONTENT : dp(56), chips ? dp(44) : cellHeight);
+                chips ? LayoutParams.WRAP_CONTENT : dp(64), chips ? dp(44) : cellHeight);
         lp.setMargins(dp(3), dp(2), dp(3), dp(2));
-        cell.setMinimumWidth(dp(chips ? 48 : 56));
+        cell.setMinimumWidth(dp(chips ? 48 : 64));
         cell.setLayoutParams(lp);
         return cell;
     }
