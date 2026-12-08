@@ -144,6 +144,18 @@ public final class VideoModeSupport {
                 "Camera does not advertise constrained high-speed " + size + " at " + fps + " fps");
     }
 
+    /** Highest-resolution fixed constrained high-speed route at exactly {@code fps} that slow motion can encode. */
+    public static HighSpeedRange slowMotionRoute(List<HighSpeedRange> advertised, int fps) {
+        for (Size preferred : SLOW_MOTION_PREFERRED_SIZES)
+            for (HighSpeedRange range : advertised)
+                if (preferred.equals(range.size()) && range.fixed() && range.lowerFps() == fps) return range;
+        return null;
+    }
+
+    public static String slowMotionPreset(HighSpeedRange route) {
+        return route.size() + "|" + route.lowerFps() + "|" + SLOW_MOTION_BITRATE_MBPS + "|sdr8|true|slow";
+    }
+
     public static SlowMotionCapability slowMotionCapability(CameraCharacteristics camera) {
         String unavailable;
         List<HighSpeedRange> advertised = constrainedHighSpeedRanges(camera);

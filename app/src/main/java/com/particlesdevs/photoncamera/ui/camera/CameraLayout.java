@@ -165,15 +165,42 @@ public class CameraLayout extends ConstraintLayout {
                     | WindowInsetsCompat.Type.displayCutout());
             applySafeInsets();
             return landscapeLayout ? new WindowInsetsCompat.Builder(insets)
-                    .setInsets(WindowInsetsCompat.Type.navigationBars()
-                            | WindowInsetsCompat.Type.displayCutout(), Insets.NONE).build() : insets;
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build() : insets;
         });
         if (isInEditMode()) CameraFragment.preparePreviewLayout(this);
     }
 
     private void applySafeInsets() {
-        setPadding(landscapeLayout ? safeInsets.left : 0, landscapeLayout ? safeInsets.top : 0,
-                landscapeLayout ? safeInsets.right : 0, landscapeLayout ? safeInsets.bottom : 0);
+        // Edge to edge: the preview runs under cutouts and bars, only controls are inset.
+        setPadding(0, 0, 0, 0);
+        if (!landscapeLayout) return;
+        int right = Math.max(safeInsets.right, 0), bottom = Math.max(safeInsets.bottom, 0);
+        View bar = findViewById(R.id.layout_bottombar);
+        View lens = findViewById(R.id.lens_zoom_bar);
+        View r4 = findViewById(R.id.controls_r4_host);
+        if (bar == null || lens == null || r4 == null) return;
+        LayoutParams barParams = (LayoutParams) bar.getLayoutParams();
+        barParams.rightMargin = right;
+        barParams.bottomMargin = bottom;
+        bar.setLayoutParams(barParams);
+        for (View column : new View[]{lens, r4}) {
+            LayoutParams params = (LayoutParams) column.getLayoutParams();
+            params.bottomMargin = bottom;
+            column.setLayoutParams(params);
+        }
+    }
+
+    /** Landscape: the chip row owns the top edge, every control column starts below it. */
+    void setLandscapeTopClearance(int top) {
+        if (!landscapeLayout) return;
+        for (int id : new int[]{R.id.layout_bottombar, R.id.lens_zoom_bar, R.id.controls_r4_host}) {
+            View view = findViewById(id);
+            if (view == null) continue;
+            LayoutParams params = (LayoutParams) view.getLayoutParams();
+            if (params.topMargin == top) continue;
+            params.topMargin = top;
+            view.setLayoutParams(params);
+        }
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -205,6 +232,32 @@ public class CameraLayout extends ConstraintLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (landscapeLayout) placeModeStrip();
+    }
+
+    /** Pins the rotated mode list's centre 24dp inside the bottom bar's right edge, wherever the bar landed. */
+    private void placeModeStrip() {
+        View modeBox = findViewById(R.id.mode_switcher), bar = findViewById(R.id.layout_bottombar);
+        if (modeBox == null || bar == null || modeBox.getWidth() == 0) return;
+        int length = ((View) modeBox.getParent()).getHeight();
+        if (length > 0 && modeBox.getWidth() != length) {
+            // The rotated list spans the whole control column, edge to edge.
+            LayoutParams params = (LayoutParams) modeBox.getLayoutParams();
+            params.width = length;
+            modeBox.setPivotX(length / 2f);
+            modeBox.setLayoutParams(params);
+            return;
+        }
+        float center = modeBox.getLeft() + modeBox.getWidth() / 2f;
+        for (View v = (View) modeBox.getParent(); v != null && v != this; v = (View) v.getParent()) {
+            center += v.getLeft();
+        }
+        float translation = bar.getRight() - dp(24) - center;
+        if (Math.abs(modeBox.getTranslationX() - translation) > 0.5f) modeBox.setTranslationX(translation);
+    }
+
     private LayoutParams edit(View view) {
         LayoutParams original = (LayoutParams) view.getLayoutParams();
         portraitParams.put(view, new LayoutParams(original));
@@ -228,8 +281,9 @@ public class CameraLayout extends ConstraintLayout {
         LayoutParams top = edit(R.id.layout_topbar);
         top.topMargin = 0;
         LayoutParams container = edit(R.id.camera_container);
-        container.topToTop = UNSET;
-        container.topToBottom = R.id.layout_topbar;
+        container.topToTop = LayoutParams.PARENT_ID;
+        container.topToBottom = UNSET;
+        container.topMargin = 0;
         LayoutParams bar = edit(R.id.layout_bottombar);
         bar.width = dp(168);
         bar.height = 0;
@@ -238,6 +292,8 @@ public class CameraLayout extends ConstraintLayout {
         bar.topToTop = LayoutParams.PARENT_ID;
         bar.setMarginStart(dp(8));
 
+        LayoutParams finderFrame = edit(R.id.viewfinder_frame);
+        finderFrame.horizontalBias = 0f;
         for (int id : new int[]{R.id.layout_viewfinder, R.id.dummy_reference_view}) {
             LayoutParams frame = edit(id);
             frame.dimensionRatio = null;

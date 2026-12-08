@@ -64,7 +64,7 @@ final class CameraControlsController {
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Keep chips clear of the status bar and cutouts even while a transient bar is showing.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(overlayHost, (v, insets) -> {
-            androidx.core.graphics.Insets bars = insets.getInsetsIgnoringVisibility(
+            androidx.core.graphics.Insets bars = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars());
             androidx.core.graphics.Insets cut = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.displayCutout());
@@ -72,6 +72,11 @@ final class CameraControlsController {
             return insets;
         });
         androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
+        overlayHost.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
+            CameraLayout host = root.findViewById(R.id.textureHolder) instanceof CameraLayout
+                    ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
+            if (host != null) host.setLandscapeTopClearance(v.getTop() + overlayRow.getBottom());
+        });
         // Landscape: the R4 column sits under the top row, so the scrolling chips stop at its left edge.
         r4Host.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
             View rootView = fragment.cameraFragmentBinding.getRoot();

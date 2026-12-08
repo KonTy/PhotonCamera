@@ -53,16 +53,7 @@ public class Swipe {
         manualModeConsole.setPanelVisibility(false);
         ocManual.animate().rotation(0).setDuration(Motion.durationMedium1(ocManual.getContext()))
                 .setInterpolator(Motion.emphasized(ocManual.getContext())).start();
-        ocManual.setOnClickListener((v) -> {
-            if (!manualModeConsole.isPanelVisible()) {
-                cameraFragmentViewModel.setSettingsBarVisible(false);
-                SwipeUp();
-                Log.d(TAG, "Arrow Clicked:SwipeUp");
-            } else {
-                SwipeDown();
-                Log.d(TAG, "Arrow Clicked:SwipeDown");
-            }
-        });
+        ocManual.setVisibility(View.GONE);
         gestureDetector = new GestureDetector(cameraFragment.getContext(), new GestureDetector.SimpleOnGestureListener() {
             private static final int SWIPE_THRESHOLD = 100;
             private static final int SWIPE_VELOCITY_THRESHOLD = 100;
@@ -201,33 +192,15 @@ public class Swipe {
         }
     }
 
+    /** The legacy manual panel is gone: R4 owns manual controls, so a swipe up only dismisses the settings bar. */
     public void SwipeUp() {
-        if (cameraFragmentViewModel.isSettingsBarVisible()) {
-            cameraFragmentViewModel.setSettingsBarVisible(false);
-        } else {
-            ocManual.animate().rotation(180).setDuration(Motion.durationMedium1(ocManual.getContext()))
-                    .setInterpolator(Motion.emphasized(ocManual.getContext())).start();
-            manualModeConsole.setPanelVisibility(true);
-//        cameraFragment.getCaptureController().rebuildPreview();
-            cameraFragment.getTouchFocus().resetFocusCircle();
-        }
-
+        if (cameraFragmentViewModel.isSettingsBarVisible()) cameraFragmentViewModel.setSettingsBarVisible(false);
     }
 
     public void SwipeDown() {
         if (manualModeConsole.isPanelVisible()) {
-            ocManual.animate().rotation(0).setDuration(Motion.durationMedium1(ocManual.getContext()))
-                    .setInterpolator(Motion.emphasized(ocManual.getContext())).start();
-            cameraFragment.getTouchFocus().resetFocusCircle();
-            // Capture before the resets below clear the values: if no knob was
-            // touched, there is nothing to re-apply and the preview session can
-            // be left alone, making close as cheap as open.
-            boolean hadManualChanges = manualModeConsole.getManualParamModel().isManualMode();
             manualModeConsole.retractAllKnobs();
             manualModeConsole.setPanelVisibility(false);
-            if (hadManualChanges) {
-                captureController.reset3Aparams();
-            }
         } else {
             cameraFragmentViewModel.setSettingsBarVisible(true);
         }

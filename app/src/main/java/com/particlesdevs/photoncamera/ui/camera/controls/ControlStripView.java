@@ -29,6 +29,24 @@ public final class ControlStripView extends FrameLayout {
     private Runnable onAllAuto;
     private String selectedId;
     private View lastTapped;
+    private int cellHeight = Math.round(46 * getResources().getDisplayMetrics().density);
+
+    /** Cell height that fits {@code count} rows into {@code available} px, never above the nominal 46 dp. */
+    public static int fitCellHeight(int available, int count, int marginPx, int minPx, int maxPx) {
+        if (count <= 0 || available <= 0) return maxPx;
+        return Math.max(minPx, Math.min(maxPx, available / count - marginPx));
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (!vertical || chips || row == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        int fit = fitCellHeight(h, row.getChildCount(), Math.round(4 * dp), Math.round(30 * dp), Math.round(46 * dp));
+        if (fit != cellHeight) {
+            cellHeight = fit;
+            post(this::render);
+        }
+    }
 
     public ControlStripView(@NonNull Context context, boolean chips) {
         super(context);
@@ -157,7 +175,7 @@ public final class ControlStripView extends FrameLayout {
         cell.setContentDescription(label + " " + value);
         cell.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                chips ? LayoutParams.WRAP_CONTENT : dp(56), dp(chips ? 44 : 46));
+                chips ? LayoutParams.WRAP_CONTENT : dp(56), chips ? dp(44) : cellHeight);
         lp.setMargins(dp(3), dp(2), dp(3), dp(2));
         cell.setMinimumWidth(dp(chips ? 48 : 56));
         cell.setLayoutParams(lp);

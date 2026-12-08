@@ -37,17 +37,10 @@ public class ManualPanelWiringTest {
         assertFalse(fragment.contains("reserveRotationSpace"));
     }
 
-    @Test public void arrowClosesSettingsBeforeReusingOpenActionWithoutChangingSwipePolicy() throws Exception {
+    @Test public void noGestureCanOpenLegacyManualPanel() throws Exception {
         String swipe = source("app/src/main/java/com/particlesdevs/photoncamera/control/Swipe.java");
-        String click = swipe.substring(swipe.indexOf("ocManual.setOnClickListener"),
-                swipe.indexOf("gestureDetector = new GestureDetector"));
-        assertTrue(click.contains("if (!manualModeConsole.isPanelVisible())"));
-        assertTrue(click.indexOf("cameraFragmentViewModel.setSettingsBarVisible(false)")
-                < click.indexOf("SwipeUp();"));
-        assertTrue(click.contains("SwipeDown();"));
-        String up = swipe.substring(swipe.indexOf("public void SwipeUp()"),
-                swipe.indexOf("public void SwipeDown()"));
-        assertTrue(up.contains("if (cameraFragmentViewModel.isSettingsBarVisible())"));
-        assertTrue(up.contains("manualModeConsole.setPanelVisibility(true)"));
+        assertFalse(swipe.contains("setPanelVisibility(true)"));
+        assertFalse(swipe.contains("ocManual.setOnClickListener"));
+        assertTrue(swipe.contains("ocManual.setVisibility(View.GONE)"));
     }
 }

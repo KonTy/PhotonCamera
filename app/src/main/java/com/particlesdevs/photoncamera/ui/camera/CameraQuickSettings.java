@@ -93,6 +93,8 @@ final class CameraQuickSettings {
     private CameraMode mode() { return CameraMode.valueOf(PreferenceKeys.getCameraModeOrdinal()); }
     private boolean rawVideo() { return mode() == CameraMode.RAWVIDEO; }
     private boolean video() { return mode() == CameraMode.VIDEO; }
+    /** Video codec lives in the CODEC chip, so the FORMAT chip is redundant there. */
+    boolean formatChipHidden() { return video(); }
     private boolean panorama() { return mode() == CameraMode.PANORAMA; }
     private boolean hyperlapse() { return video() && PreferenceKeys.isHyperlapse(); }
     private boolean superSteady() { return video() && PreferenceKeys.isSuperSteady(); }
@@ -423,7 +425,7 @@ final class CameraQuickSettings {
                 value = video() && PreferenceKeys.isVideoLab()
                         ? PreferenceKeys.getVideoLabFps() : Integer.toString(
                         !video() && PreferenceKeys.getFpsMode() >= 4 ? 0 : PreferenceKeys.getFpsMode());
-                if (video() && PreferenceKeys.isVideoLab()) {
+                if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()) {
                     for (String fps : new String[]{"24", "25", "30", "50", "60", "90", "100", "120", "240"})
                         choices.add(new Choice(fps, fps + " fps", advertisedVideo(
                                 PreferenceKeys.getVideoResolution(), Integer.parseInt(fps), color(),
@@ -437,6 +439,17 @@ final class CameraQuickSettings {
                         choices.add(new Choice(Integer.toString(i), rate + " fps",
                                 video() ? advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
                                         color(), PreferenceKeys.isVideoHevc(), bitrate(), i) : advertisedFps(rate)));
+                    }
+                    if (video()) {
+                        java.util.List<VideoModeSupport.HighSpeedRange> hs =
+                                VideoModeSupport.constrainedHighSpeedRanges(characteristics());
+                        for (int rate : new int[]{120, 240}) {
+                            boolean ok = VideoModeSupport.slowMotionRoute(hs, rate) != null;
+                            choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
+                                    + (ok ? "" : " (not on this lens)"), ok));
+                        }
+                        if (PreferenceKeys.isVideoLabSlowMotion())
+                            value = "slow" + PreferenceKeys.getVideoLabFps();
                     }
                     if (!rawVideo() && !video()) detail = text(R.string.quick_preview_fps);
                 }
@@ -539,6 +552,7 @@ final class CameraQuickSettings {
         switch (field) {
             case RESOLUTION: resolution = value; break;
             case FPS:
+                if (value.startsWith("slow")) return false;
                 requestedFps = PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
                         : VideoModeSupport.fpsForMode(Integer.parseInt(value));
                 if (requestedFps == 0) return false;
@@ -649,6 +663,40 @@ final class CameraQuickSettings {
                 } else changes.put(Key.KEY_VIDEO_HDR, "0");
                 break;
             case FPS:
+                if (value.startsWith("slow")) {
+                    VideoModeSupport.HighSpeedRange route = VideoModeSupport.slowMotionRoute(
+                            VideoModeSupport.constrainedHighSpeedRanges(characteristics()),
+                            Integer.parseInt(value.substring(4)));
+                    if (route == null) {
+                        PhotonCamera.showToast(R.string.quick_unavailable);
+                        return false;
+                    }
+                    com.particlesdevs.photoncamera.processing.encoder.VideoLab.Preset p =
+                            com.particlesdevs.photoncamera.processing.encoder.VideoLab.requirePreset(
+                                    VideoModeSupport.slowMotionPreset(route));
+                    changes.put(Key.KEY_VIDEO_LAB, "1");
+                    changes.put(Key.KEY_VIDEO_HEVC, "0");
+                    changes.put(Key.KEY_VIDEO_RESOLUTION, p.resolution);
+                    changes.put(Key.KEY_VIDEO_LAB_FPS, p.fps);
+                    changes.put(Key.KEY_VIDEO_LAB_BITRATE, p.mbps);
+                    changes.put(Key.KEY_VIDEO_LAB_COLOR, p.color);
+                    changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, p.recordOnlyHdr ? "1" : "0");
+                    changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "1");
+                    changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+                    changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
+                    changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
+                    changes.put(Key.KEY_VIDEO_HDR, "0");
+                    break;
+                }
+                if (video() && PreferenceKeys.isVideoLabSlowMotion()) {
+                    changes.put(Key.KEY_VIDEO_LAB, "0");
+                    changes.put(Key.KEY_VIDEO_HEVC, "1");
+                    changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                    changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+                    changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
+                    changes.put(Key.KEY_FPS_PREVIEW, value);
+                    break;
+                }
                 changes.put(video() && PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW, value);
                 break;
             case ASPECT:
@@ -714,6 +762,10 @@ final class CameraQuickSettings {
             else if (field == Field.FOCUS || field == Field.AF_AREA) {
                 camera.applyFocusConfiguration(field == Field.FOCUS);
                 if (field == Field.AF_AREA) camera.applySubjectFocusConfiguration();
+            }
+            else if (field == Field.FPS && changes.containsKey(Key.KEY_VIDEO_LAB_SLOW_MOTION)) {
+                camera.beginPreviewModeChange();
+                camera.restartCamera();
             }
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
             else if (field == Field.STABILIZATION) camera.applyVideoStabilization();

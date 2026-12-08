@@ -1208,6 +1208,12 @@ public class HorizontalPicker extends View {
         }
         if (!fitAll) {
             int items = sideItems * 2 + 1;
+            // Keep the selected mode plus its side items fully legible rather than letting wide labels crowd some out.
+            float floor = 10f * getResources().getDisplayMetrics().scaledDensity;
+            while (w > 0 && textPaint.getTextSize() > floor
+                    && computeRequiredItemWidth() * items + (int) dividerSize * (items - 1) > w) {
+                textPaint.setTextSize(Math.max(floor, textPaint.getTextSize() - 1f));
+            }
             int totalPadding = ((int) dividerSize * (items - 1));
             int sizeBasedWidth = (w - totalPadding) / items;
             itemWidth = Math.max(sizeBasedWidth, computeRequiredItemWidth());

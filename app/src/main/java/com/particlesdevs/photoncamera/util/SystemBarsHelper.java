@@ -35,6 +35,11 @@ public final class SystemBarsHelper {
      * re-hide the status bar after a transient swipe reveals it.
      */
     public static void applyCameraBars(Activity activity) {
+        applyCameraBars(activity, false);
+    }
+
+    /** As above; with {@code immersive} the navigation bar is hidden too (swipe reveals it transiently). */
+    public static void applyCameraBars(Activity activity, boolean immersive) {
         Window window = activity.getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -48,7 +53,8 @@ public final class SystemBarsHelper {
         WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(window, window.getDecorView());
         controller.hide(WindowInsetsCompat.Type.statusBars());
-        controller.show(WindowInsetsCompat.Type.navigationBars());
+        if (immersive) controller.hide(WindowInsetsCompat.Type.navigationBars());
+        else controller.show(WindowInsetsCompat.Type.navigationBars());
         controller.setSystemBarsBehavior(
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }

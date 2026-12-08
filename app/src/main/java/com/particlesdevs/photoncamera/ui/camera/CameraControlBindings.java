@@ -67,6 +67,21 @@ final class CameraControlBindings {
             @Override public boolean available() { return false; }
         });
         if (quick != null) {
+            ControlBinding legacyFps = map.get(BindingKey.FPS);
+            ControlBinding quickFps = new Quick(quick, CameraQuickSettings.Field.FPS, null);
+            map.put(BindingKey.FPS, new ControlBinding() {
+                private ControlBinding on() { return quick.formatChipHidden() ? quickFps : legacyFps; }
+                @Override public void apply(float v) { on().apply(v); }
+                @Override public void setAuto() { on().setAuto(); }
+                @Override public float current() { return on().current(); }
+                @Override public boolean isAuto() { return on().isAuto(); }
+                @Override public String label() { return on().label(); }
+                @Override public boolean available() { return on().available(); }
+                @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }
+                @Override public void activate() { on().activate(); }
+                @Override public java.util.List<ControlOption> options() { return on().options(); }
+                @Override public boolean select(String v) { return on().select(v); }
+            });
             map.put(BindingKey.FORMAT, new Quick(quick, CameraQuickSettings.Field.OUTPUT, null));
             map.put(BindingKey.RESOLUTION, new Quick(quick, CameraQuickSettings.Field.RESOLUTION, null));
             map.put(BindingKey.ASPECT, new Quick(quick, CameraQuickSettings.Field.ASPECT, null));
@@ -384,6 +399,8 @@ final class CameraControlBindings {
                 default: return label;
             }
         }
+        if (field == CameraQuickSettings.Field.FPS && value != null && value.startsWith("slow"))
+            return value.substring(4) + " slow";
         if (field == CameraQuickSettings.Field.RESOLUTION) {
             int paren = label.indexOf(" (");
             if (paren > 0) label = label.substring(0, paren);
@@ -419,6 +436,7 @@ final class CameraControlBindings {
         @Override public boolean isAuto() { return true; }
 
         @Override public boolean available() {
+            if (field == CameraQuickSettings.Field.OUTPUT && quick.formatChipHidden()) return false;
             return open != null || entry() != null;
         }
 

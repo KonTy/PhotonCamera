@@ -205,4 +205,18 @@ public class VideoModeSupportTest {
         assertThrows(IllegalArgumentException.class,
                 () -> VideoModeSupport.requireCameraRoute(camera, hd, 0, false));
     }
+
+    @Test public void slowMotionRoutePicksHighestEncodableSizeAtExactRate() {
+        Size fhd = new Size(1920, 1080);
+        java.util.List<VideoModeSupport.HighSpeedRange> ranges = java.util.List.of(
+                new VideoModeSupport.HighSpeedRange(uhd, 120, 120),
+                new VideoModeSupport.HighSpeedRange(fhd, 120, 120),
+                new VideoModeSupport.HighSpeedRange(hd, 240, 240),
+                new VideoModeSupport.HighSpeedRange(fhd, 30, 120));
+        assertEquals(fhd, VideoModeSupport.slowMotionRoute(ranges, 120).size());
+        assertEquals(hd, VideoModeSupport.slowMotionRoute(ranges, 240).size());
+        assertNull(VideoModeSupport.slowMotionRoute(ranges, 960));
+        assertEquals("1920x1080|120|15|sdr8|true|slow",
+                VideoModeSupport.slowMotionPreset(VideoModeSupport.slowMotionRoute(ranges, 120)));
+    }
 }

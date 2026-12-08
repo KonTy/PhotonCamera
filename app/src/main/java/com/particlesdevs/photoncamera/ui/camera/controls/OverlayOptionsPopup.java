@@ -36,7 +36,7 @@ public final class OverlayOptionsPopup {
         list.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(14 * dp);
-        bg.setColor(0xE6202124);
+        bg.setColor(0xFF202124);
         list.setBackground(bg);
         TextView head = text(c, title, 10, 0xFFC8C8C8);
         head.setPadding(pad, 0, pad, Math.round(4 * dp));

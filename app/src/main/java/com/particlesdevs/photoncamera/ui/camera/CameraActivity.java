@@ -774,7 +774,7 @@ public class CameraActivity extends BaseActivity {
      * transparent so a single swipe goes home. Delegates to {@link SystemBarsHelper}.
      */
     private void hideSystemUI() {
-        SystemBarsHelper.applyCameraBars(this);
+        SystemBarsHelper.applyCameraBars(this, true);
     }
 
 }

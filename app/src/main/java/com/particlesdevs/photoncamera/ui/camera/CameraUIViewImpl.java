@@ -793,8 +793,6 @@ public class CameraUIViewImpl implements CameraUIView {
     public void setShutterRecording(boolean recording) {
         long generation = ++mShutterRecordingGeneration;
         mShutterRecording = recording;
-        View recDot = cameraFragment.cameraFragmentBinding.getRoot().findViewById(R.id.rec_dot);
-        if (recDot != null) recDot.post(() -> recDot.setVisibility(recording ? View.VISIBLE : View.GONE));
         CameraMode mode = PhotonCamera.getSettings().selectedMode;
         if (mode == CameraMode.RAWVIDEO && !recording) {
             setVideoRecordingInfoVisible(false);
