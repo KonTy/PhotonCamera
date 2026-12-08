@@ -62,6 +62,8 @@ public final class ControlStripView extends FrameLayout {
         } else {
             HorizontalScrollView scroll = new HorizontalScrollView(getContext());
             scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setHorizontalFadingEdgeEnabled(true);
+            scroll.setFadingEdgeLength((int) (24 * getResources().getDisplayMetrics().density));
             scroll.addView(row, new ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
             addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }

@@ -213,7 +213,7 @@ public class ShutterAccessibilityTest {
     }
 
     @Test public void genuinePhotoCommitRestoresLabelWithoutPressingShutter() {
-        selected.onItemSelected(0);
+        selected.onItemSelected(1);
         flush();
         assertEquals(CameraMode.PHOTO.ordinal(), saved.get());
         assertEquals(CameraMode.PHOTO, settings.selectedMode);
@@ -355,11 +355,11 @@ public class ShutterAccessibilityTest {
 
     @Test public void ownedPhotoRejectionKeepsVideoLabelAndSavedMode() {
         when(capture.hasOwnedVideoAttempt()).thenReturn(true);
-        selected.onItemSelected(0);
+        selected.onItemSelected(1);
         flush();
         assertEquals(CameraMode.VIDEO.ordinal(), saved.get());
         assertEquals("Record video", description.get());
-        verify(picker, atLeastOnce()).setSelectedItem(1);
+        verify(picker, atLeastOnce()).setSelectedItem(2);
         verify(capture, never()).restartCamera();
     }
 
@@ -414,7 +414,7 @@ public class ShutterAccessibilityTest {
         preferences.clearInvocations();
         preferences.when(PreferenceKeys::getQuickModes).thenReturn("v1:PHOTO,VIDEO,MORE");
         reinitializePicker();
-        assertEquals("v2:built-in:photo,built-in:video", ui.quickModes().save());
+        assertEquals("v3:built-in:night,built-in:photo,built-in:video", ui.quickModes().save());
         app.verify(() -> PhotonCamera.showToast(R.string.mode_management_invalid));
         preferences.verify(() -> PreferenceKeys.setQuickModes(anyString()), never());
         assertEquals(5, saved.get());

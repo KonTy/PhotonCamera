@@ -237,7 +237,7 @@ public class CameraUIViewImpl implements CameraUIView {
         try {
             saved = PreferenceKeys.getQuickModes();
             mQuickModes = QuickModeOrder.load(saved, selected);
-            migrate = saved != null && saved.startsWith("v1:");
+            migrate = saved != null && (saved.startsWith("v1:") || saved.startsWith("v2:"));
         } catch (IllegalArgumentException | ClassCastException error) {
             Log.e(TAG, "Invalid saved quick modes", error);
             PhotonCamera.showToast(R.string.mode_management_invalid);

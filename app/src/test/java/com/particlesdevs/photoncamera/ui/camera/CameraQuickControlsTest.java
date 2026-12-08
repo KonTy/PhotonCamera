@@ -1827,7 +1827,7 @@ public class CameraQuickControlsTest {
                 picker.getValues());
         Map<String, Object> migrated = new HashMap<>(before);
         migrated.put(Key.KEY_QUICK_MODES.mValue,
-                "v2:built-in:rawvideo,built-in:photo,built-in:video");
+                "v3:built-in:rawvideo,built-in:photo,built-in:video");
         assertEquals(migrated, prefs.getAll());
         owner.selectQuickMode(0);
         assertEquals(1, PreferenceKeys.getCameraModeOrdinal());
@@ -1846,7 +1846,7 @@ public class CameraQuickControlsTest {
         assertTrue(binding.captureQuickControls.findViewById(R.id.quick_pipeline_entry).performClick());
         assertTrue(binding.captureQuickControls.findViewById(R.id.quick_capture_raw_video).performClick());
         assertEquals(1, PreferenceKeys.getCameraModeOrdinal());
-        assertEquals("v2:built-in:rawvideo,built-in:photo,built-in:video",
+        assertEquals("v3:built-in:rawvideo,built-in:photo,built-in:video",
                 PreferenceKeys.getQuickModes());
         tile(CameraQuickSettings.Field.OUTPUT);
         option("zip");

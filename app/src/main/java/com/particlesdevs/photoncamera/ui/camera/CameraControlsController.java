@@ -54,8 +54,19 @@ final class CameraControlsController {
         overlayRow.addView(overlay, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         overlayRow.addView(pinned, new android.widget.LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ((FrameLayout) root.findViewById(R.id.controls_overlay_host)).addView(overlayRow,
+        FrameLayout overlayHost = root.findViewById(R.id.controls_overlay_host);
+        overlayHost.addView(overlayRow,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Keep chips clear of the status bar and cutouts even while a transient bar is showing.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(overlayHost, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsetsIgnoringVisibility(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars());
+            androidx.core.graphics.Insets cut = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(cut.left, Math.max(bars.top, cut.top), cut.right, 0);
+            return insets;
+        });
+        androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
         sliderHost.addView(slider);
         r4.setOnTap(this::onR4Tap);
         r4.setOnAllAuto(() -> {

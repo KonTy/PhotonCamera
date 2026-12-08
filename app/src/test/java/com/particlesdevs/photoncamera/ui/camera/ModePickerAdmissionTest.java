@@ -212,7 +212,7 @@ public class ModePickerAdmissionTest {
         settings.selectedMode = CameraMode.RAWVIDEO;
         set(view, CameraUIViewImpl.class, "mLastVideoMode", CameraMode.RAWVIDEO);
         set(view, CameraUIViewImpl.class, "mQuickModes", QuickModeOrder.load(
-                "v2:built-in:rawvideo,built-in:photo,built-in:video",
+                "v3:built-in:rawvideo,built-in:photo,built-in:video",
                 CameraMode.RAWVIDEO));
         set(view, CameraUIViewImpl.class, "mDisplayedQuickModes", List.of(
                 QuickModeOrder.idFor(CameraMode.RAWVIDEO),
@@ -231,7 +231,7 @@ public class ModePickerAdmissionTest {
         settings.selectedMode = CameraMode.NIGHT;
         set(view, CameraUIViewImpl.class, "mLastPhotoMode", CameraMode.NIGHT);
         set(view, CameraUIViewImpl.class, "mQuickModes", QuickModeOrder.load(
-                "v2:built-in:rawvideo,built-in:photo,built-in:video",
+                "v3:built-in:rawvideo,built-in:photo,built-in:video",
                 CameraMode.NIGHT));
         set(view, CameraUIViewImpl.class, "mDisplayedQuickModes", List.of(
                 QuickModeOrder.idFor(CameraMode.RAWVIDEO),
@@ -903,7 +903,7 @@ public class ModePickerAdmissionTest {
         when(store.list()).thenReturn(java.util.List.of(named));
         set(view, CameraUIViewImpl.class, "mSavedModes", store);
         doReturn(true).when(view).selectSavedMode(named.id());
-        String order = "v2:built-in:photo,camera-slow-motion,built-in:video,built-in:night";
+        String order = "v3:built-in:photo,camera-slow-motion,built-in:video,built-in:night";
         customizedPicker(order);
         assertEquals(6, picker.getValues().length);
         assertEquals(2, picker.getSelectedItem());
@@ -944,7 +944,7 @@ public class ModePickerAdmissionTest {
     @Test public void unavailableNightSkyKeepsItsPinButRejectsAstroAndReportsTheReason() throws Exception {
         SharedPreferences prefs = configureCaptureRecipes();
         java.util.Map<String, ?> normal = prefs.getAll();
-        String order = "v2:built-in:photo,built-in:video,camera-night-sky-timelapse,built-in:night";
+        String order = "v3:built-in:photo,built-in:video,camera-night-sky-timelapse,built-in:night";
         customizedPicker(order);
         String reason = "Night-sky timelapse requires fixed manual focus";
         var unavailable = new com.particlesdevs.photoncamera.capture.NightSkyTimelapseCapability(
@@ -1057,7 +1057,7 @@ public class ModePickerAdmissionTest {
 
     @Test public void postedCaptureSelectionCannotUndoANewerIdentity() throws Exception {
         configureCaptureRecipes();
-        customizedPicker("v2:built-in:photo,built-in:video,camera-timelapse,camera-screen-off-recording");
+        customizedPicker("v3:built-in:photo,built-in:video,camera-timelapse,camera-screen-off-recording");
         assertTrue(virtual(2, AccessibilityNodeInfoCompat.ACTION_CLICK));
         assertTrue(view.selectCaptureMode(CaptureModeIds.SCREEN_OFF_RECORDING));
         flush();
@@ -1103,7 +1103,7 @@ public class ModePickerAdmissionTest {
         assertTrue(virtual(0, AccessibilityNodeInfoCompat.ACTION_CLICK));
         assertTrue(view.customizeQuickModes(view.quickModes().move(CameraMode.VIDEO, -1)));
         flush();
-        assertEquals("v2:built-in:video,built-in:photo,built-in:night", quick.get());
+        assertEquals("v3:built-in:video,built-in:photo,built-in:night", quick.get());
         assertEquals(5, saved.get());
         assertEquals(0, picker.getSelectedItem());
         verify(capture, never()).restartCamera();

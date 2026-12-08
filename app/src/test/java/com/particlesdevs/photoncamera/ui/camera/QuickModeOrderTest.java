@@ -7,7 +7,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QuickModeOrderTest {
-    private static final String PV = "v2:built-in:photo,built-in:video";
+    private static final String PV = "v3:built-in:photo,built-in:video";
 
     @Test public void firstUseCentersPhotoBetweenNightAndVideo() {
         assertEquals(Arrays.asList(CaptureModeIds.NIGHT, CaptureModeIds.PHOTO, CaptureModeIds.VIDEO),
@@ -25,27 +25,27 @@ public class QuickModeOrderTest {
     @Test public void removeSelectedOptionalKeepsItHiddenAfterReload() {
         QuickModeOrder order = QuickModeOrder.load(null, CameraMode.NIGHT).remove(CameraMode.NIGHT);
         QuickModeOrder loaded = QuickModeOrder.load(order.save(), CameraMode.NIGHT);
-        assertEquals("v2:built-in:photo,built-in:video", loaded.save());
+        assertEquals("v3:built-in:photo,built-in:video", loaded.save());
         assertEquals(2, loaded.displayIndex(CameraMode.NIGHT));
     }
 
     @Test public void addingAndDraggingBeforeOrAtEndUsesStableModes() {
         QuickModeOrder order = QuickModeOrder.load(PV, CameraMode.PHOTO);
         order = order.placeBefore(CameraMode.RAWVIDEO, CameraMode.PHOTO);
-        assertEquals("v2:built-in:rawvideo,built-in:photo,built-in:video", order.save());
+        assertEquals("v3:built-in:rawvideo,built-in:photo,built-in:video", order.save());
         order = order.placeBefore(CameraMode.PHOTO, null);
-        assertEquals("v2:built-in:rawvideo,built-in:video,built-in:photo", order.save());
+        assertEquals("v3:built-in:rawvideo,built-in:video,built-in:photo", order.save());
         order = order.placeBefore(CameraMode.RAWVIDEO, CameraMode.PHOTO);
-        assertEquals("v2:built-in:video,built-in:rawvideo,built-in:photo", order.save());
+        assertEquals("v3:built-in:video,built-in:rawvideo,built-in:photo", order.save());
         assertEquals(order.save(), order.placeBefore(CameraMode.RAWVIDEO, CameraMode.RAWVIDEO).save());
     }
 
     @Test public void accessibleMoveAndRemovalRetainRequiredModes() {
         QuickModeOrder order = QuickModeOrder.load(PV + ",built-in:night", CameraMode.NIGHT);
         order = order.move(CameraMode.NIGHT, -1).move(CameraMode.PHOTO, 1);
-        assertEquals("v2:built-in:night,built-in:photo,built-in:video", order.save());
+        assertEquals("v3:built-in:night,built-in:photo,built-in:video", order.save());
         order = order.remove(CameraMode.NIGHT);
-        assertEquals("v2:built-in:photo,built-in:video", order.save());
+        assertEquals("v3:built-in:photo,built-in:video", order.save());
         for (CameraMode fixed : new CameraMode[]{CameraMode.PHOTO, CameraMode.VIDEO}) {
             assertFalse(order.removable(fixed));
             QuickModeOrder retained = order;
@@ -54,7 +54,7 @@ public class QuickModeOrderTest {
     }
 
     @Test public void malformedUnknownDuplicateOrIncompletePreferencesAreExplicitErrors() {
-        for (String invalid : new String[]{"", "v2:PHOTO,VIDEO", "v1:3,5",
+        for (String invalid : new String[]{"", "v3:PHOTO,VIDEO", "v1:3,5",
                 "v1:PHOTO,VIDEO,VIDEO", "v1:PHOTO", "v1:VIDEO", "v1:PHOTO,VIDEO,",
                 "v1:PHOTO,VIDEO,MORE", "v1:PHOTO,VIDEO,UNKNOWN"}) {
             assertThrows(invalid, IllegalArgumentException.class,
@@ -102,5 +102,18 @@ public class QuickModeOrderTest {
         assertTrue(QuickModeOrder.available(CaptureModeIds.PANORAMA));
         assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO,
                 CaptureModeIds.PANORAMA), panorama.ids());
+    }
+
+    @Test public void v2OldDefaultMigratesToNightPhotoVideoRest() {
+        QuickModeOrder order = QuickModeOrder.load(
+                "v2:built-in:photo,built-in:video,built-in:panorama", CameraMode.PHOTO);
+        assertEquals("v3:built-in:night,built-in:photo,built-in:video,built-in:panorama", order.save());
+    }
+
+    @Test public void v2CustomOrderKeepsOrderAndMovesNightLeftOfPhoto() {
+        QuickModeOrder order = QuickModeOrder.load(
+                "v2:built-in:rawvideo,built-in:video,built-in:photo,built-in:night", CameraMode.PHOTO);
+        assertEquals("v3:built-in:rawvideo,built-in:video,built-in:night,built-in:photo", order.save());
+        assertEquals(order.save(), QuickModeOrder.load(order.save(), CameraMode.PHOTO).save());
     }
 }

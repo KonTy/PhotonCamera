@@ -37,8 +37,20 @@ final class QuickModeOrder {
             return new QuickModeOrder(Arrays.stream(saved.substring(3).split(",", -1))
                     .map(CameraMode::valueOf).map(QuickModeOrder::idFor).collect(Collectors.toList()));
         }
-        if (!saved.startsWith("v2:")) throw new IllegalArgumentException("Unknown quick mode format");
+        if (saved.startsWith("v2:")) {
+            return new QuickModeOrder(nightBeforePhoto(Arrays.asList(saved.substring(3).split(",", -1))));
+        }
+        if (!saved.startsWith("v3:")) throw new IllegalArgumentException("Unknown quick mode format");
         return new QuickModeOrder(Arrays.asList(saved.substring(3).split(",", -1)));
+    }
+
+    /** v2 to v3: Night sits just left of Photo; the rest of a custom order is kept. */
+    static List<String> nightBeforePhoto(List<String> ids) {
+        List<String> next = new ArrayList<>(ids);
+        next.remove(CaptureModeIds.NIGHT);
+        int photo = next.indexOf(CaptureModeIds.PHOTO);
+        next.add(photo < 0 ? 0 : photo, CaptureModeIds.NIGHT);
+        return next;
     }
 
     static String idFor(CameraMode mode) {
@@ -68,7 +80,7 @@ final class QuickModeOrder {
     List<String> ids() { return ids; }
 
     String save() {
-        return "v2:" + String.join(",", ids);
+        return "v3:" + String.join(",", ids);
     }
 
     int displayIndex(CameraMode selected) {

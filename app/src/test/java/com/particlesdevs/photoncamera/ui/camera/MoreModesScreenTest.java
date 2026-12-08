@@ -161,11 +161,11 @@ public class MoreModesScreenTest {
         assertNull(remove(id(CameraMode.VIDEO)));
         assertNull(pool().findViewWithTag(id(CameraMode.PHOTO)));
         assertTrue(add(id(CameraMode.NIGHT)).performClick());
-        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
+        assertEquals("v3:built-in:photo,built-in:video,built-in:night", quick());
         assertEquals(id(CameraMode.NIGHT), bar().getChildAt(2).getTag());
         assertNull(pool().findViewWithTag(id(CameraMode.NIGHT)));
         assertTrue(remove(id(CameraMode.NIGHT)).performClick());
-        assertEquals("v2:built-in:photo,built-in:video", quick());
+        assertEquals("v3:built-in:photo,built-in:video", quick());
         assertNotNull(pool().findViewWithTag(id(CameraMode.NIGHT)));
         screen.close();
         shadowOf(Looper.getMainLooper()).idle();
@@ -173,7 +173,7 @@ public class MoreModesScreenTest {
         edit();
         assertEquals("+", ((TextView) add(id(CameraMode.NIGHT))).getText().toString());
         assertTrue(pool().findViewWithTag(id(CameraMode.NIGHT)).performClick());
-        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
+        assertEquals("v3:built-in:photo,built-in:video,built-in:night", quick());
         verify(owner, never()).selectCaptureMode(anyString());
     }
 
@@ -185,11 +185,11 @@ public class MoreModesScreenTest {
                 true, true, true, true);
         assertTrue(bar().drag(drop(night, CameraModeGrid.Role.AVAILABLE)));
         shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("v2:built-in:photo,built-in:video,built-in:night", quick());
+        assertEquals("v3:built-in:photo,built-in:video,built-in:night", quick());
         assertFalse(pool().drag(drop(photo, CameraModeGrid.Role.BAR)));
         assertTrue(pool().drag(drop(night, CameraModeGrid.Role.BAR)));
         shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("v2:built-in:photo,built-in:video", quick());
+        assertEquals("v3:built-in:photo,built-in:video", quick());
     }
 
     @Test public void accessibilityMovesReorderTheBoxWithoutDragging() {
@@ -198,11 +198,11 @@ public class MoreModesScreenTest {
         View night = bar().findViewWithTag(id(CameraMode.NIGHT));
         assertFalse(perform(night, R.string.mode_later));
         assertTrue(perform(night, R.string.mode_earlier));
-        assertEquals("v2:built-in:photo,built-in:night,built-in:video", quick());
+        assertEquals("v3:built-in:photo,built-in:night,built-in:video", quick());
         assertFalse(perform(night, R.string.mode_earlier));
         assertEquals(id(CameraMode.NIGHT), bar().getChildAt(1).getTag());
         assertTrue(perform(bar().getChildAt(1), R.string.mode_earlier));
-        assertEquals("v2:built-in:night,built-in:photo,built-in:video", quick());
+        assertEquals("v3:built-in:night,built-in:photo,built-in:video", quick());
         assertFalse(perform(bar().getChildAt(0), R.string.mode_earlier));
     }
 
