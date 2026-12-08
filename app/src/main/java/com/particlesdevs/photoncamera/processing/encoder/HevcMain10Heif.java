@@ -66,6 +66,14 @@ final class HevcMain10Heif {
     /** Experiment hook: DCIM/PhotonDebug/hevcqp.txt holding an integer forces fixed-QP VBR (0/absent = CQ). */
     private static int fixedQp() {
         try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class)
+                    .invoke(null, "debug.photon.hevcqp", "");
+            if (v != null && !v.toString().isEmpty()) {
+                return Integer.parseInt(v.toString().trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
             java.io.File fl = new java.io.File(android.os.Environment.getExternalStorageDirectory(),
                     "DCIM/PhotonDebug/hevcqp.txt");
             if (fl.isFile()) {
