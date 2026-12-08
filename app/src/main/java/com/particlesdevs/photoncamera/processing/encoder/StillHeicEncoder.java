@@ -88,6 +88,7 @@ public final class StillHeicEncoder {
             throw new IllegalArgumentException("Null/recycled SDR bitmap");
         }
 
+        sHighQuality = nightHighQuality();
         List<HeicSupport.HeicCandidate> candidates = HeicSupport.candidates();
         if (candidates.isEmpty()) {
             throw new UnsupportedOperationException(
@@ -500,6 +501,20 @@ public final class StillHeicEncoder {
         codec.queueInputBuffer(inIndex, 0, size, PRESENTATION_TIME_US, flags);
     }
 
+    private static volatile boolean sHighQuality;
+    /** Night stills under the experimental tuning: bitrate mode with a much larger budget (CQ was starving shadows). */
+    static final double HIGH_QUALITY_RATIO = 0.6;
+
+    private static boolean nightHighQuality() {
+        try {
+            return com.particlesdevs.photoncamera.app.PhotonCamera.getSettings().selectedMode
+                    == com.particlesdevs.photoncamera.api.CameraMode.NIGHT
+                    && com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.experimental();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static MediaFormat buildFormat(MediaCodec codec, HeicSupport.HeicCandidate c,
             int width, int height, int keys, boolean allowCq) {
         MediaFormat format = MediaFormat.createVideoFormat(
@@ -511,7 +526,8 @@ public final class StillHeicEncoder {
         // The platform HEIC quality recipe over the FULL image:
         // bitrate = w*h*1.5*8*maxCompressRatio(0.25)*quality/100.
         double quality = HEIC_QUALITY / 100.0;
-        int bitrate = (int) (width * (double) height * 1.5 * 8 * 0.25 * quality);
+        int bitrate = (int) (width * (double) height * 1.5 * 8
+                * (sHighQuality ? HIGH_QUALITY_RATIO : 0.25) * quality);
         MediaCodecInfo.CodecCapabilities caps;
         try {
             caps = codec.getCodecInfo().getCapabilitiesForType(HeicSupport.MIME_STILL);
@@ -541,7 +557,7 @@ public final class StillHeicEncoder {
 
         MediaCodecInfo.EncoderCapabilities enc =
                 caps == null ? null : caps.getEncoderCapabilities();
-        boolean cq = allowCq && enc != null && enc.isBitrateModeSupported(
+        boolean cq = allowCq && !sHighQuality && enc != null && enc.isBitrateModeSupported(
                 MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ);
         if (cq) {
             try {
@@ -551,6 +567,7 @@ public final class StillHeicEncoder {
                 format.setInteger(MediaFormat.KEY_BITRATE_MODE,
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ);
                 format.setInteger(MediaFormat.KEY_QUALITY, q);
+                Log.i(TAG, "HEIC format codec=" + c.codecName + " mode=CQ quality=" + q + " range=" + qr);
                 return format;
             } catch (Exception e) {
                 Log.e(TAG, "CQ mode setup failed, using bitrate: "
@@ -566,6 +583,9 @@ public final class StillHeicEncoder {
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
         }
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+        Log.i(TAG, "HEIC format codec=" + c.codecName + " mode="
+                + format.getInteger(MediaFormat.KEY_BITRATE_MODE) + " bitrate=" + bitrate
+                + " highQuality=" + sHighQuality);
         return format;
     }
 

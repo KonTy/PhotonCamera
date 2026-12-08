@@ -45,4 +45,24 @@ public class NightColumnBandTest {
         for (int y = 0; y < h; y++) right += NightNoiseProbe.half(b.getShort((y * w + 200) * 2));
         assertTrue(Math.abs(right / h - 5e-3) < 5e-4);
     }
+
+    @Test
+    public void shadowDitherIsBoundedAndShadowOnly() {
+        int n = 20000;
+        int[] px = new int[n];
+        for (int i = 0; i < n; i++) px[i] = 0xFF000000 | (i < n / 2 ? 0x0A0B0C : 0x808080);
+        NightOutputCleanup.shadowDither(px, 12345);
+        long sum = 0;
+        int changed = 0;
+        for (int i = 0; i < n / 2; i++) {
+            int d = ((px[i] >> 16) & 0xFF) - 10;
+            assertTrue(Math.abs(d) <= 1);
+            assertTrue(((px[i] >> 8) & 0xFF) - 11 == d && (px[i] & 0xFF) - 12 == d);
+            sum += d;
+            if (d != 0) changed++;
+        }
+        assertTrue(Math.abs(sum) < n / 2 * 0.03);
+        assertTrue(changed > n / 2 * 0.4);
+        for (int i = n / 2; i < n; i++) assertTrue(px[i] == 0xFF808080);
+    }
 }

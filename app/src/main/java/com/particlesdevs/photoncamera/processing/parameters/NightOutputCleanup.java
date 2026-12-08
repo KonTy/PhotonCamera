@@ -109,6 +109,7 @@ public final class NightOutputCleanup {
         if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
         else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         dump(px, w, h, "3_after_ai", false);
+        if (NightHandheldPolicy.experimental()) shadowDither(px, 0x9E3779B9);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }
@@ -525,6 +526,24 @@ public final class NightOutputCleanup {
      * median of dark pixels minus a +-16 column moving average of those medians is the
      * offset; it is subtracted from dark pixels only. Returns the RMS offset removed.
      */
+    static final int DITHER_MAX_LEVEL = 48;
+
+    /** Triangular +-1 LSB dither (same step on all channels) in dark pixels so the 8-bit encode does not posterize shadows. */
+    static void shadowDither(int[] px, int seed) {
+        int r = seed | 1;
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            int rr = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+            if (Math.max(rr, Math.max(g, b)) >= DITHER_MAX_LEVEL) continue;
+            r ^= r << 13; r ^= r >>> 17; r ^= r << 5;
+            int d = (r & 1) + ((r >> 1) & 1) - 1;
+            if (d == 0) continue;
+            px[i] = (p & 0xFF000000) | (clamp8(rr + d) << 16) | (clamp8(g + d) << 8) | clamp8(b + d);
+        }
+    }
+
+    private static int clamp8(int v) { return v < 0 ? 0 : Math.min(v, 255); }
+
     static double removeColumnBanding(int[] px, int w, int h) {
         if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
         // Scene content, not readout offset, dominates the dark-pixel column medians in a well-lit frame;
