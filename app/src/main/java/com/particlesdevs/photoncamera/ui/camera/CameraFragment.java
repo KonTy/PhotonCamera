@@ -348,6 +348,7 @@ public class CameraFragment extends Fragment {
             com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.savePreset(next);
             chip.setText(com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(next));
         });
+        if (chip.getId() == View.NO_ID) chip.setId(View.generateViewId());
         parent.addView(chip, lp);
         nightPresetChip = chip;
     }
@@ -828,6 +829,7 @@ public class CameraFragment extends Fragment {
             barGap = new View(container.getContext());
             barGap.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             barGap.setLayoutParams(new ConstraintLayout.LayoutParams(0, 0));
+            barGap.setId(View.generateViewId());
             container.addView(barGap, 0);
             BarStyle.apply(barGap);
         }

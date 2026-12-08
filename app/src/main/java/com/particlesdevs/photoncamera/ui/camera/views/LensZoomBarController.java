@@ -179,6 +179,7 @@ public class LensZoomBarController {
         auxButtons.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         auxButtons.setVerticalOrder(vertical);
         applySliderGeometry(vertical);
+        ensureChildIds(container);
         ConstraintSet set = new ConstraintSet();
         set.clone(container);
         if (landscape) {
@@ -191,6 +192,14 @@ public class LensZoomBarController {
         set.applyTo(container);
         currentPosition = normalized;
         updateBarVisibility(animate);
+    }
+
+    /** ConstraintSet.clone throws on children without ids; runtime-added overlays may lack one. */
+    static void ensureChildIds(android.view.ViewGroup container) {
+        for (int i = 0; i < container.getChildCount(); i++) {
+            android.view.View child = container.getChildAt(i);
+            if (child.getId() == android.view.View.NO_ID) child.setId(android.view.View.generateViewId());
+        }
     }
 
     private static String normalize(String position) {
