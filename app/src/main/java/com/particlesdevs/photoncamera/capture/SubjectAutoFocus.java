@@ -54,6 +54,20 @@ public final class SubjectAutoFocus {
         }
     }
 
+    /** Colour histogram of a surface-space {l,t,r,b} face rect, or null when no frame is available. */
+    interface AppearanceSampler { float[] histogram(float[] surfaceRect); }
+    private AppearanceSampler sampler;
+    void setSampler(AppearanceSampler s) { sampler = s; }
+
+    private void bindAppearance(SubjectFrameMapping mapping, TappedSubjectTracker.Box crop, int w, int h) {
+        AppearanceSampler s = sampler;
+        if (s == null || mapping == null || crop == null) { tracker.setAppearance(null); return; }
+        tracker.setAppearance(b -> {
+            float[] r = mapping.surfaceRect(b, crop, w, h);
+            return r == null ? null : s.histogram(r);
+        });
+    }
+
     Status status() { return status; }
 
     /** Box for the UI: surface rect {l,t,r,b} plus state; rect null when there is nothing to draw. */
@@ -202,6 +216,7 @@ public final class SubjectAutoFocus {
                 result.get(CaptureResult.CONTROL_AF_STATE), result.get(CaptureResult.CONTROL_AF_MODE));
         if (frames.size() == 8) frames.removeFirst();
         frames.addLast(frame);
+        bindAppearance(mapping, crop, streamWidth, streamHeight);
         if (!active()) {
             return targetPolicy.automatic()
                     && acquireAutomatic(request, frame, mapping, received,
@@ -303,6 +318,7 @@ public final class SubjectAutoFocus {
             cancel(Status.READY, true);
             mode = builder.get(CaptureRequest.CONTROL_AF_MODE);
         }
+        bindAppearance(mapping, frame.crop, streamWidth, streamHeight);
         if (!tracker.select(frame.faces, point[0], point[1],
                 detectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_FULL,
                 frame.number, frame.timestamp)) {

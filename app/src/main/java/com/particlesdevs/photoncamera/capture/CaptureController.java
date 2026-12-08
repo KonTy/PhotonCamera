@@ -343,7 +343,51 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private ManualModeConsole manualModeConsole;
     private final ParamController paramController;
     public TouchFocus mTouchFocus;
-    private final SubjectAutoFocus mSubjectFocus = new SubjectAutoFocus();
+    private final SubjectAutoFocus mSubjectFocus = createSubjectFocus();
+    private int[] mAppearancePixels;
+    private int mAppearanceW, mAppearanceH;
+    private long mAppearanceAt;
+
+    private SubjectAutoFocus createSubjectFocus() {
+        SubjectAutoFocus focus = new SubjectAutoFocus();
+        focus.setSampler(this::sampleAppearance);
+        return focus;
+    }
+
+    private boolean mAppearanceCopying;
+
+    /** At most ~3 Hz: PixelCopy of the preview into a quarter-size bitmap, no extra camera stream. */
+    private synchronized float[] sampleAppearance(float[] r) {
+        final android.opengl.GLSurfaceView view = mTextureView;
+        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0
+                || view.getHolder().getSurface() == null || !view.getHolder().getSurface().isValid()) return null;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!mAppearanceCopying && now - mAppearanceAt > 330) {
+            mAppearanceCopying = true;
+            mAppearanceAt = now;
+            final int w = Math.max(1, view.getWidth() / 4), h = Math.max(1, view.getHeight() / 4);
+            final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            try {
+                android.view.PixelCopy.request(view, bmp, result -> {
+                    synchronized (CaptureController.this) {
+                        mAppearanceCopying = false;
+                        if (result == android.view.PixelCopy.SUCCESS) {
+                            int[] px = new int[w * h];
+                            bmp.getPixels(px, 0, w, 0, 0, w, h);
+                            mAppearanceW = w; mAppearanceH = h; mAppearancePixels = px;
+                        }
+                    }
+                    bmp.recycle();
+                }, mBackgroundHandler);
+            } catch (RuntimeException e) {
+                mAppearanceCopying = false;
+            }
+        }
+        if (mAppearancePixels == null) return null;
+        float sx = (float) mAppearanceW / view.getWidth(), sy = (float) mAppearanceH / view.getHeight();
+        return com.particlesdevs.photoncamera.control.AppearanceHistogram.compute(mAppearancePixels,
+                mAppearanceW, mAppearanceH, new float[]{r[0] * sx, r[1] * sy, r[2] * sx, r[3] * sy});
+    }
     private SubjectAutoFocus.Status mReportedSubjectStatus = SubjectAutoFocus.Status.OFF;
     private long mSubjectNoticeEpoch = -1;
     private boolean mSubjectEyeReported, mSubjectFaceReported;

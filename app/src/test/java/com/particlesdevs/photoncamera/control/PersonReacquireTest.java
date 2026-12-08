@@ -56,4 +56,21 @@ public class PersonReacquireTest {
         t.forgetPerson();
         assertFalse(t.memory().isSet());
     }
+
+    private static float[] colour(int hueBin) {
+        float[] h = new float[2 * AppearanceHistogram.BINS];
+        h[hueBin * 9] = 1; h[AppearanceHistogram.BINS + hueBin * 9] = 1;
+        return h;
+    }
+
+    @Test public void sameSizeDecoyWithDifferentColourIsNotTaken() {
+        TappedSubjectTracker t = new TappedSubjectTracker();
+        Face me = face(0, 0, 100, 130), decoy = face(400, 100, 100, 130), twin = face(700, 50, 102, 131);
+        t.setAppearance(b -> b.left == 400 ? colour(5) : colour(1));
+        assertTrue(t.select(Arrays.asList(me, decoy), 50, 60, false, 1, 10 * MS));
+        assertFalse(t.update(t.generation(), Collections.emptyList(), 2, 20 * MS));
+        assertFalse(t.selectAutomatic(Collections.singletonList(decoy), false, 3, 30 * MS));
+        assertTrue(t.selectAutomatic(Arrays.asList(decoy, twin), false, 4, 40 * MS));
+        assertEquals(700, t.region().left);
+    }
 }
