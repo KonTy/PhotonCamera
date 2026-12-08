@@ -229,6 +229,9 @@
     <string name="theme_accent_teal">Teal</string>
     <string name="theme_accent_white">White</string>
     <string name="viewfinder_background">Viewfinder background</string>
+    <string name="bar_background">Bar background</string>
+    <string name="bar_background_blur">Blur</string>
+    <string name="bar_background_black">Black</string>
     <string name="viewfinder_background_none">None</string>
     <string name="viewfinder_background_gradient">Gradient</string>
     <string name="viewfinder_background_blur">Blurred edges</string>

@@ -62,9 +62,7 @@ final class CameraControlsController {
         overlayRow.addView(overlay, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         overlayRow.addView(pinned, new android.widget.LinearLayout.LayoutParams(
                 Math.round(112 * root.getResources().getDisplayMetrics().density), ViewGroup.LayoutParams.WRAP_CONTENT));
-        overlayRow.setBackgroundColor(0xFF000000);
         FrameLayout overlayHost = root.findViewById(R.id.controls_overlay_host);
-        overlayHost.setBackgroundColor(0xFF000000);
         overlayHost.addView(overlayRow,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Keep chips clear of the status bar and cutouts even while a transient bar is showing.
@@ -280,28 +278,7 @@ final class CameraControlsController {
         more.setContentDescription("Zoom pull");
         int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
         more.setOnClickListener(v -> showPull(zoomTarget(), v));
-        android.widget.TextView max = new android.widget.TextView(root.getContext());
-        max.setText("20x");
-        max.setTextColor(0xFFFFFFFF);
-        max.setTextSize(14);
-        max.setGravity(android.view.Gravity.CENTER);
-        max.setContentDescription("Maximum zoom");
-        max.setOnClickListener(v -> {
-            float top = fragment.captureController.getMaxZoom();
-            if (top > 1f) fragment.captureController.setZoom(top, 0.5f, 0.5f, false);
-        });
-        bar.addView(max, new android.widget.LinearLayout.LayoutParams(px, px));
         bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
-        // The max stop sits with the other stops: above 9.8x in the vertical bar, after it in the horizontal one.
-        bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (bar.indexOfChild(max) < 0) return;
-            int want = com.particlesdevs.photoncamera.ui.camera.views.LensStopOrder.maxStopIndex(
-                    bar.getOrientation() == android.widget.LinearLayout.VERTICAL, bar.getChildCount());
-            if (bar.indexOfChild(max) != want) {
-                bar.removeView(max);
-                bar.addView(max, want, new android.widget.LinearLayout.LayoutParams(px, px));
-            }
-        });
     }
 
     boolean isAdjusterOpen() { return openId != null; }

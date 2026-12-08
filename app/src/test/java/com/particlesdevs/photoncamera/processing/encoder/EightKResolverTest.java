@@ -1,0 +1,33 @@
+package com.particlesdevs.photoncamera.processing.encoder;
+
+import static org.junit.Assert.*;
+import org.junit.Test;
+
+public class EightKResolverTest {
+    private static final String[] L = {"auto", "24", "30", "60"};
+
+    @Test public void from4k60Avc200MbitBecomesValid8k() {
+        EightKResolver.Settings in = new EightKResolver.Settings(false, true, 3, 1, 200);
+        EightKResolver.Result r = EightKResolver.toEightK(in, L);
+        EightKResolver.Settings s = r.settings;
+        assertTrue(VideoCodecSupport.matchesEightKSettings(s.hevc, s.hdr, s.fpsMode, s.sessionType, s.mbps));
+        assertEquals(130, s.mbps);
+        assertFalse(r.changes.isEmpty());
+    }
+
+    @Test public void idempotentAndNoChangesWhenAlreadyValid() {
+        EightKResolver.Settings ok = new EightKResolver.Settings(true, false, 2, 0, 80);
+        EightKResolver.Result r = EightKResolver.toEightK(ok, L);
+        assertEquals(ok, r.settings);
+        assertTrue(r.changes.isEmpty());
+        assertEquals(r.settings, EightKResolver.toEightK(r.settings, L).settings);
+    }
+
+    @Test public void restoreReturnsSavedUnlessUserChangedField() {
+        EightKResolver.Settings saved = new EightKResolver.Settings(false, true, 3, 1, 200);
+        EightKResolver.Settings entered = EightKResolver.toEightK(saved, L).settings;
+        assertEquals(saved, EightKResolver.restore(saved, entered, entered));
+        EightKResolver.Settings edited = new EightKResolver.Settings(true, false, 2, 0, 60);
+        assertEquals(60, EightKResolver.restore(saved, edited, entered).mbps);
+    }
+}

@@ -22,6 +22,7 @@ import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
+import com.particlesdevs.photoncamera.processing.encoder.EightKResolver;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VerifiedVideoModes;
@@ -346,7 +347,8 @@ final class CameraQuickSettings {
                     String[] sizes = context.getResources().getStringArray(R.array.video_resolution_entryvalues);
                     for (String size : sizes) {
                         if (VideoCodecSupport.FORCED_EIGHT_K_OUTPUT.equals(size)) continue;
-                        choices.add(new Choice(size, size, advertisedVideo(size, fps(), color(),
+                        boolean eightK = VideoCodecSupport.isEightKOutput(size) && !PreferenceKeys.isVideoLab();
+                        choices.add(new Choice(size, size, eightK || advertisedVideo(size, fps(), color(),
                                 PreferenceKeys.isVideoHevc(), bitrate())));
                     }
                 } else if (panorama()) {
@@ -631,6 +633,7 @@ final class CameraQuickSettings {
                 if (!rawVideo() && !video() && !panorama() && mode() != CameraMode.UNLIMITED) {
                     changes.put(Key.KEY_WIDE169, PhotoResolutionOptions.impliesWide169(value) ? "1" : "0");
                 }
+                if (video() && !rawVideo() && !PreferenceKeys.isVideoLab()) resolveEightK(changes, value);
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_DOWNSCALE_4X
                         : video() ? Key.KEY_VIDEO_RESOLUTION : Key.KEY_PHOTO_RESOLUTION,
                         rawVideo() ? ("quarter".equals(value) ? "1" : "0") : value);
@@ -725,7 +728,9 @@ final class CameraQuickSettings {
                 break;
             default: throw new IllegalArgumentException("Control has no mutable setting");
         }
-        if (video() && !PreferenceKeys.isVideoLab() && (field == Field.RESOLUTION
+        if (video() && !PreferenceKeys.isVideoLab()
+                && !(field == Field.RESOLUTION && VideoCodecSupport.isEightKOutput(value))
+                && (field == Field.RESOLUTION
                 || field == Field.FPS || field == Field.COLOR || field == Field.OUTPUT
                 || field == Field.BITRATE)) {
             String resolution = changes.getOrDefault(Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution());
@@ -806,6 +811,59 @@ final class CameraQuickSettings {
             PhotonCamera.showToast(R.string.quick_apply_failed);
             owner.refreshCaptureSettings();
             return false;
+        }
+    }
+
+    private static final String EIGHT_K_SAVED = "pref_8k_saved_settings", EIGHT_K_ENTERED = "pref_8k_entered_settings";
+
+    private EightKResolver.Settings currentVideoSettings() {
+        String ses = PreferenceKeys.getVideoSdrSessionType();
+        return new EightKResolver.Settings(PreferenceKeys.isVideoHevc(), PreferenceKeys.isVideoHdr(),
+                PreferenceKeys.getFpsMode(), ses == null || ses.isEmpty() ? 0 : Integer.parseInt(ses),
+                PreferenceKeys.getVideoBitrateMbps());
+    }
+
+    private static String encode(EightKResolver.Settings s) {
+        return (s.hevc ? 1 : 0) + "," + (s.hdr ? 1 : 0) + "," + s.fpsMode + "," + s.sessionType + "," + s.mbps;
+    }
+
+    private static EightKResolver.Settings decode(String v) {
+        if (v == null) return null;
+        String[] p = v.split(",");
+        return new EightKResolver.Settings("1".equals(p[0]), "1".equals(p[1]), Integer.parseInt(p[2]),
+                Integer.parseInt(p[3]), Integer.parseInt(p[4]));
+    }
+
+    private static void putSettings(Map<Key, String> changes, EightKResolver.Settings s) {
+        changes.put(Key.KEY_VIDEO_HEVC, s.hevc ? "1" : "0");
+        changes.put(Key.KEY_VIDEO_HDR, s.hdr ? "1" : "0");
+        changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(s.fpsMode));
+        changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, Integer.toString(s.sessionType));
+        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(s.mbps));
+    }
+
+    /** Entering 8K moves the other settings to a valid set and remembers them; leaving restores them. */
+    private void resolveEightK(Map<Key, String> changes, String newResolution) {
+        boolean was8k = VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution());
+        boolean to8k = VideoCodecSupport.isEightKOutput(newResolution);
+        SharedPreferences p = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
+        EightKResolver.Settings now = currentVideoSettings();
+        if (to8k && !was8k) {
+            EightKResolver.Result r = EightKResolver.toEightK(now, null);
+            p.edit().putString(EIGHT_K_SAVED, encode(now)).putString(EIGHT_K_ENTERED, encode(r.settings)).apply();
+            putSettings(changes, r.settings);
+            if (!r.changes.isEmpty()) PhotonCamera.showToast("8K: " + android.text.TextUtils.join(", ", r.changes));
+        } else if (!to8k && was8k) {
+            EightKResolver.Settings saved = decode(p.getString(EIGHT_K_SAVED, null));
+            EightKResolver.Settings entered = decode(p.getString(EIGHT_K_ENTERED, null));
+            if (saved != null && entered != null) {
+                EightKResolver.Settings back = EightKResolver.restore(saved, now, entered);
+                if (!back.equals(now)) {
+                    putSettings(changes, back);
+                    PhotonCamera.showToast("Restored previous video settings");
+                }
+            }
+            p.edit().remove(EIGHT_K_SAVED).remove(EIGHT_K_ENTERED).apply();
         }
     }
 

@@ -48,6 +48,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_NIGHT_RETAINED_AREA.mValue);
         COMMON_KEYS.add(Key.KEY_ASTROPHOTOGRAPHY.mValue);
         COMMON_KEYS.add(Key.KEY_VIEWFINDER_BACKGROUND.mValue);
+        COMMON_KEYS.add(Key.KEY_BAR_BACKGROUND.mValue);
         COMMON_KEYS.add(Key.KEY_AF_MODE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_AF_MODE.mValue);
         COMMON_KEYS.add(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue);
@@ -397,6 +398,11 @@ public class PreferenceKeys {
 
     public static boolean isRoundEdgeOn() {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_SHOW_ROUND_EDGE);
+    }
+
+    /** "blur" or "black"; see BarStyle. */
+    public static String getBarBackground() {
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_BAR_BACKGROUND);
     }
 
     /** Viewfinder background modes, stored in {@link Key#KEY_VIEWFINDER_BACKGROUND}. */
@@ -1061,6 +1067,7 @@ public class PreferenceKeys {
         KEY_THEME(R.string.pref_theme_key),
         KEY_THEME_ACCENT(R.string.pref_theme_accent_key),
         KEY_VIEWFINDER_BACKGROUND(R.string.pref_viewfinder_background_key),
+        KEY_BAR_BACKGROUND(R.string.pref_bar_background_key),
         KEY_HIDE_GALLERY_ICON(R.string.pref_hide_gallery_icon_key),
         KEY_AF_MODE(R.string.pref_af_mode_key),
         KEY_VIDEO_AF_MODE(R.string.pref_video_af_mode_key),

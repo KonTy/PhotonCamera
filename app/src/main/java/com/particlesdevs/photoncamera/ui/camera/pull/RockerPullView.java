@@ -39,7 +39,7 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         int pad = dp(8);
         setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1C1C1E);
+        bg.setColor(com.particlesdevs.photoncamera.ui.camera.BarStyle.popupColor());
         bg.setCornerRadius(dp(16));
         setBackground(bg);
 

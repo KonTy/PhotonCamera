@@ -806,6 +806,21 @@ public class CameraFragment extends Fragment {
         }
     };
 
+    private static final int[] BAR_IDS = {R.id.controls_overlay_host, R.id.controls_r4_host, R.id.layout_bottombar};
+    private BarStyle.Mode appliedBarMode;
+
+    /** Every bar background comes from BarStyle; blur regions are added per frame while BLUR. */
+    private void applyBarBackgrounds(BarStyle.Mode mode) {
+        appliedBarMode = mode;
+        View root = cameraFragmentBinding.getRoot();
+        for (int id : BAR_IDS) {
+            BarStyle.apply(root.findViewById(id));
+        }
+        BarStyle.applyPill(cameraFragmentBinding.lensZoomBar,
+                getResources().getDisplayMetrics().density * 50f);
+        appliedBlurSpecs = null;
+    }
+
     private void updatePanelBlurSpecs() {
         if (camPanelCornerPx == 0f) {
             camPanelCornerPx = getResources().getDimension(R.dimen.cam_panel_corner_radius);
@@ -815,10 +830,19 @@ public class CameraFragment extends Fragment {
         syncLensClusterOffset();
         // Without a live preview there is nothing to blur: the opaque panels stay,
         // and the next ticks keep polling so blur returns if the preview restarts.
+        BarStyle.Mode barMode = BarStyle.current();
+        if (barMode != appliedBarMode) {
+            applyBarBackgrounds(barMode);
+        }
+        if (textureView.isAvailable() && BarStyle.blurs(barMode)) {
+            for (int id : BAR_IDS) {
+                addRoundedBlurSpec(cameraFragmentBinding.getRoot().findViewById(id), 0f, 1f);
+            }
+            addPillBlurSpec(cameraFragmentBinding.lensZoomBar);
+        }
         if (textureView.isAvailable()) {
             addRoundedBlurSpec(cameraFragmentBinding.settingsBar, camPanelCornerPx,
                     cameraFragmentBinding.settingsBar.getAlpha());
-            addPillBlurSpec(cameraFragmentBinding.lensZoomBar);
             addPillBlurSpec(cameraFragmentBinding.zoomSliderContainer);
             addPillBlurSpec(cameraFragmentBinding.zoomIndicator);
             addPillBlurSpec(cameraFragmentBinding.zoomLockPill);

@@ -6087,3 +6087,9 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 - Top chip row is one opaque full-width black bar of uniform cells (ControlStripView chips mode; palette + gear are inside it).
 - Lens bar: 20x stop is placed by `LensStopOrder` (above 9.8x vertically, after it horizontally); ⋯ stays last.
 - LumaTracker: scale search (0.8..1.25) resamples from the original template when the score drops, and restores the last good template when LOST.
+
+## 27568: bar background, 20x removed, 8K resolver, flat R4
+- Settings "Bar background" (Blur default | Black) via `BarStyle`; every bar takes its background from it.
+- 20x lens stop removed. Observed failure: the 9.8x chip showed selected while 20x was active, the image was grainy/noisy, AF did not lock. Likely future path: logical cam 0 with CONTROL_ZOOM_RATIO 20 (HAL tele crop + MFNR), AF regions remapped for the crop.
+- 8K was struck through because `advertisedVideoOnly` required HEVC, SDR, 30 fps, session 0 and 30-130 Mbit/s. `EightKResolver` now adjusts those on selection and restores them on leaving 8K.
+- R4 and top bar cells are flat; the active cell has a thin underline.

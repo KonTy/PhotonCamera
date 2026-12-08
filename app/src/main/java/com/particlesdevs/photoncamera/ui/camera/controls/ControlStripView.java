@@ -2,7 +2,6 @@ package com.particlesdevs.photoncamera.ui.camera.controls;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -164,10 +163,16 @@ public final class ControlStripView extends FrameLayout {
         cell.setGravity(Gravity.CENTER);
         int pad = dp(chips ? 4 : 3);
         cell.setPadding(pad, dp(2), pad, dp(2));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(selected ? 0xFF2E4466 : chips ? Color.TRANSPARENT : 0xFF1C1C1E);
-        cell.setBackground(bg);
+        // Flat cells for both bars; the active cell gets a thin underline, not a pill.
+        if (selected) {
+            android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{
+                            new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT),
+                            new android.graphics.drawable.ColorDrawable(0xFFA8C7FA)});
+            bg.setLayerGravity(1, Gravity.BOTTOM);
+            bg.setLayerHeight(1, dp(2));
+            cell.setBackground(bg);
+        }
         boolean iconOnly = chips && icon != null;
         TextView v = new FitText(getContext(), 8, chips ? 10 : 18);
         v.setText(value);

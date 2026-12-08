@@ -719,6 +719,15 @@
                 android:entries="@array/viewfinder_background_entries"
                 android:entryValues="@array/viewfinder_background_entryValues"
                 android:defaultValue="@string/pref_viewfinder_background_default_value"/>
+        <ListPreference
+                android:layout="@layout/preference_with_margin"
+                android:key="@string/pref_bar_background_key"
+                android:title="@string/bar_background"
+                app:useSimpleSummaryProvider="true"
+                android:icon="@drawable/ic_gradient_black_24dp"
+                android:entries="@array/bar_background_entries"
+                android:entryValues="@array/bar_background_entryValues"
+                android:defaultValue="@string/pref_bar_background_default_value"/>
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"

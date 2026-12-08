@@ -227,6 +227,7 @@ public final class SettingsRegistry {
         s("pref_theme_key", Type.LIST, "-1", "finder_monitor", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_theme_accent_key", Type.LIST, "default", "finder_monitor", Mode.BOTH, Proc.ANY, false, 30),
         s("pref_viewfinder_background_key", Type.LIST, "blur", "finder_monitor", Mode.BOTH, Proc.ANY, false, 40),
+        s("pref_bar_background_key", Type.LIST, "blur", "finder_monitor", Mode.BOTH, Proc.ANY, false, 45),
         s("pref_tapped_subject_focus", Type.SWITCH, "false", "af_mf", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_af_mode_key", Type.LIST, "4", "af_mf", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_peak_method_key", Type.LIST, "2", "focus_assist", Mode.BOTH, Proc.ANY, false, 10),

@@ -329,4 +329,12 @@
         <item>gradient</item>
         <item>blur</item>
     </string-array>
+    <string-array name="bar_background_entries">
+        <item>@string/bar_background_blur</item>
+        <item>@string/bar_background_black</item>
+    </string-array>
+    <string-array name="bar_background_entryValues">
+        <item>blur</item>
+        <item>black</item>
+    </string-array>
 </resources>
