@@ -139,7 +139,7 @@ final class HevcMain10Heif {
             MediaCodecInfo.EncoderCapabilities enc = caps.getEncoderCapabilities();
             int qp = fixedQp();
             if (qp > 0) {
-                int rate = (int) Math.min((long) width * height * 16L, Integer.MAX_VALUE);
+                int rate = (int) Math.min((long) width * height * 8L, Integer.MAX_VALUE);
                 try {
                     rate = caps.getVideoCapabilities().getBitrateRange().clamp(rate);
                 } catch (Throwable ignored) {
@@ -147,11 +147,8 @@ final class HevcMain10Heif {
                 f.setInteger(MediaFormat.KEY_BIT_RATE, rate);
                 f.setInteger(MediaFormat.KEY_BITRATE_MODE,
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
-                f.setInteger("max-bitrate", rate);
                 f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qp);
                 f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, qp);
-                f.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, qp);
-                f.setInteger(MediaFormat.KEY_VIDEO_QP_MAX, qp);
                 rc = "VBR fixedQp=" + qp + " rate=" + rate;
             } else if (enc != null && enc.isBitrateModeSupported(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)) {
