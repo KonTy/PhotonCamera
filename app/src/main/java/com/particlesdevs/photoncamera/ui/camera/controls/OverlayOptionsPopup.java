@@ -49,6 +49,7 @@ public final class OverlayOptionsPopup {
             row.setPadding(pad, 0, pad * 2, 0);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setEnabled(o.enabled);
+            if (!o.enabled) row.setPaintFlags(row.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
             row.setContentDescription(o.label);
             row.setOnClickListener(v -> {
                 self[0].dismiss();

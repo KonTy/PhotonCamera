@@ -35,6 +35,11 @@ public class VideoCodecOptionsTest {
         assertEquals("hevc,", ids(VideoCodecOptions.codecs(Arrays.asList(main))));
     }
 
+    @Test public void tenBitSupportFollowsMain10() {
+        assertTrue(VideoCodecOptions.supportsTenBit(Arrays.asList(AVC, HEVC)));
+        assertFalse(VideoCodecOptions.supportsTenBit(Arrays.asList(AVC)));
+    }
+
     @Test public void bitrateStepsClampedToCodecMax() {
         List<Integer> s = VideoCodecOptions.bitrateStepsMbps(Arrays.asList(AVC, HEVC), "video/avc");
         assertEquals(0, (int) s.get(0));

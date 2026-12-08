@@ -59,6 +59,11 @@ public final class VideoCodecOptions {
         return out;
     }
 
+    public static boolean supportsTenBit(List<Encoder> all) {
+        Encoder hevc = find(all, HEVC);
+        return hevc != null && hevc.has(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10);
+    }
+
     /** Bitrate choices in Mbit/s (0 = Auto), clamped to the codec's reported maximum. */
     public static List<Integer> bitrateStepsMbps(List<Encoder> all, String mime) {
         Encoder e = find(all, mime);

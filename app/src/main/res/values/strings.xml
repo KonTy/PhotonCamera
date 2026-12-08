@@ -345,7 +345,7 @@
     <string name="video_res_fhd" translatable="false">1920x1080 (Full HD)</string>
     <string name="video_res_hd" translatable="false">1280x720 (HD)</string>
     <string name="video_bitrate">Bitrate (Mbit/s)</string>
-    <string name="video_bitrate_default" translatable="false">30</string>
+    <string name="video_bitrate_default" translatable="false">0</string>
     <string name="video_save_storage">Save storage (HEVC/H.265)</string>
     <string name="video_save_storage_summary">Uses HEVC/H.265 instead of AVC/H.264 for smaller files at the same quality. Must be enabled for HDR or 10-bit video.</string>
     <string name="video_hdr">HDR video</string>

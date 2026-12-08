@@ -53,6 +53,7 @@ final class CameraControlBindings {
         map.put(BindingKey.NIGHT_PRESET, new NightPreset());
         map.put(BindingKey.CODEC, new Codec());
         map.put(BindingKey.BITRATE, new Bitrate());
+        map.put(BindingKey.BIT_DEPTH, new BitDepth());
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
         map.put(BindingKey.SHUTTER, new Manual(model, Kind.SHUTTER));
@@ -109,35 +110,62 @@ final class CameraControlBindings {
     }
 
     private static String codecId() {
-        return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHevc() ? "hevc" : "avc";
+        if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHevc()) return "avc";
+        return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHdr() ? "hevc10" : "hevc";
     }
 
-    /** Codec picker listing only encoders the device reports. */
+    private static boolean camera10Bit() {
+        CameraCharacteristics c = CaptureController.mCameraCharacteristics;
+        if (c == null) return false;
+        int[] caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        if (caps == null) return false;
+        for (int x : caps)
+            if (x == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT) return true;
+        return false;
+    }
+
+    /** Codec picker listing only encoders the device reports; 10-bit also needs a 10-bit camera output. */
     private static final class Codec extends VideoPref {
-        private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders = com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
+        private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders =
+                com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         @Override public List<ControlOption> options() {
             List<ControlOption> out = new java.util.ArrayList<>();
-            for (var c : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.codecs(encoders))
-                out.add(new ControlOption(c.id, c.label, c.enabled, c.id.equals(codecId())));
+            boolean tenBit = camera10Bit();
+            for (var c : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.codecs(encoders)) {
+                if (c.id.equals("hevc10") && !tenBit) continue;
+                if (!c.enabled) continue;
+                out.add(new ControlOption(c.id, c.label, true, c.id.equals(codecId())));
+            }
             return out;
         }
         @Override public boolean select(String value) {
-            if (!"avc".equals(value) && !"hevc".equals(value)) return false;
-            com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc("hevc".equals(value));
-            return true;
+            switch (value) {
+                case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(false);
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
+                case "hevc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
+                case "hevc10": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(true); return true;
+                default: return false;
+            }
         }
-        @Override public String label() { return "avc".equals(codecId()) ? "H.264" : "H.265"; }
+        @Override public String label() {
+            switch (codecId()) { case "hevc10": return "H.265 10-bit"; case "hevc": return "H.265"; default: return "H.264"; }
+        }
     }
 
-    /** Bitrate picker clamped to the selected encoder's reported maximum. */
+    /** Bitrate picker: Auto plus steps clamped to the selected encoder's reported maximum. */
     private static final class Bitrate extends VideoPref {
-        private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders = com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
+        private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders =
+                com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
         @Override public List<ControlOption> options() {
+                boolean auto = com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto();
             int now = com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps();
-            String mime = "avc".equals(codecId()) ? com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.AVC : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.HEVC;
+            String mime = "avc".equals(codecId()) ? "video/avc" : "video/hevc";
             List<ControlOption> out = new java.util.ArrayList<>();
             for (int m : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.bitrateStepsMbps(encoders, mime))
-                if (m > 0) out.add(new ControlOption(String.valueOf(m), m + " Mbit/s", true, m == now));
+                out.add(m == 0 ? new ControlOption("0", "Auto", true, auto)
+                        : new ControlOption(String.valueOf(m), m + " Mbit/s", true, !auto && m == now));
             return out;
         }
         @Override public boolean select(String value) {
@@ -146,7 +174,37 @@ final class CameraControlBindings {
                 return true;
             } catch (NumberFormatException e) { return false; }
         }
-        @Override public String label() { return com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s"; }
+        @Override public String label() {
+            return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto() ? "Auto"
+                    : com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s";
+        }
+    }
+
+    /** Bit depth chip; 10-bit switches HEVC to Main10 with a 10-bit camera output, 12-bit needs an encoder that reports it. */
+    private static final class BitDepth extends VideoPref {
+        private final java.util.List<com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.Encoder> encoders = com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.fromSystem();
+        private boolean tenOk() { return camera10Bit() && com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.supportsTenBit(encoders); }
+        private int depth() { return "hevc10".equals(codecId()) ? 10 : 8; }
+        @Override public List<ControlOption> options() {
+            List<ControlOption> out = new java.util.ArrayList<>();
+            out.add(new ControlOption("8", "8-bit", true, depth() == 8));
+            out.add(new ControlOption("10", tenOk() ? "10-bit" : "10-bit (no 10-bit camera or encoder)", tenOk(), depth() == 10));
+            out.add(new ControlOption("12", "12-bit (needs APV)", false, false));
+            return out;
+        }
+        @Override public boolean select(String value) {
+            if ("8".equals(value)) {
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false);
+                return true;
+            }
+            if ("10".equals(value) && tenOk()) {
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(true);
+                return true;
+            }
+            return false;
+        }
+        @Override public String label() { return depth() + "-bit"; }
     }
 
     private enum Kind { EV, ISO, SHUTTER, WB, FOCUS }

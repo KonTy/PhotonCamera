@@ -757,12 +757,22 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_RESOLUTION, value);
     }
 
+    /** Stored value 0 means Auto; it resolves to a codec-appropriate default. */
+    public static boolean isVideoBitrateAuto() {
+        try {
+            return Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0")) <= 0;
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
     public static int getVideoBitrateMbps() {
         try {
-            return Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "30"));
-        } catch (NumberFormatException e) {
-            return 30;
+            int v = Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0"));
+            if (v > 0) return v;
+        } catch (NumberFormatException ignored) {
         }
+        return isVideoHevc() ? (isVideoHdr() ? 40 : 30) : 30;
     }
 
     public static boolean isVideoLab() {
