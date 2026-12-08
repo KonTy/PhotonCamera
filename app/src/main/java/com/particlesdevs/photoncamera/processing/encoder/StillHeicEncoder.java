@@ -94,8 +94,20 @@ public final class StillHeicEncoder {
     private static volatile boolean sTenBitBroken;
 
     /** True when a P010-capable still encoder exists and 10-bit has not failed this process. */
+    /** "HEIC bit depth" setting: 10 (default) or 8 (max detail). */
+    private static boolean tenBitPreferred() {
+        try {
+            android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                    .getSettingsManagerStatic().getContext();
+            return !"8".equals(androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getString("pref_heic_bit_depth", "10"));
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     public static boolean tenBitAvailable() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || sTenBitBroken) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || sTenBitBroken || !tenBitPreferred()) {
             return false;
         }
         try {

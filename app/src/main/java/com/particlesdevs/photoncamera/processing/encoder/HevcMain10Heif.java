@@ -63,31 +63,10 @@ final class HevcMain10Heif {
         }
     }
 
-    /** Experiment hook: DCIM/PhotonDebug/hevcqp.txt holding an integer forces fixed-QP VBR (0/absent = CQ). */
-    private static int fixedQp() {
-        try {
-            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class)
-                    .invoke(null, "debug.photon.hevcqp", "");
-            if (v != null && !v.toString().isEmpty()) {
-                return Integer.parseInt(v.toString().trim());
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.io.File fl = new java.io.File(android.os.Environment.getExternalStorageDirectory(),
-                    "DCIM/PhotonDebug/hevcqp.txt");
-            if (fl.isFile()) {
-                return Integer.parseInt(new String(java.nio.file.Files.readAllBytes(fl.toPath())).trim());
-            }
-        } catch (Throwable ignored) {
-        }
-        return 0;
-    }
-
     private static String findEncoder() {
         String best = null;
         for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
-            if (!i.isEncoder() || (fixedQp() > 0 && i.getName().contains(".cq"))) {
+            if (!i.isEncoder()) {
                 continue;
             }
             try {
@@ -137,24 +116,7 @@ final class HevcMain10Heif {
             f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             String rc;
             MediaCodecInfo.EncoderCapabilities enc = caps.getEncoderCapabilities();
-            int qp = fixedQp();
-            if (qp > 0) {
-                int rate = (int) Math.min((long) width * height * 8L, Integer.MAX_VALUE);
-                try {
-                    rate = caps.getVideoCapabilities().getBitrateRange().clamp(rate);
-                } catch (Throwable ignored) {
-                }
-                f.setInteger(MediaFormat.KEY_BIT_RATE, rate);
-                f.setInteger(MediaFormat.KEY_BITRATE_MODE,
-                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
-                if (qp < 99) {
-                    f.setInteger("vendor.qti-ext-enc-frame-qp.qpEnable", 1);
-                    f.setInteger("vendor.qti-ext-enc-frame-qp.value", qp);
-                    f.setInteger("vendor.qti-ext-enc-initial-qp.qp-i-enable", 1);
-                    f.setInteger("vendor.qti-ext-enc-initial-qp.qp-i", qp);
-                }
-                rc = "VBR fixedQp=" + qp + " rate=" + rate;
-            } else if (enc != null && enc.isBitrateModeSupported(
+            if (enc != null && enc.isBitrateModeSupported(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)) {
                 int q = enc.getQualityRange().getUpper();
                 f.setInteger(MediaFormat.KEY_BITRATE_MODE,

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="heic_bit_depth_entries">
+        <item>10-bit</item>
+        <item>8-bit (max detail)</item>
+    </string-array>
+    <string-array name="heic_bit_depth_entryvalues">
+        <item>10</item>
+        <item>8</item>
+    </string-array>
+</resources>
