@@ -44,21 +44,30 @@ public class ViewfinderFrameView extends ConstraintLayout {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getSize(heightMeasureSpec);
-        android.view.Display display = getDisplay();
-        int rotation = display == null
-                ? (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                ? android.view.Surface.ROTATION_90 : android.view.Surface.ROTATION_0) : display.getRotation();
-        boolean sideways = rotation == android.view.Surface.ROTATION_90 || rotation == android.view.Surface.ROTATION_270;
-        int ratioWidth = sideways ? mRatioHeight : mRatioWidth;
-        int ratioHeight = sideways ? mRatioWidth : mRatioHeight;
-        if (ratioWidth > 0 && ratioHeight > 0) {
-            if ((long) width * ratioHeight > (long) height * ratioWidth) {
-                width = (int) ((long) height * ratioWidth / ratioHeight);
-            } else {
-                height = (int) ((long) width * ratioHeight / ratioWidth);
-            }
-        }
+        int[] fit = fit(width, height, mRatioWidth, mRatioHeight);
+        width = fit[0];
+        height = fit[1];
         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+    }
+
+    /**
+     * Fits the portrait-keyed ratio into the box; a wider-than-tall box (landscape layout)
+     * uses the transposed ratio regardless of display rotation, so the image fills the box.
+     */
+    public static int[] fit(int width, int height, int ratioW, int ratioH) {
+        if (width > height) {
+            int t = ratioW;
+            ratioW = ratioH;
+            ratioH = t;
+        }
+        if (ratioW > 0 && ratioH > 0) {
+            if ((long) width * ratioH > (long) height * ratioW) {
+                width = (int) ((long) height * ratioW / ratioH);
+            } else {
+                height = (int) ((long) width * ratioH / ratioW);
+            }
+        }
+        return new int[]{width, height};
     }
 }
