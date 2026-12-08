@@ -56,6 +56,8 @@ public final class UltraHdrHeicContainer {
         public float gainMapMin;
         public float gainMapMax;
         public float hdrCapacityMax;
+        /** Bit depth of the encoded base stream (8 or 10); the gain map stays 8-bit. */
+        public int baseBitDepth = 8;
         /** Raw {@code Exif\0\0 + TIFF} payload, may be null. */
         public byte[] exifPayload;
     }
@@ -226,7 +228,7 @@ public final class UltraHdrHeicContainer {
         byte[] tmapIspe = buildIspe(in.baseW, in.baseH);
         int tmapIspeIndex = propCursor + 1;
         byte[] tmapPixi = IsoBmff.fullBoxPayload(0, 0,
-                buildPixiBody(8, 8, 8));
+                buildPixiBody(in.baseBitDepth, in.baseBitDepth, in.baseBitDepth));
         int tmapPixiIndex = propCursor + 2;
         byte[] tmapColr = buildNclxBody(1, 8, 1, true);
         int tmapColrIndex = propCursor + 3;
@@ -239,7 +241,8 @@ public final class UltraHdrHeicContainer {
         int basePixiIndex = tmapColrIndex + 1;
         int baseColrIndex = tmapColrIndex + 2;
         ipcoBoxes.add(IsoBmff.buildBox("pixi",
-                IsoBmff.fullBoxPayload(0, 0, buildPixiBody(8, 8, 8))));
+                IsoBmff.fullBoxPayload(0, 0,
+                        buildPixiBody(in.baseBitDepth, in.baseBitDepth, in.baseBitDepth))));
         ipcoBoxes.add(IsoBmff.buildBox("colr", buildNclxBody(1, 1, 1, true)));
         primaryExtras.add(new PropRef(false, basePixiIndex));
         primaryExtras.add(new PropRef(false, baseColrIndex));

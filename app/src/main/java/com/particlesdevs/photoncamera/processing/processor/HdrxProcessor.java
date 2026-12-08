@@ -839,7 +839,6 @@ public class HdrxProcessor extends ProcessorBase {
         }
 
         pipeline.nativeTenBit = nightPolicy == null && useHeic
-                && !PhotonCamera.getSettings().ultraHdr
                 && com.particlesdevs.photoncamera.processing.encoder.StillHeicEncoder.tenBitAvailable();
         Bitmap img = pipeline.Run(output, processingParameters);
         boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
@@ -901,7 +900,16 @@ public class HdrxProcessor extends ProcessorBase {
 
         if (PhotonCamera.getSettings().ultraHdr && !night3mp) {
             try {
-                gm = pipeline.RunHDRGainMap(processingParameters, img, GainMapComputer.SCALE);
+                // The gain pass samples the SDR as 8-bit RGBA; the 10-bit base
+                // is only used for the encode.
+                Bitmap gainSdr = img.getConfig() == Bitmap.Config.ARGB_8888 ? null
+                        : img.copy(Bitmap.Config.ARGB_8888, false);
+                try {
+                    gm = pipeline.RunHDRGainMap(processingParameters,
+                            gainSdr != null ? gainSdr : img, GainMapComputer.SCALE);
+                } finally {
+                    if (gainSdr != null) gainSdr.recycle();
+                }
                 if (nightPolicy != null && gm == null) {
                     throw new IllegalStateException("Night Ultra HDR pass returned no gain map");
                 }

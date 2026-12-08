@@ -83,6 +83,8 @@ public final class StillHeicEncoder {
 
     /** Colour format constant COLOR_FormatYUVP010 (API 33), inlined for older SDKs. */
     static final int COLOR_P010 = 54;
+    /** Bit depth written by the most recent {@link #encodeToFile} call. */
+    static volatile int sLastBitDepth = 8;
     private static final int PROFILE_MAIN10 = 2;
     private static final int PROFILE_MAIN10_STILL = 0x1000;
     private static volatile boolean sTenBitBroken;
@@ -137,6 +139,7 @@ public final class StillHeicEncoder {
             throw new IllegalArgumentException("Null/recycled SDR bitmap");
         }
 
+        sLastBitDepth = 8;
         sHighQuality = nightHighQuality();
         List<HeicSupport.HeicCandidate> candidates = HeicSupport.candidates();
         if (candidates.isEmpty()) {
@@ -168,6 +171,7 @@ public final class StillHeicEncoder {
                     if (size[0] != width || size[1] != height) {
                         throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
                     }
+                    sLastBitDepth = 10;
                     Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
                             + " profile=Main10 precision=native codec=" + base.codecName + " reason=ok");
                     return;

@@ -54,7 +54,8 @@ public final class UltraHdrHeicEncoder {
         try {
             // Base: Exif is injected by the merge.
             StillHeicEncoder.encodeToFile(baseTmp.toPath(), sdr,
-                    sdr.getWidth(), sdr.getHeight(), null, false);
+                    sdr.getWidth(), sdr.getHeight(), null, false, true);
+            final int baseDepth = StillHeicEncoder.sLastBitDepth;
 
             // Gain: full size, same depth as the base, so the declared tmap
             // pixi matches the stream.
@@ -73,6 +74,7 @@ public final class UltraHdrHeicEncoder {
             UltraHdrHeicContainer.Inputs in = new UltraHdrHeicContainer.Inputs();
             in.baseHeic = baseBytes;
             in.gainHeic = gainBytes;
+            in.baseBitDepth = baseDepth;
             in.baseW = sdr.getWidth();
             in.baseH = sdr.getHeight();
             in.gainW = gain.gainW;
