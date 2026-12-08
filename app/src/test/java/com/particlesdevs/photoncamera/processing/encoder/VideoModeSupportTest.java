@@ -145,7 +145,7 @@ public class VideoModeSupportTest {
         assertEquals(fullHd, capability.selected().size());
         assertEquals(240, capability.selected().lowerFps());
         assertEquals(8, capability.slowdownFactor());
-        assertEquals("1920x1080|240|15|sdr8|true|slow",
+        assertEquals("1920x1080|240|15|sdr8|false|slow",
                 capability.presetValue());
         assertEquals("CAMERA2_CONSTRAINED_HIGH_SPEED", capability.captureOwner());
         assertEquals("MEDIARECORDER_AVC_RETIMING", capability.playbackOwner());
@@ -166,7 +166,7 @@ public class VideoModeSupportTest {
             assertTrue(capability.available());
             assertEquals(120, capability.selected().lowerFps());
             assertEquals(4, capability.slowdownFactor());
-            assertEquals("1920x1080|120|15|sdr8|true|slow", capability.presetValue());
+            assertEquals("1920x1080|120|15|sdr8|false|slow", capability.presetValue());
         } finally {
             VideoModeSupport.resetSlowMotionFallback();
         }
@@ -216,7 +216,7 @@ public class VideoModeSupportTest {
         assertEquals(fhd, VideoModeSupport.slowMotionRoute(ranges, 120).size());
         assertEquals(hd, VideoModeSupport.slowMotionRoute(ranges, 240).size());
         assertNull(VideoModeSupport.slowMotionRoute(ranges, 960));
-        assertEquals("1920x1080|120|15|sdr8|true|slow",
+        assertEquals("1920x1080|120|15|sdr8|false|slow",
                 VideoModeSupport.slowMotionPreset(VideoModeSupport.slowMotionRoute(ranges, 120)));
     }
 }

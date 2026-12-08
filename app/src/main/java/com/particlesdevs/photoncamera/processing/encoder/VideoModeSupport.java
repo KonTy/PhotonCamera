@@ -71,7 +71,7 @@ public final class VideoModeSupport {
             if (!available)
                 throw new IllegalStateException("Slow motion is unavailable: " + reason);
             return selected.size().toString() + "|" + selected.lowerFps() + "|"
-                    + SLOW_MOTION_BITRATE_MBPS + "|sdr8|true|slow";
+                    + SLOW_MOTION_BITRATE_MBPS + "|sdr8|false|slow";
         }
     }
 
@@ -153,7 +153,7 @@ public final class VideoModeSupport {
     }
 
     public static String slowMotionPreset(HighSpeedRange route) {
-        return route.size() + "|" + route.lowerFps() + "|" + SLOW_MOTION_BITRATE_MBPS + "|sdr8|true|slow";
+        return route.size() + "|" + route.lowerFps() + "|" + SLOW_MOTION_BITRATE_MBPS + "|sdr8|false|slow";
     }
 
     public static SlowMotionCapability slowMotionCapability(CameraCharacteristics camera) {

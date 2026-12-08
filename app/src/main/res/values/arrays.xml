@@ -80,8 +80,8 @@
         <item>7680x4320|30|50|hlg10|true</item>
         <item>7680x4320|30|50|hdr10|true</item>
         <item>7680x4320|500|50|sdr8|false</item>
-        <item>1280x720|240|15|sdr8|true|slow</item>
-        <item>1920x1080|240|15|sdr8|true|slow</item>
+        <item>1280x720|240|15|sdr8|false|slow</item>
+        <item>1920x1080|240|15|sdr8|false|slow</item>
         <item>1280x720|240|15|sdr8|true|slow_regular</item>
         <item>1920x1080|240|15|sdr8|true|slow_regular</item>
     </string-array>

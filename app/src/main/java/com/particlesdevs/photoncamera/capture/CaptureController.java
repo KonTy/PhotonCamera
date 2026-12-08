@@ -11881,6 +11881,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         VideoModeSupport.SlowMotionCapability camera =
                 VideoModeSupport.slowMotionCapability(getVideoModeCharacteristics());
         if (!camera.available()) return camera;
+        if (SLOW_MOTION_HAL_BROKEN) {
+            return new VideoModeSupport.SlowMotionCapability(
+                    false, null, camera.advertised(), camera.captureOwner(),
+                    camera.playbackOwner(),
+                    "Camera HAL selects a 10-15 fps sensor mode for high-speed sessions "
+                            + "(ExtIFEAcquireResourceFailure); 120/240 fps cannot be recorded on this firmware");
+        }
         if (!isDirectVideoCameraRoute()) {
             return new VideoModeSupport.SlowMotionCapability(
                     false, null, camera.advertised(), camera.captureOwner(),
@@ -11914,6 +11921,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 camera.playbackOwner(),
                 "Camera route is available, but the AVC recorder is not: " + cached);
     }
+
+    // Proven on device (ids 2 and 3, one and two surfaces): CamX never picks an HFR sensor mode.
+    private static final boolean SLOW_MOTION_HAL_BROKEN = true;
 
     // The encoder capability scan is device-constant; the mode picker asks on every rebuild.
     private static final java.util.concurrent.ConcurrentHashMap<String, String>
