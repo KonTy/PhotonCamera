@@ -44,12 +44,11 @@ public final class OverlayOptionsPopup {
         PopupWindow[] self = new PopupWindow[1];
         for (ControlOption o : options) {
             TextView row = text(c, (o.current ? "\u2713  " : "     ") + o.label, 15,
-                    !o.enabled ? 0xFF9AA0A6 : o.current ? 0xFFA8C7FA : Color.WHITE);
+                    !o.enabled && !o.current ? 0xFF9AA0A6 : o.current ? 0xFFA8C7FA : Color.WHITE);
             row.setMinHeight(Math.round(44 * dp));
             row.setPadding(pad, 0, pad * 2, 0);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setEnabled(o.enabled);
-            if (!o.enabled) row.setPaintFlags(row.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            row.setEnabled(o.enabled || o.current);
             row.setContentDescription(o.label);
             row.setOnClickListener(v -> {
                 self[0].dismiss();

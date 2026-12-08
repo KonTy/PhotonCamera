@@ -438,9 +438,10 @@ final class CameraQuickSettings {
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
-                        choices.add(new Choice(Integer.toString(i), rate + " fps",
-                                video() ? advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
-                                        color(), PreferenceKeys.isVideoHevc(), bitrate(), i) : advertisedFps(rate)));
+                        boolean fpsOk = video() ? advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
+                                        color(), PreferenceKeys.isVideoHevc(), bitrate(), i) : advertisedFps(rate);
+                        choices.add(new Choice(Integer.toString(i), rate + " fps"
+                                + (!fpsOk && rate >= 90 ? " (needs OS camera update)" : ""), fpsOk));
                     }
                     if (video()) {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
@@ -462,8 +463,8 @@ final class CameraQuickSettings {
             case ASPECT:
                 value = video() ? "wide" : rawVideo() ? (PreferenceKeys.isRawVideoCrop169() ? "wide" : "native")
                         : (PreferenceKeys.isAspect169On() ? "wide" : "native");
-                choices.add(new Choice("native", text(R.string.quick_native), !video()));
-                choices.add(new Choice("wide", "16:9", !video()));
+                if (!video()) choices.add(new Choice("native", text(R.string.quick_native), true));
+                choices.add(new Choice("wide", "16:9", true));
                 if (video()) detail = text(R.string.quick_video_native_aspect);
                 break;
             case FOCUS:

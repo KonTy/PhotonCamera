@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 /** Generic horizontal strip: renders any list of descriptors as value-over-label items. */
 public final class ControlStripView extends FrameLayout {
-    private static final int MANUAL = 0xFFFFD54F;
+    public static final int MANUAL = 0xFFFFD54F;
     private LinearLayout row;
     private boolean vertical;
     private final boolean chips;

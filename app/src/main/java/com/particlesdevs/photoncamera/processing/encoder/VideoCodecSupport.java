@@ -109,8 +109,15 @@ public final class VideoCodecSupport {
                     if (color == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) surface = true;
                 }
                 MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
-                if (!surface || video == null || !video.getBitrateRange().contains(bitrate)) continue;
+                if (!surface || video == null || !video.getBitrateRange().contains(bitrate)) {
+                    Log.d(TAG, "HEVC admission " + info.getName() + " rejected: surface=" + surface
+                            + " bitrateRange=" + (video == null ? null : video.getBitrateRange())
+                            + " requested=" + bitrate);
+                    continue;
+                }
                 boolean sizeRateSupported = video.areSizeAndRateSupported(width, height, fps);
+                Log.d(TAG, "HEVC admission " + info.getName() + " sizeRate=" + sizeRateSupported
+                        + " bitrateRange=" + video.getBitrateRange() + " requested=" + bitrate);
                 boolean forcingSize = forceResolution && !sizeRateSupported;
                 if (!sizeRateSupported && !forcingSize) continue;
                 if (forceResolution) {
@@ -144,6 +151,8 @@ public final class VideoCodecSupport {
                             || !levelVideo.getBitrateRange().contains(bitrate)) continue;
                     format.setInteger(MediaFormat.KEY_LEVEL, profile.level);
                     boolean formatSupported = caps.isFormatSupported(format);
+                    Log.d(TAG, "HEVC admission level=" + profile.level + " formatSupported="
+                            + formatSupported + " levelBitrate=" + levelVideo.getBitrateRange());
                     if (forcingSize) {
                         if (formatSupported) continue;
                         // Keep every non-dimension key: only the known size rejection may be overridden.

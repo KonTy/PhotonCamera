@@ -213,14 +213,20 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
     }
 
     private void addNewButton(String cameraId, String buttonText) {
-        Button b = new Button(getContext());
+        Button b = new Button(getContext()) {
+            @Override public void setSelected(boolean selected) {
+                super.setSelected(selected);
+                setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            }
+        };
         b.setLayoutParams(buttonParams);
         b.setText(buttonText);
         b.setTextAppearance(R.style.AuxButtonText);
         b.setTextColor(new android.content.res.ColorStateList(
-                new int[][]{{android.R.attr.state_selected}, {}}, new int[]{0xFFFFFFFF, 0xB3FFFFFF}));
+                new int[][]{{android.R.attr.state_selected}, {}}, new int[]{com.particlesdevs.photoncamera.ui.camera.controls.ControlStripView.MANUAL,
+                        android.graphics.Color.WHITE}));
         b.setPadding(0, 0, 0, 0);
-        b.setBackgroundResource(R.drawable.aux_button_background);
+        b.setBackground(null);
         b.setStateListAnimator(null);
         b.setTransformationMethod(null);
         int buttonId = View.generateViewId();
