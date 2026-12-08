@@ -63,6 +63,19 @@ final class HevcMain10Heif {
         }
     }
 
+    /** Experiment hook: DCIM/PhotonDebug/hevcqp.txt holding an integer forces fixed-QP VBR (0/absent = CQ). */
+    private static int fixedQp() {
+        try {
+            java.io.File fl = new java.io.File(android.os.Environment.getExternalStorageDirectory(),
+                    "DCIM/PhotonDebug/hevcqp.txt");
+            if (fl.isFile()) {
+                return Integer.parseInt(new String(java.nio.file.Files.readAllBytes(fl.toPath())).trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
     private static String findEncoder() {
         String best = null;
         for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
@@ -116,7 +129,23 @@ final class HevcMain10Heif {
             f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             String rc;
             MediaCodecInfo.EncoderCapabilities enc = caps.getEncoderCapabilities();
-            if (enc != null && enc.isBitrateModeSupported(
+            int qp = fixedQp();
+            if (qp > 0) {
+                int rate = (int) Math.min((long) width * height * 16L, Integer.MAX_VALUE);
+                try {
+                    rate = caps.getVideoCapabilities().getBitrateRange().clamp(rate);
+                } catch (Throwable ignored) {
+                }
+                f.setInteger(MediaFormat.KEY_BIT_RATE, rate);
+                f.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+                f.setInteger("max-bitrate", rate);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qp);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, qp);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, qp);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_MAX, qp);
+                rc = "VBR fixedQp=" + qp + " rate=" + rate;
+            } else if (enc != null && enc.isBitrateModeSupported(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)) {
                 int q = enc.getQualityRange().getUpper();
                 f.setInteger(MediaFormat.KEY_BITRATE_MODE,
@@ -127,12 +156,10 @@ final class HevcMain10Heif {
                 f.setInteger(MediaFormat.KEY_BITRATE_MODE,
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
                 f.setInteger("max-bitrate", bitrate);
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, 20);
-                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, 1);
-                    f.setInteger(MediaFormat.KEY_VIDEO_QP_MAX, 22);
-                    f.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, 1);
-                }
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, 20);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, 1);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_MAX, 22);
+                f.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, 1);
                 rc = "VBR qpImax=20";
             }
             android.util.Log.i("HevcMain10Heif", "rate control " + rc + " vendorParams="
