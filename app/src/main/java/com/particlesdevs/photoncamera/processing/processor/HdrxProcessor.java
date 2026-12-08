@@ -496,11 +496,13 @@ public class HdrxProcessor extends ProcessorBase {
                     for (int i = 0; i < sharpScores.length; i++) {
                         ImageFrame f = images.get(i);
                         Log.d(TAG, String.format(java.util.Locale.US,
-                                "NightSharp n=%d score=%.2f exposureNs=%d iso=%d viewfinderGyroRms=%.2f frameGyroRms=%.2f",
+                                "NightSharp n=%d score=%.2f exposureNs=%d iso=%d viewfinderGyroRms=%.2f frameGyroRms=%.2f focusDist=%s lensState=%s",
                                 f.number, sharpScores[i], f.pair.exposure, f.pair.iso,
                                 com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.captureGyroRms,
                                 com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.frameGyroRmsDps(
-                                        f.timestamp, f.pair.exposure)));
+                                        f.timestamp, f.pair.exposure),
+                                f.nightCaptureResult == null ? null : f.nightCaptureResult.get(android.hardware.camera2.CaptureResult.LENS_FOCUS_DISTANCE),
+                                f.nightCaptureResult == null ? null : f.nightCaptureResult.get(android.hardware.camera2.CaptureResult.LENS_STATE)));
                     }
                 boolean[] prot = new boolean[images.size()];
                 int normals = 0;

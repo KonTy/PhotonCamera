@@ -2207,6 +2207,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private Runnable mVideoRecTickRunnable;
     private Size target;
     public float mFocus;
+    private volatile Integer mPreviewAfState;
     public int mPreviewAFMode;
     public int mPreviewAEMode;
     public MeteringRectangle[] mPreviewMeteringAF;
@@ -2459,6 +2460,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (exposure != null) mPreviewExposureTime = (long) exposure;
             if (iso != null) mPreviewIso = (int) iso;
             if (focus != null) mFocus = (float) focus;
+            mPreviewAfState = result.get(CaptureResult.CONTROL_AF_STATE);
             if (mTemp != null) mPreviewTemp = mTemp;
             if (mPreviewTemp == null) {
                 mPreviewTemp = new Rational[3];
@@ -9816,6 +9818,34 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         });
     }
 
+    /** Night + Experimental: hold one lens position for the whole burst instead of inheriting a hunting AF. */
+    private void applyNightFocusLock(CaptureRequest.Builder b, float previewDist, Object afMode) {
+        if (!com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.experimental()) return;
+        try {
+            Float hyp = mCameraCharacteristics.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE);
+            Integer cal = mCameraCharacteristics.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION);
+            Float min = mCameraCharacteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+            float hd = com.particlesdevs.photoncamera.processing.parameters.NightFocusPolicy.hyperfocal(hyp, cal, min);
+            boolean touch = mTouchFocus != null && mTouchFocus.isTouchFocus;
+            boolean manual = paramController.FOCUS != -1.0f
+                    || Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_OFF).equals(afMode);
+            Integer st = mPreviewAfState;
+            com.particlesdevs.photoncamera.processing.parameters.NightFocusPolicy.Decision d =
+                    com.particlesdevs.photoncamera.processing.parameters.NightFocusPolicy.decide(
+                            st, previewDist, hd, touch, manual);
+            Log.i(TAG, "NightFocus afState=" + st + " previewDist=" + previewDist
+                    + " chosenDist=" + d.distance + " reason=" + d.reason
+                    + " waitMs=" + (mCaptureTimer == 0 ? -1 : SystemClock.elapsedRealtime() - mCaptureTimer)
+                    + " hyperfocal=" + hyp + " calibration=" + cal);
+            if (!d.lock) return;
+            b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+            b.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+            b.set(CaptureRequest.LENS_FOCUS_DISTANCE, d.distance);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "NightFocus lock skipped", e);
+        }
+    }
+
     private void captureStillPicture() {
         captureStillPicture(null);
     }
@@ -10096,6 +10126,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     return;
                 }
             }
+            if (handheldNight || PhotonCamera.getSettings().selectedMode == CameraMode.NIGHT)
+                applyNightFocusLock(captureBuilder, focus, mode);
             if (frameCount == -1) {
                 for (int i = 0; i < 1; i++) {
                     if(!PhotonCamera.getSettings().selectedMode.equals(CameraMode.RAWVIDEO))
