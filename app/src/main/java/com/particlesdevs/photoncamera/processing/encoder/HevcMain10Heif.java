@@ -108,14 +108,35 @@ final class HevcMain10Heif {
             if (level > 0) {
                 f.setInteger(MediaFormat.KEY_LEVEL, level);
             }
-            int bitrate = (int) Math.min((long) width * height * 4L, Integer.MAX_VALUE);
+            int bitrate = (int) Math.min((long) width * height * 8L, Integer.MAX_VALUE);
             try {
                 bitrate = caps.getVideoCapabilities().getBitrateRange().clamp(bitrate);
             } catch (Throwable ignored) {
             }
             f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
-            f.setInteger(MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+            String rc;
+            MediaCodecInfo.EncoderCapabilities enc = caps.getEncoderCapabilities();
+            if (enc != null && enc.isBitrateModeSupported(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)) {
+                int q = enc.getQualityRange().getUpper();
+                f.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ);
+                f.setInteger(MediaFormat.KEY_QUALITY, q);
+                rc = "CQ q=" + q;
+            } else {
+                f.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+                f.setInteger("max-bitrate", bitrate);
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, 20);
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, 1);
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_MAX, 22);
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_MIN, 1);
+                }
+                rc = "VBR qpImax=20";
+            }
+            android.util.Log.i("HevcMain10Heif", "rate control " + rc + " vendorParams="
+                    + (android.os.Build.VERSION.SDK_INT >= 31 ? codec.getSupportedVendorParameters() : "n/a"));
             f.setInteger(MediaFormat.KEY_FRAME_RATE, 1);
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
             f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
