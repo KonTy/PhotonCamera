@@ -63,7 +63,7 @@ public final class SavedCameraModeCapture {
         values.put(Setting.VIDEO_HDR, flag(PreferenceKeys.isVideoHdr()));
         values.put(Setting.VIDEO_HDR_TRANSFER, PreferenceKeys.getVideoHdrTransfer());
         values.put(Setting.VIDEO_OIS, flag(PreferenceKeys.isVideoOisOn()));
-        values.put(Setting.EIS, flag(PreferenceKeys.isEisPhotoOn()));
+        values.put(Setting.EIS, Integer.toString(PreferenceKeys.getVideoStabilization()));
         values.put(Setting.PHOTO_AF, Integer.toString(PreferenceKeys.getAfMode()));
         values.put(Setting.VIDEO_AF, Integer.toString(PreferenceKeys.getVideoAfMode()));
         values.put(Setting.AF_AREA, PreferenceKeys.getAfRegionPolicy());

@@ -2025,7 +2025,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
                     throw new IllegalArgumentException(
                             "Super Steady requires Android 10 or later thermal telemetry");
-                if (PreferenceKeys.isEisPhotoOn() || PreferenceKeys.isVideoOisOn())
+                if (PreferenceKeys.getVideoStabilization() != PreferenceKeys.STABILIZATION_OFF
+                        || PreferenceKeys.isVideoOisOn())
                     throw new IllegalArgumentException(
                             "Super Steady owns stabilization and requires device EIS/OIS off");
                 SuperSteadyCaptureSpec verified = Objects.requireNonNull(

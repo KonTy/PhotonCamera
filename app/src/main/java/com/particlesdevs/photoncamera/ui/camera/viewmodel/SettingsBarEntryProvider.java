@@ -86,7 +86,7 @@ public class SettingsBarEntryProvider extends ViewModel {
         updateEntry(flashEntry, PreferenceKeys.getAeMode());
         updateEntry(timerEntry, PreferenceKeys.getCountdownTimerIndex());
         updateEntry(hdrxEntry, PreferenceKeys.isHdrXOn());
-        updateEntry(eisEntry, PreferenceKeys.isEisPhotoOn());
+        updateEntry(eisEntry, PreferenceKeys.getVideoStabilization());
         updateEntry(fpsEntry, PreferenceKeys.getFpsMode());
         updateEntry(quadEntry, PreferenceKeys.isQuadBayerOn());
         if (PreferenceKeys.isHeicSave() != saveLabelsHeic) {
@@ -144,7 +144,8 @@ public class SettingsBarEntryProvider extends ViewModel {
     private void createEisEntry() {
         eisEntry.addSettingsBarButtonModels(
                 SettingsBarButtonModel.newButtonModel(R.id.eis_off_button, R.drawable.ic_eis_off, R.string.off, 0, eisEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.eis_on_button, R.drawable.ic_eis_on, R.string.on, 1, eisEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.eis_on_button, R.drawable.ic_eis_on, R.string.eis_standard, 1, eisEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.eis_super_button, R.drawable.ic_eis_on, R.string.eis_super_steady, 2, eisEntry)
         );
     }
 

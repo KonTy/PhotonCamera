@@ -531,12 +531,25 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HDRX, value);
     }
 
-    public static boolean isEisPhotoOn() {
-        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO);
+    public static final int STABILIZATION_OFF = 0, STABILIZATION_STANDARD = 1, STABILIZATION_SUPER = 2;
+
+    /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS). */
+    public static int getVideoStabilization() {
+        int v = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO);
+        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_SUPER, v));
     }
 
-    public static void setEisPhoto(boolean value) {
-        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO, value);
+    public static void setVideoStabilization(int value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO, Integer.toString(value));
+    }
+
+    /** True for Standard stabilisation, i.e. the HAL's own video EIS. */
+    public static boolean isEisPhotoOn() {
+        return getVideoStabilization() == STABILIZATION_STANDARD;
+    }
+
+    public static boolean isSuperSteadyEis() {
+        return getVideoStabilization() == STABILIZATION_SUPER;
     }
 
     /** True when zoom is locked to the current lens (no auto lens-switch on zoom). */

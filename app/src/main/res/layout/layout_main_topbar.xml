@@ -89,7 +89,7 @@
                     android:layout_height="wrap_content"
                     app:layout_constraintDimensionRatio="1:1"
                     android:background="@drawable/eis_button"
-                    android:checked="@{PreferenceKeys.isEisPhotoOn()}"
+                    android:checked="@{PreferenceKeys.getVideoStabilization() != 0}"
                     android:textOff=""
                     android:textOn=""
                     android:onClick="@{top_bar_click_listener}"
