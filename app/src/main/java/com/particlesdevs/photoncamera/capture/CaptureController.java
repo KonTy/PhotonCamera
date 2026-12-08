@@ -543,6 +543,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
     private SubjectAutoFocus.Status mReportedSubjectStatus = SubjectAutoFocus.Status.OFF;
     private long mSubjectNoticeEpoch = -1;
+    private static final java.util.Set<Integer> SUBJECT_ONCE_SHOWN = new java.util.HashSet<>();
     private boolean mSubjectEyeReported, mSubjectFaceReported;
     private CameraCaptureSession mSubjectSession;
     private CaptureRequest.Builder mSubjectSessionBuilder;
@@ -1165,6 +1166,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }));
     }
 
+    /** Capability warnings describe the route, not a state change: show each once per process. */
+    static boolean firstSubjectNotice(int message) {
+        synchronized (SUBJECT_ONCE_SHOWN) { return SUBJECT_ONCE_SHOWN.add(message); }
+    }
+
     private void reportSubjectStatus() {
         SubjectAutoFocus.Status status = mSubjectFocus.status();
         if (mSubjectNoticeEpoch != mSubjectFocus.epoch()) {
@@ -1195,6 +1201,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             case CONTINUOUS_REQUIRED: message = R.string.subject_focus_continuous_required; break;
             default: break;
         }
+        if ((message == R.string.subject_focus_unsupported || message == R.string.subject_focus_mapping_unknown)
+                && !firstSubjectNotice(message)) message = 0;
         if (message != 0 && activity != null) {
             final int resource = message;
             final long epoch = mSubjectFocus.epoch();

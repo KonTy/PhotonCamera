@@ -30,4 +30,12 @@ public class EightKResolverTest {
         EightKResolver.Settings edited = new EightKResolver.Settings(true, false, 2, 0, 60);
         assertEquals(60, EightKResolver.restore(saved, edited, entered).mbps);
     }
+
+    @Test public void resolvedEightKIsStableOnReapply() {
+        EightKResolver.Result first = EightKResolver.toEightK(
+                new EightKResolver.Settings(false, true, 3, 1, 150), null);
+        EightKResolver.Result again = EightKResolver.toEightK(first.settings, null);
+        assertEquals(first.settings, again.settings);
+        assertTrue(again.changes.isEmpty());
+    }
 }

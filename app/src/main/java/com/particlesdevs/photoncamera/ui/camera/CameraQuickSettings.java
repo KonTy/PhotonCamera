@@ -606,7 +606,11 @@ final class CameraQuickSettings {
         }
     }
 
+    /** Auto-adjustment notes from one change, shown as a single notice. */
+    private final java.util.List<String> notices = new java.util.ArrayList<>();
+
     private boolean selectOwned(CaptureController camera, Field field, String value) {
+        notices.clear();
         if (!camera.canEditCaptureConfiguration()) {
             PhotonCamera.showToast(R.string.quick_busy);
             return false;
@@ -779,7 +783,11 @@ final class CameraQuickSettings {
                 && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
-            PhotonCamera.showToast("Super steady needs 4K30 or lower SDR: using Standard steady");
+            notices.add("Super steady needs 4K30 or lower SDR: using Standard steady");
+        }
+        if (!notices.isEmpty()) {
+            PhotonCamera.showToast(android.text.TextUtils.join("\n", notices));
+            notices.clear();
         }
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         Map<String, ?> before = prefs.getAll();
@@ -912,7 +920,7 @@ final class CameraQuickSettings {
             EightKResolver.Result r = EightKResolver.toEightK(now, null);
             p.edit().putString(EIGHT_K_SAVED, encode(now)).putString(EIGHT_K_ENTERED, encode(r.settings)).apply();
             putSettings(changes, r.settings);
-            if (!r.changes.isEmpty()) PhotonCamera.showToast("8K: " + android.text.TextUtils.join(", ", r.changes));
+            if (!r.changes.isEmpty()) notices.add("8K: " + android.text.TextUtils.join(", ", r.changes));
         } else if (!to8k && was8k) {
             EightKResolver.Settings saved = decode(p.getString(EIGHT_K_SAVED, null));
             EightKResolver.Settings entered = decode(p.getString(EIGHT_K_ENTERED, null));
