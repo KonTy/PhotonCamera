@@ -22,7 +22,7 @@ public final class CameraControlRegistry {
             Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"),
             Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
             Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
-            Map.entry("quad", "QUAD"));
+            Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"));
 
     private static final Map<String, Integer> ICONS = Map.of(
             "color_profile", com.particlesdevs.photoncamera.R.drawable.ic_color_profile,
@@ -30,9 +30,9 @@ public final class CameraControlRegistry {
 
     static {
         add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 1f / 3f, true, BindingKey.EV, ALL, Slot.R4);
-        add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, ALL, Slot.R4);
+        add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.R4);
         add("shutter", CameraControlRegistry::formatShutter, 1e-5f, 30f, 0f, true,
-                BindingKey.SHUTTER, ALL, Slot.R4);
+                BindingKey.SHUTTER, EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.R4);
         add("wb", ControlDescriptor.plain("%.0fK"), 2000f, 10000f, 100f, true, BindingKey.WB, ALL, Slot.R4);
         add("focus", ControlDescriptor.plain("%.2f"), 0f, 1f, 0f, true, BindingKey.FOCUS, ALL, Slot.R4);
         add("histogram", v -> v > 0 ? "on" : "off", 0f, 0f, 0f, false, BindingKey.HISTOGRAM, ALL, Slot.R4);
@@ -50,11 +50,13 @@ public final class CameraControlRegistry {
         add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.PINNED);
         add("fps", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FPS, ALL, Slot.OVERLAY);
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
+        add("night_preset", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.NIGHT_PRESET,
+                EnumSet.of(Mode.NIGHT), Slot.OVERLAY);
     }
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 

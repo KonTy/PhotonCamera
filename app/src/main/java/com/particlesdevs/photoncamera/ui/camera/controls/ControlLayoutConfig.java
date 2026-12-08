@@ -14,9 +14,9 @@ public final class ControlLayoutConfig {
 
     private static final List<String> R4 = Arrays.asList("ev", "iso", "shutter", "wb", "focus", "histogram");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
-            "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization");
+            "night_preset", "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
-            "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
+            "night_preset", "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
             "focus_area", "stabilization");
 
     /** Always visible at the overlay end; never scrolls. */

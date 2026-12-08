@@ -140,6 +140,7 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         for (int i = 0; i < getChildCount(); i++) {
             View button = getChildAt(i);
             button.setOnClickListener(auxButtonListener);
+            button.setOnLongClickListener(this::onAuxButtonLongClick);
             if (activeId.equals(auxButtonsMap.get(button.getId())))
                 button.setSelected(true);
         }
@@ -168,6 +169,39 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         }
     }
 
+    private Runnable longPressListener;
+    private boolean lockBadge;
+
+    /** Long-press on the active lens button runs this (zoom-lock toggle). */
+    public void setLongPressListener(Runnable listener) {
+        longPressListener = listener;
+    }
+
+    /** Draws an opaque lock badge on the active lens button only while the zoom is locked. */
+    public void setLockBadge(boolean locked) {
+        lockBadge = locked;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (!(child instanceof Button)) continue;
+            android.graphics.drawable.Drawable d = null;
+            if (locked && child.isSelected()) {
+                d = androidx.core.content.ContextCompat.getDrawable(getContext(), R.drawable.ic_zoom_lock);
+                if (d != null) {
+                    int size = Math.round(12 * getResources().getDisplayMetrics().density);
+                    d = d.mutate();
+                    d.setBounds(0, 0, size, size);
+                }
+            }
+            ((Button) child).setCompoundDrawablesRelative(null, null, d, null);
+        }
+    }
+
+    private boolean onAuxButtonLongClick(View view) {
+        if (!view.isSelected() || longPressListener == null) return false;
+        longPressListener.run();
+        return true;
+    }
+
     private void onAuxButtonClick(View view) {
         if (auxButtonsModel == null || !auxButtonsModel.isEnabled()
                 || auxButtonListener == null) return;
@@ -177,6 +211,7 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
             View child = getChildAt(i);
             child.setSelected(cameraId.equals(auxButtonsMap.get(child.getId())));
         }
+        setLockBadge(lockBadge);
     }
 
     private void addNewButton(String cameraId, String buttonText) {

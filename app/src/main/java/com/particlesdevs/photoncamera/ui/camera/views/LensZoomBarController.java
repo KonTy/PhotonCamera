@@ -114,6 +114,8 @@ public class LensZoomBarController {
         syncEffectiveLockState();
         updateLockIcon();
         lockButton.setOnClickListener(v -> toggleLock());
+        auxButtons.setLongPressListener(this::toggleLock);
+        auxButtons.setLockBadge(captureController.isLensSwitchLocked());
         slider.setValueFrom(0f);
         slider.setValueTo(SLIDER_MAX);
         slider.addOnChangeListener((seekBar, value, fromUser) -> {
@@ -405,7 +407,7 @@ public class LensZoomBarController {
         // The lock pill follows the lens pill (a lock is meaningless with one lens),
         // and stays hidden in video logical mode (member switches never reopen).
         boolean show = !settingsHidden && (expanded || auxButtons.getChildCount() > 1);
-        boolean showLock = show && !isVideoLogicalActive() && PreferenceKeys.isAutoZoomSwitchOn();
+        boolean showLock = false; // lock pill replaced by long-press on the active lens button
         if (show == barShown) {
             // The lens pill is unchanged, but the lock pill may still need a
             // visibility update (e.g. entering/leaving logical mode).
@@ -528,6 +530,8 @@ public class LensZoomBarController {
         PreferenceKeys.setZoomLock(locked);
         syncEffectiveLockState();
         updateLockIcon();
+        auxButtons.setLockBadge(locked);
+        showLockToast(locked);
         // The zoom range changed (full facing range vs current lens window).
         refreshZoomRange();
     }
@@ -544,6 +548,22 @@ public class LensZoomBarController {
         } catch (Exception e) {
             // Controller not ready; init/refresh paths retry later.
         }
+    }
+
+    private void showLockToast(boolean locked) {
+        android.content.Context c = bar.getContext();
+        String msg = locked ? "Zoom locked to " + activeLensLabel() : "Zoom unlocked";
+        android.widget.Toast.makeText(c, msg, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private String activeLensLabel() {
+        for (int i = 0; i < auxButtons.getChildCount(); i++) {
+            View child = auxButtons.getChildAt(i);
+            if (child.isSelected() && child instanceof android.widget.TextView) {
+                return ((android.widget.TextView) child).getText().toString();
+            }
+        }
+        return "current lens";
     }
 
     private void updateLockIcon() {

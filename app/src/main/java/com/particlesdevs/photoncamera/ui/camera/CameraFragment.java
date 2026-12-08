@@ -315,7 +315,6 @@ public class CameraFragment extends Fragment {
         surfaceView = cameraFragmentBinding.layoutViewfinder.surfaceView;
         textureView = cameraFragmentBinding.texture;
         mViewfinderHudView = cameraFragmentBinding.layoutViewfinder.viewfinderHudView;
-        installNightPresetChip();
     }
 
     private android.widget.TextView nightPresetChip;

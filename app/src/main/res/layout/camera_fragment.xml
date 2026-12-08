@@ -192,6 +192,7 @@
                     and clamps zoom to the current lens. -->
             <LinearLayout
                     android:id="@+id/zoom_lock_pill"
+                    android:visibility="gone"
                     android:orientation="horizontal"
                     android:gravity="center"
                     android:background="@drawable/aux_container_background"

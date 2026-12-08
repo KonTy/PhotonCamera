@@ -69,4 +69,13 @@ public class CameraControlRegistryTest {
         assertEquals("1/60", CameraControlRegistry.get("shutter").formatter.format(1f / 60f));
         assertEquals("+1.0", CameraControlRegistry.get("ev").formatter.format(1f));
     }
+
+    @Test public void nightR4HasNoManualExposureControls() {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (ControlDescriptor d : ControlLayoutConfig.resolve(Slot.R4, Mode.NIGHT, Orientation.PORTRAIT))
+            ids.add(d.id);
+        assertFalse(ids.contains("iso"));
+        assertFalse(ids.contains("shutter"));
+        assertTrue(ids.containsAll(java.util.Arrays.asList("ev", "wb", "focus")));
+    }
 }

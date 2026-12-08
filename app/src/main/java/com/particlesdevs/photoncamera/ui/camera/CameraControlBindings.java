@@ -50,6 +50,7 @@ final class CameraControlBindings {
             @Override public boolean available() { return true; }
             @Override public void activate() { fragment.launchSettings(); }
         });
+        map.put(BindingKey.NIGHT_PRESET, new NightPreset());
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
         map.put(BindingKey.SHUTTER, new Manual(model, Kind.SHUTTER));
@@ -71,6 +72,31 @@ final class CameraControlBindings {
             map.put(BindingKey.COLOR_PROFILE, new Quick(quick, CameraQuickSettings.Field.COLOR, openQuick));
         }
         return map;
+    }
+
+    /** Night exposure-by-frames preset; listed in the overlay picker instead of cycling. */
+    private static final class NightPreset implements ControlBinding {
+        @Override public List<ControlOption> options() {
+            var now = com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset();
+            List<ControlOption> out = new java.util.ArrayList<>();
+            for (var p : com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.Preset.values())
+                out.add(new ControlOption(p.name(),
+                        com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(p), true, p == now));
+            return out;
+        }
+        @Override public boolean select(String value) {
+            com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.savePreset(
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.Preset.parse(value));
+            return true;
+        }
+        @Override public String label() {
+            return com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.label(
+                    com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.preset());
+        }
+        @Override public void apply(float value) {}
+        @Override public void setAuto() {}
+        @Override public float current() { return 0; }
+        @Override public boolean isAuto() { return true; }
     }
 
     private enum Kind { EV, ISO, SHUTTER, WB, FOCUS }
