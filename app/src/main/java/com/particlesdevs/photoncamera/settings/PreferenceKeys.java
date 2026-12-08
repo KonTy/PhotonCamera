@@ -808,6 +808,15 @@ public class PreferenceKeys {
         return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, false);
     }
 
+    /** Drops a saved slow-motion selection that the HAL cannot run; returns true when it changed. */
+    public static boolean clearStaleSlowMotion() {
+        if (!isVideoLabSlowMotion()) return false;
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+        return true;
+    }
+
     public static boolean isVideoLabRegularSlowMotion() {
         return isVideoLabSlowMotion() && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, false);

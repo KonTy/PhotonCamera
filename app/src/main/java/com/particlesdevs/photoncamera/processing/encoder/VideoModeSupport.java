@@ -20,6 +20,15 @@ public final class VideoModeSupport {
             new Size(1920, 1080), new Size(1280, 720)};
     public static final int SLOW_MOTION_CAPTURE_FPS = 240;
     public static final int SLOW_MOTION_FALLBACK_FPS = 120;
+    /** The camera HAL never selects a high-speed sensor mode on this firmware (see CAMERA_HANDOFF). */
+    public static final boolean HAL_HFR_BROKEN = true;
+
+    /** FPS chip value: a saved slow-motion preference is shown only when slow motion can really run. */
+    public static String fpsChipValue(boolean slowPref, boolean slowSupported, String labFps) {
+        if (!slowPref) return labFps;
+        return slowSupported ? "slow" + labFps : "30";
+    }
+
     private static volatile boolean slowMotion240Failed;
 
     /** After the HAL faults at 240 fps, later slow-motion attempts use the advertised 120 fps route. */

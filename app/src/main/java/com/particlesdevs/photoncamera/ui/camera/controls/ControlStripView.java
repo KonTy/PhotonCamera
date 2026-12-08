@@ -196,8 +196,8 @@ public final class ControlStripView extends FrameLayout {
         LinearLayout.LayoutParams lp = chips && !iconOnly
                 ? new LinearLayout.LayoutParams(0, dp(44), 1f)
                 : new LinearLayout.LayoutParams(chips ? LayoutParams.WRAP_CONTENT : dp(64), chips ? dp(44) : cellHeight);
-        lp.setMargins(dp(3), dp(2), dp(3), dp(2));
-        cell.setMinimumWidth(dp(chips ? (iconOnly ? 44 : 52) : 64));
+        lp.setMargins(dp(chips ? 2 : 3), dp(2), dp(chips ? 2 : 3), dp(2));
+        cell.setMinimumWidth(dp(chips ? (iconOnly ? 40 : 44) : 64));
         cell.setLayoutParams(lp);
         return cell;
     }

@@ -219,4 +219,11 @@ public class VideoModeSupportTest {
         assertEquals("1920x1080|120|15|sdr8|false|slow",
                 VideoModeSupport.slowMotionPreset(VideoModeSupport.slowMotionRoute(ranges, 120)));
     }
+
+    @Test
+    public void staleSlowMotionPreferenceResolvesToNormalFpsWhenUnsupported() {
+        org.junit.Assert.assertEquals("30", VideoModeSupport.fpsChipValue(true, false, "240"));
+        org.junit.Assert.assertEquals("slow240", VideoModeSupport.fpsChipValue(true, true, "240"));
+        org.junit.Assert.assertEquals("60", VideoModeSupport.fpsChipValue(false, false, "60"));
+    }
 }
