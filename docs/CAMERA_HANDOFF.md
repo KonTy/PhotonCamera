@@ -6078,3 +6078,7 @@ and the CamX HFR usecase table. Slow-mo fps choices are listed as unsupported ("
 R4 order: ⋯ (MORE), EV, ISO, SHUTTER, APERTURE, FOCUS, AUTO. ⋯ swaps R4 for `ControlLayoutConfig.overflow()` (currently
 WB only; metering, locks, anti-banding, zebras etc. have no backend yet). APERTURE shows the fixed f-number of the open
 lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no lens reports several apertures.
+
+## 27563: tap-track gate, zoom velocity model
+- Tap-track (AF AREA "Tap-track") was gated by KEY_TAPPED_SUBJECT_FOCUS, which only the "person" policy set, so nothing tracked. Gate removed; `ObjectTrack` logcat tag shows start/state/score/box.
+- RampController is velocity based: zoom moves in log2 stops (full deflection = 1 stop/s, setting 0.25-2), accel limit rate/ease (0.3 s), dt capped at 0.1 s. Rocker/pull clamp to 10x; the lens bar has a 20x stop for the full range.

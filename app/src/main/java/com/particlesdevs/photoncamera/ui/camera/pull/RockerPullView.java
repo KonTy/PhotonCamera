@@ -32,8 +32,9 @@ public final class RockerPullView extends LinearLayout implements Choreographer.
         super(c);
         this.target = target;
         this.settings = settings;
+        if (settings.rate == 0f) settings.rate = target.defaultRate();
         PullSettings.load(c, target.name(), settings);
-        ramp = new RampController(new RampController.Target(target.min(), target.max()), settings, target.get());
+        ramp = new RampController(new RampController.Target(target.min(), target.max(), target.log()), settings, target.get());
         setOrientation(VERTICAL);
         int pad = dp(8);
         setPadding(pad, pad, pad, pad);

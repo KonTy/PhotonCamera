@@ -64,4 +64,39 @@ public class LumaTrackerTest {
         assertNotNull(t.box());
         assertTrue(t.box()[2] - t.box()[0] > S);
     }
+
+    @Test public void followsFastObjectOverClutterForSixtyFrames() {
+        final int w = 400, h = 240, n = 24;
+        java.util.Random rnd = new java.util.Random(7);
+        byte[] clutter = new byte[w * h];
+        for (int i = 0; i < clutter.length; i++) clutter[i] = (byte) (70 + rnd.nextInt(60));
+        byte[] obj = new byte[n * n];
+        for (int i = 0; i < obj.length; i++) obj[i] = (byte) (rnd.nextInt(256));
+        LumaTracker t = new LumaTracker();
+        int x = 40, y = 100, dx = 20;
+        byte[] f = clutter.clone();
+        paste(f, w, obj, n, x, y);
+        assertTrue(t.start(f, w, h, x + n / 2, y + n / 2, n));
+        int good = 0;
+        for (int k = 1; k <= 60; k++) {
+            if (x + dx < 0 || x + dx + n > w) dx = -dx;
+            x += dx;
+            f = clutter.clone();
+            paste(f, w, obj, n, x, y);
+            t.update(f, w, h);
+            float[] b = t.box();
+            if (b != null && iou(b, x, y, n) > 0.5f) good++;
+        }
+        assertEquals(60, good);
+    }
+
+    private static void paste(byte[] f, int w, byte[] o, int n, int px, int py) {
+        for (int j = 0; j < n; j++) System.arraycopy(o, j * n, f, (py + j) * w + px, n);
+    }
+
+    private static float iou(float[] b, int x, int y, int n) {
+        float iw = Math.max(0, Math.min(b[2], x + n) - Math.max(b[0], x)), ih = Math.max(0, Math.min(b[3], y + n) - Math.max(b[1], y));
+        float inter = iw * ih, uni = (b[2] - b[0]) * (b[3] - b[1]) + n * n - inter;
+        return inter / uni;
+    }
 }

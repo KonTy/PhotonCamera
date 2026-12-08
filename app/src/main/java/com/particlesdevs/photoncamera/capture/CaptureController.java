@@ -365,7 +365,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** Tap-to-object: follow the tapped patch on a quarter-size luma copy; box hides when it leaves the frame. */
     public void startObjectTrack(float x, float y, View frame) {
-        if (!PreferenceKeys.isTappedSubjectFocus() || mTextureView == null || frame == null) return;
+        if (mTextureView == null || frame == null) return;
         int[] fl = new int[2], sl = new int[2];
         frame.getLocationInWindow(fl);
         mTextureView.getLocationInWindow(sl);
@@ -412,10 +412,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         if (mObjectTap != null) {
                             int size = Math.max(8, Math.min(w, h) / 6);
                             if (mObjectTracker.start(luma, w, h, (int) (mObjectTap[0] * w / view.getWidth()),
-                                    (int) (mObjectTap[1] * h / view.getHeight()), size)) mObjectTap = null;
-                            else mObjectTap = null;
+                                    (int) (mObjectTap[1] * h / view.getHeight()), size)) Log.d("ObjectTrack", "start ok " + w + "x" + h);
+                            else Log.d("ObjectTrack", "start rejected (flat patch or out of frame)");
+                            mObjectTap = null;
                         } else {
                             mObjectTracker.update(luma, w, h);
+                            float[] lb = mObjectTracker.box();
+                            Log.v("ObjectTrack", "state=" + mObjectTracker.state() + " score=" + mObjectTracker.score()
+                                    + (lb == null ? "" : " box=" + (int) lb[0] + "," + (int) lb[1]));
                             if (++mObjectTicks % 30 == 0) Log.d("ObjectTrack", "cpu ms/frame="
                                     + (SystemClock.elapsedRealtimeNanos() - t0) / 1e6 + " " + w + "x" + h);
                         }

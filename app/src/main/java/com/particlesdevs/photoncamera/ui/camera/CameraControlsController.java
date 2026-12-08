@@ -233,12 +233,17 @@ final class CameraControlsController {
         };
     }
 
+    /** Rocker and pulls stop at the highest optical lens-bar stop; the lens bar's max stop is the way to reach full digital zoom. */
+    private static final float LENS_BAR_TOP_ZOOM = 10f;
+
     private com.particlesdevs.photoncamera.ui.camera.pull.PullTarget zoomTarget() {
         var cc = fragment.captureController;
         return new com.particlesdevs.photoncamera.ui.camera.pull.PullTarget() {
             @Override public String name() { return "zoom"; }
             @Override public float min() { return cc.getMinZoom(); }
-            @Override public float max() { return cc.getMaxZoom(); }
+            @Override public float max() { return Math.min(cc.getMaxZoom(), LENS_BAR_TOP_ZOOM); }
+            @Override public boolean log() { return true; }
+            @Override public float defaultRate() { return 1f; }
             @Override public float get() { return cc.getZoomRatio(); }
             @Override public void set(float v) { cc.setZoom(v, 0.5f, 0.5f, false); }
             @Override public String format(float v) { return String.format(java.util.Locale.US, "%.1fx", v); }
@@ -273,6 +278,17 @@ final class CameraControlsController {
         more.setContentDescription("Zoom pull");
         int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
         more.setOnClickListener(v -> showPull(zoomTarget(), v));
+        android.widget.TextView max = new android.widget.TextView(root.getContext());
+        max.setText("20x");
+        max.setTextColor(0xFFFFFFFF);
+        max.setTextSize(14);
+        max.setGravity(android.view.Gravity.CENTER);
+        max.setContentDescription("Maximum zoom");
+        max.setOnClickListener(v -> {
+            float top = fragment.captureController.getMaxZoom();
+            if (top > 1f) fragment.captureController.setZoom(top, 0.5f, 0.5f, false);
+        });
+        bar.addView(max, new android.widget.LinearLayout.LayoutParams(px, px));
         bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
     }
 

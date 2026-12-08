@@ -6,20 +6,31 @@ package com.particlesdevs.photoncamera.ui.camera.pull;
  * so the maths are testable; the owner feeds {@link #tick(long)} once per preview frame.
  */
 public final class RampController {
-    /** Per-target range and units; the only thing that differs between focus and zoom. */
+    /** Per-target range and units; log targets (zoom) move in stops (log2) so speed feels the same at 1x and 10x. */
     public static final class Target {
         public final float min, max;
-        public Target(float min, float max) { this.min = min; this.max = max; }
+        public final boolean log;
+        public Target(float min, float max) { this(min, max, false); }
+        public Target(float min, float max, boolean log) { this.min = min; this.max = max; this.log = log; }
         float clamp(float v) { return v < min ? min : Math.min(v, max); }
-        float span() { return max - min; }
+        float to(float v) { return log ? (float) (Math.log(v) / Math.log(2)) : v; }
+        float from(float u) { return log ? (float) Math.pow(2, u) : u; }
+        float span() { return to(max) - to(min); }
     }
 
     /** Per-target settings, stored once per target. */
     public static final class Settings {
         public float fullSpanSeconds = 3f;
+        /** Full-deflection speed in target units (stops for log targets) per second; 0 derives it from fullSpanSeconds. */
+        public float rate = 0f;
+        /** Time to reach or leave full speed. */
+        public float easeSeconds = 0.3f;
         public EasingCurve curve = new EasingCurve(1f, 1f);
         public float deadZone = 0.06f;
     }
+
+    public static final float HOLD_SCALE = 0.5f;
+    private static final float MAX_DT = 0.1f;
 
     private final Target target;
     private final Settings settings;
@@ -32,6 +43,7 @@ public final class RampController {
     private float heldDirection;
     private float rockerDeflection;
     private long lastNs = -1;
+    private float velocity;
 
     public RampController(Target target, Settings settings, float initial) {
         this.target = target;
@@ -40,18 +52,19 @@ public final class RampController {
     }
 
     public float value() { return value; }
-    public boolean active() { return pulling || heldDirection != 0f || rockerDeflection != 0f; }
+    public boolean active() { return pulling || heldDirection != 0f || rockerDeflection != 0f || Math.abs(velocity) > 1e-5f; }
 
     /** Starts an eased move to {@code to}; duration scales with the fraction of the full range covered. */
     public void pullTo(float to, long nowNs) {
         pullFrom = value;
         pullTo = target.clamp(to);
         pullStartNs = nowNs;
-        float fraction = target.span() <= 0 ? 0 : Math.abs(pullTo - pullFrom) / target.span();
+        float fraction = target.span() <= 0 ? 0 : Math.abs(target.to(pullTo) - target.to(pullFrom)) / target.span();
         pullDurationNs = Math.max(1L, (long) (fraction * settings.fullSpanSeconds * 1e9));
         pulling = true;
         heldDirection = 0f;
         rockerDeflection = 0f;
+        velocity = 0f;
     }
 
     /** Hold-to-move: direction -1, 0 or +1 at the full-span rate. */
@@ -74,23 +87,32 @@ public final class RampController {
         return Math.signum(deflection) * curve.apply(Math.min(t, 1f));
     }
 
-    public void stop() { pulling = false; heldDirection = 0f; rockerDeflection = 0f; }
+    public void stop() { pulling = false; heldDirection = 0f; rockerDeflection = 0f; velocity = 0f; }
 
-    /** Advances to {@code nowNs} and returns the value to put on the next request. */
+    public float rate() { return settings.rate > 0 ? settings.rate : target.span() / Math.max(0.05f, settings.fullSpanSeconds); }
+
+    /** Advances to {@code nowNs} and returns the value to put on the next request; speed is accel-limited, never positional. */
     public float tick(long nowNs) {
-        long dt = lastNs < 0 ? 0 : nowNs - lastNs;
+        float dt = lastNs < 0 ? 0f : Math.min(MAX_DT, (nowNs - lastNs) / 1e9f);
         lastNs = nowNs;
-        float perSecond = target.span() / Math.max(0.05f, settings.fullSpanSeconds);
         if (pulling) {
             float t = Math.min(1f, (nowNs - pullStartNs) / (float) pullDurationNs);
-            value = pullFrom + (pullTo - pullFrom) * settings.curve.apply(t);
+            float u0 = target.to(pullFrom), u1 = target.to(pullTo);
+            value = target.clamp(target.from(u0 + (u1 - u0) * settings.curve.apply(t)));
             if (t >= 1f) { value = pullTo; pulling = false; }
-        } else if (heldDirection != 0f) {
-            value = target.clamp(value + heldDirection * perSecond * dt / 1e9f);
-        } else if (rockerDeflection != 0f) {
-            float speed = rockerSpeed(rockerDeflection, settings.deadZone, settings.curve);
-            value = target.clamp(value + speed * perSecond * dt / 1e9f);
+            return value;
         }
+        float rate = rate();
+        float wanted = heldDirection != 0f ? heldDirection * HOLD_SCALE * rate
+                : rockerSpeed(rockerDeflection, settings.deadZone, settings.curve) * rate;
+        float maxStep = rate / Math.max(0.05f, settings.easeSeconds) * dt;
+        float next = velocity + Math.max(-maxStep, Math.min(maxStep, wanted - velocity));
+        float u = target.to(value) + (velocity + next) * 0.5f * dt;
+        velocity = next;
+        float clamped = target.clamp(target.from(u));
+        if (clamped != target.from(u)) velocity = 0f;
+        value = clamped;
+        if (rockerDeflection == 0f && heldDirection == 0f && Math.abs(velocity) < 1e-4f) velocity = 0f;
         return value;
     }
 }

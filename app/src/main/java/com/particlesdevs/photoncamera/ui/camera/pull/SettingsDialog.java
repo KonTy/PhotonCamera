@@ -20,6 +20,8 @@ final class SettingsDialog {
         // seconds 0.3..10 mapped log-ish via 0..100
         slider(c, col, "Full-range time (s)", (int) (Math.sqrt((s.fullSpanSeconds - 0.3f) / 9.7f) * 100),
                 p -> s.fullSpanSeconds = 0.3f + 9.7f * (p / 100f) * (p / 100f), p -> String.format("%.1f", 0.3f + 9.7f * (p / 100f) * (p / 100f)));
+        if (s.rate > 0f) slider(c, col, "Max speed (stops/s)", Math.round((s.rate - 0.25f) / 1.75f * 100),
+                p -> s.rate = 0.25f + 1.75f * p / 100f, p -> String.format("%.2f", 0.25f + 1.75f * p / 100f));
         slider(c, col, "Ease-in", Math.round(s.curve.easeIn * 100),
                 p -> s.curve = new EasingCurve(p / 100f, s.curve.easeOut), p -> p + "%");
         slider(c, col, "Ease-out", Math.round(s.curve.easeOut * 100),
