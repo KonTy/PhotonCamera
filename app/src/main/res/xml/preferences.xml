@@ -801,6 +801,16 @@
                 android:entryValues="@array/heic_bit_depth_entryvalues"
                 android:icon="@drawable/ic_burst_mode_black_24dp"
                 />
+        <ListPreference
+                android:key="pref_force_ui_orientation"
+                android:defaultValue="auto"
+                android:layout="@layout/preference_with_margin"
+                android:title="Force UI orientation"
+                app:useSimpleSummaryProvider="true"
+                android:summary=""
+                android:entries="@array/force_orientation_entries"
+                android:entryValues="@array/force_orientation_entryvalues"
+                />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:key="@string/pref_ultrahdr_key"
                 android:defaultValue="@bool/pref_ultrahdr_default"

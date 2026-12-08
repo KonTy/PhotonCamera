@@ -16,7 +16,7 @@ public class CameraControlRegistryTest {
     @Test
     public void everyLayoutIdExistsInRegistryAndMatchesSlot() {
         for (Orientation o : Orientation.values()) {
-            for (Slot s : new Slot[]{Slot.R4, Slot.OVERLAY}) {
+            for (Slot s : new Slot[]{Slot.R4, Slot.OVERLAY, Slot.PINNED}) {
                 Set<String> seen = new HashSet<>();
                 for (String id : ControlLayoutConfig.slot(s, o)) {
                     ControlDescriptor d = CameraControlRegistry.get(id);
@@ -44,6 +44,15 @@ public class CameraControlRegistryTest {
                 .stream().noneMatch(d -> d.id.equals("stabilization")));
         assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.VIDEO, Orientation.LANDSCAPE)
                 .stream().anyMatch(d -> d.id.equals("stabilization")));
+    }
+
+    @Test
+    public void settingsAndPaletteArePinnedInEveryModeAndOrientation() {
+        for (Mode m : Mode.values()) for (Orientation o : Orientation.values()) {
+            java.util.List<ControlDescriptor> pinned = ControlLayoutConfig.resolve(Slot.PINNED, m, o);
+            assertTrue(pinned.stream().anyMatch(d -> d.id.equals("settings")));
+            assertTrue(pinned.stream().anyMatch(d -> d.id.equals("color_profile")));
+        }
     }
 
     @Test

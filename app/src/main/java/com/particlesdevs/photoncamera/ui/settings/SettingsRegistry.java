@@ -237,6 +237,7 @@ public final class SettingsRegistry {
         s("pref_save_heic_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.ANY, false, 130),
         s("pref_heic_bit_depth", Type.LIST, "10", "image_quality", Mode.STILL, Proc.ANY, false, 140),
         s("pref_ultrahdr_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.ANY, false, 150),
+        s("pref_force_ui_orientation", Type.LIST, "auto", "debug", Mode.BOTH, Proc.ANY, true, 130),
         s("pref_cfa_key", Type.LIST, "-1", "image_quality", Mode.STILL, Proc.ANY, true, 160),
         s("pref_align_method_key", Type.LIST, "1", "image_quality", Mode.STILL, Proc.ANY, true, 170),
         s("pref_color_method_key", Type.LIST, "1", "image_quality", Mode.STILL, Proc.ANY, true, 180),

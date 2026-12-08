@@ -27,7 +27,7 @@ final class CameraControlsController {
     private final ManualParamModel model;
     private final Map<BindingKey, ControlBinding> bindings;
     private final FrameLayout sliderHost;
-    private final ControlStripView r4, overlay;
+    private final ControlStripView r4, overlay, pinned;
     private final ControlSliderView slider;
     private final Observer observer = (o, arg) -> refresh();
     private final Runnable allAuto;
@@ -49,7 +49,12 @@ final class CameraControlsController {
         sliderHost = root.findViewById(R.id.controls_slider_host);
         ((FrameLayout) root.findViewById(R.id.controls_r4_host)).addView(r4,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ((FrameLayout) root.findViewById(R.id.controls_overlay_host)).addView(overlay,
+        pinned = new ControlStripView(root.getContext(), true);
+        android.widget.LinearLayout overlayRow = new android.widget.LinearLayout(root.getContext());
+        overlayRow.addView(overlay, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        overlayRow.addView(pinned, new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ((FrameLayout) root.findViewById(R.id.controls_overlay_host)).addView(overlayRow,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sliderHost.addView(slider);
         r4.setOnTap(this::onR4Tap);
@@ -58,12 +63,14 @@ final class CameraControlsController {
             closeSlider();
             refresh();
         });
-        overlay.setOnTap(d -> {
+        java.util.function.Consumer<ControlDescriptor> chipTap = d -> {
             ControlBinding b = bindings.get(d.binding);
             if (b != null) b.activate();
             refresh();
             overlay.postDelayed(this::refresh, 200);
-        });
+        };
+        overlay.setOnTap(chipTap);
+        pinned.setOnTap(chipTap);
         slider.setOnChanged(this::refreshStrips);
         model.addObserver(observer);
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -121,6 +128,7 @@ final class CameraControlsController {
     private void refreshStrips() {
         r4.render();
         overlay.render();
+        pinned.render();
     }
 
     void refresh() {
@@ -129,6 +137,7 @@ final class CameraControlsController {
             if (destroyed) return;
             r4.bind(ControlLayoutConfig.resolve(Slot.R4, mode, orientation), bindings);
             overlay.bind(ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), bindings);
+            pinned.bind(ControlLayoutConfig.resolve(Slot.PINNED, mode, orientation), bindings);
         });
     }
 

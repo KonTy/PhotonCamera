@@ -14,11 +14,13 @@ public final class ControlLayoutConfig {
 
     private static final List<String> R4 = Arrays.asList("ev", "iso", "shutter", "wb", "focus", "histogram");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
-            "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization",
-            "color_profile", "settings");
+            "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
-            "settings", "color_profile", "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
+            "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
             "focus_area", "stabilization");
+
+    /** Always visible at the overlay end; never scrolls. */
+    private static final List<String> PINNED = Arrays.asList("color_profile", "settings");
 
     private ControlLayoutConfig() {}
 
@@ -26,6 +28,7 @@ public final class ControlLayoutConfig {
         switch (slot) {
             case R4: return R4;
             case OVERLAY: return o == Orientation.LANDSCAPE ? OVERLAY_LANDSCAPE : OVERLAY_PORTRAIT;
+            case PINNED: return PINNED;
             default: return Collections.emptyList();
         }
     }

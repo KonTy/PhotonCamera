@@ -25,7 +25,14 @@ final class CameraControlBindings {
         map.put(BindingKey.FLASH, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.flash_button)));
         map.put(BindingKey.FPS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.fps_toggle_button)));
         map.put(BindingKey.QUAD, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.quad_res_toggle_button)));
-        map.put(BindingKey.SETTINGS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.settings_button)));
+        map.put(BindingKey.SETTINGS, new ControlBinding() {
+            @Override public void apply(float value) {}
+            @Override public void setAuto() {}
+            @Override public float current() { return 0; }
+            @Override public boolean isAuto() { return true; }
+            @Override public boolean available() { return true; }
+            @Override public void activate() { fragment.launchSettings(); }
+        });
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
         map.put(BindingKey.SHUTTER, new Manual(model, Kind.SHUTTER));

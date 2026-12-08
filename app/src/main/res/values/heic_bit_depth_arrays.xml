@@ -8,4 +8,14 @@
         <item>10</item>
         <item>8</item>
     </string-array>
+    <string-array name="force_orientation_entries">
+        <item>Auto (sensor)</item>
+        <item>Portrait</item>
+        <item>Landscape</item>
+    </string-array>
+    <string-array name="force_orientation_entryvalues">
+        <item>auto</item>
+        <item>portrait</item>
+        <item>landscape</item>
+    </string-array>
 </resources>

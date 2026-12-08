@@ -658,9 +658,19 @@ public class CameraActivity extends BaseActivity {
         }
     }
 
+    /** Debug override ("Force UI orientation", advanced) so both layouts can be checked on a flat device. */
+    private void applyForcedOrientation() {
+        String forced = PreferenceManager.getDefaultSharedPreferences(this)
+                .getString("pref_force_ui_orientation", "auto");
+        setRequestedOrientation("landscape".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                : "portrait".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        applyForcedOrientation();
         // Apply hideSystemUI in onResume to prevent flickering when returning to the camera
         hideSystemUI();
         getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);

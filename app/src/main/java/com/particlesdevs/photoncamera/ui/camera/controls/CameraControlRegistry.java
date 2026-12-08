@@ -42,12 +42,12 @@ public final class CameraControlRegistry {
         add("focus_area", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FOCUS_AREA, ALL, Slot.OVERLAY);
         add("stabilization", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.STABILIZATION,
                 EnumSet.of(Mode.VIDEO), Slot.OVERLAY);
-        add("color_profile", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.COLOR_PROFILE, ALL, Slot.OVERLAY);
+        add("color_profile", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.COLOR_PROFILE, ALL, Slot.PINNED);
         add("timer", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.TIMER,
                 EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
         add("grid", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.GRID, ALL, Slot.OVERLAY);
         add("flash", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FLASH, ALL, Slot.OVERLAY);
-        add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.OVERLAY);
+        add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.PINNED);
         add("fps", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FPS, ALL, Slot.OVERLAY);
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
     }

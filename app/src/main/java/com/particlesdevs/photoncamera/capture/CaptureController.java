@@ -3426,6 +3426,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         boolean finalized = false;
         boolean mediaFinalized = false;
+        boolean stopFailed = false;
         try {
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
@@ -3438,6 +3439,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         + " finalized_request=" + finalized + " decodable_clip=UNKNOWN effect=UNKNOWN");
             }
         } catch (RuntimeException e) {
+            stopFailed = true;
             Log.e(TAG, "Video finalization failed; retaining owned media for cleanup", e);
             if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
             showToast(usesPrivateVideoOutput(attempt.input)
@@ -3499,7 +3501,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (usesPrivateVideoOutput(attempt.input) && attempt.output != null) {
             Path temporary = attempt.output.toPath();
-            if (finalized) {
+            if (stopFailed && attempt.publicationDestination != null && attempt.output.length() > 0
+                    && !isSlowMotionInput(attempt.input)) {
+                // Never lose a clip: recover the partial file instead of deleting it.
+                try {
+                    SharedMediaOutput.publish(temporary, attempt.publicationDestination);
+                    attempt.output = attempt.publicationDestination.toFile();
+                    Log.w(TAG, "video stop failed; partial clip recovered at " + attempt.output);
+                    showToast("Video finalization failed; partial clip saved");
+                } catch (IOException error) {
+                    Log.e(TAG, "video partial recovery failed; keeping temporary file", error);
+                    showToast("Video finalization failed; partial clip kept in app storage");
+                }
+            } else if (finalized) {
                 if (attempt.publicationDestination == null) {
                     finalized = false;
                     attempt.successful = false;
@@ -3524,7 +3538,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             : "Screen-off recording could not publish a complete file");
                 }
             }
-            if (!finalized) {
+            if (!finalized && !stopFailed) {
                 discardPrivateVideoTemporary(attempt);
             }
         }

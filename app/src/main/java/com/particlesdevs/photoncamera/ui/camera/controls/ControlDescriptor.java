@@ -6,7 +6,7 @@ import java.util.Set;
 
 /** Declarative description of one camera control; views render from it, bindings apply it. */
 public final class ControlDescriptor {
-    public enum Slot { R4, OVERLAY, HIDDEN }
+    public enum Slot { R4, OVERLAY, PINNED, HIDDEN }
 
     public enum Mode { PHOTO, VIDEO, NIGHT }
 
