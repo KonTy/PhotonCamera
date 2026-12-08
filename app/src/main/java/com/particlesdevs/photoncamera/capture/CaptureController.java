@@ -134,7 +134,7 @@ import com.particlesdevs.photoncamera.ui.camera.data.CameraLensData;
 import com.particlesdevs.photoncamera.ui.camera.viewmodel.TimerFrameCountViewModel;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.AutoFitPreviewView;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.GLPreview;
-import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.PreviewBlurOverlay;
+import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.PreviewBlackout;
 import com.particlesdevs.photoncamera.ui.camera.views.viewfinder.ViewfinderFrameView;
 import com.particlesdevs.photoncamera.util.log.Logger;
 
@@ -1757,7 +1757,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     || !isCameraResumed || mSubjectClosing) return;
             previewFrameWatchdog.frameObserved();
             previewFallbackLatch.frameObserved();
-            if (previewBlur != null) previewBlur.onFrame();
+            if (previewBlackout != null) previewBlackout.onFrame();
             Log.d(TAG, "Rendered preview frame camera=" + physicalID
                     + " token=" + token + " textureTimestamp=" + timestamp);
         }
@@ -2393,7 +2393,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * An {@link AutoFitPreviewView} for camera preview.
      */
     private GLPreview mTextureView;
-    private PreviewBlurOverlay previewBlur;
+    private PreviewBlackout previewBlackout;
     /**
      * A {@link CameraCaptureSession } for camera preview.
      */
@@ -3984,7 +3984,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         this.cameraEventsListener = cameraEventsListener;
         this.screenOffRecordingRequested = PreferenceKeys.isVideoScreenOffRecording();
         this.mTextureView = activity.findViewById(R.id.texture);
-        this.previewBlur = activity.findViewById(R.id.preview_blur);
+        this.previewBlackout = activity.findViewById(R.id.preview_blackout);
         this.mCameraManager = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
         this.mCameraManager2 = new CameraManager2(mCameraManager, PhotonCamera.getInstance(activity).getSettingsManager());
         PreferenceKeys.addIds(mCameraManager2.getCameraIdList());
@@ -4276,7 +4276,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         mCameraOpening.set(false);
         isCameraResumed = false;
-        if (previewBlur != null && !lensSwitchScheduler.isActive()) previewBlur.reset();
+        if (previewBlackout != null && !lensSwitchScheduler.isActive()) previewBlackout.reset();
         cancelLogicalZoom();
         mLogicalRenderRatio = 0f;
         // Cancel any queued/delayed lens switch and invalidate in-flight
@@ -5205,9 +5205,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (mLiveModeGeneration != 0 && isLivePreviewChangePending())
                     traceLiveMode(7, 0, 0, -1, false);
                 mLiveBeginNs = SystemClock.elapsedRealtimeNanos();
-                if (previewBlur != null && mTextureView != null) {
-                    previewBlur.begin(mTextureView);
-                    previewBlur.endAfter(450);
+                if (previewBlackout != null && mTextureView != null) {
+                    previewBlackout.begin();
+                    previewBlackout.endAfter(450);
                 }
                 PhotonCamera.getSettings().selectedMode = targetMode;
                 CameraFragment.mSelectedMode = targetMode;
@@ -5526,8 +5526,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             lensSwitchScheduler.cancel();
             return;
         }
-        if (previewBlur != null && mTextureView != null && !req.zoomDriven)
-            previewBlur.begin(mTextureView);
+        if (previewBlackout != null && mTextureView != null && !req.zoomDriven)
+            previewBlackout.begin();
         prepareProviderRecoveryForCamera(req.cameraId);
         PreferenceKeys.setCameraID(req.cameraId);
         zoomDrivenLensSwitch = req.zoomDriven;

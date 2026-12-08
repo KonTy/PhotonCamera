@@ -31,9 +31,9 @@
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintBottom_toBottomOf="parent" />
 
-        <!--    Blurred frozen frame shown while the preview stream reconfigures-->
-        <com.particlesdevs.photoncamera.ui.camera.views.viewfinder.PreviewBlurOverlay
-                android:id="@+id/preview_blur"
+        <!--    Opaque black cover shown while the preview stream reconfigures-->
+        <com.particlesdevs.photoncamera.ui.camera.views.viewfinder.PreviewBlackout
+                android:id="@+id/preview_blackout"
                 android:layout_width="0dp"
                 android:layout_height="0dp"
                 android:clickable="false"
