@@ -12,13 +12,14 @@ import androidx.annotation.NonNull;
 /** Generic adjuster for any adjustable descriptor: notched dial, circled-A Auto, close. */
 public final class ControlSliderView extends LinearLayout {
     public static final String PREF_DIAL_HAPTICS = "pref_dial_haptics";
+    private static final int SMOOTH_STOPS = 240;
     private final TickDialView dial;
-    private final TextView value, auto;
+    private final TextView value, auto, pull;
     private ControlDescriptor descriptor;
     private ControlBinding binding;
     private DialScale scale = DialScale.of(0, 0, 0);
     private boolean vertical;
-    private Runnable onChanged, onClose;
+    private Runnable onChanged, onClose, onPull;
 
     public ControlSliderView(@NonNull Context context) {
         super(context);
@@ -27,7 +28,7 @@ public final class ControlSliderView extends LinearLayout {
         setPadding(pad, dp(2), pad, dp(2));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(20));
-        bg.setColor(0x88000000);
+        bg.setColor(0xFF1C1C1E);
         setBackground(bg);
         auto = new TextView(context);
         auto.setText("A");
@@ -41,6 +42,14 @@ public final class ControlSliderView extends LinearLayout {
             refresh();
             if (onChanged != null) onChanged.run();
         });
+        pull = new TextView(context);
+        pull.setText("\u21C4");
+        pull.setGravity(Gravity.CENTER);
+        pull.setTextSize(20);
+        pull.setTextColor(0xFFFFFFFF);
+        pull.setContentDescription("Pull");
+        pull.setVisibility(GONE);
+        pull.setOnClickListener(v -> { if (onPull != null) onPull.run(); });
         value = new TextView(context);
         value.setTextColor(0xFFFFD54F);
         value.setTextSize(12);
@@ -65,7 +74,7 @@ public final class ControlSliderView extends LinearLayout {
     }
 
     private void arrange() {
-        for (View v : new View[]{dial, auto, value}) {
+        for (View v : new View[]{dial, auto, pull, value}) {
             if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
         }
         removeAllViews();
@@ -80,14 +89,21 @@ public final class ControlSliderView extends LinearLayout {
             LayoutParams ap = new LayoutParams(box, box);
             ap.gravity = Gravity.CENTER_HORIZONTAL;
             addView(auto, ap);
+            LayoutParams pp = new LayoutParams(box, box);
+            pp.gravity = Gravity.CENTER_HORIZONTAL;
+            addView(pull, pp);
         } else {
             LinearLayout row = new LinearLayout(getContext());
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(dial, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
             row.addView(auto, new LayoutParams(box, box));
+            row.addView(pull, new LayoutParams(box, box));
             addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         }
     }
+
+    /** Shows the pull button on adjusters that support eased pulls (focus). */
+    public void setOnPull(Runnable r) { onPull = r; }
 
     public void setOnClose(Runnable onClose) { this.onClose = onClose; }
 
@@ -99,10 +115,12 @@ public final class ControlSliderView extends LinearLayout {
         float[] r = binding.range();
         float min = r != null ? r[0] : descriptor.min;
         float max = r != null ? r[1] : descriptor.max;
-        scale = DialScale.of(min, max, descriptor.step);
+        boolean smooth = "focus".equals(descriptor.id);
+        scale = DialScale.of(min, max, smooth ? (max - min) / SMOOTH_STOPS : descriptor.step);
         dial.setScale(scale);
-        dial.setHapticsEnabled(androidx.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
+        dial.setHapticsEnabled(!smooth && androidx.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
                 .getBoolean(PREF_DIAL_HAPTICS, true));
+        pull.setVisibility(smooth && onPull != null ? VISIBLE : GONE);
         auto.setVisibility(descriptor.autoCapable ? VISIBLE : GONE);
         refresh();
     }

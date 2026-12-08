@@ -244,16 +244,20 @@ final class CameraControlBindings {
         return CaptureController.mCameraCharacteristics;
     }
 
-    /** Fixed-aperture readout; tapping lists every rear lens with its f-number and switches to the picked one. */
+    /** Shown only when the active lens lists more than one aperture; fixed-aperture lenses have nothing to control. */
     private static final class Aperture implements ControlBinding {
         private final CameraFragment fragment;
 
         Aperture(CameraFragment fragment) { this.fragment = fragment; }
 
         private static float fNumber() {
-            CameraCharacteristics c = chars();
-            float[] a = c == null ? null : c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES);
+            float[] a = apertures();
             return a == null || a.length == 0 ? 0f : a[0];
+        }
+
+        private static float[] apertures() {
+            CameraCharacteristics c = chars();
+            return c == null ? null : c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES);
         }
 
         static String text(float f) { return String.format(java.util.Locale.US, "f/%.1f", f); }
@@ -262,27 +266,9 @@ final class CameraControlBindings {
         @Override public void setAuto() {}
         @Override public float current() { return fNumber(); }
         @Override public boolean isAuto() { return true; }
-        @Override public boolean available() { return fNumber() > 0; }
+        @Override public boolean available() { float[] a = apertures(); return a != null && a.length > 1; }
         @Override public String label() { float f = fNumber(); return f > 0 ? text(f) : "\u2014"; }
         @Override public String stateDescription() { return "fixed"; }
-
-        @Override public List<ControlOption> options() {
-            var model = fragment.auxButtonsViewModel.getAuxButtonsModel();
-            String now = model.getCurrentCameraId();
-            List<ControlOption> out = new java.util.ArrayList<>();
-            for (var lens : model.getBackCameras()) {
-                if (lens.getCameraAperture() <= 0) continue;
-                out.add(new ControlOption(lens.getCameraId(), text(lens.getCameraAperture()) + " \u00B7 "
-                        + String.format(java.util.Locale.US, "%.1fx", lens.getZoomFactor()), true,
-                        lens.getCameraId().equals(now)));
-            }
-            return out;
-        }
-
-        @Override public boolean select(String id) {
-            var l = fragment.auxButtonsViewModel.getAuxButtonsModel().getAuxButtonListener();
-            return l != null && l.onAuxButtonClicked(id);
-        }
     }
 
     private static final class Manual implements ControlBinding {

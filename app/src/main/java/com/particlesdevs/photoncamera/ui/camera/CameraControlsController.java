@@ -106,6 +106,8 @@ final class CameraControlsController {
         overlay.setOnTap(d -> chipTap(d, overlay));
         pinned.setOnTap(d -> chipTap(d, pinned));
         slider.setOnChanged(this::refreshStrips);
+        slider.setOnPull(() -> showPull(focusTarget(), r4Host));
+        installZoomMore(root);
         model.addObserver(observer);
         com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener = liveListener;
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -207,6 +209,72 @@ final class CameraControlsController {
     }
 
     private boolean overflowOpen;
+    private android.widget.PopupWindow pullPopup;
+    private final com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings focusRamp =
+            new com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings();
+    private final com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings zoomRamp =
+            new com.particlesdevs.photoncamera.ui.camera.pull.RampController.Settings();
+
+    private com.particlesdevs.photoncamera.ui.camera.pull.PullTarget focusTarget() {
+        ControlBinding fb = bindings.get(ControlDescriptor.BindingKey.FOCUS);
+        float[] r = fb == null ? null : fb.range();
+        float max = r != null ? r[1] : 10f;
+        return new com.particlesdevs.photoncamera.ui.camera.pull.PullTarget() {
+            @Override public String name() { return "focus"; }
+            @Override public float min() { return r != null ? r[0] : 0f; }
+            @Override public float max() { return max; }
+            @Override public float get() {
+                float cur = fb == null ? 0f : fb.current();
+                return model.getCurrentFocusValue() == ManualParamModel.FOCUS_AUTO
+                        ? Math.max(0f, Math.min(max, com.particlesdevs.photoncamera.capture.CaptureController.liveFocusDiopter)) : cur;
+            }
+            @Override public void set(float v) { model.setCurrentFocusValue(v); refreshStrips(); }
+            @Override public String format(float v) { return v < 0.02f ? "\u221E" : String.format(java.util.Locale.US, "%.2f m", 1f / v); }
+        };
+    }
+
+    private com.particlesdevs.photoncamera.ui.camera.pull.PullTarget zoomTarget() {
+        var cc = fragment.captureController;
+        return new com.particlesdevs.photoncamera.ui.camera.pull.PullTarget() {
+            @Override public String name() { return "zoom"; }
+            @Override public float min() { return cc.getMinZoom(); }
+            @Override public float max() { return cc.getMaxZoom(); }
+            @Override public float get() { return cc.getZoomRatio(); }
+            @Override public void set(float v) { cc.setZoom(v, 0.5f, 0.5f, false); }
+            @Override public String format(float v) { return String.format(java.util.Locale.US, "%.1fx", v); }
+        };
+    }
+
+    private void showPull(com.particlesdevs.photoncamera.ui.camera.pull.PullTarget t, View anchor) {
+        if (pullPopup != null) pullPopup.dismiss();
+        var settings = t.name().equals("zoom") ? zoomRamp : focusRamp;
+        var panel = new com.particlesdevs.photoncamera.ui.camera.pull.RockerPullView(anchor.getContext(), t, settings,
+                () -> { if (pullPopup != null) pullPopup.dismiss(); });
+        int w = Math.round(280 * anchor.getResources().getDisplayMetrics().density);
+        pullPopup = new android.widget.PopupWindow(panel, w, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pullPopup.setElevation(16f);
+        pullPopup.setOnDismissListener(() -> pullPopup = null);
+        View root = fragment.cameraFragmentBinding.getRoot();
+        boolean land = root.getWidth() > root.getHeight();
+        int off = Math.round(16 * root.getResources().getDisplayMetrics().density);
+        pullPopup.showAtLocation(root, land ? android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL
+                : android.view.Gravity.CENTER, land ? off : 0, 0);
+    }
+
+    /** The zoom pull lives behind a \u22EF at the end of the lens bar. */
+    private void installZoomMore(View root) {
+        android.widget.LinearLayout bar = root.findViewById(R.id.lens_zoom_bar);
+        if (bar == null) return;
+        android.widget.TextView more = new android.widget.TextView(root.getContext());
+        more.setText("\u22EF");
+        more.setTextColor(0xFFFFFFFF);
+        more.setTextSize(20);
+        more.setGravity(android.view.Gravity.CENTER);
+        more.setContentDescription("Zoom pull");
+        int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
+        more.setOnClickListener(v -> showPull(zoomTarget(), v));
+        bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
+    }
 
     boolean isAdjusterOpen() { return openId != null; }
 
@@ -258,6 +326,7 @@ final class CameraControlsController {
 
     void destroy() {
         destroyed = true;
+        if (pullPopup != null) pullPopup.dismiss();
         if (com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener == liveListener)
             com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener = null;
         if (popup != null) popup.dismiss();
