@@ -570,7 +570,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                             PreferenceKeys.isVideoLabRegularSlowMotion());
                     mSettingsManager.set(SettingsManager.SCOPE_GLOBAL, fps
                             ? PreferenceKeys.Key.KEY_VIDEO_LAB_FPS
-                            : PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE, value.toString());
+                            : PreferenceKeys.Key.KEY_VIDEO_BITRATE, value.toString());
                     return true;
                 } catch (IllegalArgumentException e) {
                     PhotonCamera.showToast(e.getMessage());
@@ -1009,7 +1009,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             }
             if (key.equals(PreferenceKeys.Key.KEY_VIDEO_HEVC.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB.mValue)
-                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE.mValue)
+                    || key.equals(PreferenceKeys.Key.KEY_VIDEO_BITRATE.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_FPS.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue)
                     || key.equals(PreferenceKeys.Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue)

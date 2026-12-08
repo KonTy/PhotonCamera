@@ -133,7 +133,15 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_RESOLUTION, resources.getString(R.string.pref_video_resolution_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, resources.getString(R.string.video_bitrate_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB, false);
-        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_BITRATE, "50");
+        // The Lab bitrate pref was a divergent duplicate of the chip bitrate; fold it in once.
+        android.content.SharedPreferences labPrefs = settingsManager.getDefaultPreferences();
+        Object legacyLab = labPrefs.getAll().get(Key.KEY_VIDEO_LAB_BITRATE.mValue);
+        Object labOn = labPrefs.getAll().get(Key.KEY_VIDEO_LAB.mValue);
+        if (legacyLab instanceof String) {
+            android.content.SharedPreferences.Editor fold = labPrefs.edit().remove(Key.KEY_VIDEO_LAB_BITRATE.mValue);
+            if (Boolean.TRUE.equals(labOn) || "1".equals(labOn)) fold.putString(Key.KEY_VIDEO_BITRATE.mValue, (String) legacyLab);
+            fold.apply();
+        }
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, "sdr8");
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, false);
@@ -797,11 +805,15 @@ public class PreferenceKeys {
     }
 
     public static String getVideoLabBitrate() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_BITRATE, "50");
+        return Integer.toString(getVideoBitrateMbps());
     }
 
     public static String getVideoLabFps() {
         return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");
+    }
+
+    public static void setVideoLabColor(String color) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_COLOR, color);
     }
 
     public static String getVideoLabColor() {
@@ -856,7 +868,7 @@ public class PreferenceKeys {
                 .putString(Key.KEY_VIDEO_HEVC.mValue, preset.slowMotion ? "0" : "1")
                 .putString(Key.KEY_VIDEO_RESOLUTION.mValue, preset.resolution)
                 .putString(Key.KEY_VIDEO_LAB_FPS.mValue, preset.fps)
-                .putString(Key.KEY_VIDEO_LAB_BITRATE.mValue, preset.mbps)
+                .putString(Key.KEY_VIDEO_BITRATE.mValue, preset.mbps)
                 .putString(Key.KEY_VIDEO_LAB_COLOR.mValue, preset.color)
                 .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, preset.recordOnlyHdr ? "1" : "0")
                 .putString(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue, preset.slowMotion ? "1" : "0")

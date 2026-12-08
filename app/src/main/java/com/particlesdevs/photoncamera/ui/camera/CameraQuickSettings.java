@@ -660,7 +660,7 @@ final class CameraQuickSettings {
                 else if (PreferenceKeys.isVideoLab() || !"sdr8".equals(value)) {
                     if (!PreferenceKeys.isVideoLab()) {
                         changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(fps()));
-                        changes.put(Key.KEY_VIDEO_LAB_BITRATE, Integer.toString(bitrate() / 1_000_000));
+                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(bitrate() / 1_000_000));
                     }
                     changes.put(Key.KEY_VIDEO_LAB, "1");
                     changes.put(Key.KEY_VIDEO_HEVC, "1");
@@ -685,7 +685,7 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_VIDEO_HEVC, "0");
                     changes.put(Key.KEY_VIDEO_RESOLUTION, p.resolution);
                     changes.put(Key.KEY_VIDEO_LAB_FPS, p.fps);
-                    changes.put(Key.KEY_VIDEO_LAB_BITRATE, p.mbps);
+                    changes.put(Key.KEY_VIDEO_BITRATE, p.mbps);
                     changes.put(Key.KEY_VIDEO_LAB_COLOR, p.color);
                     changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, p.recordOnlyHdr ? "1" : "0");
                     changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "1");
@@ -717,7 +717,7 @@ final class CameraQuickSettings {
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION: changes.put(Key.KEY_EIS_PHOTO, value); break;
-            case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
+            case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
                 changes.put(Key.KEY_VIDEO_SCREEN_OFF, "1".equals(value) ? "1" : "0");
                 break;
@@ -749,7 +749,7 @@ final class CameraQuickSettings {
                 changes.remove(Key.KEY_FPS_PREVIEW);
                 changes.put(Key.KEY_VIDEO_LAB, "1");
                 changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(requestedFps));
-                changes.put(Key.KEY_VIDEO_LAB_BITRATE, Integer.toString(requestedBitrate / 1_000_000));
+                changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(requestedBitrate / 1_000_000));
                 changes.put(Key.KEY_VIDEO_LAB_COLOR, requestedColor);
                 changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
                 changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");

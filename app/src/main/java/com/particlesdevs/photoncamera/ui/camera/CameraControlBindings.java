@@ -141,7 +141,14 @@ final class CameraControlBindings {
 
     private static String codecId() {
         if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHevc()) return "avc";
+        // Video Lab records with its own colour, so the chips must show that effective depth.
+        if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab())
+            return "sdr8".equals(com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoLabColor()) ? "hevc" : "hevc10";
         return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHdr() ? "hevc10" : "hevc";
+    }
+
+    private static void setLabColor(String color) {
+        com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoLabColor(color);
     }
 
     private static boolean camera10Bit() {
@@ -172,9 +179,11 @@ final class CameraControlBindings {
             switch (value) {
                 case "avc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(false);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
-                case "hevc": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
+                case "hevc": if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()) setLabColor("sdr8");
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false); return true;
-                case "hevc10": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
+                case "hevc10": if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()) setLabColor("sdr10");
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHevc(true);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(true); return true;
                 default: return false;
             }
@@ -224,6 +233,10 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
+            if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab() && ("8".equals(value) || tenOk())) {
+                setLabColor("8".equals(value) ? "sdr8" : "sdr10");
+                return true;
+            }
             if ("8".equals(value)) {
                 com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoHdr(false);
                 return true;
