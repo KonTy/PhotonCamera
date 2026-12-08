@@ -146,7 +146,7 @@ public class VideoLabSettingsUiTest {
         assertFalse(listener(fpsCommon).onPreferenceChange(fpsCommon, "custom"));
         assertFalse(listener(fpsCommon).onPreferenceChange(fpsCommon, "auto"));
         verify(manager).set(SettingsManager.SCOPE_GLOBAL, PreferenceKeys.Key.KEY_VIDEO_LAB_FPS, "500");
-        verify(manager).set(SettingsManager.SCOPE_GLOBAL, PreferenceKeys.Key.KEY_VIDEO_LAB_BITRATE, "800");
+        verify(manager).set(SettingsManager.SCOPE_GLOBAL, PreferenceKeys.Key.KEY_VIDEO_BITRATE, "800");
         verifyNoMoreInteractions(manager);
         prefs.verify(() -> PreferenceKeys.setFpsMode(anyInt()), never());
     }

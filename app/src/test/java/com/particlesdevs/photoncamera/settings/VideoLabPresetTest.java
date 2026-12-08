@@ -97,7 +97,7 @@ public class VideoLabPresetTest {
             if (!entry.getKey().equals("KEY_VIDEO_HEVC")
                     && !entry.getKey().equals("KEY_VIDEO_RESOLUTION")
                     && !entry.getKey().equals("KEY_VIDEO_LAB_FPS")
-                    && !entry.getKey().equals("KEY_VIDEO_LAB_BITRATE")
+                    && !entry.getKey().equals("KEY_VIDEO_BITRATE")
                     && !entry.getKey().equals("KEY_VIDEO_LAB_COLOR")
                     && !entry.getKey().equals("KEY_VIDEO_SDR_SESSION_TYPE")
                     && !entry.getKey().equals("KEY_VIDEO_HDR_SESSION_TYPE")) {
@@ -125,7 +125,7 @@ public class VideoLabPresetTest {
         assertEquals(value, PreferenceKeys.getVideoLabPresetValue());
         stored.put("KEY_VIDEO_LAB_FPS", "120");
         assertEquals("7680x4320|120|50|hlg10|true", PreferenceKeys.getVideoLabPresetValue());
-        stored.put("KEY_VIDEO_LAB_BITRATE", "800");
+        stored.put("KEY_VIDEO_BITRATE", "800");
         assertEquals("7680x4320|120|800|hlg10|true", PreferenceKeys.getVideoLabPresetValue());
         stored.put("KEY_VIDEO_LAB", "0");
         assertEquals("custom", PreferenceKeys.getVideoLabPresetValue());

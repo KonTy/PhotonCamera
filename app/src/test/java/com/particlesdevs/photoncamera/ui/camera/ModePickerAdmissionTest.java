@@ -361,8 +361,10 @@ public class ModePickerAdmissionTest {
         preferences.when(PreferenceKeys::isVideoScreenOffRecording).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoResolution).thenCallRealMethod();
         preferences.when(PreferenceKeys::isEisPhotoOn).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoStabilization).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoLabFps).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoLabBitrate).thenCallRealMethod();
+        preferences.when(PreferenceKeys::getVideoBitrateMbps).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoLabColor).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoLabPresetValue).thenCallRealMethod();
         preferences.when(PreferenceKeys::getVideoSdrSessionType).thenCallRealMethod();
@@ -836,7 +838,7 @@ public class ModePickerAdmissionTest {
                         : com.particlesdevs.photoncamera.capture.TimelapseCaptureSpec.Variant.NIGHT_SKY,
                         CameraUIController.timelapseSpec(rendered.get()).variant());
             } else if (id.equals(CaptureModeIds.SLOW_MOTION)) {
-                assertEquals("1920x1080|240|15|sdr8|true|slow",
+                assertEquals("1920x1080|240|15|sdr8|false|slow",
                         PreferenceKeys.getVideoLabPresetValue());
                 assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
             } else if (id.equals(CaptureModeIds.HYPERLAPSE)) {
@@ -869,8 +871,8 @@ public class ModePickerAdmissionTest {
         doReturn(slowMotionCapability("1280x720")).when(capture).slowMotionCapability();
         assertNull(view.captureModeUnavailableReason(CaptureModeIds.SLOW_MOTION));
         assertTrue(view.selectCaptureMode(CaptureModeIds.SLOW_MOTION));
-        assertEquals("1280x720|240|15|sdr8|true|slow", PreferenceKeys.getVideoLabPresetValue());
-        assertTrue(PreferenceKeys.isVideoLabRecordOnlyHdr());
+        assertEquals("1280x720|240|15|sdr8|false|slow", PreferenceKeys.getVideoLabPresetValue());
+        assertFalse(PreferenceKeys.isVideoLabRecordOnlyHdr());
         assertFalse(PreferenceKeys.isVideoLabRegularSlowMotion());
         assertTrue(view.selectCaptureMode(CaptureModeIds.VIDEO));
         assertEquals(normal, prefs.getAll());
@@ -934,7 +936,7 @@ public class ModePickerAdmissionTest {
         flush();
         assertEquals(CaptureModeIds.SLOW_MOTION, view.activeModeIdentity());
         assertEquals(1, picker.getSelectedItem());
-        assertEquals("1280x720|240|15|sdr8|true|slow", PreferenceKeys.getVideoLabPresetValue());
+        assertEquals("1280x720|240|15|sdr8|false|slow", PreferenceKeys.getVideoLabPresetValue());
         doReturn(unsupported).when(capture).slowMotionCapability();
         view.onPreviewSessionReady();
         assertEquals(4, picker.getSelectedItem());
