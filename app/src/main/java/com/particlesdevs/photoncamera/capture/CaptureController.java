@@ -1580,7 +1580,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             else {
                 final ImageSaver saver = mImageSaver;
-                mBackgroundHandler.post(() -> {
+                Handler bgH = mBackgroundHandler;
+                if (bgH == null) return;
+                bgH.post(() -> {
                     synchronized (mVideoLock) {
                         if (!hasIntervalCapture() && reader == mImageReaderRaw && mImageSaver == saver)
                             saver.initProcess(reader);
@@ -9883,7 +9885,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Log.v("BurstCounter", "CaptureSequenceCompleted! FrameCount:" + finalFrameCount);
                     Log.v("BurstCounter", "CaptureSequenceCompleted! LastFrameNumber:" + lastFrameNumber);
                     Log.d(TAG, "SequenceCompleted");
-                    mBackgroundHandler.postDelayed(() -> {
+                    Handler seqH = mBackgroundHandler;
+                    if (seqH == null) return;
+                    seqH.postDelayed(() -> {
                         while(mImageSaver.implementation.IMAGE_BUFFER.size() > PhotonCamera.getSettings().frameCount/2) {
                             try {
                                 Thread.sleep(1);
@@ -10118,7 +10122,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         processExecutor.execute(() -> {
             try {
                 PhotonCamera.getGyro().CompleteSequence();
-                mBackgroundHandler.post(this::unlockFocus);
+                Handler unlockH = mBackgroundHandler;
+                if (unlockH != null) unlockH.post(this::unlockFocus);
                 if (capturedCount == 0) {
                     Log.w(TAG, "ZSL ring buffer was empty, no frames to process");
                     cameraEventsListener.onProcessingFinished("ZSL buffer empty");
@@ -11803,7 +11808,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             } else {
                 onUnlimited = false;
                 final ImageSaver saver = mImageSaver;
-                mBackgroundHandler.post(saver::processEnd);
+                Handler endH = mBackgroundHandler;
+                if (endH != null) endH.post(saver::processEnd);
                 unlimitedStarted = false;
             }
             if (mCaptureSession != null) {
