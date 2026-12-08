@@ -86,6 +86,9 @@ public final class StillHeicEncoder {
     /** Bit depth written by the most recent {@link #encodeToFile} call. */
     static volatile int sLastBitDepth = 8;
     private static final int PROFILE_MAIN10 = 2;
+    private static final int[] TEN_BIT_PROFILES = {2, -1, 0x1000,
+            0x6000, 0x6001, 0x6002, 0x6003};
+    private static volatile int sP010Profile = PROFILE_MAIN10;
     private static final int PROFILE_MAIN10_STILL = 0x1000;
     private static volatile boolean sTenBitBroken;
 
@@ -159,22 +162,40 @@ public final class StillHeicEncoder {
                 HeicSupport.HeicCandidate c10 = new HeicSupport.HeicCandidate(
                         base.codecName, COLOR_P010, base.hardware, base.constantQuality);
                 try (BitmapPixels pixels = BitmapPixels.open(sdr)) {
-                    try {
-                        encodeAttempt(dest, pixels, width, height, c10, exifPayload,
-                                attachExif, KEYS_EXTENDED, false);
-                    } catch (Throwable e) {
-                        deleteQuietly(dest);
-                        encodeAttempt(dest, pixels, width, height, c10, exifPayload,
-                                attachExif, KEYS_MINIMAL, false);
+                    Throwable lastErr = null;
+                    boolean ok = false;
+                    for (int profile : TEN_BIT_PROFILES) {
+                        sP010Profile = profile;
+                        try {
+                            try {
+                                encodeAttempt(dest, pixels, width, height, c10, exifPayload,
+                                        attachExif, KEYS_EXTENDED, false);
+                            } catch (Throwable e) {
+                                deleteQuietly(dest);
+                                encodeAttempt(dest, pixels, width, height, c10, exifPayload,
+                                        attachExif, KEYS_MINIMAL, false);
+                            }
+                            int[] size = UltraHdrHeicContainer.primarySize(dest);
+                            if (size[0] != width || size[1] != height) {
+                                throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
+                            }
+                            sLastBitDepth = 10;
+                            Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
+                                    + " profile=" + (profile < 0 ? "default" : "0x" + Integer.toHexString(profile))
+                                    + " precision=native codec=" + base.codecName + " reason=ok");
+                            ok = true;
+                            break;
+                        } catch (Throwable e) {
+                            lastErr = e;
+                            deleteQuietly(dest);
+                            Log.w(TAG, "10-bit profile " + profile + " rejected: "
+                                    + Log.getStackTraceString(e));
+                        }
                     }
-                    int[] size = UltraHdrHeicContainer.primarySize(dest);
-                    if (size[0] != width || size[1] != height) {
-                        throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
+                    if (ok) {
+                        return;
                     }
-                    sLastBitDepth = 10;
-                    Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
-                            + " profile=Main10 precision=native codec=" + base.codecName + " reason=ok");
-                    return;
+                    throw new IllegalStateException("all 10-bit profiles failed", lastErr);
                 } catch (Throwable e) {
                     deleteQuietly(dest);
                     tenReason = "tenBitFailed:" + describe(e);
@@ -689,7 +710,9 @@ public final class StillHeicEncoder {
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 1);
         if (c.colorFormat == COLOR_P010) {
-            format.setInteger(MediaFormat.KEY_PROFILE, PROFILE_MAIN10);
+            if (sP010Profile >= 0) {
+                format.setInteger(MediaFormat.KEY_PROFILE, sP010Profile);
+            }
             format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
             format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL);
             format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
