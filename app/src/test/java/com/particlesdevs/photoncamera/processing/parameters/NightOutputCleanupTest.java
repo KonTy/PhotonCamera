@@ -247,7 +247,8 @@ public class NightOutputCleanupTest {
         double[] band = new double[w];
         for (int x = 0; x < w; x++) band[x] = r.nextGaussian() * 0.8;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int v = (int) Math.max(0, Math.min(255, Math.round(30 + band[x] + r.nextGaussian() * 4)));
+            int v = y < 300 ? (int) Math.max(0, Math.min(255, Math.round(30 + band[x] + r.nextGaussian() * 4)))
+                    : 140 + (x * 7) % 90;
             px[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
         }
         NightFloatTone tone = new NightFloatTone();

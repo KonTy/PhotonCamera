@@ -593,6 +593,7 @@ public final class NightOutputCleanup {
     }
 
     static double removeColumnBanding(int[] px, int w, int h, NightFloatTone tone) {
+        if (tone != null) return removeColumnBandingDarkRows(px, w, h, tone);
         if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
         // Scene content, not readout offset, dominates the dark-pixel column medians in a well-lit frame;
         // correcting them paints segmented vertical lines on edges and flat surfaces.
@@ -612,7 +613,7 @@ public final class NightOutputCleanup {
                 if (c == 0) n0 = n;
                 int acc = 0, half = n / 2, m = 0;
                 while (m < 255 && acc + hist[m] <= half) acc += hist[m++];
-                med[c][x] = tone != null ? trimmedMean(hist, m) : m;
+                med[c][x] = m;
             }
             ok[x] = n0 >= h / 8;
         }
@@ -654,14 +655,61 @@ public final class NightOutputCleanup {
         return Math.sqrt(sq / cnt);
     }
 
-    /** Mean within +-4 codes of the median: resolves sub-LSB column offsets that the integer median cannot. */
-    static float trimmedMean(int[] hist, int median) {
-        long sum = 0, n = 0;
-        for (int v = Math.max(0, median - 4); v <= Math.min(255, median + 4); v++) {
-            sum += (long) v * hist[v];
-            n += hist[v];
+    /**
+     * Experimental float path: estimates sub-LSB column offsets from mostly-dark rows only, so scene
+     * content in lit rows cannot leak into the estimate and no whole-frame luma gate is needed.
+     */
+    static double removeColumnBandingDarkRows(int[] px, int w, int h, NightFloatTone tone) {
+        if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
+        int[] rows = new int[h];
+        int nr = 0;
+        for (int y = 0; y < h; y++) {
+            int dark = 0;
+            for (int x = 0; x < w; x++) {
+                int p = px[y * w + x];
+                if (((p >> 16) & 0xFF) < BAND_DARK && ((p >> 8) & 0xFF) < BAND_DARK && (p & 0xFF) < BAND_DARK) dark++;
+            }
+            if (dark * 10L > w * 7L) rows[nr++] = y;
         }
-        return n == 0 ? median : (float) sum / n;
+        if (nr < 32) return 0;
+        float[][] mean = new float[3][w];
+        for (int i = 0; i < nr; i++) {
+            int base = rows[i] * w;
+            for (int x = 0; x < w; x++) {
+                int p = px[base + x];
+                mean[0][x] += (p >> 16) & 0xFF;
+                mean[1][x] += (p >> 8) & 0xFF;
+                mean[2][x] += p & 0xFF;
+            }
+        }
+        float[][] off = new float[3][w];
+        boolean[] ok = new boolean[w];
+        java.util.Arrays.fill(ok, true);
+        double sq = 0;
+        for (int c = 0; c < 3; c++) {
+            for (int x = 0; x < w; x++) mean[c][x] /= nr;
+            for (int x = 0; x < w; x++) {
+                int lo = Math.max(0, x - BAND_RADIUS), hi = Math.min(w - 1, x + BAND_RADIUS);
+                double sum = 0;
+                for (int k = lo; k <= hi; k++) sum += mean[c][k];
+                float o = (float) (mean[c][x] - sum / (hi - lo + 1));
+                o = Math.max(-BAND_MAX, Math.min(BAND_MAX, o));
+                off[c][x] = o;
+                sq += o * o;
+            }
+        }
+        tone.bandOff = off;
+        tone.bandOk = ok;
+        for (int i = 0; i < px.length; i++) {
+            int x = i % w, p = px[i], out = p & 0xFF000000;
+            for (int c = 0; c < 3; c++) {
+                int sh = 16 - 8 * c, v = (p >> sh) & 0xFF;
+                if (v < BAND_DARK + BAND_MAX) v = cl(Math.round(v - off[c][x]));
+                out |= v << sh;
+            }
+            px[i] = out;
+        }
+        return Math.sqrt(sq / (3.0 * w));
     }
 
     static double meanLuma(int[] px) {
