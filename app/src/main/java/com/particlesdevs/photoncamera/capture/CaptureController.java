@@ -11713,21 +11713,31 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     camera.playbackOwner(),
                     "Slow motion requires Android 10 or later video capabilities");
         }
-        try {
-            VideoLab.inspect(new VideoLab.Request(
-                    camera.selected().size().toString(),
-                    Integer.toString(camera.selected().lowerFps()),
-                    Integer.toString(VideoModeSupport.SLOW_MOTION_BITRATE_MBPS),
-                    "sdr8", false, true, true));
-            return camera;
-        } catch (RuntimeException error) {
-            return new VideoModeSupport.SlowMotionCapability(
-                    false, null, camera.advertised(), camera.captureOwner(),
-                    camera.playbackOwner(),
-                    "Camera route is available, but the AVC recorder is not: "
-                            + error.getMessage());
+        String key = camera.selected().size() + "@" + camera.selected().lowerFps();
+        String cached = SLOW_MOTION_ENCODER_PROBE.get(key);
+        if (cached == null) {
+            try {
+                VideoLab.inspect(new VideoLab.Request(
+                        camera.selected().size().toString(),
+                        Integer.toString(camera.selected().lowerFps()),
+                        Integer.toString(VideoModeSupport.SLOW_MOTION_BITRATE_MBPS),
+                        "sdr8", false, true, true));
+                cached = "";
+            } catch (RuntimeException error) {
+                cached = String.valueOf(error.getMessage());
+            }
+            SLOW_MOTION_ENCODER_PROBE.put(key, cached);
         }
+        if (cached.isEmpty()) return camera;
+        return new VideoModeSupport.SlowMotionCapability(
+                false, null, camera.advertised(), camera.captureOwner(),
+                camera.playbackOwner(),
+                "Camera route is available, but the AVC recorder is not: " + cached);
     }
+
+    // The encoder capability scan is device-constant; the mode picker asks on every rebuild.
+    private static final java.util.concurrent.ConcurrentHashMap<String, String>
+            SLOW_MOTION_ENCODER_PROBE = new java.util.concurrent.ConcurrentHashMap<>();
 
     public void requireSlowMotionCapability() {
         VideoModeSupport.SlowMotionCapability capability = slowMotionCapability();
