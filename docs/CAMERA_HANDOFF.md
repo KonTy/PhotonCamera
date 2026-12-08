@@ -1,6 +1,14 @@
 # Camera consolidation handoff
 
 
+## 27597 APV 10-bit 4:2:2 video codec
+
+- Codec picker gains "APV 10-bit 4:2:2" (pref `pref_video_apv_key`, boolean, default false; existing HEVC/HDR prefs untouched). Shown only when `ApvRecorder.isAvailable()` (Android 16+, hardware `video/apv` encoder, prefers `c2.qti`).
+- MediaRecorder has no APV encoder, so `ApvRecorder` runs MediaCodec (surface input, VBR, APVProfile422_10) + MediaMuxer MP4 + AAC from AudioRecord. `VideoInput.apv` routes `prepareApv`/start/stop/release in `CaptureController`; `exact()` is false for APV.
+- Auto bitrate: `VideoCodecOptions.apvAutoBitrateMbps` (~1.6 bit/px, 1.2 above 20 MP; 4K30=400, 4K60=800, 8K30~1.2 Gbit/s).
+- Camera input stays the camera's normal output; the encoder converts to 10-bit 4:2:2 internally.
+- Not applied for Super steady, Hyperlapse, Video Lab or qualification.
+
 ## 27595: user resolution is never overwritten by modes; frozen-frame cover
 
 - Super steady / Hyperlapse no longer write `KEY_VIDEO_RESOLUTION` (neither `CaptureModeOverrides.stage` nor the STEADY menu `resolveSuperSteady`); `CaptureController.effectiveVideoResolution()` supplies the override for preview sizing, and the recording spec already did. Leaving the mode keeps the user's 8K.

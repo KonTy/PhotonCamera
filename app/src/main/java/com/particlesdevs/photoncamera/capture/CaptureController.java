@@ -1861,6 +1861,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final boolean forcedEightK;
         final boolean eightK;
         final boolean hevc;
+        final boolean apv;
         final boolean hdr;
         final String transfer;
         final String colorRange;
@@ -1889,7 +1890,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final String superSteadyTimestampDomain;
 
         boolean exact() {
-            return qualification || eightK || lab || superSteady || fpsMode >= 4;
+            return !apv && (qualification || eightK || lab || superSteady || fpsMode >= 4);
         }
 
         boolean recordOnly() {
@@ -1924,7 +1925,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             forcedEightK = VideoCodecSupport.FORCED_EIGHT_K_OUTPUT.equals(resolution);
             eightK = VideoCodecSupport.isEightKOutput(resolution);
             hevc = !qualification && (superSteady || PreferenceKeys.isVideoHevc());
-            hdr = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoHdr();
+            apv = !qualification && !hyperlapse && !superSteady && !lab && PreferenceKeys.isVideoApv()
+                    && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
+            hdr = !qualification && !hyperlapse && !superSteady && !apv && PreferenceKeys.isVideoHdr();
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
             bitrateMbps = qualification ? 20 : PreferenceKeys.getVideoBitrateMbps();
@@ -1972,7 +1975,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 labCandidate = VideoLab.inspect(labRequest);
                 encoder = null;
-            } else if (eightK) {
+            } else if (eightK && !apv) {
                 labRequest = null;
                 labCandidate = null;
                 VideoCodecSupport.requireEightKSettings(hevc, hdr, fpsMode,
@@ -2202,6 +2205,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean successful;
         boolean deviceClosed;
         boolean rebuildPreview = true;
+        com.particlesdevs.photoncamera.processing.encoder.ApvRecorder apvRecorder;
 
         VideoAttempt(int generation, int openToken, CameraDevice device,
                      VideoInput input, MediaRecorder recorder) {
@@ -3714,7 +3718,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             stopSuperSteadyEis(attempt);
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
-                attempt.recorder.stop();
+                if (attempt.apvRecorder != null) attempt.apvRecorder.stop();
+                else attempt.recorder.stop();
                 mediaFinalized = true;
                 finalized = attempt.successful;
                 Log.d(TAG, "video recorder.stop returned");
@@ -3745,6 +3750,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         try {
             DiagnosticDrainOwner.Obligation recorderRelease = registerDiagnosticRelease(
                     DiagnosticDrainOwner.Kind.RECORDER_RELEASE, attempt.recorder);
+            if (attempt.apvRecorder != null) attempt.apvRecorder.release();
             attempt.recorder.release();
             acknowledgeDiagnosticRelease(recorderRelease, attempt.recorder);
             Log.d(TAG, "owned video recorder.release returned");
@@ -7196,7 +7202,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         mRecorderTargetAdded = false;
                     }
                     setUpMediaRecorder(false);
-                    mVideoRecorderSurface = recordingAttempt.recorder.getSurface();
+                    mVideoRecorderSurface = recorderSurfaceOf(recordingAttempt);
                     recordingAttempt.recorderSurface = mVideoRecorderSurface;
                     surfaces = recordingAttempt.input.recordOnly()
                             ? Collections.singletonList(mVideoRecorderSurface)
@@ -7845,7 +7851,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             VideoLogQualification qualification = attempt.input.qualification ? mLogQualification : null;
             DiagnosticDrainOwner.Obligation surfaceCreation = qualification == null ? null
                     : qualification.ledger.expect(DiagnosticDrainOwner.Kind.SURFACE_RELEASE, new Object(), null);
-            mVideoRecorderSurface = attempt.recorder.getSurface();
+            mVideoRecorderSurface = recorderSurfaceOf(attempt);
             if (qualification != null) qualification.ledger.bindResource(surfaceCreation, mVideoRecorderSurface);
             mVideoRecorderSurface = startSuperSteadyEis(attempt, mVideoRecorderSurface);
             attempt.recorderSurface = mVideoRecorderSurface;
@@ -12534,6 +12540,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             attempt.recorderSurface.release();
             attempt.recorderSurface = null;
         }
+        if (input.apv) {
+            prepareApv(attempt);
+            return;
+        }
         int audioSource = retryMic ? MediaRecorder.AudioSource.MIC : input.audioSource;
         boolean slowMotion = input.lab && input.labRequest.slowMotion;
         boolean silent = input.hyperlapse || slowMotion;
@@ -12783,6 +12793,41 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private void prepareApv(VideoAttempt attempt) throws IOException {
+        VideoInput input = attempt.input;
+        if (attempt.apvRecorder != null) {
+            attempt.apvRecorder.release();
+            attempt.apvRecorder = null;
+        }
+        Date currentDate = new Date();
+        String dateText = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(currentDate);
+        File dir = new File(Environment.getExternalStorageDirectory() + "//DCIM//Camera//");
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("Cannot create video output directory");
+        }
+        if (usesPrivateVideoOutput(input)) {
+            attempt.publicationDestination = new File(
+                    dir, "VID_" + dateText + "_" + UUID.randomUUID() + ".mp4").toPath();
+            attempt.output = SharedMediaOutput.createTemporary(
+                    attempt.publicationDestination, ".mp4").toFile();
+        } else {
+            attempt.output = File.createTempFile("VID_" + dateText + "_", ".mp4", dir);
+        }
+        mAudioSourceUsed = input.audioSource;
+        attempt.apvRecorder = new com.particlesdevs.photoncamera.processing.encoder.ApvRecorder(
+                attempt.output.getAbsolutePath(), input.size.getWidth(), input.size.getHeight(),
+                requestedVideoFps(input), Math.multiplyExact(input.bitrateMbps, 1_000_000),
+                input.orientation, input.audioSource, input.audioKbps * 1000, input.stereo ? 2 : 1, true);
+        attempt.recorderSurface = null;
+        attempt.apvRecorder.prepare();
+        attempt.prepared = true;
+        Log.d(TAG, "APV recorder prepared " + input.size + " bitrateMbps=" + input.bitrateMbps);
+    }
+
+    private static Surface recorderSurfaceOf(VideoAttempt attempt) {
+        return attempt.apvRecorder != null ? attempt.apvRecorder.getSurface() : attempt.recorder.getSurface();
+    }
+
     private void requireEightKRecorderMetrics(VideoAttempt attempt) {
         VideoInput input = attempt.input;
         if (!input.exact()) return;
@@ -12874,7 +12919,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     attempt.superSteadyCameraId = getVideoModeCameraId();
                     attempt.superSteadyPhysicalId = getSessionStreamPhysicalId();
                 }
-                attempt.recorder.start();
+                if (attempt.apvRecorder != null) attempt.apvRecorder.start();
+                else attempt.recorder.start();
                 attempt.started = true;
                 requireEightKRecorderMetrics(attempt);
                 if (!attempt.input.qualification) {

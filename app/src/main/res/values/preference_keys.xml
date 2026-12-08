@@ -16,6 +16,7 @@
     <string name="pref_rawvideo_crop_169_key" translatable="false">pref_rawvideo_crop_169_key</string>
     <string name="pref_video_bitrate_key" translatable="false">pref_video_bitrate_key</string>
     <string name="pref_video_hevc_key" translatable="false">pref_video_hevc_key</string>
+    <string name="pref_video_apv_key" translatable="false">pref_video_apv_key</string>
     <string name="pref_video_hdr_key" translatable="false">pref_video_hdr_key</string>
     <string name="pref_video_hdr_transfer_key" translatable="false">pref_video_hdr_transfer_key</string>
     <string name="pref_video_color_range_key" translatable="false">pref_video_color_range_key</string>

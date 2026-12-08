@@ -10,7 +10,6 @@ import java.util.List;
 public final class VideoCodecOptions {
     public static final String AVC = "video/avc", HEVC = "video/hevc", APV = "video/apv";
     /** The APV recording path is not wired yet, so APV is listed but disabled. */
-    public static final boolean APV_RECORDABLE = false;
     private static final int[] STEPS_MBPS = {8, 16, 24, 32, 50, 80, 100, 150, 200, 300, 500, 800, 1000};
 
     public static final class Encoder {
@@ -55,7 +54,7 @@ public final class VideoCodecOptions {
                 out.add(new Choice("hevc10", "H.265 10-bit", true));
         }
         if (find(all, APV) != null)
-            out.add(new Choice("apv", APV_RECORDABLE ? "APV" : "APV (not recordable yet)", APV_RECORDABLE));
+            out.add(new Choice("apv", "APV 10-bit 4:2:2", true));
         return out;
     }
 
@@ -105,5 +104,12 @@ public final class VideoCodecOptions {
         if (!hevc) base *= 1.5;
         if (tenBit) base *= 1.2;
         return (int) Math.max(8, Math.min(400, Math.round(base)));
+    }
+
+    /** APV auto bitrate in Mbit/s: ~1.6 bit/pixel (4K30=400, 4K60=800), 1.2 above 20 MP (8K30 ~1.2 Gbit/s), VBR target. */
+    public static int apvAutoBitrateMbps(int width, int height, int fps) {
+        double px = Math.max(1, width) * (double) Math.max(1, height);
+        double bpp = px > 20e6 ? 1.2 : 1.6;
+        return (int) Math.max(50, Math.min(2000, Math.round(px * Math.max(1, fps) * bpp / 1e6)));
     }
 }

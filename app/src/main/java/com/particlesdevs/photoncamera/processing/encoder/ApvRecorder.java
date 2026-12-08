@@ -1,0 +1,349 @@
+package com.particlesdevs.photoncamera.processing.encoder;
+
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.AudioTimestamp;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.Surface;
+
+import com.particlesdevs.photoncamera.util.Log;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Camera-surface APV recorder (10-bit 4:2:2, MP4): MediaCodec surface encoder plus an optional
+ * AAC track fed from AudioRecord. MediaRecorder has no APV encoder, so this replaces it for APV.
+ */
+public final class ApvRecorder {
+    private static final String TAG = "ApvRecorder";
+    private static final long TIMEOUT_US = 10_000;
+
+    private final int width, height, fps, bitrateBps, orientation, audioSource, audioBitrate, channels;
+    private final String path;
+    private final boolean realtimeTimestamps;
+    private final Object lock = new Object();
+    private MediaCodec video, audio;
+    private AudioRecord record;
+    private MediaMuxer muxer;
+    private Surface surface;
+    private Thread videoThread, audioThread;
+    private int videoTrack = -1, audioTrack = -1;
+    private boolean muxerStarted, stopping, released;
+    private volatile boolean running;
+    private long originUs = Long.MIN_VALUE;
+    private final List<Object[]> pendingAudio = new ArrayList<>();
+    private Throwable failure;
+    private long frames;
+
+    public ApvRecorder(String path, int width, int height, int fps, int bitrateBps, int orientation,
+                       int audioSource, int audioBitrate, int channels, boolean realtimeTimestamps) {
+        this.path = path; this.width = width; this.height = height; this.fps = fps;
+        this.bitrateBps = bitrateBps; this.orientation = orientation; this.audioSource = audioSource;
+        this.audioBitrate = audioBitrate; this.channels = channels;
+        this.realtimeTimestamps = realtimeTimestamps;
+    }
+
+    /** Name of the preferred hardware APV encoder, or null if the device has none. */
+    public static String findEncoder() {
+        if (Build.VERSION.SDK_INT < 36) return null;
+        String fallback = null;
+        try {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                boolean apv = false;
+                for (String t : info.getSupportedTypes()) if (VideoCodecOptions.APV.equals(t)) apv = true;
+                if (!apv || info.isSoftwareOnly()) continue;
+                if (info.getName().startsWith("c2.qti")) return info.getName();
+                if (fallback == null) fallback = info.getName();
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return fallback;
+    }
+
+    public static boolean isAvailable() {
+        return findEncoder() != null;
+    }
+
+    public Surface prepare() throws IOException {
+        String name = findEncoder();
+        if (name == null) throw new IOException("No hardware APV encoder");
+        MediaFormat f = MediaFormat.createVideoFormat(VideoCodecOptions.APV, width, height);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, (int) Math.min(Integer.MAX_VALUE, bitrateBps));
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps);
+        f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
+        try {
+            f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.APVProfile422_10);
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            video = MediaCodec.createByCodecName(name);
+            video.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = video.createInputSurface();
+            muxer = new MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer.setOrientationHint(orientation);
+            if (audioSource >= 0) prepareAudio();
+        } catch (IOException | RuntimeException e) {
+            release();
+            throw e instanceof IOException ? (IOException) e : new IOException("APV prepare failed", e);
+        }
+        Log.d(TAG, "prepared " + name + " " + width + "x" + height + "@" + fps + " " + bitrateBps + " bps");
+        return surface;
+    }
+
+    private void prepareAudio() throws IOException {
+        int rate = 48000;
+        int mask = channels == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
+        int min = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
+        try {
+            record = new AudioRecord(audioSource, rate, mask, AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(min * 4, 32768));
+        } catch (RuntimeException e) {
+            record = null;
+        }
+        if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
+            if (record != null) record.release();
+            record = null;
+            Log.w(TAG, "audio source unavailable, recording video only");
+            return;
+        }
+        MediaFormat af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels);
+        af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+        af.setInteger(MediaFormat.KEY_BIT_RATE, audioBitrate);
+        af.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+        audio = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+        audio.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+    }
+
+    public Surface getSurface() {
+        return surface;
+    }
+
+    public void start() {
+        video.start();
+        if (audio != null) {
+            audio.start();
+            record.startRecording();
+        }
+        running = true;
+        videoThread = new Thread(this::drainVideo, "ApvVideo");
+        videoThread.start();
+        if (audio != null) {
+            audioThread = new Thread(this::pumpAudio, "ApvAudio");
+            audioThread.start();
+        }
+    }
+
+    private void startMuxerIfReady() {
+        if (muxerStarted || videoTrack < 0 || (audio != null && audioTrack < 0)) return;
+        muxer.start();
+        muxerStarted = true;
+        for (Object[] p : pendingAudio) writeLocked(audioTrack, (ByteBuffer) p[0], (MediaCodec.BufferInfo) p[1]);
+        pendingAudio.clear();
+    }
+
+    private void writeLocked(int track, ByteBuffer data, MediaCodec.BufferInfo info) {
+        if (originUs == Long.MIN_VALUE) originUs = info.presentationTimeUs;
+        MediaCodec.BufferInfo adj = new MediaCodec.BufferInfo();
+        adj.set(info.offset, info.size, Math.max(0, info.presentationTimeUs - originUs), info.flags);
+        try {
+            muxer.writeSampleData(track, data, adj);
+        } catch (RuntimeException e) {
+            failure = e;
+        }
+    }
+
+    private void drainVideo() {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        try {
+            while (true) {
+                int idx = video.dequeueOutputBuffer(info, TIMEOUT_US);
+                if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    synchronized (lock) {
+                        videoTrack = muxer.addTrack(video.getOutputFormat());
+                        startMuxerIfReady();
+                    }
+                } else if (idx >= 0) {
+                    ByteBuffer data = video.getOutputBuffer(idx);
+                    boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                    if (!config && info.size > 0 && data != null) {
+                        data.position(info.offset);
+                        data.limit(info.offset + info.size);
+                        synchronized (lock) {
+                            if (muxerStarted) {
+                                writeLocked(videoTrack, data, info);
+                                frames++;
+                            }
+                        }
+                    }
+                    video.releaseOutputBuffer(idx, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                } else if (idx == MediaCodec.INFO_TRY_AGAIN_LATER && !running && stopping) {
+                    // encoder drained after EOS request
+                }
+            }
+        } catch (RuntimeException e) {
+            failure = e;
+            Log.e(TAG, "video drain failed", e);
+        }
+    }
+
+    private void pumpAudio() {
+        byte[] buf = new byte[8192];
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        boolean eos = false;
+        AudioTimestamp ts = new AudioTimestamp();
+        long anchorUs = Long.MIN_VALUE;
+        long framesRead = 0;
+        int rate = 48000;
+        try {
+            while (!eos) {
+                if (running) {
+                    int n = record.read(buf, 0, buf.length);
+                    if (n > 0) {
+                        if (anchorUs == Long.MIN_VALUE) {
+                            long nowUs = SystemClock.elapsedRealtimeNanos() / 1000;
+                            anchorUs = nowUs - (long) (n / 2 / channels) * 1_000_000L / rate;
+                        }
+                        int in = audio.dequeueInputBuffer(TIMEOUT_US);
+                        if (in >= 0) {
+                            ByteBuffer b = audio.getInputBuffer(in);
+                            b.clear();
+                            b.put(buf, 0, n);
+                            long pts = anchorUs + framesRead * 1_000_000L / rate;
+                            audio.queueInputBuffer(in, 0, n, pts, 0);
+                            framesRead += n / 2 / channels;
+                        }
+                    }
+                } else {
+                    int in = audio.dequeueInputBuffer(TIMEOUT_US);
+                    if (in >= 0) {
+                        audio.queueInputBuffer(in, 0, 0, anchorUs == Long.MIN_VALUE ? 0
+                                : anchorUs + framesRead * 1_000_000L / rate, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                        stopAudioDrain(info);
+                        return;
+                    }
+                }
+                drainAudioOnce(info);
+            }
+        } catch (RuntimeException e) {
+            failure = e;
+            Log.e(TAG, "audio pump failed", e);
+        }
+    }
+
+    private boolean drainAudioOnce(MediaCodec.BufferInfo info) {
+        boolean eos = false;
+        while (true) {
+            int idx = audio.dequeueOutputBuffer(info, 0);
+            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                synchronized (lock) {
+                    audioTrack = muxer.addTrack(audio.getOutputFormat());
+                    startMuxerIfReady();
+                }
+            } else if (idx >= 0) {
+                ByteBuffer data = audio.getOutputBuffer(idx);
+                boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                if (!config && info.size > 0 && data != null) {
+                    data.position(info.offset);
+                    data.limit(info.offset + info.size);
+                    synchronized (lock) {
+                        if (muxerStarted) {
+                            writeLocked(audioTrack, data, info);
+                        } else {
+                            ByteBuffer copy = ByteBuffer.allocate(info.size);
+                            copy.put(data);
+                            copy.flip();
+                            MediaCodec.BufferInfo ci = new MediaCodec.BufferInfo();
+                            ci.set(0, info.size, info.presentationTimeUs, info.flags);
+                            pendingAudio.add(new Object[]{copy, ci});
+                        }
+                    }
+                }
+                audio.releaseOutputBuffer(idx, false);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) eos = true;
+            } else {
+                return eos;
+            }
+        }
+    }
+
+    private void stopAudioDrain(MediaCodec.BufferInfo info) {
+        long deadline = SystemClock.elapsedRealtime() + 2000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (drainAudioOnce(info)) return;
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    /** Finalizes the file; throws if the container could not be completed. */
+    public void stop() {
+        synchronized (lock) {
+            if (stopping) return;
+            stopping = true;
+        }
+        running = false;
+        try {
+            if (record != null) record.stop();
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            video.signalEndOfInputStream();
+        } catch (RuntimeException e) {
+            failure = e;
+        }
+        join(videoThread);
+        join(audioThread);
+        synchronized (lock) {
+            if (muxerStarted) {
+                try {
+                    muxer.stop();
+                } catch (RuntimeException e) {
+                    failure = e;
+                }
+                muxerStarted = false;
+            } else if (failure == null) {
+                failure = new IllegalStateException("APV produced no frames");
+            }
+        }
+        Log.d(TAG, "stopped frames=" + frames + " failure=" + failure);
+        if (failure != null) throw new IllegalStateException("APV finalization failed", failure);
+    }
+
+    private static void join(Thread t) {
+        if (t == null) return;
+        try {
+            t.join(4000);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    public void release() {
+        synchronized (lock) {
+            if (released) return;
+            released = true;
+        }
+        running = false;
+        try { if (record != null) record.release(); } catch (RuntimeException ignored) { }
+        try { if (video != null) video.release(); } catch (RuntimeException ignored) { }
+        try { if (audio != null) audio.release(); } catch (RuntimeException ignored) { }
+        try { if (muxer != null) muxer.release(); } catch (RuntimeException ignored) { }
+        if (surface != null) surface.release();
+    }
+}

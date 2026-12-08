@@ -83,6 +83,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_HIDE_8K_PREVIEW_WARNING.mValue);
         COMMON_KEYS.add(Key.KEY_R4_COLLAPSED.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HEVC.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_APV.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_TRANSFER.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_COLOR_RANGE.mValue);
@@ -150,6 +151,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_R4_COLLAPSED, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HEVC, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_APV, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_TRANSFER, resources.getString(R.string.video_hdr_transfer_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_COLOR_RANGE, resources.getString(R.string.video_color_range_default));
@@ -816,6 +818,8 @@ public class PreferenceKeys {
             h = Integer.parseInt(wh[1].trim());
         } catch (RuntimeException ignored) {
         }
+        if (isVideoApv() && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable())
+            return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.apvAutoBitrateMbps(w, h, fps);
         return com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.autoBitrateMbps(w, h, fps, isVideoHevc(), isVideoHevc() && isVideoHdr());
     }
 
@@ -917,6 +921,14 @@ public class PreferenceKeys {
 
     public static void setVideoHevc(boolean value) {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_HEVC, value);
+    }
+
+    public static boolean isVideoApv() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_VIDEO_APV);
+    }
+
+    public static void setVideoApv(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_APV, value);
     }
 
     public static boolean isVideoHdr() {
@@ -1146,6 +1158,7 @@ public class PreferenceKeys {
         KEY_VIDEO_LAB_SLOW_MOTION(R.string.pref_video_lab_slow_motion_key),
         KEY_VIDEO_LAB_REGULAR_SLOW_MOTION(R.string.pref_video_lab_regular_slow_motion_key),
         KEY_VIDEO_HEVC(R.string.pref_video_hevc_key),
+        KEY_VIDEO_APV(R.string.pref_video_apv_key),
         KEY_VIDEO_HDR(R.string.pref_video_hdr_key),
         KEY_VIDEO_HDR_TRANSFER(R.string.pref_video_hdr_transfer_key),
         KEY_VIDEO_COLOR_RANGE(R.string.pref_video_color_range_key),

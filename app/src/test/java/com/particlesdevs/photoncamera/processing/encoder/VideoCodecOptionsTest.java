@@ -27,7 +27,7 @@ public class VideoCodecOptionsTest {
     @Test public void apvListedButDisabledUntilRecordable() {
         List<VideoCodecOptions.Choice> c = VideoCodecOptions.codecs(Arrays.asList(AVC, HEVC, APV));
         assertEquals("avc,hevc,hevc10,apv,", ids(c));
-        assertEquals(VideoCodecOptions.APV_RECORDABLE, c.get(3).enabled);
+        assertTrue(c.get(3).enabled);
     }
 
     @Test public void tenBitHevcOnlyWithMain10() {
@@ -45,5 +45,13 @@ public class VideoCodecOptionsTest {
         assertEquals(0, (int) s.get(0));
         assertEquals(100, (int) s.get(s.size() - 1));
         assertTrue(VideoCodecOptions.bitrateStepsMbps(Arrays.asList(AVC, HEVC), "video/hevc").contains(200));
+    }
+
+    @org.junit.Test
+    public void apvAutoBitrateScalesWithPixelsAndFps() {
+        assertEquals(400, VideoCodecOptions.apvAutoBitrateMbps(3840, 2160, 30), 5);
+        assertEquals(2 * VideoCodecOptions.apvAutoBitrateMbps(3840, 2160, 30), VideoCodecOptions.apvAutoBitrateMbps(3840, 2160, 60), 1);
+        int k8 = VideoCodecOptions.apvAutoBitrateMbps(7680, 4320, 30);
+        assertTrue(k8 >= 1000 && k8 <= 1600);
     }
 }
