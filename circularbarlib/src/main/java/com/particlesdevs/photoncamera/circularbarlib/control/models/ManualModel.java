@@ -61,7 +61,7 @@ public abstract class ManualModel<T extends Comparable<? super T>> implements Kn
         fireValueChangedEvent(autoModel.text);
     }
 
-    private void fireValueChangedEvent(final String txt) {
+    protected void fireValueChangedEvent(final String txt) {
         if (valueChangedEvent != null)
             valueChangedEvent.onValueChanged(txt);
     }

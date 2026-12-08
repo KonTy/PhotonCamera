@@ -93,6 +93,16 @@ public class ShutterModel extends ManualModel<Long> {
         manualParamModel.setCurrentExposureValue(knobItemInfo.value);
     }
 
+    /** Applies a free (off-stop) exposure exactly as entered, clamped to sensor range and frame duration. */
+    public long applyExact(long ns) {
+        int fps = ShutterStops.videoFps();
+        long v = ShutterStops.clamp(ns, Math.max(range.getLower(), 1000L), range.getUpper(), fps);
+        manualParamModel.setCurrentExposureValue((double) v);
+        fireValueChangedEvent(fps > 0 ? ShutterStops.format(v) + " " + ShutterStops.formatAngle(v, fps)
+                : ShutterStops.format(v));
+        return v;
+    }
+
     private int findPreferredIntervalCount(int totalCount) {
         int result = 12;
         int minRemainder = Integer.MAX_VALUE;

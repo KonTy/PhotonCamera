@@ -217,7 +217,14 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
     private void setupOnClickListeners() {
         manualModeModel.setFocusTextClicked(v -> setListeners(v, mfModel));
         manualModeModel.setEvTextClicked(v -> setListeners(v, evModel));
-        manualModeModel.setExposureTextClicked(v -> setListeners(v, expoTimeModel));
+        manualModeModel.setExposureTextClicked(v -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            boolean twice = now - lastShutterClick < 400 && expoTimeModel != null
+                    && expoTimeModel.getKnobInfoList().size() > 1;
+            lastShutterClick = now;
+            if (twice) showExactShutterDialog(v.getContext());
+            else setListeners(v, expoTimeModel);
+        });
         manualModeModel.setIsoTextClicked(v -> setListeners(v, isoModel));
         manualModeModel.setWbTextClicked(v -> setListeners(v, wbModel));
     }
@@ -249,6 +256,29 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
             }
             return true;
         });
+    }
+
+    private long lastShutterClick;
+
+    /** Double-tap on the shutter value: type 180 (1/180), 0.5s or 180\u00b0 for an exact speed. */
+    private void showExactShutterDialog(Context context) {
+        final android.widget.EditText input = new android.widget.EditText(context);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        input.setHint("180 = 1/180, 0.5s, 180\u00b0");
+        new android.app.AlertDialog.Builder(context)
+                .setTitle("Exact shutter")
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    int fps = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps();
+                    long ns = com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops
+                            .parse(input.getText().toString(), fps);
+                    if (ns > 0 && expoTimeModel instanceof
+                            com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel)
+                        ((com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel) expoTimeModel)
+                                .applyExact(ns);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void setAutoText() {
