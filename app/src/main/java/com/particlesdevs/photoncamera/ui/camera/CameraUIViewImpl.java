@@ -160,13 +160,16 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mQuickControls != null && mConfigurationHud != null) {
             mQuickSettings = new CameraQuickSettings(cameraFragment, this);
             mQuickControls.bind(mQuickSettings, this::closeQuickControls);
-            root.findViewById(R.id.capture_fn_button).setOnClickListener(v -> {
+            View.OnClickListener toggleQuick = v -> {
                 if (mQuickControls.getVisibility() == View.VISIBLE) closeQuickControls();
                 else if (allowModeManagement()) {
                     mQuickControls.show();
                     cameraFragment.onQuickControlsVisibilityChanged();
                 }
-            });
+            };
+            root.findViewById(R.id.capture_fn_button).setOnClickListener(toggleQuick);
+            View colorButton = root.findViewById(R.id.color_profile_button);
+            if (colorButton != null) colorButton.setOnClickListener(toggleQuick);
             refreshQuickControls();
         }
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
@@ -780,6 +783,8 @@ public class CameraUIViewImpl implements CameraUIView {
     public void setShutterRecording(boolean recording) {
         long generation = ++mShutterRecordingGeneration;
         mShutterRecording = recording;
+        View recDot = cameraFragment.cameraFragmentBinding.getRoot().findViewById(R.id.rec_dot);
+        if (recDot != null) recDot.post(() -> recDot.setVisibility(recording ? View.VISIBLE : View.GONE));
         CameraMode mode = PhotonCamera.getSettings().selectedMode;
         if (mode == CameraMode.RAWVIDEO && !recording) {
             setVideoRecordingInfoVisible(false);
