@@ -1643,13 +1643,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void applyRawlessProviderAutofocus(CaptureRequest.Builder builder) {
         if (!safePreviewWithoutRaw || builder == null
                 || physicalProviderProbeActive()) return;
-        builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+        // Recovery must never leave the image unfocused: keep continuous AF.
+        int[] modes = mCameraAfModes;
+        boolean cont = false;
+        if (modes != null) for (int m : modes)
+            if (m == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) cont = true;
+        int af = cont ? CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                : CaptureRequest.CONTROL_AF_MODE_AUTO;
+        builder.set(CaptureRequest.CONTROL_AF_MODE, af);
         builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
-        builder.set(CaptureRequest.CONTROL_AF_REGIONS, null);
         builder.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE,
                 CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF);
-        mPreviewAFMode = CaptureRequest.CONTROL_AF_MODE_OFF;
-        mPreviewMeteringAF = null;
+        mPreviewAFMode = af;
     }
 
     private void activateSafePreviewWithoutRaw() {
@@ -4136,6 +4141,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private static Size largestOrNull(Size[] sizes) {
+        if (sizes == null || sizes.length == 0) return null;
+        Size best = null;
+        for (Size z : sizes) {
+            if (z != null && (best == null
+                    || (long) z.getWidth() * z.getHeight() > (long) best.getWidth() * best.getHeight())) best = z;
+        }
+        return best;
+    }
+
     private Size getCameraOutputSize(Size[] sizes) {
         if (sizes != null) {
             if (sizes.length > 0) {
@@ -6604,6 +6619,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ArrayList<Size> allTargets = getAllTargets();
 
         Size preview = getCameraOutputSize(map.getOutputSizes(mPreviewTargetFormat));
+        if (preview == null) preview = largestOrNull(map.getOutputSizes(mPreviewTargetFormat));
+        if (preview == null) preview = largestOrNull(map.getOutputSizes(ImageFormat.YUV_420_888));
+        if (preview == null) preview = largestOrNull(map.getOutputSizes(SurfaceTexture.class));
+        if (preview == null) {
+            Log.e(TAG, "No preview size available for format " + mPreviewTargetFormat);
+            return;
+        }
 
         int maxjpg = 3;
         // Non-APV RAW writers retain their deeper pool for encoder/file I/O stalls.
@@ -6614,6 +6636,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (isZslMode())
             maxjpg = Math.min(PhotonCamera.getSettings().frameCount + 3, 40);
         Size target = getCameraOutputSize(allTargets.toArray(new Size[0]), preview);
+        if (target == null) target = preview;
         CameraMode outputMode = PhotonCamera.getSettings().selectedMode;
         if (outputMode != CameraMode.RAWVIDEO && outputMode != CameraMode.UNLIMITED) {
             mAutomaticRawSize = target;

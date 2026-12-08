@@ -331,11 +331,6 @@ public class TouchFocus {
     private void processAdmittedTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY,
                                              boolean toggleExistingFocus) {
         if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.tap")) return;
-        if (captureController.isRawlessProviderRecovery()) {
-            Log.w(TAG, "tap ignored: RAW-less provider recovery keeps AF off");
-            clearFocusOwnership();
-            return;
-        }
         View circleParent = focusCircleView.getParent() instanceof View ? (View) focusCircleView.getParent() : null;
         float circleX = fx, circleY = fy;
         if (source != null && circleParent != null) {
