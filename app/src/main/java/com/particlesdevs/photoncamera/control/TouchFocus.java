@@ -378,6 +378,34 @@ public class TouchFocus {
         focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
     }
 
+    /** Move AF/AE/AWB regions to the tracked object at (x,y) in viewfinder coordinates. */
+    public void followObject(float x, float y) {
+        MeteringRectangle region = computeTapRegion(x, y);
+        if (region == null) return;
+        synchronized (seqLock) {
+            CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
+            CameraCharacteristics c = CaptureController.mCameraCharacteristics;
+            Integer mode = builder == null ? null : builder.get(CaptureRequest.CONTROL_AF_MODE);
+            if (builder != null && isTouchFocus && seqState != SEQ_IDLE) return;
+            if (builder != null && c != null && isTouchFocus && mode != null && isContinuousAf(mode)) {
+                MeteringRectangle[] regions = {region};
+                lastTapRegion = region;
+                if (maxRegions(c, CameraCharacteristics.CONTROL_MAX_REGIONS_AF) > 0)
+                    builder.set(CaptureRequest.CONTROL_AF_REGIONS, regions);
+                if (maxRegions(c, CameraCharacteristics.CONTROL_MAX_REGIONS_AE) > 0)
+                    builder.set(CaptureRequest.CONTROL_AE_REGIONS, regions);
+                if (maxRegions(c, CameraCharacteristics.CONTROL_MAX_REGIONS_AWB) > 0)
+                    builder.set(CaptureRequest.CONTROL_AWB_REGIONS, regions);
+                captureController.rebuildPreviewBuilder();
+                return;
+            }
+        }
+        startFocusSequence(region);
+    }
+
+    /** Tracked object left the frame: full-frame continuous AF through the normal release path. */
+    public void releaseObject() { resetAutoFocus(); }
+
     private void showFocusCircle(float fx, float fy) {
         focusCircleView.setX(fx - focusCircleView.getMeasuredWidth() / 2.0f);
         focusCircleView.setY(fy - focusCircleView.getMeasuredHeight() / 2.0f);

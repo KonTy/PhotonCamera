@@ -7,7 +7,7 @@ public final class LumaTracker {
     public enum State { IDLE, TRACKING, LOST }
 
     private byte[] tpl;
-    private int tw, th, x, y, misses;
+    private int tw, th, x, y, misses, baseSize, ticks;
     private State state = State.IDLE;
     private double score;
 
@@ -21,7 +21,7 @@ public final class LumaTracker {
 
     public boolean start(byte[] luma, int w, int h, int cx, int cy, int size) {
         if (luma == null || size < 8 || w < size || h < size) return false;
-        tw = th = size;
+        tw = th = baseSize = size;
         x = Math.max(0, Math.min(w - tw, cx - tw / 2));
         y = Math.max(0, Math.min(h - th, cy - th / 2));
         tpl = crop(luma, w, x, y);
@@ -35,6 +35,7 @@ public final class LumaTracker {
         if (state == State.TRACKING) {
             int r = Math.max(tw, th);
             search(luma, w, h, x - r, y - r, x + r, y + r, 2);
+            if (score >= TRACK_MIN && ++ticks % 3 == 0) rescale(luma, w, h);
             if (score >= TRACK_MIN) { misses = 0; }
             else if (++misses >= LOST_AFTER) state = State.LOST;
         } else {
@@ -42,6 +43,37 @@ public final class LumaTracker {
             if (score >= REACQUIRE_MIN) { state = State.TRACKING; misses = 0; }
         }
         return state;
+    }
+
+    /** Try the template at +-10% scale around the current position; adopt the better size (kept within 0.5x..2x). */
+    private void rescale(byte[] f, int w, int h) {
+        double base = score;
+        byte[] t0 = tpl; int w0 = tw, h0 = th, x0 = x, y0 = y;
+        double bestScore = base; byte[] bestTpl = null; int bw = tw, bh = th, bx = x, by = y;
+        for (double k : new double[]{0.9, 1.1}) {
+            int nw = (int) Math.round(w0 * k), nh = (int) Math.round(h0 * k);
+            if (nw < baseSize / 2 || nw > baseSize * 2 || nw >= w || nh >= h) continue;
+            byte[] r = resize(t0, w0, h0, nw, nh);
+            tpl = r; tw = nw; th = nh;
+            int cx = Math.max(0, Math.min(w - nw, x0 + (w0 - nw) / 2)), cy = Math.max(0, Math.min(h - nh, y0 + (h0 - nh) / 2));
+            double sc = -1; int sx = cx, sy = cy;
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                int xx = cx + dx, yy = cy + dy;
+                if (xx < 0 || yy < 0 || xx + nw > w || yy + nh > h) continue;
+                double v = ncc(f, w, xx, yy);
+                if (v > sc) { sc = v; sx = xx; sy = yy; }
+            }
+            if (sc > bestScore + 0.03) { bestScore = sc; bestTpl = r; bw = nw; bh = nh; bx = sx; by = sy; }
+        }
+        if (bestTpl != null) { tpl = bestTpl; tw = bw; th = bh; x = bx; y = by; score = bestScore; }
+        else { tpl = t0; tw = w0; th = h0; x = x0; y = y0; score = base; }
+    }
+
+    private static byte[] resize(byte[] a, int aw, int ah, int nw, int nh) {
+        byte[] o = new byte[nw * nh];
+        for (int j = 0; j < nh; j++) for (int i = 0; i < nw; i++)
+            o[j * nw + i] = a[Math.min(ah - 1, j * ah / nh) * aw + Math.min(aw - 1, i * aw / nw)];
+        return o;
     }
 
     private void search(byte[] f, int w, int h, int x0, int y0, int x1, int y1, int step) {

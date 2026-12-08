@@ -46,4 +46,22 @@ public class LumaTrackerTest {
         assertNull(t.box());
         assertEquals(LumaTracker.State.LOST, t.state());
     }
+
+    /** Patch of side n at (px,py) sampled from the same pattern, so it grows like a zooming object. */
+    static byte[] scaled(int px, int py, int n) {
+        byte[] f = frame(-1, 0, 3);
+        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+            int ti = i * S / n, tj = j * S / n;
+            f[(py + j) * W + px + i] = (byte) (((ti * 31 + tj * 17) * 3 + ti * tj * 3) % 200 + 30);
+        }
+        return f;
+    }
+
+    @Test public void boxGrowsWhenSubjectApproaches() {
+        LumaTracker t = new LumaTracker();
+        t.start(frame(40, 40, 3), W, H, 48, 48, S);
+        for (int k = 1; k <= 40; k++) t.update(scaled(40, 40, 16 + k / 5), W, H);
+        assertNotNull(t.box());
+        assertTrue(t.box()[2] - t.box()[0] > S);
+    }
 }

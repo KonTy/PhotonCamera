@@ -357,7 +357,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final com.particlesdevs.photoncamera.control.LumaTracker mObjectTracker =
             new com.particlesdevs.photoncamera.control.LumaTracker();
     private float[] mObjectTap;
-    private boolean mObjectLoop;
+    private boolean mObjectLoop, mObjectHadBox;
+    private int mObjectTicks;
+    private float mObjectOffX, mObjectOffY;
+    private final com.particlesdevs.photoncamera.control.ObjectFocusGate mObjectGate =
+            new com.particlesdevs.photoncamera.control.ObjectFocusGate();
 
     /** Tap-to-object: follow the tapped patch on a quarter-size luma copy; box hides when it leaves the frame. */
     public void startObjectTrack(float x, float y, View frame) {
@@ -368,6 +372,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (this) {
             mObjectTracker.reset();
             mObjectTap = new float[]{x + fl[0] - sl[0], y + fl[1] - sl[1]};
+            mObjectOffX = fl[0] - sl[0]; mObjectOffY = fl[1] - sl[1];
+            mObjectHadBox = false; mObjectGate.reset();
             if (mObjectLoop) return;
             mObjectLoop = true;
         }
@@ -395,6 +401,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 float[] box = null;
                 synchronized (CaptureController.this) {
                     if (result == android.view.PixelCopy.SUCCESS && (mObjectTap != null || mObjectTracker.active())) {
+                        long t0 = SystemClock.elapsedRealtimeNanos();
                         int[] px = new int[w * h];
                         bmp.getPixels(px, 0, w, 0, 0, w, h);
                         byte[] luma = new byte[w * h];
@@ -409,6 +416,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             else mObjectTap = null;
                         } else {
                             mObjectTracker.update(luma, w, h);
+                            if (++mObjectTicks % 30 == 0) Log.d("ObjectTrack", "cpu ms/frame="
+                                    + (SystemClock.elapsedRealtimeNanos() - t0) / 1e6 + " " + w + "x" + h);
                         }
                         float[] b = mObjectTracker.box();
                         if (b != null) box = new float[]{b[0] * view.getWidth() / w, b[1] * view.getHeight() / h,
@@ -417,11 +426,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 bmp.recycle();
                 publishObjectBox(box);
+                driveObjectFocus(box, view.getWidth());
                 mBackgroundHandler.postDelayed(this::objectTick, 66);
             }, mBackgroundHandler);
         } catch (RuntimeException e) {
             bmp.recycle();
             mBackgroundHandler.postDelayed(this::objectTick, 200);
+        }
+    }
+
+    private void driveObjectFocus(float[] box, int viewWidth) {
+        TouchFocus tf = mTouchFocus;
+        if (tf == null) return;
+        if (box != null) {
+            float cx = (box[0] + box[2]) / 2f - mObjectOffX, cy = (box[1] + box[3]) / 2f - mObjectOffY;
+            boolean first = !mObjectHadBox && mObjectGate.accept(SystemClock.elapsedRealtime(), cx, cy, viewWidth);
+            if (first || (mObjectHadBox && mObjectGate.accept(SystemClock.elapsedRealtime(), cx, cy, viewWidth)))
+                tf.followObject(cx, cy);
+            mObjectHadBox = true;
+        } else if (mObjectHadBox) {
+            mObjectHadBox = false;
+            mObjectGate.reset();
+            tf.releaseObject();
         }
     }
 
