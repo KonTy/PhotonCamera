@@ -6082,3 +6082,8 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 ## 27563: tap-track gate, zoom velocity model
 - Tap-track (AF AREA "Tap-track") was gated by KEY_TAPPED_SUBJECT_FOCUS, which only the "person" policy set, so nothing tracked. Gate removed; `ObjectTrack` logcat tag shows start/state/score/box.
 - RampController is velocity based: zoom moves in log2 stops (full deflection = 1 stop/s, setting 0.25-2), accel limit rate/ease (0.3 s), dt capped at 0.1 s. Rocker/pull clamp to 10x; the lens bar has a 20x stop for the full range.
+
+## 27566
+- Top chip row is one opaque full-width black bar of uniform cells (ControlStripView chips mode; palette + gear are inside it).
+- Lens bar: 20x stop is placed by `LensStopOrder` (above 9.8x vertically, after it horizontally); ⋯ stays last.
+- LumaTracker: scale search (0.8..1.25) resamples from the original template when the score drops, and restores the last good template when LOST.

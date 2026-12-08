@@ -60,7 +60,7 @@ public class LumaTrackerTest {
     @Test public void boxGrowsWhenSubjectApproaches() {
         LumaTracker t = new LumaTracker();
         t.start(frame(40, 40, 3), W, H, 48, 48, S);
-        for (int k = 1; k <= 40; k++) t.update(scaled(40, 40, 16 + k / 5), W, H);
+        for (int k = 1; k <= 40; k++) { t.update(scaled(40, 40, 16 + k / 5), W, H); }
         assertNotNull(t.box());
         assertTrue(t.box()[2] - t.box()[0] > S);
     }

@@ -61,8 +61,10 @@ final class CameraControlsController {
         android.widget.LinearLayout overlayRow = new android.widget.LinearLayout(root.getContext());
         overlayRow.addView(overlay, new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         overlayRow.addView(pinned, new android.widget.LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                Math.round(112 * root.getResources().getDisplayMetrics().density), ViewGroup.LayoutParams.WRAP_CONTENT));
+        overlayRow.setBackgroundColor(0xFF000000);
         FrameLayout overlayHost = root.findViewById(R.id.controls_overlay_host);
+        overlayHost.setBackgroundColor(0xFF000000);
         overlayHost.addView(overlayRow,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Keep chips clear of the status bar and cutouts even while a transient bar is showing.
@@ -84,7 +86,7 @@ final class CameraControlsController {
         r4Host.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
             View rootView = fragment.cameraFragmentBinding.getRoot();
             boolean land = rootView.getWidth() > rootView.getHeight();
-            int margin = land ? Math.max(0, overlayRow.getWidth() - pinned.getWidth() - v.getLeft()) : 0;
+            int margin = 0;
             android.widget.LinearLayout.LayoutParams lp =
                     (android.widget.LinearLayout.LayoutParams) overlay.getLayoutParams();
             if (lp.rightMargin != margin) {
@@ -290,6 +292,16 @@ final class CameraControlsController {
         });
         bar.addView(max, new android.widget.LinearLayout.LayoutParams(px, px));
         bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
+        // The max stop sits with the other stops: above 9.8x in the vertical bar, after it in the horizontal one.
+        bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (bar.indexOfChild(max) < 0) return;
+            int want = com.particlesdevs.photoncamera.ui.camera.views.LensStopOrder.maxStopIndex(
+                    bar.getOrientation() == android.widget.LinearLayout.VERTICAL, bar.getChildCount());
+            if (bar.indexOfChild(max) != want) {
+                bar.removeView(max);
+                bar.addView(max, want, new android.widget.LinearLayout.LayoutParams(px, px));
+            }
+        });
     }
 
     boolean isAdjusterOpen() { return openId != null; }

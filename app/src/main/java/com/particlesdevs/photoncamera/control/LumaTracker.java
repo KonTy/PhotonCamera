@@ -4,9 +4,11 @@ package com.particlesdevs.photoncamera.control;
 public final class LumaTracker {
     public static final double TRACK_MIN = 0.6, REACQUIRE_MIN = 0.8, UPDATE_MIN = 0.9;
     public static final int LOST_AFTER = 4;
+    private static final double[] NEAR_SCALES = {0.9, 0.94, 1.06, 1.1}, WIDE_SCALES = {0.8, 0.9, 0.94, 1.06, 1.1, 1.25};
     public enum State { IDLE, TRACKING, LOST }
 
-    private byte[] tpl;
+    private byte[] tpl, goodTpl, origTpl;
+    private int goodW, goodH;
     private int tw, th, x, y, misses, baseSize, ticks;
     private State state = State.IDLE;
     private double score;
@@ -26,7 +28,7 @@ public final class LumaTracker {
         y = Math.max(0, Math.min(h - th, cy - th / 2));
         tpl = crop(luma, w, x, y);
         if (variance(tpl) < 25) { reset(); return false; }
-        state = State.TRACKING; misses = 0; score = 1;
+        state = State.TRACKING; misses = 0; score = 1; goodTpl = tpl; origTpl = tpl; goodW = tw; goodH = th;
         return true;
     }
 
@@ -35,9 +37,13 @@ public final class LumaTracker {
         if (state == State.TRACKING) {
             int r = Math.max(tw, th);
             search(luma, w, h, x - r, y - r, x + r, y + r, 2);
-            if (score >= TRACK_MIN && ++ticks % 3 == 0) rescale(luma, w, h);
-            if (score >= TRACK_MIN) { misses = 0; }
-            else if (++misses >= LOST_AFTER) state = State.LOST;
+            if (score >= TRACK_MIN && (score < UPDATE_MIN || ++ticks % 3 == 0)) rescale(luma, w, h, NEAR_SCALES);
+            else if (score < TRACK_MIN) rescale(luma, w, h, WIDE_SCALES);
+            if (score >= TRACK_MIN) { misses = 0; goodTpl = tpl; goodW = tw; goodH = th; }
+            else if (++misses >= LOST_AFTER) {
+                state = State.LOST;
+                if (goodTpl != null) { tpl = goodTpl; tw = goodW; th = goodH; }
+            }
         } else {
             search(luma, w, h, 0, 0, w - tw, h - th, 4);
             if (score >= REACQUIRE_MIN) { state = State.TRACKING; misses = 0; }
@@ -46,14 +52,14 @@ public final class LumaTracker {
     }
 
     /** Try the template at +-10% scale around the current position; adopt the better size (kept within 0.5x..2x). */
-    private void rescale(byte[] f, int w, int h) {
+    private void rescale(byte[] f, int w, int h, double[] scales) {
         double base = score;
         byte[] t0 = tpl; int w0 = tw, h0 = th, x0 = x, y0 = y;
         double bestScore = base; byte[] bestTpl = null; int bw = tw, bh = th, bx = x, by = y;
-        for (double k : new double[]{0.9, 1.1}) {
+        for (double k : scales) {
             int nw = (int) Math.round(w0 * k), nh = (int) Math.round(h0 * k);
             if (nw < baseSize / 2 || nw > baseSize * 2 || nw >= w || nh >= h) continue;
-            byte[] r = resize(t0, w0, h0, nw, nh);
+            byte[] r = resize(origTpl, baseSize, baseSize, nw, nh);
             tpl = r; tw = nw; th = nh;
             int cx = Math.max(0, Math.min(w - nw, x0 + (w0 - nw) / 2)), cy = Math.max(0, Math.min(h - nh, y0 + (h0 - nh) / 2));
             double sc = -1; int sx = cx, sy = cy;

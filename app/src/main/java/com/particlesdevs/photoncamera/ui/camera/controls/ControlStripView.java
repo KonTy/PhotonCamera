@@ -166,10 +166,10 @@ public final class ControlStripView extends FrameLayout {
         cell.setPadding(pad, dp(2), pad, dp(2));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        bg.setColor(selected ? 0xFF2E4466 : 0xFF1C1C1E);
+        bg.setColor(selected ? 0xFF2E4466 : chips ? Color.TRANSPARENT : 0xFF1C1C1E);
         cell.setBackground(bg);
         boolean iconOnly = chips && icon != null;
-        TextView v = new FitText(getContext(), chips ? 8 : 8, chips ? 11 : 18);
+        TextView v = new FitText(getContext(), 8, chips ? 10 : 18);
         v.setText(value);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.setTextColor(manual ? MANUAL : Color.WHITE);
@@ -179,7 +179,8 @@ public final class ControlStripView extends FrameLayout {
             v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             v.setTextSize(18);
         } else {
-            v.setTextSize(11);
+            v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            v.setTextSize(10);
         }
         if (iconOnly) v.setVisibility(View.GONE);
         else cell.addView(v, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
@@ -191,9 +192,9 @@ public final class ControlStripView extends FrameLayout {
             if (iconOnly) cell.addView(iv, 0, new LinearLayout.LayoutParams(size, size));
             else cell.addView(iv, new LinearLayout.LayoutParams(size, size));
         } else {
-            TextView l = new FitText(getContext(), chips ? 6 : 8, chips ? 9 : 11);
+            TextView l = new FitText(getContext(), 6, chips ? 8 : 11);
             l.setText(label);
-            l.setTextSize(chips ? 9 : 11);
+            l.setTextSize(chips ? 8 : 11);
             l.setTextColor(0xFFC8C8C8);
             l.setGravity(Gravity.CENTER);
             l.setSingleLine();
@@ -201,11 +202,11 @@ public final class ControlStripView extends FrameLayout {
         }
         cell.setContentDescription(label + " " + value + state);
         cell.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = chips && !iconOnly
-                ? new LinearLayout.LayoutParams(0, dp(44), 1f)
-                : new LinearLayout.LayoutParams(chips ? LayoutParams.WRAP_CONTENT : dp(64), chips ? dp(44) : cellHeight);
-        lp.setMargins(dp(chips ? 2 : 3), dp(2), dp(chips ? 2 : 3), dp(2));
-        cell.setMinimumWidth(dp(chips ? (iconOnly ? 40 : 44) : 64));
+        LinearLayout.LayoutParams lp = chips
+                ? new LinearLayout.LayoutParams(0, dp(48), 1f)
+                : new LinearLayout.LayoutParams(dp(64), cellHeight);
+        lp.setMargins(dp(chips ? 0 : 3), dp(2), dp(chips ? 0 : 3), dp(2));
+        cell.setMinimumWidth(dp(chips ? 44 : 64));
         cell.setLayoutParams(lp);
         return cell;
     }
