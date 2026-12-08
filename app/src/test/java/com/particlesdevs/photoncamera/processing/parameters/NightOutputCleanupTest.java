@@ -265,6 +265,27 @@ public class NightOutputCleanupTest {
         assertTrue("residual " + Math.sqrt(resVar) + " vs " + Math.sqrt(bandVar), resVar < bandVar * 0.3);
     }
 
+    /** Golden CRC measured on the night-baseline-27484 tag: the tone==null (Baseline / 8-bit) path must not change. */
+    private static final long GOLDEN = 932059122L;
+
+    @Test
+    public void baselinePathIsByteIdentical() {
+        int w = 320, h = 400;
+        int[] px = new int[w * h];
+        Random r = new Random(77);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int base = y < 250 ? 20 + (x % 13) + (y % 7) : 120 + (x * 5 + y) % 100;
+            int rr = Math.max(0, Math.min(255, base + (int) Math.round(r.nextGaussian() * 4)));
+            int gg = Math.max(0, Math.min(255, base + (int) Math.round(r.nextGaussian() * 4)));
+            int bb = Math.max(0, Math.min(255, base + (int) Math.round(r.nextGaussian() * 4)));
+            px[y * w + x] = 0xFF000000 | rr << 16 | gg << 8 | bb;
+        }
+        NightOutputCleanup.apply(px, w, h);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        for (int v : px) { crc.update(v); crc.update(v >> 8); crc.update(v >> 16); }
+        assertEquals(GOLDEN, crc.getValue());
+    }
+
     private static double colStd(int[] px, int w, int y0, int y1) {
         double[] m = new double[w];
         double mean = 0;
