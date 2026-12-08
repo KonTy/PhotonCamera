@@ -165,6 +165,9 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
                 manualModeModel::setIsoText, v);
         expoTimeModel = new ShutterModel(context, cameraCharacteristics, cameraProperties.expRange, manualParamModel,
                 manualModeModel::setExposureText, v);
+        ((ShutterModel) expoTimeModel).markActive();
+        com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.setAngleFirst(
+                context.getSharedPreferences("shutter_readout", Context.MODE_PRIVATE).getBoolean("angle_first", false));
         wbModel = new WbModel(context, cameraCharacteristics, null, manualParamModel,
                 manualModeModel::setWbText, v);
 
@@ -276,6 +279,12 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
                             com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel)
                         ((com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel) expoTimeModel)
                                 .applyExact(ns);
+                })
+                .setNeutralButton("Speed/Angle", (d, w) -> {
+                    boolean a = !com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.angleFirst();
+                    com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.setAngleFirst(a);
+                    context.getSharedPreferences("shutter_readout", Context.MODE_PRIVATE)
+                            .edit().putBoolean("angle_first", a).apply();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();

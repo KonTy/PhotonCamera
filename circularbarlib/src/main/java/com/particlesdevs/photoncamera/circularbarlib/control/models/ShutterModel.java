@@ -50,7 +50,7 @@ public class ShutterModel extends ManualModel<Long> {
             long ns = stops.get(tick);
             boolean is180 = ShutterStops.is180(ns, fps);
             String text = ShutterStops.format(ns);
-            String label = fps > 0 ? text + " " + ShutterStops.formatAngle(ns, fps) : text;
+            String label = ShutterStops.label(ns, fps);
             ShadowTextDrawable drawable = new ShadowTextDrawable();
             drawable.setTextAppearance(context, R.style.ManualModeKnobText);
             ShadowTextDrawable drawableSelected = new ShadowTextDrawable();
@@ -94,13 +94,37 @@ public class ShutterModel extends ManualModel<Long> {
     }
 
     /** Applies a free (off-stop) exposure exactly as entered, clamped to sensor range and frame duration. */
+    public void markActive() { active = this; }
+
     public long applyExact(long ns) {
         int fps = ShutterStops.videoFps();
         long v = ShutterStops.clamp(ns, Math.max(range.getLower(), 1000L), range.getUpper(), fps);
         manualParamModel.setCurrentExposureValue((double) v);
-        fireValueChangedEvent(fps > 0 ? ShutterStops.format(v) + " " + ShutterStops.formatAngle(v, fps)
-                : ShutterStops.format(v));
+        requestedNs = v;
+        fireValueChangedEvent(ShutterStops.label(v, fps));
         return v;
+    }
+
+    private static volatile ShutterModel active;
+    private volatile long requestedNs;
+    private volatile long lastReportMs;
+    private volatile String lastShown = "";
+
+    /** Shows the exposure the sensor really used when the HAL rounds the requested manual value. */
+    public static void reportActual(Long actualNs) {
+        ShutterModel m = active;
+        if (m == null || actualNs == null || actualNs <= 0) return;
+        double cur = m.manualParamModel.getCurrentExposureValue();
+        if (cur <= 0) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - m.lastReportMs < 300) return;
+        m.lastReportMs = now;
+        long req = (long) cur;
+        if (Math.abs(actualNs - req) * 50 < req) return;
+        String text = ShutterStops.label(actualNs, ShutterStops.videoFps());
+        if (text.equals(m.lastShown)) return;
+        m.lastShown = text;
+        m.fireValueChangedEvent(text);
     }
 
     private int findPreferredIntervalCount(int totalCount) {

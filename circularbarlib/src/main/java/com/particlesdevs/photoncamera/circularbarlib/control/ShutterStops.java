@@ -24,6 +24,18 @@ public final class ShutterStops {
     public static long recip(double d) { return Math.round(SEC_NS / d); }
 
     /** Frame rate of the current video mode; 0 outside video. Read when the dial is built. */
+    private static volatile boolean angleFirst;
+    public static boolean angleFirst() { return angleFirst; }
+    public static void setAngleFirst(boolean v) { angleFirst = v; }
+
+    /** Dial/readout label: speed and, in video, the angle; angle leads when angleFirst. */
+    public static String label(long ns, int fps) {
+        String speed = format(ns);
+        if (fps <= 0) return speed;
+        String ang = formatAngle(ns, fps);
+        return angleFirst ? ang + " " + speed : speed + " " + ang;
+    }
+
     public static void setVideoFps(int fps) { videoFps = Math.max(0, fps); }
 
     public static int videoFps() { return videoFps; }

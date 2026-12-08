@@ -2651,6 +2651,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
         private void processCompleted(CameraCaptureSession session, CaptureRequest request,
                                       TotalCaptureResult result) {
+            com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel
+                    .reportActual(result.get(CaptureResult.SENSOR_EXPOSURE_TIME));
             VideoAttempt recording = mVideoAttempt;
             if (recording != null && !recording.input.qualification) {
                 synchronized (mVideoLock) {

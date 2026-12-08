@@ -60,3 +60,6 @@
 -keep class com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops {
     public *;
 }
+-keep class com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel {
+    public static void reportActual(java.lang.Long);
+}
