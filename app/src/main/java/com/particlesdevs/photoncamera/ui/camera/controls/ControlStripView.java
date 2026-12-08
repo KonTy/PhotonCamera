@@ -119,7 +119,7 @@ public final class ControlStripView extends FrameLayout {
         LinearLayout cell = new LinearLayout(getContext());
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
-        int pad = dp(chips ? 6 : 8);
+        int pad = dp(chips ? 4 : 8);
         cell.setPadding(pad, dp(4), pad, dp(4));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
@@ -142,7 +142,7 @@ public final class ControlStripView extends FrameLayout {
         cell.addView(v);
         TextView l = new TextView(getContext());
         l.setText(label);
-        l.setTextSize(9);
+        l.setTextSize(8);
         l.setTextColor(0xB3FFFFFF);
         l.setGravity(Gravity.CENTER);
         l.setSingleLine();

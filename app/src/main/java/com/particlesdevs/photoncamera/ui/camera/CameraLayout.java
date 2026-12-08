@@ -150,7 +150,7 @@ public class CameraLayout extends ConstraintLayout {
         boolean landscape = MeasureSpec.getSize(widthSpec) > MeasureSpec.getSize(heightSpec);
         if (landscape != landscapeLayout && findViewById(R.id.camera_container) != null) {
             landscapeLayout = landscape;
-            if (landscape) arrangeLandscape();
+            if (landscape) arrangeLandscape(MeasureSpec.getSize(heightSpec));
             else {
                 for (Map.Entry<View, LayoutParams> entry : portraitParams.entrySet()) {
                     if (savedAspects.containsKey(entry.getKey())) {
@@ -161,6 +161,9 @@ public class CameraLayout extends ConstraintLayout {
                 portraitParams.clear();
                 HorizontalPicker picker = findViewById(R.id.mode_picker_view);
                 picker.setSideItems(portraitSideItems);
+                View modeBox = findViewById(R.id.mode_switcher);
+                modeBox.setRotation(0);
+                modeBox.setTranslationX(0);
                 CustomBinding.adjustTopBar(findViewById(R.id.layout_topbar),
                         (float) Math.max(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
                                 / Math.min(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec)));
@@ -188,17 +191,17 @@ public class CameraLayout extends ConstraintLayout {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private void arrangeLandscape() {
+    private void arrangeLandscape(int screenHeight) {
         HorizontalPicker picker = findViewById(R.id.mode_picker_view);
         portraitSideItems = picker.getSideItems();
-        picker.setSideItems(0);
+        picker.setSideItems(2);
         LayoutParams top = edit(R.id.layout_topbar);
         top.topMargin = 0;
         LayoutParams container = edit(R.id.camera_container);
         container.topToTop = UNSET;
         container.topToBottom = R.id.layout_topbar;
         LayoutParams bar = edit(R.id.layout_bottombar);
-        bar.width = dp(112);
+        bar.width = dp(168);
         bar.height = 0;
         bar.startToStart = UNSET;
         bar.topToBottom = UNSET;
@@ -254,10 +257,25 @@ public class CameraLayout extends ConstraintLayout {
         LayoutParams buttonParams = edit(R.id.bottom_buttons);
         buttonParams.height = 0;
         buttonParams.topMargin = 0;
+        buttonParams.bottomToTop = UNSET;
+        buttonParams.bottomToBottom = LayoutParams.PARENT_ID;
         LayoutParams modes = edit(R.id.mode_switcher);
-        modes.width = 0;
+        // Rotated 270 degrees so the scrolling picker becomes a vertical list on the far-right edge.
+        int listLength = Math.max(dp(160), screenHeight - dp(96));
+        modes.width = listLength;
         modes.height = dp(48);
         modes.topMargin = modes.bottomMargin = 0;
+        modes.startToStart = LayoutParams.PARENT_ID;
+        modes.endToEnd = UNSET;
+        modes.topToBottom = UNSET;
+        modes.topToTop = LayoutParams.PARENT_ID;
+        modes.bottomToBottom = LayoutParams.PARENT_ID;
+        modes.horizontalBias = 0f;
+        View modeBox = findViewById(R.id.mode_switcher);
+        modeBox.setPivotX(listLength / 2f);
+        modeBox.setPivotY(dp(24));
+        modeBox.setRotation(270);
+        modeBox.setTranslationX(dp(168) - dp(28) - listLength / 2f);
         int[] controls = {R.id.camera_switch_container, R.id.shutter_button_container, R.id.galery_button_container};
         for (int index = 0; index < controls.length; index++) {
             LayoutParams control = edit(controls[index]);
@@ -270,6 +288,7 @@ public class CameraLayout extends ConstraintLayout {
             control.bottomToBottom = index == controls.length - 1 ? LayoutParams.PARENT_ID : UNSET;
             control.bottomToTop = index == controls.length - 1 ? UNSET : controls[index + 1];
             control.verticalChainStyle = LayoutParams.CHAIN_SPREAD;
+            control.setMarginEnd(dp(56));
         }
     }
 }
