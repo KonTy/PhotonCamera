@@ -378,7 +378,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (mObjectLoop) return;
             mObjectLoop = true;
         }
-        mBackgroundHandler.post(this::objectTick);
+        if (!scheduleObjectTick(0)) {
+            synchronized (this) { mObjectLoop = false; }
+        }
+    }
+
+    /**
+     * Posts the next tracker tick on the current background handler. Returns false (and ends the
+     * loop) when the handler was retired by a session teardown, so a late callback never touches null.
+     */
+    private boolean scheduleObjectTick(long delayMs) {
+        Handler handler = mBackgroundHandler;
+        boolean posted = handler != null && handler.getLooper().getThread().isAlive()
+                && handler.postDelayed(this::objectTick, delayMs);
+        if (!posted) {
+            synchronized (this) { mObjectLoop = false; }
+        }
+        return posted;
     }
 
     public void stopObjectTrack() {
@@ -392,7 +408,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (view == null || (mObjectTap == null && !mObjectTracker.active())) { mObjectLoop = false; return; }
         }
         if (view.getWidth() <= 0 || !view.getHolder().getSurface().isValid()) {
-            mBackgroundHandler.postDelayed(this::objectTick, 200);
+            scheduleObjectTick(200);
+            return;
+        }
+        final Handler tickHandler = mBackgroundHandler;
+        if (tickHandler == null) {
+            synchronized (this) { mObjectLoop = false; }
             return;
         }
         final int w = Math.max(1, view.getWidth() / 6), h = Math.max(1, view.getHeight() / 6);
@@ -430,13 +451,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                 }
                 bmp.recycle();
+                if (tickHandler != mBackgroundHandler) {
+                    synchronized (CaptureController.this) { mObjectLoop = false; }
+                    return;
+                }
                 publishObjectBox(box);
-                driveObjectFocus(box, view.getWidth());
-                mBackgroundHandler.postDelayed(this::objectTick, 66);
-            }, mBackgroundHandler);
+                try {
+                    driveObjectFocus(box, view.getWidth());
+                } catch (RuntimeException e) {
+                    Log.w("ObjectTrack", "focus follow skipped, session is changing", e);
+                }
+                scheduleObjectTick(66);
+            }, tickHandler);
         } catch (RuntimeException e) {
             bmp.recycle();
-            mBackgroundHandler.postDelayed(this::objectTick, 200);
+            scheduleObjectTick(200);
         }
     }
 
@@ -484,6 +513,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mAppearanceAt = now;
             final int w = Math.max(1, view.getWidth() / 4), h = Math.max(1, view.getHeight() / 4);
             final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            final Handler copyHandler = mBackgroundHandler;
+            if (copyHandler == null) {
+                mAppearanceCopying = false;
+                bmp.recycle();
+                return null;
+            }
             try {
                 android.view.PixelCopy.request(view, bmp, result -> {
                     synchronized (CaptureController.this) {
@@ -495,9 +530,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         }
                     }
                     bmp.recycle();
-                }, mBackgroundHandler);
+                }, copyHandler);
             } catch (RuntimeException e) {
                 mAppearanceCopying = false;
+                bmp.recycle();
             }
         }
         if (mAppearancePixels == null) return null;
@@ -4374,6 +4410,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean rawRetirement = mRawCallbackOwner == retiring || RawCaptureOwner.busy();
         mBackgroundThread = null;
         mBackgroundHandler = null;
+        synchronized (this) { mObjectLoop = false; }
         if (mRawCallbackOwner == retiring) mRawCallbackOwner = null;
         retiring.quitSafely();
         if (!rawRetirement) return;
