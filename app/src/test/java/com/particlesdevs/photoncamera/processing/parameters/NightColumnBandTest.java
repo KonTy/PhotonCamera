@@ -65,4 +65,49 @@ public class NightColumnBandTest {
         assertTrue(changed > n / 2 * 0.4);
         for (int i = n / 2; i < n; i++) assertTrue(px[i] == 0xFF808080);
     }
+
+    @Test
+    public void aiReinjectRecoversLineNotNoise() {
+        int w = 128, h = 128;
+        java.util.Random rnd = new java.util.Random(3);
+        int[] in = new int[w * h], ai = new int[w * h];
+        float[] flat = new float[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int base = x >= 62 && x <= 64 ? 140 : 60;
+                int v = Math.max(0, Math.min(255, base + (int) Math.round(rnd.nextGaussian() * 2)));
+                in[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
+            }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                double s = 0, k = 0;
+                for (int dx = -3; dx <= 3; dx++) {
+                    int xx = Math.min(w - 1, Math.max(0, x + dx));
+                    s += (in[y * w + xx] & 0xFF); k++;
+                }
+                int v = (int) Math.round(s / k);
+                ai[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
+            }
+        int[] before = ai.clone();
+        NightAiReinject.apply(in, ai, w, h);
+        double lineB = 0, lineA = 0, noiseB = 0, noiseA = 0;
+        int n = 0;
+        double[] colB = new double[7], colA = new double[7];
+        for (int y = 8; y < h - 8; y++) {
+            for (int x = 60; x <= 66; x++) {
+                colB[x - 60] += (before[y * w + x] & 0xFF) - 60;
+                colA[x - 60] += (ai[y * w + x] & 0xFF) - 60;
+            }
+            for (int x = 8; x < 40; x++) {
+                int i = y * w + x;
+                noiseB += Math.pow((before[i] & 0xFF) - 60, 2);
+                noiseA += Math.pow((ai[i] & 0xFF) - 60, 2);
+                n++;
+            }
+        }
+        for (int k = 0; k < 7; k++) { lineB = Math.max(lineB, colB[k]); lineA = Math.max(lineA, colA[k]); }
+        double target = 80.0 * (h - 16);
+        assertTrue("line before=" + lineB / target + " after=" + lineA / target, lineA / target >= 0.7);
+        assertTrue(Math.sqrt(noiseA / n) <= Math.sqrt(noiseB / n) * 1.1 + 0.01);
+    }
 }

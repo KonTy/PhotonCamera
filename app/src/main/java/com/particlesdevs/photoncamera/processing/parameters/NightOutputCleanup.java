@@ -106,9 +106,20 @@ public final class NightOutputCleanup {
         s.chromaLf = NightLowFreqChroma.apply(px, w, h, s.noiseSigma);
         s.rangeSigma = Math.max(0, Math.min(48, 2.2 * s.noiseSigma));
         com.particlesdevs.photoncamera.processing.ml.AiDenoise.sigmaHint = s.noiseSigma;
-        if (hook != null && hook.denoise(px, w, h)) s.rangeSigma = 0;
-        else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
-        dump(px, w, h, "3_after_ai", false);
+        final int[] preAi = hook != null && reinjectEnabled() ? px.clone() : null;
+        if (hook != null && hook.denoise(px, w, h)) {
+            s.rangeSigma = 0;
+            if (preAi != null) {
+                dump(px, w, h, "3_after_ai", false);
+                long t1 = System.currentTimeMillis();
+                NightAiReinject r = NightAiReinject.apply(preAi, px, w, h);
+                com.particlesdevs.photoncamera.util.Log.i("NightOutputCleanup", String.format(java.util.Locale.US,
+                        "NightStream aiDetailReinject sigmaR=%.3f meanW=%.3f p95W=%.3f ms=%d",
+                        r.sigmaR, r.meanW, r.p95W, System.currentTimeMillis() - t1));
+                dump(px, w, h, "3b_after_reinject", false);
+            }
+        } else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
+        if (preAi == null) dump(px, w, h, "3_after_ai", false);
         if (NightHandheldPolicy.experimental()) shadowDither(px, 0x9E3779B9);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
@@ -404,6 +415,20 @@ public final class NightOutputCleanup {
         int total = 0;
         for (int c : counts) total += c;
         return total;
+    }
+
+    public static final String PREF_AI_REINJECT = "pref_night_ai_reinject";
+
+    static boolean reinjectEnabled() {
+        if (!NightHandheldPolicy.experimental()) return false;
+        try {
+            android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                    .getSettingsManagerStatic().getContext();
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(c)
+                    .getBoolean(PREF_AI_REINJECT, true);
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     static final int IMPULSE_MIN_THRESHOLD = 28;

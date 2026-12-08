@@ -428,6 +428,13 @@
                 android:summary="Offset the Bayer by a small constant before AMaZE in Night to avoid divide-by-near-zero spikes"
                 />
         <SwitchPreferenceCompat
+                android:key="pref_night_ai_reinject"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Night AI detail re-injection"
+                android:summary="Experimental tuning only: restore fine edge detail the AI denoiser removed"
+                />
+        <SwitchPreferenceCompat
                 android:key="pref_night_debug_dump"
                 android:defaultValue="false"
                 android:layout="@layout/preference_with_margin"
