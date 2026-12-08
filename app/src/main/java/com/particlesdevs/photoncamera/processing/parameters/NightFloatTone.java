@@ -11,8 +11,7 @@ import java.util.stream.IntStream;
  */
 final class NightFloatTone {
     int[] blackOff;
-    float[][] bandOff;
-    boolean[] bandOk;
+    float[][] bandGain;
     double[] gain;
     double gamma = 1, stretch = 1;
     boolean lutApplied;
@@ -29,17 +28,11 @@ final class NightFloatTone {
                 if (o > 0) rgb[i] = clamp((rgb[i] - o) * 255f / (255 - o));
             }
         }
-        if (bandOff != null) {
+        if (bandGain != null) {
             for (int y = 0; y < h; y++) {
                 for (int x = 0; x < w; x++) {
-                    if (!bandOk[x]) continue;
                     int i = (y * w + x) * 3;
-                    for (int c = 0; c < 3; c++) {
-                        float v = rgb[i + c];
-                        if (v < NightOutputCleanup.BAND_DARK + NightOutputCleanup.BAND_MAX) {
-                            rgb[i + c] = clamp(v - bandOff[c][x]);
-                        }
-                    }
+                    for (int c = 0; c < 3; c++) rgb[i + c] = clamp(NightOutputCleanup.bandGainApply(rgb[i + c], bandGain[c][x]));
                 }
             }
         }

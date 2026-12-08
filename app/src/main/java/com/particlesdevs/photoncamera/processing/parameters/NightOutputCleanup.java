@@ -563,6 +563,7 @@ public final class NightOutputCleanup {
     static final int BAND_DARK = 90;
     static final int BAND_MAX = 12;
     static final double BAND_MAX_MEAN_LUMA = 60;
+    static final float BAND_MAX_GAIN = 0.2f;
     static final int BAND_RADIUS = 16;
 
     /**
@@ -636,10 +637,6 @@ public final class NightOutputCleanup {
             }
         }
         if (cnt == 0) return 0;
-        if (tone != null) {
-            tone.bandOff = off;
-            tone.bandOk = ok;
-        }
         for (int yy = 0; yy < h; yy++) {
             for (int x = 0; x < w; x++) {
                 if (!ok[x]) continue;
@@ -656,60 +653,65 @@ public final class NightOutputCleanup {
     }
 
     /**
-     * Experimental float path: estimates sub-LSB column offsets from mostly-dark rows only, so scene
-     * content in lit rows cannot leak into the estimate and no whole-frame luma gate is needed.
+     * Experimental float path. The column pattern in dark Night frames is multiplicative (its amplitude
+     * follows the signal level), so it is estimated as a per-column gain from mostly-dark rows only,
+     * normalised by each row's mean. Scene content in lit rows cannot leak in and no luma gate is needed.
      */
     static double removeColumnBandingDarkRows(int[] px, int w, int h, NightFloatTone tone) {
         if (w < 2 * BAND_RADIUS + 1 || h < 64) return 0;
-        int[] rows = new int[h];
+        double[][] acc = new double[3][w];
         int nr = 0;
+        double[] rm = new double[3];
         for (int y = 0; y < h; y++) {
-            int dark = 0;
+            int base = y * w, dark = 0;
+            rm[0] = rm[1] = rm[2] = 0;
             for (int x = 0; x < w; x++) {
-                int p = px[y * w + x];
-                if (((p >> 16) & 0xFF) < BAND_DARK && ((p >> 8) & 0xFF) < BAND_DARK && (p & 0xFF) < BAND_DARK) dark++;
+                int p = px[base + x], r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                if (r < BAND_DARK && g < BAND_DARK && b < BAND_DARK) dark++;
+                rm[0] += r; rm[1] += g; rm[2] += b;
             }
-            if (dark * 10L > w * 7L) rows[nr++] = y;
-        }
-        if (nr < 32) return 0;
-        float[][] mean = new float[3][w];
-        for (int i = 0; i < nr; i++) {
-            int base = rows[i] * w;
+            if (dark * 10L <= w * 7L) continue;
+            for (int c = 0; c < 3; c++) rm[c] /= w;
+            if (rm[0] < 8 || rm[1] < 8 || rm[2] < 8) continue;
+            nr++;
             for (int x = 0; x < w; x++) {
                 int p = px[base + x];
-                mean[0][x] += (p >> 16) & 0xFF;
-                mean[1][x] += (p >> 8) & 0xFF;
-                mean[2][x] += p & 0xFF;
+                acc[0][x] += ((p >> 16) & 0xFF) / rm[0];
+                acc[1][x] += ((p >> 8) & 0xFF) / rm[1];
+                acc[2][x] += (p & 0xFF) / rm[2];
             }
         }
-        float[][] off = new float[3][w];
-        boolean[] ok = new boolean[w];
-        java.util.Arrays.fill(ok, true);
+        if (nr < 32) return 0;
+        float[][] gain = new float[3][w];
         double sq = 0;
         for (int c = 0; c < 3; c++) {
-            for (int x = 0; x < w; x++) mean[c][x] /= nr;
+            double[] cum = new double[w + 1];
+            for (int x = 0; x < w; x++) cum[x + 1] = cum[x] + acc[c][x] / nr;
             for (int x = 0; x < w; x++) {
                 int lo = Math.max(0, x - BAND_RADIUS), hi = Math.min(w - 1, x + BAND_RADIUS);
-                double sum = 0;
-                for (int k = lo; k <= hi; k++) sum += mean[c][k];
-                float o = (float) (mean[c][x] - sum / (hi - lo + 1));
-                o = Math.max(-BAND_MAX, Math.min(BAND_MAX, o));
-                off[c][x] = o;
-                sq += o * o;
+                double ma = (cum[hi + 1] - cum[lo]) / (hi - lo + 1);
+                float e = (float) Math.max(-BAND_MAX_GAIN, Math.min(BAND_MAX_GAIN, acc[c][x] / nr / ma - 1));
+                gain[c][x] = e;
+                sq += e * e;
             }
         }
-        tone.bandOff = off;
-        tone.bandOk = ok;
+        tone.bandGain = gain;
         for (int i = 0; i < px.length; i++) {
             int x = i % w, p = px[i], out = p & 0xFF000000;
             for (int c = 0; c < 3; c++) {
-                int sh = 16 - 8 * c, v = (p >> sh) & 0xFF;
-                if (v < BAND_DARK + BAND_MAX) v = cl(Math.round(v - off[c][x]));
-                out |= v << sh;
+                int sh = 16 - 8 * c;
+                out |= cl(Math.round(bandGainApply((p >> sh) & 0xFF, gain[c][x]))) << sh;
             }
             px[i] = out;
         }
-        return Math.sqrt(sq / (3.0 * w));
+        return Math.sqrt(sq / (3.0 * w)) * 100;
+    }
+
+    /** Divides out the column gain below the dark range, tapering to no change above it. */
+    static float bandGainApply(float v, float e) {
+        if (v >= BAND_DARK + BAND_MAX) return v;
+        float t = v <= BAND_DARK ? 1f : (BAND_DARK + BAND_MAX - v) / BAND_MAX;
+        return v - t * (v - v / (1 + e));
     }
 
     static double meanLuma(int[] px) {

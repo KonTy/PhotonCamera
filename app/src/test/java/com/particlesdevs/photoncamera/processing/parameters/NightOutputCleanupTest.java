@@ -245,10 +245,10 @@ public class NightOutputCleanupTest {
         int[] px = new int[w * h];
         Random r = new Random(9);
         double[] band = new double[w];
-        for (int x = 0; x < w; x++) band[x] = r.nextGaussian() * 0.8;
+        for (int x = 0; x < w; x++) band[x] = r.nextGaussian() * 0.04;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int v = y < 300 ? (int) Math.max(0, Math.min(255, Math.round(30 + band[x] + r.nextGaussian() * 4)))
-                    : 140 + (x * 7) % 90;
+            double level = y < 300 ? 25 + (y % 40) : 140 + (x * 7) % 90;
+            int v = (int) Math.max(0, Math.min(255, Math.round(level * (1 + band[x]) + r.nextGaussian() * 3)));
             px[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
         }
         NightFloatTone tone = new NightFloatTone();
@@ -259,10 +259,10 @@ public class NightOutputCleanupTest {
         for (int x = 8; x < w - 8; x++) {
             double expect = band[x] - mean;
             bandVar += expect * expect;
-            double d = expect - tone.bandOff[1][x];
+            double d = expect - tone.bandGain[1][x];
             resVar += d * d;
         }
-        assertTrue("residual " + Math.sqrt(resVar) + " vs " + Math.sqrt(bandVar), resVar < bandVar * 0.5);
+        assertTrue("residual " + Math.sqrt(resVar) + " vs " + Math.sqrt(bandVar), resVar < bandVar * 0.3);
     }
 
     private static double colStd(int[] px, int w, int y0, int y1) {
