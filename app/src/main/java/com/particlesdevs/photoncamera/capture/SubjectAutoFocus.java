@@ -55,6 +55,25 @@ public final class SubjectAutoFocus {
     }
 
     Status status() { return status; }
+
+    /** Box for the UI: surface rect {l,t,r,b} plus state; rect null when there is nothing to draw. */
+    static final class TrackSnapshot {
+        static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3;
+        final int state; final float[] rect;
+        TrackSnapshot(int state, float[] rect) { this.state = state; this.rect = rect; }
+    }
+
+    TrackSnapshot snapshot(int streamWidth, int streamHeight) {
+        if (!active()) return new TrackSnapshot(status == Status.LOST ? TrackSnapshot.LOST : TrackSnapshot.NONE, null);
+        Frame last = frames.peekLast();
+        if (last == null || selectedMapping == null) return new TrackSnapshot(TrackSnapshot.NONE, null);
+        float[] rect = selectedMapping.surfaceRect(tracker.region(), last.crop, streamWidth, streamHeight);
+        Integer af = last.afState;
+        boolean locked = af != null && (af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
+                || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED);
+        return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : locked ? TrackSnapshot.LOCKED
+                : TrackSnapshot.ACQUIRING, rect);
+    }
     boolean active() { return tracker.active(); }
     long epoch() { return epoch; }
     long lastReceived() { return lastReceived; }

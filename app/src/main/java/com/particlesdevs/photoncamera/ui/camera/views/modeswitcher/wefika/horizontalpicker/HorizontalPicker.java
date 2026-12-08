@@ -334,7 +334,7 @@ public class HorizontalPicker extends View {
         ensureFadeFraction();
 
         // translate horizontal to center
-        canvas.translate(itemWithPadding * sideItems, 0);
+        canvas.translate(itemWithPadding * sideItems + layoutOffset(), 0);
 
         if (values != null) {
             for (int i = 0; i < values.length; i++) {
@@ -401,7 +401,7 @@ public class HorizontalPicker extends View {
                 // the gradient carries the item's own color so the theme text color is preserved.
                 if (fadeFraction > 0f) {
                     LinearGradient itemFade = createItemFadeShader(textPaint.getColor());
-                    float originX = itemWithPadding * sideItems + i * itemWithPadding - getScrollX();
+                    float originX = itemWithPadding * sideItems + layoutOffset() + i * itemWithPadding - getScrollX();
                     fadeMatrix.setTranslate(-originX, 0);
                     itemFade.setLocalMatrix(fadeMatrix);
                     textPaint.setShader(itemFade);
@@ -574,7 +574,7 @@ public class HorizontalPicker extends View {
             return ExploreByTouchHelper.INVALID_ID;
         }
         float period = itemWidth + dividerSize;
-        float position = getScrollX() + x - period * sideItems;
+        float position = getScrollX() + x - period * sideItems - layoutOffset();
         int item = (int) Math.floor(position / period);
         if (item < 0 || item >= values.length || position - item * period >= itemWidth) {
             return ExploreByTouchHelper.INVALID_ID;
@@ -1012,7 +1012,7 @@ public class HorizontalPicker extends View {
 
             // start marque only if has already been measured
             if (getWidth() > 0) {
-                startMarqueeIfNeeded();
+                calculateItemSize(getWidth(), getHeight());
             }
 
             requestLayout();
@@ -1093,7 +1093,7 @@ public class HorizontalPicker extends View {
 
     private int getPositionFromTouch(float x) {
         float itemWithPadding = itemWidth + dividerSize;
-        float content = x + getScrollX() - itemWithPadding * (sideItems + 0.5f);
+        float content = x + getScrollX() - layoutOffset() - itemWithPadding * (sideItems + 0.5f);
         return Math.round(content / itemWithPadding);
     }
 
@@ -1175,13 +1175,43 @@ public class HorizontalPicker extends View {
         invalidate();
     }
 
+    private float baseTextSize = -1f;
+    private boolean fitAll;
+    private float fitLeft;
+
+    /** Shift that pins every item in place when all of them fit; the scroll then only tracks the selection. */
+    private float layoutOffset() {
+        return fitAll ? getScrollX() + fitLeft - (itemWidth + dividerSize) * sideItems : 0f;
+    }
+
     private void calculateItemSize(int w, int h) {
 
-        int items = sideItems * 2 + 1;
-        int totalPadding = ((int) dividerSize * (items - 1));
-        int sizeBasedWidth = (w - totalPadding) / items;
-
-        itemWidth = Math.max(sizeBasedWidth, computeRequiredItemWidth());
+        int n = values == null ? 0 : values.length;
+        if (baseTextSize < 0) baseTextSize = textPaint.getTextSize();
+        float minSize = 12f * getResources().getDisplayMetrics().scaledDensity;
+        textPaint.setTextSize(baseTextSize);
+        fitAll = false;
+        if (n > 1 && w > 0) {
+            // Shrink the font towards a readable minimum until every mode is on screen at once.
+            while (true) {
+                int need = computeRequiredItemWidth();
+                if (need * n + (int) dividerSize * (n - 1) <= w) {
+                    fitAll = true;
+                    itemWidth = Math.max(need, (w - (int) dividerSize * (n - 1)) / n);
+                    fitLeft = (w - (itemWidth * n + dividerSize * (n - 1))) / 2f;
+                    break;
+                }
+                float cur = textPaint.getTextSize();
+                if (cur <= minSize) break;
+                textPaint.setTextSize(Math.max(minSize, cur - 1f));
+            }
+        }
+        if (!fitAll) {
+            int items = sideItems * 2 + 1;
+            int totalPadding = ((int) dividerSize * (items - 1));
+            int sizeBasedWidth = (w - totalPadding) / items;
+            itemWidth = Math.max(sizeBasedWidth, computeRequiredItemWidth());
+        }
 
         itemClipBounds = new RectF(0, 0, itemWidth, h);
         itemClipBoundsOffset = new RectF(itemClipBounds);

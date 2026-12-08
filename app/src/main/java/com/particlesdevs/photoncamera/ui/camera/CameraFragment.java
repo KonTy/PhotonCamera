@@ -330,7 +330,7 @@ public class CameraFragment extends Fragment {
         chip.setTextSize(12);
         chip.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0x99000000);
+        bg.setColor(0xFF1E1E1E);
         bg.setCornerRadius(16 * d);
         chip.setBackground(bg);
         chip.setVisibility(View.GONE);
@@ -667,6 +667,7 @@ public class CameraFragment extends Fragment {
     private void initTouchFocus() {
         if (cameraFragmentBinding != null && captureController != null) {
             View focusCircle = cameraFragmentBinding.layoutViewfinder.touchFocus;
+            captureController.setTrackBox(cameraFragmentBinding.layoutViewfinder.trackBox);
             View spotWbIndicator = cameraFragmentBinding.layoutViewfinder.spotWbIndicator;
             View viewfinderFrame = cameraFragmentBinding.layoutViewfinder.viewfinderFrame;
             textureView.post(() -> {

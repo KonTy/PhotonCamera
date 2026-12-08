@@ -162,6 +162,14 @@ final class CameraControlsController {
         }
         openId = d.id;
         slider.show(d, b);
+        // The host wraps its content: pin the adjuster to the R4 strip's own size so a MATCH_PARENT child cannot grow it.
+        ViewGroup.LayoutParams lp = slider.getLayoutParams();
+        boolean land = orientation == Orientation.LANDSCAPE;
+        if (land && r4.getWidth() > 0) lp.width = r4.getWidth();
+        else lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        if (!land && r4.getHeight() > 0) lp.height = r4.getHeight();
+        else lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        slider.setLayoutParams(lp);
         slider.setVisibility(View.VISIBLE);
         r4.setVisibility(View.INVISIBLE);
         r4.setSelectedId(openId);

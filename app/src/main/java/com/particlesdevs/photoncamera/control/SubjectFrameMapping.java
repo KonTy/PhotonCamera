@@ -88,4 +88,44 @@ public final class SubjectFrameMapping {
         return new double[]{crop.left + (cw - w) / 2 + u * w,
                 crop.top + (ch - h) / 2 + (1 - v) * h};
     }
+
+    /** Inverse of {@link #sensorPoint}: sensor point -> surface pixel, or null when outside the drawn area. */
+    public double[] surfacePoint(double sx, double sy, TappedSubjectTracker.Box crop,
+                                 int streamWidth, int streamHeight) {
+        if (!valid() || crop == null || !crop.valid() || streamWidth <= 0 || streamHeight <= 0) return null;
+        double cw = crop.right - crop.left, ch = crop.bottom - crop.top;
+        double aspect = (double) streamWidth / streamHeight;
+        double w = Math.min(cw, ch * aspect), h = Math.min(ch, cw / aspect);
+        double u = (sx - (crop.left + (cw - w) / 2)) / w;
+        double v = 1 - (sy - (crop.top + (ch - h) / 2)) / h;
+        u = u * texture[0] + texture[12];
+        v = v * texture[5] + texture[13];
+        if (mirrored) {
+            if (rotation % 180 == 0) v = 1 - v;
+            else u = 1 - u;
+        }
+        double oy = 2 * u - 1, ox = 2 * v - 1, px, py;
+        switch (rotation) {
+            case 0: px = ox; py = oy; break;
+            case 90: px = -oy; py = ox; break;
+            case 180: px = -ox; py = -oy; break;
+            default: px = oy; py = -ox; break;
+        }
+        return new double[]{left + (px + 1) / 2 * width, top + (1 - py) / 2 * height};
+    }
+
+    /** Sensor box -> bounding surface rect {l,t,r,b}, clamped to the drawn area; null if unmappable. */
+    public float[] surfaceRect(TappedSubjectTracker.Box box, TappedSubjectTracker.Box crop,
+                               int streamWidth, int streamHeight) {
+        if (box == null) return null;
+        double[][] c = {{box.left, box.top}, {box.right, box.top}, {box.left, box.bottom}, {box.right, box.bottom}};
+        double l = Double.MAX_VALUE, t = Double.MAX_VALUE, r = -Double.MAX_VALUE, b = -Double.MAX_VALUE;
+        for (double[] p : c) {
+            double[] q = surfacePoint(p[0], p[1], crop, streamWidth, streamHeight);
+            if (q == null) return null;
+            l = Math.min(l, q[0]); r = Math.max(r, q[0]); t = Math.min(t, q[1]); b = Math.max(b, q[1]);
+        }
+        l = Math.max(l, left); t = Math.max(t, top); r = Math.min(r, left + width); b = Math.min(b, top + height);
+        return r > l && b > t ? new float[]{(float) l, (float) t, (float) r, (float) b} : null;
+    }
 }

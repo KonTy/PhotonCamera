@@ -77,7 +77,9 @@ public final class ControlSliderView extends LinearLayout {
         addView(value, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         if (vertical) {
             addView(dial, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-            addView(auto, new LayoutParams(LayoutParams.MATCH_PARENT, box));
+            LayoutParams ap = new LayoutParams(box, box);
+            ap.gravity = Gravity.CENTER_HORIZONTAL;
+            addView(auto, ap);
         } else {
             LinearLayout row = new LinearLayout(getContext());
             row.setGravity(Gravity.CENTER_VERTICAL);

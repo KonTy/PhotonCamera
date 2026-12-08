@@ -42,4 +42,41 @@ public class ControlSliderBoundsTest {
     @Test public void portraitSliderFillsR4Row() { check(false, 1000, 160); }
 
     @Test public void landscapeSliderFillsR4Column() { check(true, 160, 900); }
+
+    private static void collect(View v, java.util.List<View> out) {
+        out.add(v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+            collect(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** A wrap-content host (as in landscape) must stay as wide as the R4 strip, with all parts inside it. */
+    @Test public void wrapHostKeepsAdjusterInsideR4Column() {
+        Application app = ApplicationProvider.getApplicationContext();
+        app.setTheme(com.particlesdevs.photoncamera.R.style.Theme_MaterialComponents_DayNight_NoActionBar);
+        int colW = 180;
+        FrameLayout host = new FrameLayout(app);
+        ControlStripView r4 = new ControlStripView(app, false);
+        r4.setVertical(true);
+        ControlSliderView slider = new ControlSliderView(app);
+        slider.setVertical(true);
+        host.addView(r4, new FrameLayout.LayoutParams(colW, -1));
+        host.addView(slider, new FrameLayout.LayoutParams(colW, -1));
+        host.measure(View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, host.getMeasuredWidth(), 900);
+        assertEquals(colW, host.getMeasuredWidth());
+        float dp = app.getResources().getDisplayMetrics().density;
+        java.util.List<View> all = new java.util.ArrayList<>();
+        collect(slider, all);
+        for (View v : all) {
+            if (v == slider || v.getVisibility() != View.VISIBLE) continue;
+            int[] at = new int[2];
+            at[0] = v.getLeft(); at[1] = v.getTop();
+            org.junit.Assert.assertTrue(v.getWidth() <= colW);
+            if (v instanceof android.widget.TextView && "Auto".contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) {
+                assertEquals(v.getWidth(), v.getHeight());
+                org.junit.Assert.assertTrue(v.getWidth() >= 48 * dp - 1);
+            }
+        }
+    }
 }

@@ -758,7 +758,30 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 work.run();
                 reportSubjectStatus();
+                publishTrackBox();
             }
+        });
+    }
+
+    private com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView mTrackBox;
+
+    public void setTrackBox(com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView view) {
+        mTrackBox = view;
+    }
+
+    private void publishTrackBox() {
+        com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
+        if (box == null || mTextureView == null) return;
+        SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
+                mBufferSize == null ? 0 : mBufferSize.getHeight(), mBufferSize == null ? 0 : mBufferSize.getWidth());
+        box.post(() -> {
+            float[] r = s.rect;
+            if (r != null) {
+                int[] o = new int[2];
+                mTextureView.getLocationInWindow(o);
+                r = new float[]{r[0] + o[0], r[1] + o[1], r[2] + o[0], r[3] + o[1]};
+            }
+            box.update(s.state, r);
         });
     }
 
