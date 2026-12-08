@@ -354,6 +354,92 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return focus;
     }
 
+    private final com.particlesdevs.photoncamera.control.LumaTracker mObjectTracker =
+            new com.particlesdevs.photoncamera.control.LumaTracker();
+    private float[] mObjectTap;
+    private boolean mObjectLoop;
+
+    /** Tap-to-object: follow the tapped patch on a quarter-size luma copy; box hides when it leaves the frame. */
+    public void startObjectTrack(float x, float y, View frame) {
+        if (!PreferenceKeys.isTappedSubjectFocus() || mTextureView == null || frame == null) return;
+        int[] fl = new int[2], sl = new int[2];
+        frame.getLocationInWindow(fl);
+        mTextureView.getLocationInWindow(sl);
+        synchronized (this) {
+            mObjectTracker.reset();
+            mObjectTap = new float[]{x + fl[0] - sl[0], y + fl[1] - sl[1]};
+            if (mObjectLoop) return;
+            mObjectLoop = true;
+        }
+        mBackgroundHandler.post(this::objectTick);
+    }
+
+    public void stopObjectTrack() {
+        synchronized (this) { mObjectTracker.reset(); mObjectTap = null; }
+        publishObjectBox(null);
+    }
+
+    private void objectTick() {
+        final android.opengl.GLSurfaceView view = mTextureView;
+        synchronized (this) {
+            if (view == null || (mObjectTap == null && !mObjectTracker.active())) { mObjectLoop = false; return; }
+        }
+        if (view.getWidth() <= 0 || !view.getHolder().getSurface().isValid()) {
+            mBackgroundHandler.postDelayed(this::objectTick, 200);
+            return;
+        }
+        final int w = Math.max(1, view.getWidth() / 6), h = Math.max(1, view.getHeight() / 6);
+        final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(view, bmp, result -> {
+                float[] box = null;
+                synchronized (CaptureController.this) {
+                    if (result == android.view.PixelCopy.SUCCESS && (mObjectTap != null || mObjectTracker.active())) {
+                        int[] px = new int[w * h];
+                        bmp.getPixels(px, 0, w, 0, 0, w, h);
+                        byte[] luma = new byte[w * h];
+                        for (int i = 0; i < px.length; i++) {
+                            int c = px[i];
+                            luma[i] = (byte) (((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8);
+                        }
+                        if (mObjectTap != null) {
+                            int size = Math.max(8, Math.min(w, h) / 6);
+                            if (mObjectTracker.start(luma, w, h, (int) (mObjectTap[0] * w / view.getWidth()),
+                                    (int) (mObjectTap[1] * h / view.getHeight()), size)) mObjectTap = null;
+                            else mObjectTap = null;
+                        } else {
+                            mObjectTracker.update(luma, w, h);
+                        }
+                        float[] b = mObjectTracker.box();
+                        if (b != null) box = new float[]{b[0] * view.getWidth() / w, b[1] * view.getHeight() / h,
+                                b[2] * view.getWidth() / w, b[3] * view.getHeight() / h};
+                    }
+                }
+                bmp.recycle();
+                publishObjectBox(box);
+                mBackgroundHandler.postDelayed(this::objectTick, 66);
+            }, mBackgroundHandler);
+        } catch (RuntimeException e) {
+            bmp.recycle();
+            mBackgroundHandler.postDelayed(this::objectTick, 200);
+        }
+    }
+
+    private void publishObjectBox(float[] r) {
+        com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
+        final android.opengl.GLSurfaceView view = mTextureView;
+        if (box == null || view == null || mSubjectFocus.active()) return;
+        box.post(() -> {
+            float[] o = null;
+            if (r != null) {
+                int[] l = new int[2];
+                view.getLocationInWindow(l);
+                o = new float[]{r[0] + l[0], r[1] + l[1], r[2] + l[0], r[3] + l[1]};
+            }
+            box.update(r == null ? SubjectAutoFocus.TrackSnapshot.NONE : SubjectAutoFocus.TrackSnapshot.LOCKED, o);
+        });
+    }
+
     private boolean mAppearanceCopying;
 
     /** At most ~3 Hz: PixelCopy of the preview into a quarter-size bitmap, no extra camera stream. */

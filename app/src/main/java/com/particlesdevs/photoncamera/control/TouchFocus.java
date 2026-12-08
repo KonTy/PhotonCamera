@@ -349,6 +349,7 @@ public class TouchFocus {
                 && isTapInsideFocusCircle(subjectFocusOwned ? circleX : fx,
                 subjectFocusOwned ? circleY : fy)) {
             // Tapping the visible focus circle cancels the touch focus and restores
+            captureController.stopObjectTrack();
             // full-frame 3A. The circle itself must stay non-clickable so taps and
             // long-presses pass through to the viewfinder gesture handler.
             resetFocusCircle();
@@ -361,6 +362,7 @@ public class TouchFocus {
         }
         focusCircleView.removeCallbacks(hideFocusCircleRunnable);
         if (circleParent != null && captureController.trySelectSubjectFocus(sourceX, sourceY, source, isTouchFocus)) {
+            captureController.stopObjectTrack();
             subjectFocusOwned = true;
             final float selectedX = circleX, selectedY = circleY;
             focusCircleView.post(() -> {
@@ -370,6 +372,7 @@ public class TouchFocus {
             return;
         }
         clearSubjectOwnership();
+        captureController.startObjectTrack(sourceX, sourceY, source);
         focusCircleView.post(() -> showFocusCircle(fx, fy));
         startFocusSequence(region);
         focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
