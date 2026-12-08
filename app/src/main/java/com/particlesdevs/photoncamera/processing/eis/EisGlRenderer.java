@@ -108,6 +108,8 @@ public final class EisGlRenderer {
     private final float[] stm = new float[16];
     private volatile boolean stopped;
     private int framesOut;
+    private int framesWarped;
+    private double maxRowAngle;
     private int gyroSinceDrain;
 
     /** Look-ahead frames that fit a memory budget of RGBA8 frames. */
@@ -262,6 +264,11 @@ public final class EisGlRenderer {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ringTextures[h.slot]);
         float[] rows = plan != null ? plan.rowMatrices : identityRows();
+        if (plan != null) {
+            framesWarped++;
+            double[] c = plan.correction.log();
+            maxRowAngle = Math.max(maxRowAngle, Math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]));
+        }
         GLES30.glUniformMatrix3fv(rowsUniform, EisPlanner.ROW_KNOTS, true, rows, 0);
         GLES30.glUniform2f(sizeUniform, model.width, model.height);
         GLES30.glUniform4f(camUniform, (float) model.fx, (float) model.fy, (float) model.cx, (float) model.cy);
@@ -272,6 +279,10 @@ public final class EisGlRenderer {
             Log.e(TAG, "eglSwapBuffers failed");
         } else {
             framesOut++;
+            if (framesOut % 60 == 0) {
+                Log.i(TAG, "frames=" + framesOut + " warped=" + framesWarped
+                        + " maxCorrectionDeg=" + Math.toDegrees(maxRowAngle));
+            }
         }
     }
 
