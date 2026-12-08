@@ -167,63 +167,25 @@ public final class StillHeicEncoder {
         String tenReason = !allow10Bit ? "notRequested"
                 : native10 ? "no10BitEncoder" : "source8bit";
         if (allow10Bit && native10 && !sTenBitBroken) {
-            for (HeicSupport.HeicCandidate base : candidates) {
-                if (!supportsP010(base.codecName)) {
-                    continue;
+            try (BitmapPixels pixels = BitmapPixels.open(sdr)) {
+                int real = HevcMain10Heif.encode(dest, pixels.rgba, width, height);
+                int[] size = UltraHdrHeicContainer.primarySize(dest);
+                if (real != 10 || size[0] != width || size[1] != height) {
+                    throw new IllegalStateException("Main10 result depth=" + real
+                            + " size=" + size[0] + "x" + size[1]);
                 }
-                HeicSupport.HeicCandidate c10 = new HeicSupport.HeicCandidate(
-                        base.codecName, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
-                        base.hardware, base.constantQuality);
-                try (BitmapPixels pixels = BitmapPixels.open(sdr)) {
-                    Throwable lastErr = null;
-                    boolean ok = false;
-                    sTenSurface = true;
-                    for (int profile : TEN_BIT_PROFILES) {
-                        sP010Profile = profile;
-                        try {
-                            try {
-                                encodeAttempt(dest, pixels, width, height, c10, exifPayload,
-                                        attachExif, KEYS_EXTENDED, false);
-                            } catch (Throwable e) {
-                                deleteQuietly(dest);
-                                encodeAttempt(dest, pixels, width, height, c10, exifPayload,
-                                        attachExif, KEYS_MINIMAL, false);
-                            }
-                            int[] size = UltraHdrHeicContainer.primarySize(dest);
-                            if (size[0] != width || size[1] != height) {
-                                throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
-                            }
-                            int real = hvcLumaBitDepth(Files.readAllBytes(dest));
-                            if (real != 10) {
-                                throw new IllegalStateException("encoder emitted " + real
-                                        + "-bit hvcC despite 10-bit request");
-                            }
-                            sLastBitDepth = 10;
-                            Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
-                                    + " profile=" + (profile < 0 ? "default" : "0x" + Integer.toHexString(profile))
-                                    + " precision=native codec=" + base.codecName + " reason=ok");
-                            ok = true;
-                            break;
-                        } catch (Throwable e) {
-                            lastErr = e;
-                            deleteQuietly(dest);
-                            Log.w(TAG, "10-bit profile " + profile + " rejected: "
-                                    + Log.getStackTraceString(e));
-                        }
-                    }
-                    sTenSurface = false;
-                    if (ok) {
-                        return;
-                    }
-                    throw new IllegalStateException("all 10-bit profiles failed", lastErr);
-                } catch (Throwable e) {
-                    sTenSurface = false;
-                    deleteQuietly(dest);
-                    tenReason = "tenBitFailed:" + describe(e);
-                    sTenBitBroken = true;
-                    Log.w(TAG, "10-bit HEIC failed, falling back to 8-bit: " + tenReason);
+                if (attachExif) {
+                    injectMetadata(dest, exifPayload, width, height, 10);
                 }
-                break;
+                sLastBitDepth = 10;
+                Log.i(TAG, "HEIC format bitDepth=10 precision=native codec=hevc-main10 reason=ok");
+                return;
+            } catch (Throwable e) {
+                deleteQuietly(dest);
+                tenReason = "tenBitFailed:" + describe(e);
+                sTenBitBroken = true;
+                Log.w(TAG, "10-bit HEIC failed, falling back to 8-bit: "
+                        + Log.getStackTraceString(e));
             }
         }
         if (native10 && sdr.getConfig() == Bitmap.Config.RGBA_1010102) {
@@ -629,7 +591,7 @@ public final class StillHeicEncoder {
     }
 
     /** BT.709 full-range packed RGBA1010102 -> P010 (10 bits in the high bits of each 16-bit word). */
-    private static void fillP010(MediaCodec codec, ByteBuffer src, int width, int height,
+    static void fillP010(MediaCodec codec, ByteBuffer src, int width, int height,
             int inIndex) {
         Image image = codec.getInputImage(inIndex);
         if (image == null) {
