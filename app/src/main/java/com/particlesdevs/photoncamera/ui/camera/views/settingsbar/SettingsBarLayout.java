@@ -81,9 +81,9 @@ public class SettingsBarLayout extends RelativeLayout implements SettingsBarList
         settingsButton.setPadding(dp(10), dp(5), dp(10), dp(5));
         settingsButton.setOnClickListener(v -> {
             if (SecureCameraHelper.isDeviceLocked(context)) {
-                android.widget.Toast.makeText(context,
+                com.particlesdevs.photoncamera.util.UserMessages.show(context,
                         context.getString(R.string.secure_camera_settings_locked),
-                        android.widget.Toast.LENGTH_SHORT).show();
+                        android.widget.Toast.LENGTH_SHORT);
                 return;
             }
             Intent intent = new Intent(context, SettingsActivity.class);

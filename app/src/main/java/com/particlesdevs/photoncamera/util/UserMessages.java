@@ -14,6 +14,12 @@ public final class UserMessages {
     private static String lastText;
     private static long lastShownMs = Long.MIN_VALUE;
     private static Toast current;
+    private static java.lang.ref.WeakReference<NoticeBanner> banner;
+
+    /** The foreground camera activity registers its banner; without one messages fall back to Toasts. */
+    public static void setBanner(NoticeBanner b) {
+        banner = b == null ? null : new java.lang.ref.WeakReference<>(b);
+    }
 
     private UserMessages() {}
 
@@ -28,6 +34,11 @@ public final class UserMessages {
         Log.w(TAG, msg);
         Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         new Handler(Looper.getMainLooper()).post(() -> {
+            NoticeBanner b = banner == null ? null : banner.get();
+            if (b != null) {
+                b.post(msg, true);
+                return;
+            }
             long now = android.os.SystemClock.elapsedRealtime();
             if (!shouldShow(msg, lastText, lastShownMs, now)) return;
             lastText = msg;

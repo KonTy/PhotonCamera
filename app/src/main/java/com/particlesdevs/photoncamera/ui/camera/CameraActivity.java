@@ -633,9 +633,9 @@ public class CameraActivity extends BaseActivity {
         } else if (requestCode == CODE_REQUEST_AUDIO) {
             if (anyDenied && !shouldShowRequestPermissionRationale(
                     Manifest.permission.RECORD_AUDIO)) {
-                android.widget.Toast.makeText(
+                com.particlesdevs.photoncamera.util.UserMessages.show(
                         this, R.string.perm_rationale_audio_settings,
-                        android.widget.Toast.LENGTH_LONG).show();
+                        android.widget.Toast.LENGTH_LONG);
             }
         } else if (requestCode == CODE_REQUEST_MEDIA) {
             if (anyDenied) {
@@ -670,6 +670,8 @@ public class CameraActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.particlesdevs.photoncamera.util.UserMessages.setBanner(
+                com.particlesdevs.photoncamera.util.NoticeBanner.attach(this));
         applyForcedOrientation();
         // Apply hideSystemUI in onResume to prevent flickering when returning to the camera
         hideSystemUI();
@@ -685,6 +687,7 @@ public class CameraActivity extends BaseActivity {
     }
 
     @Override protected void onPause() {
+        com.particlesdevs.photoncamera.util.UserMessages.setBanner(null);
         viewfinderBrightness.stop();
         getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
         super.onPause();

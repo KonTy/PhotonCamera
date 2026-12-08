@@ -240,7 +240,7 @@ final class CameraModeGrid extends GridLayout {
         if (owner != generation || !actions.startDrag(entry.id())) return true;
         boolean started = tile.startDragAndDrop(ClipData.newPlainText("camera-mode", entry.id()),
                 new View.DragShadowBuilder(tile), new Drag(entry, role), 0);
-        if (!started) Toast.makeText(getContext(), R.string.mode_management_drag_error, Toast.LENGTH_SHORT).show();
+        if (!started) com.particlesdevs.photoncamera.util.UserMessages.show(getContext(), R.string.mode_management_drag_error, Toast.LENGTH_SHORT);
         return true;
     }
 
