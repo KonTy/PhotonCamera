@@ -50,13 +50,15 @@
             tools:visibility="visible"
             >
 
+        <!--    Legacy buttons stay inflated and invisible: they hold flash/timer/fps/grid state
+                for the controller code, and the registry overlay chips bind to them. -->
         <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:paddingTop="@dimen/topbar_padding"
                 android:paddingBottom="@dimen/topbar_padding"
-                android:visibility="visible"
-                tools:visibility="visible"
+                android:visibility="invisible"
+                tools:visibility="invisible"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
@@ -204,16 +206,6 @@
                     app:layout_constraintDimensionRatio="1:1"
                     app:layout_constraintStart_toEndOf="@id/flash_button"
                     app:layout_constraintEnd_toStartOf="@id/settings_button"
-                    app:layout_constraintTop_toTopOf="parent"/>
-
-            <View
-                    android:id="@+id/rec_dot"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
-                    android:layout_marginStart="10dp"
-                    android:background="@drawable/rec_dot"
-                    android:visibility="gone"
-                    app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"/>
 
             <ImageButton

@@ -21,6 +21,9 @@ public interface ControlBinding {
     /** Device-specific {min, max} overriding the descriptor range, or null. */
     default float[] range() { return null; }
 
+    /** Icon shown instead of the value text, or null. */
+    default android.graphics.drawable.Drawable icon() { return null; }
+
     /** Tap action of controls that have no slider (cycle a choice, open a panel). */
     default void activate() {}
 }

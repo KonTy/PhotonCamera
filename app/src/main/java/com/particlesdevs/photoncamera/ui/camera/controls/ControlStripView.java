@@ -5,7 +5,10 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -16,8 +19,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /** Generic horizontal strip: renders any list of descriptors as value-over-label items. */
-public final class ControlStripView extends HorizontalScrollView {
-    private final LinearLayout row;
+public final class ControlStripView extends FrameLayout {
+    private LinearLayout row;
+    private boolean vertical;
     private final boolean chips;
     private List<ControlDescriptor> items = List.of();
     private Map<ControlDescriptor.BindingKey, ControlBinding> bindings = Map.of();
@@ -28,11 +32,39 @@ public final class ControlStripView extends HorizontalScrollView {
     public ControlStripView(@NonNull Context context, boolean chips) {
         super(context);
         this.chips = chips;
-        setHorizontalScrollBarEnabled(false);
-        row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        addView(row, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        buildScroller();
+    }
+
+    /** Lays the items out as a scrollable column (landscape) instead of a row. */
+    public void setVertical(boolean vertical) {
+        if (this.vertical == vertical) return;
+        this.vertical = vertical;
+        buildScroller();
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null && !chips) {
+            lp.width = vertical ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = vertical ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+            setLayoutParams(lp);
+        }
+        render();
+    }
+
+    private void buildScroller() {
+        removeAllViews();
+        row = new LinearLayout(getContext());
+        row.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        if (vertical) {
+            ScrollView scroll = new ScrollView(getContext());
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(row, new ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            addView(scroll, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        } else {
+            HorizontalScrollView scroll = new HorizontalScrollView(getContext());
+            scroll.setHorizontalScrollBarEnabled(false);
+            scroll.addView(row, new ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        }
     }
 
     public ControlStripView(@NonNull Context context) { this(context, false); }
@@ -66,14 +98,24 @@ public final class ControlStripView extends HorizontalScrollView {
             ControlBinding b = bindings.get(d.binding);
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
-            row.addView(item(valueText(d, b), d.label, manual, d.id.equals(selectedId), v -> {
+            row.addView(item(valueText(d, b), d.label, iconFor(d, b), manual, d.id.equals(selectedId), v -> {
                 if (onTap != null) onTap.accept(d);
             }));
         }
-        if (onAllAuto != null) row.addView(item("A", "ALL AUTO", false, false, v -> onAllAuto.run()));
+        if (onAllAuto != null) row.addView(item("A", "ALL AUTO", null, false, false, v -> onAllAuto.run()));
     }
 
-    private View item(String value, String label, boolean manual, boolean selected, OnClickListener click) {
+    private android.graphics.drawable.Drawable iconFor(ControlDescriptor d, ControlBinding b) {
+        android.graphics.drawable.Drawable icon = b.icon();
+        if (icon == null && d.iconRes != 0) {
+            icon = androidx.core.content.ContextCompat.getDrawable(getContext(), d.iconRes);
+            if (icon != null) icon = icon.mutate();
+        }
+        if (icon != null) icon.setTint(Color.WHITE);
+        return icon;
+    }
+
+    private View item(String value, String label, android.graphics.drawable.Drawable icon, boolean manual, boolean selected, OnClickListener click) {
         LinearLayout cell = new LinearLayout(getContext());
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
@@ -83,8 +125,16 @@ public final class ControlStripView extends HorizontalScrollView {
         bg.setCornerRadius(dp(14));
         bg.setColor(selected ? 0x55A8C7FA : 0x66000000);
         cell.setBackground(bg);
+        if (icon != null) {
+            android.widget.ImageView iv = new android.widget.ImageView(getContext());
+            iv.setImageDrawable(icon);
+            cell.addView(iv, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        }
         TextView v = new TextView(getContext());
         v.setText(value);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setMaxWidth(dp(chips ? 84 : 56));
+        if (icon != null) v.setVisibility(View.GONE);
         v.setTextSize(chips ? 11 : 14);
         v.setTextColor(manual ? 0xFFA8C7FA : Color.WHITE);
         v.setGravity(Gravity.CENTER);
@@ -100,7 +150,7 @@ public final class ControlStripView extends HorizontalScrollView {
         cell.setContentDescription(label + " " + value);
         cell.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                chips ? LayoutParams.WRAP_CONTENT : dp(56), dp(chips ? 36 : 46));
+                chips ? LayoutParams.WRAP_CONTENT : dp(56), dp(chips ? 44 : 46));
         lp.setMargins(dp(3), dp(2), dp(3), dp(2));
         cell.setMinimumWidth(dp(chips ? 48 : 56));
         cell.setLayoutParams(lp);

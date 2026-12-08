@@ -13,7 +13,7 @@ public final class ControlDescriptor {
     /** The single capture binding of a control; resolved to a {@link ControlBinding} at runtime. */
     public enum BindingKey {
         EV, ISO, SHUTTER, WB, FOCUS, HISTOGRAM, FORMAT, RESOLUTION, ASPECT, FOCUS_AREA,
-        STABILIZATION, COLOR_PROFILE, TIMER, GRID, FLASH, SETTINGS
+        STABILIZATION, COLOR_PROFILE, TIMER, GRID, FLASH, SETTINGS, FPS, QUAD
     }
 
     /** Formats a raw control value for display. */

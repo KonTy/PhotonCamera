@@ -268,6 +268,7 @@ final class CameraUIController implements CameraUIEventsListener,
         }
         int previousMode = PreferenceKeys.getCameraModeOrdinal();
         if (previousMode == cameraMode.ordinal()) return true;
+        saveManual(previousMode);
         resetManualToAuto("mode switch");
         boolean lensChanged = false;
         if (cameraMode == CameraMode.NIGHT) {
@@ -298,12 +299,14 @@ final class CameraUIController implements CameraUIEventsListener,
         if (!lensChanged && cameraFragment.captureController.trySwitchIdlePreview(
                 CameraMode.valueOf(previousMode), cameraMode)) {
             resetTimer();
+            restoreManual(cameraMode);
             return PreferenceKeys.getCameraModeOrdinal() == cameraMode.ordinal();
         }
         if (previousMode == CameraMode.VIDEO.ordinal() || cameraMode == CameraMode.VIDEO) {
             cameraFragment.captureController.beginPreviewModeChange();
         }
         this.restartCamera();
+        restoreManual(cameraMode);
         boolean committed = PreferenceKeys.getCameraModeOrdinal() == cameraMode.ordinal();
         if (!committed) Log.e(TAG, "Mode preference did not retain requested " + cameraMode.name());
         return committed;
@@ -321,6 +324,34 @@ final class CameraUIController implements CameraUIEventsListener,
                 cameraFragment.captureController.cancelSuperSteadyRender();
             stopIntervalCapture();
         }
+    }
+
+    private final com.particlesdevs.photoncamera.ui.camera.controls.ManualMemory manualMemory =
+            new com.particlesdevs.photoncamera.ui.camera.controls.ManualMemory();
+
+    private com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel manualModel() {
+        var console = cameraFragment.getManualModeConsole();
+        return console == null ? null : console.getManualParamModel();
+    }
+
+    private void saveManual(int modeOrdinal) {
+        var model = manualModel();
+        if (model == null) return;
+        manualMemory.save(CameraControlsController.toMode(CameraMode.valueOf(modeOrdinal)),
+                model.getCurrentEvValue(), model.getCurrentISOValue(), model.getCurrentExposureValue(),
+                model.getCurrentWbValue(), model.getCurrentFocusValue(), model.isManualMode());
+    }
+
+    private void restoreManual(CameraMode mode) {
+        var model = manualModel();
+        double[] v = manualMemory.recall(CameraControlsController.toMode(mode));
+        if (model == null || v == null) return;
+        Log.d(TAG, "Manual values restored for " + mode);
+        model.setCurrentEvValue(v[0]);
+        model.setCurrentISOValue(v[1]);
+        model.setCurrentExposureValue(v[2]);
+        model.setCurrentWbValue(v[3]);
+        model.setCurrentFocusValue(v[4]);
     }
 
     /** Manual focus/ISO/shutter must not leak into Auto after a mode or lens change. */

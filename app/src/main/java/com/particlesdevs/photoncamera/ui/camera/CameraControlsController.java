@@ -62,6 +62,7 @@ final class CameraControlsController {
             ControlBinding b = bindings.get(d.binding);
             if (b != null) b.activate();
             refresh();
+            overlay.postDelayed(this::refresh, 200);
         });
         slider.setOnChanged(this::refreshStrips);
         model.addObserver(observer);
@@ -70,6 +71,7 @@ final class CameraControlsController {
                     ? Orientation.LANDSCAPE : Orientation.PORTRAIT;
             if (now != orientation) {
                 orientation = now;
+                r4.setVertical(now == Orientation.LANDSCAPE);
                 refresh();
             }
         });

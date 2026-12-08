@@ -214,16 +214,7 @@
                         bindRotate="@{uimodel}" />
             </LinearLayout>
 
-            <!--    Registry-rendered controls: overlay chips, R4 row, adjuster -->
-            <FrameLayout
-                    android:id="@+id/controls_overlay_host"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent" />
-
+            <!--    Registry-rendered controls: R4 row, adjuster (overlay row lives at the root) -->
             <FrameLayout
                     android:id="@+id/controls_r4_host"
                     android:layout_width="0dp"
@@ -269,7 +260,7 @@
                     android:background="@drawable/chevron_up"
                     android:contentDescription="Arrow"
                     android:clickable="true"
-                    android:visibility="visible"
+                    android:visibility="gone"
                     app:layout_constraintBottom_toTopOf="@id/layout_bottombar"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
@@ -333,10 +324,30 @@
                 android:clickable="true"
                 android:onClick="@{()-> uimodel.setSettingsBarVisibility(!uimodel.settingsBarVisibility)}"
                 app:layout_constraintTop_toBottomOf="@+id/layout_topbar"
-                android:visibility="@{uimodel.settingsBarVisibility ? View.INVISIBLE : View.VISIBLE}"
+                android:visibility="gone"
                 tools:visibility="visible"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintVertical_bias="0" />
+
+        <!--    Single overlay row (registry chips) in the former top bar slot -->
+        <FrameLayout
+                android:id="@+id/controls_overlay_host"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:layout_constraintTop_toTopOf="@id/layout_topbar"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+        <View
+                android:id="@+id/rec_dot"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/rec_dot"
+                android:visibility="gone"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="@id/layout_topbar" />
 
         <TextView
                 android:id="@+id/video_recording_info"

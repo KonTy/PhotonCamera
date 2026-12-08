@@ -19,6 +19,13 @@ final class CameraControlBindings {
     static Map<BindingKey, ControlBinding> create(CameraFragment fragment, ManualParamModel model,
                                                   CameraQuickSettings quick, Runnable openQuick) {
         Map<BindingKey, ControlBinding> map = new EnumMap<>(BindingKey.class);
+        android.view.View root = fragment.cameraFragmentBinding.getRoot();
+        map.put(BindingKey.TIMER, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.countdown_timer_button)));
+        map.put(BindingKey.GRID, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.grid_toggle_button)));
+        map.put(BindingKey.FLASH, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.flash_button)));
+        map.put(BindingKey.FPS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.fps_toggle_button)));
+        map.put(BindingKey.QUAD, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.quad_res_toggle_button)));
+        map.put(BindingKey.SETTINGS, new Legacy(root.findViewById(com.particlesdevs.photoncamera.R.id.settings_button)));
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
         map.put(BindingKey.SHUTTER, new Manual(model, Kind.SHUTTER));
@@ -138,6 +145,61 @@ final class CameraControlBindings {
         }
     }
 
+    /** Chip mirroring an inflated legacy top bar button, which keeps holding the real state. */
+    private static final class Legacy implements ControlBinding {
+        private final android.view.View button;
+
+        Legacy(android.view.View button) { this.button = button; }
+
+        @Override public void apply(float value) {}
+        @Override public void setAuto() {}
+        @Override public float current() { return 0; }
+        @Override public boolean isAuto() { return true; }
+
+        @Override public boolean available() {
+            return button != null && button.getVisibility() == android.view.View.VISIBLE;
+        }
+
+        @Override public String label() {
+            if (button instanceof android.widget.TextView t && t.getText().length() > 0) return t.getText().toString();
+            return null;
+        }
+
+        @Override public android.graphics.drawable.Drawable icon() {
+            android.graphics.drawable.Drawable bg = button == null ? null : button.getBackground();
+            if (bg == null || bg.getConstantState() == null || label() != null) return null;
+            android.graphics.drawable.Drawable d = bg.getConstantState().newDrawable().mutate();
+            d.setState(button.getDrawableState());
+            return d;
+        }
+
+        @Override public void activate() {
+            if (button != null) button.performClick();
+        }
+    }
+
+    private static String shortLabel(CameraQuickSettings.Field field, String value, String label) {
+        if (label == null) return null;
+        if (field == CameraQuickSettings.Field.AF_AREA) {
+            switch (value) {
+                case "legacy": return "Tap-track";
+                case "auto": return "Auto";
+                case "center": return "Center";
+                case "spot": return "Box";
+                case "wide": return "Wide";
+                case "regions": return "Multi";
+                default: return label;
+            }
+        }
+        if (field == CameraQuickSettings.Field.RESOLUTION) {
+            int paren = label.indexOf(" (");
+            if (paren > 0) label = label.substring(0, paren);
+            int dot = label.indexOf(" \u00b7 ");
+            if (dot > 0) label = label.substring(0, dot);
+        }
+        return label;
+    }
+
     /** Chip backed by a quick-settings field: tap cycles to the next enabled choice. */
     private static final class Quick implements ControlBinding {
         private final CameraQuickSettings quick;
@@ -169,7 +231,7 @@ final class CameraControlBindings {
 
         @Override public String label() {
             CameraQuickSettings.Entry e = entry();
-            return e == null ? null : e.label();
+            return e == null ? null : shortLabel(field, e.value, e.label());
         }
 
         @Override public void activate() {

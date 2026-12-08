@@ -221,16 +221,31 @@ public class CameraLayout extends ConstraintLayout {
             panel.endToEnd = UNSET;
             panel.endToStart = R.id.layout_bottombar;
         }
-        for (int id : new int[]{R.id.controls_r4_host, R.id.controls_slider_host}) {
-            LayoutParams strip = edit(id);
-            strip.endToEnd = UNSET;
-            strip.endToStart = R.id.layout_bottombar;
-        }
+        // Columns from the bottom bar's edge inward: shutter column, lens column, R4 column, adjuster.
         LayoutParams lens = edit(R.id.lens_zoom_bar);
+        lens.topToTop = LayoutParams.PARENT_ID;
         lens.bottomToTop = UNSET;
         lens.bottomToBottom = LayoutParams.PARENT_ID;
+        lens.startToStart = UNSET;
         lens.endToEnd = UNSET;
         lens.endToStart = R.id.layout_bottombar;
+        LayoutParams r4 = edit(R.id.controls_r4_host);
+        r4.width = LayoutParams.WRAP_CONTENT;
+        r4.height = 0;
+        r4.topToTop = LayoutParams.PARENT_ID;
+        r4.bottomToTop = UNSET;
+        r4.bottomToBottom = LayoutParams.PARENT_ID;
+        r4.startToStart = UNSET;
+        r4.endToEnd = UNSET;
+        r4.endToStart = R.id.lens_zoom_bar;
+        LayoutParams adjuster = edit(R.id.controls_slider_host);
+        adjuster.width = dp(280);
+        adjuster.topToTop = LayoutParams.PARENT_ID;
+        adjuster.bottomToTop = UNSET;
+        adjuster.bottomToBottom = LayoutParams.PARENT_ID;
+        adjuster.startToStart = UNSET;
+        adjuster.endToEnd = UNSET;
+        adjuster.endToStart = R.id.controls_r4_host;
 
         ViewGroup barRoot = findViewById(R.id.layout_bottombar);
         ViewGroup stack = (ViewGroup) barRoot.getChildAt(0);

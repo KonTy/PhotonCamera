@@ -158,7 +158,8 @@ public class LensZoomBarController {
      */
     public void applyPosition(String position, boolean animate) {
         configuredPosition = normalize(position);
-        String normalized = landscape ? POSITION_CENTER : configuredPosition;
+        // Row order is fixed by the control layout: the lens row is always horizontal and centered.
+        String normalized = landscape ? POSITION_LEFT : POSITION_CENTER;
         if (normalized.equals(currentPosition)) {
             // Constraints are already correct; re-sync visibility so a pill
             // hidden by onPause() animates back in on resume.
@@ -178,7 +179,9 @@ public class LensZoomBarController {
         applySliderGeometry(vertical);
         ConstraintSet set = new ConstraintSet();
         set.clone(container);
-        if (vertical) {
+        if (landscape) {
+            applyLandscapeConstraints(set);
+        } else if (vertical) {
             applyVerticalConstraints(set, left);
         } else {
             applyCenteredConstraints(set);
@@ -254,6 +257,26 @@ public class LensZoomBarController {
         set.connect(R.id.zoom_indicator, ConstraintSet.BOTTOM, R.id.zoom_slider_container, ConstraintSet.TOP);
         set.connect(R.id.zoom_indicator, edgeAnchor, R.id.lens_zoom_bar, edgeAnchor);
         set.clear(R.id.zoom_indicator, innerAnchor);
+    }
+
+    /** Landscape: vertical lens column beside the shutter column, auxiliary pills to its inner side. */
+    private void applyLandscapeConstraints(ConstraintSet set) {
+        int gap = (int) container.getResources().getDimension(R.dimen.lens_zoom_stack_gap);
+        set.connect(R.id.lens_zoom_bar, ConstraintSet.END, R.id.layout_bottombar, ConstraintSet.START);
+        set.clear(R.id.lens_zoom_bar, ConstraintSet.START);
+        set.connect(R.id.lens_zoom_bar, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP);
+        set.connect(R.id.lens_zoom_bar, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM);
+        set.setVerticalBias(R.id.lens_zoom_bar, 0.5f);
+        set.setMargin(R.id.lens_zoom_bar, ConstraintSet.END, 0);
+        // Beside the column so the stack stays within the short landscape height.
+        for (int id : new int[]{R.id.zoom_lock_pill, R.id.zoom_slider_container, R.id.zoom_indicator}) {
+            set.clear(id, ConstraintSet.START);
+            set.clear(id, ConstraintSet.TOP);
+            set.connect(id, ConstraintSet.END, R.id.lens_zoom_bar, ConstraintSet.START);
+            set.connect(id, ConstraintSet.BOTTOM, R.id.lens_zoom_bar, ConstraintSet.BOTTOM);
+            set.setMargin(id, ConstraintSet.END, gap);
+            set.setMargin(id, ConstraintSet.BOTTOM, 0);
+        }
     }
 
     /** Centered horizontal pill with the lock pill beside it (original layout). */

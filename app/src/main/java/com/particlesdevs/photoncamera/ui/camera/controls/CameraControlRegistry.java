@@ -21,7 +21,12 @@ public final class CameraControlRegistry {
             Map.entry("format", "FORMAT"), Map.entry("resolution", "RES"), Map.entry("aspect", "ASPECT"),
             Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"),
             Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
-            Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"));
+            Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
+            Map.entry("quad", "QUAD"));
+
+    private static final Map<String, Integer> ICONS = Map.of(
+            "color_profile", com.particlesdevs.photoncamera.R.drawable.ic_color_profile,
+            "settings", com.particlesdevs.photoncamera.R.drawable.ic_settings);
 
     static {
         add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 0f, true, BindingKey.EV, ALL, Slot.R4);
@@ -43,6 +48,8 @@ public final class CameraControlRegistry {
         add("grid", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.GRID, ALL, Slot.OVERLAY);
         add("flash", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FLASH, ALL, Slot.OVERLAY);
         add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.OVERLAY);
+        add("fps", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FPS, ALL, Slot.OVERLAY);
+        add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
     }
 
     private CameraControlRegistry() {}
@@ -54,7 +61,7 @@ public final class CameraControlRegistry {
 
     private static void add(String id, ControlDescriptor.Formatter f, float min, float max, float step,
                             boolean auto, BindingKey key, EnumSet<Mode> modes, Slot slot) {
-        BY_ID.put(id, new ControlDescriptor(id, LABELS.getOrDefault(id, id), 0, f, min, max, step, auto, key, modes, slot));
+        BY_ID.put(id, new ControlDescriptor(id, LABELS.getOrDefault(id, id), ICONS.getOrDefault(id, 0), f, min, max, step, auto, key, modes, slot));
     }
 
     public static ControlDescriptor get(String id) { return BY_ID.get(id); }

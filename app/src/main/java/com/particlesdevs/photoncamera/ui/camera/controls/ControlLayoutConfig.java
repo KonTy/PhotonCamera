@@ -14,10 +14,10 @@ public final class ControlLayoutConfig {
 
     private static final List<String> R4 = Arrays.asList("ev", "iso", "shutter", "wb", "focus", "histogram");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
-            "timer", "grid", "flash", "format", "resolution", "aspect", "focus_area", "stabilization",
+            "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization",
             "color_profile", "settings");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
-            "settings", "color_profile", "flash", "timer", "grid", "format", "resolution", "aspect",
+            "settings", "color_profile", "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
             "focus_area", "stabilization");
 
     private ControlLayoutConfig() {}
