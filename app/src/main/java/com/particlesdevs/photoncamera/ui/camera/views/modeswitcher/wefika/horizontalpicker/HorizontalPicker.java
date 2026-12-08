@@ -1181,7 +1181,21 @@ public class HorizontalPicker extends View {
 
     /** Shift that pins every item in place when all of them fit; the scroll then only tracks the selection. */
     private float layoutOffset() {
-        return fitAll ? getScrollX() + fitLeft - (itemWidth + dividerSize) * sideItems : 0f;
+        float pitch = itemWidth + dividerSize;
+        if (fitAll) return getScrollX() + fitLeft - pitch * sideItems;
+        int n = values == null ? 0 : values.length;
+        if (n <= sideItems * 2 + 1 || pitch <= 0f) return 0f;
+        return endWindowShift((getScrollX() - getItemCenterBias()) / pitch, n, sideItems) * pitch;
+    }
+
+    /**
+     * Items the centred window must slide by so that, at either end of the list, the
+     * visible slots are still filled with {@code 2 * side + 1} entries instead of empty space.
+     */
+    static float endWindowShift(float index, int count, int side) {
+        if (count <= side * 2 + 1) return 0f;
+        float centre = Math.max(side, Math.min(count - 1 - side, index));
+        return index - centre;
     }
 
     private void calculateItemSize(int w, int h) {

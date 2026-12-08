@@ -1233,6 +1233,43 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private CameraManager mCameraManager;
     private CameraManager2 mCameraManager2;
     private Activity activity;
+    /** Latest auto-exposure/AWB readout shown by the pro controls; updated at most 5 Hz. */
+    public static volatile int liveIso;
+    public static volatile long liveExposureNs;
+    public static volatile int liveCct;
+    public static volatile float liveFocusDiopter = -1f;
+    public static volatile Runnable liveValuesListener;
+    private static long liveValuesMs;
+
+    /** Rough CCT from the AWB gains: warm light needs a high blue/red gain ratio. */
+    public static int estimateCct(float red, float blue) {
+        if (red <= 0f || blue <= 0f) return 0;
+        double cct = 6500.0 * Math.pow(0.8 / (blue / red), 0.75);
+        return (int) Math.round(Math.max(2000.0, Math.min(10000.0, cct)) / 100.0) * 100;
+    }
+
+    private void publishLiveAutoValues(TotalCaptureResult result) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - liveValuesMs < 200L) return;
+        liveValuesMs = now;
+        Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+        Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        android.hardware.camera2.params.RggbChannelVector gains =
+                result.get(CaptureResult.COLOR_CORRECTION_GAINS);
+        int cct = gains == null ? 0 : estimateCct(gains.getRed(), gains.getBlue());
+        boolean changed = (iso != null && iso != liveIso)
+                || (exposure != null && exposure != liveExposureNs) || cct != liveCct;
+        if (iso != null) liveIso = iso;
+        if (exposure != null) liveExposureNs = exposure;
+        liveCct = cct;
+        Float focus = result.get(CaptureResult.LENS_FOCUS_DISTANCE);
+        float fd = focus == null ? -1f : focus;
+        changed |= Math.abs(fd - liveFocusDiopter) > 0.05f;
+        liveFocusDiopter = fd;
+        Runnable listener = liveValuesListener;
+        if (changed && listener != null) listener.run();
+    }
+
     public long mPreviewExposureTime;
     /**
      * ID of the current {@link CameraDevice}.
@@ -2639,6 +2676,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (exposure != null) mPreviewExposureTime = (long) exposure;
             if (iso != null) mPreviewIso = (int) iso;
             if (focus != null) mFocus = (float) focus;
+            publishLiveAutoValues(result);
             mPreviewAfState = result.get(CaptureResult.CONTROL_AF_STATE);
             if (mTemp != null) mPreviewTemp = mTemp;
             if (mPreviewTemp == null) {

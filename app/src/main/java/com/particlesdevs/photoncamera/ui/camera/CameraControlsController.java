@@ -37,6 +37,7 @@ final class CameraControlsController {
     private Orientation orientation = Orientation.PORTRAIT;
     private String openId;
     private boolean destroyed;
+    private final Runnable liveListener = this::renderLive;
     private OverlayOptionsPopup popup;
     private Runnable onAdjusterChanged;
     private final com.particlesdevs.photoncamera.ui.camera.CameraLayout layout;
@@ -104,6 +105,7 @@ final class CameraControlsController {
         pinned.setOnTap(d -> chipTap(d, pinned));
         slider.setOnChanged(this::refreshStrips);
         model.addObserver(observer);
+        com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener = liveListener;
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             Orientation now = fragment.cameraFragmentBinding.textureHolder.isLandscapeLayout()
                     ? Orientation.LANDSCAPE : Orientation.PORTRAIT;
@@ -214,6 +216,10 @@ final class CameraControlsController {
         pinned.render();
     }
 
+    private void renderLive() {
+        r4.post(() -> { if (!destroyed) r4.render(); });
+    }
+
     void refresh() {
         if (destroyed) return;
         r4.post(() -> {
@@ -226,6 +232,8 @@ final class CameraControlsController {
 
     void destroy() {
         destroyed = true;
+        if (com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener == liveListener)
+            com.particlesdevs.photoncamera.capture.CaptureController.liveValuesListener = null;
         if (popup != null) popup.dismiss();
         model.deleteObserver(observer);
     }

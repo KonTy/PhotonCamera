@@ -285,7 +285,25 @@ final class CameraControlBindings {
         }
 
         @Override public String label() {
-            return isAuto() && kind != Kind.EV ? "A" : null;
+            if (!isAuto() || kind == Kind.EV) return null;
+            switch (kind) {
+                case ISO: return CaptureController.liveIso > 0 ? String.valueOf(CaptureController.liveIso) : "\u2014";
+                case SHUTTER: return CaptureController.liveExposureNs > 0
+                        ? shutterText(CaptureController.liveExposureNs) : "\u2014";
+                case WB: return CaptureController.liveCct > 0 ? CaptureController.liveCct + "K" : "\u2014";
+                default: return focusText(CaptureController.liveFocusDiopter);
+            }
+        }
+
+        static String focusText(float diopter) {
+            if (diopter < 0f) return "\u2014";
+            if (diopter < 0.05f) return "\u221E";
+            return String.format(java.util.Locale.US, "%.1fm", 1f / diopter);
+        }
+
+        static String shutterText(long ns) {
+            return ns >= 500_000_000L ? String.format(java.util.Locale.US, "%.1fs", ns / 1e9)
+                    : "1/" + Math.max(1, Math.round(1e9 / ns));
         }
 
         @Override public boolean available() {

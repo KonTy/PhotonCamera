@@ -82,6 +82,7 @@ public final class ControlStripView extends FrameLayout {
         } else {
             HorizontalScrollView scroll = new HorizontalScrollView(getContext());
             scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setFillViewport(true);
             scroll.setHorizontalFadingEdgeEnabled(true);
             scroll.setFadingEdgeLength((int) (24 * getResources().getDisplayMetrics().density));
             scroll.addView(row, new ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -124,13 +125,12 @@ public final class ControlStripView extends FrameLayout {
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
             String value = valueText(d, b);
-            if (!chips && d.autoCapable && !manual && !value.startsWith("A") && value.length() <= 4) value = "A " + value;
-            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), v -> {
+            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
                 lastTapped = v;
                 if (onTap != null) onTap.accept(d);
             }));
         }
-        if (onAllAuto != null) row.addView(item("AUTO", "ALL AUTO", autoIcon(), false, false, v -> onAllAuto.run()));
+        if (onAllAuto != null) row.addView(item("AUTO", "ALL AUTO", autoIcon(), false, false, "", v -> onAllAuto.run()));
     }
 
     private android.graphics.drawable.Drawable autoIcon() {
@@ -150,7 +150,7 @@ public final class ControlStripView extends FrameLayout {
         return icon;
     }
 
-    private View item(String value, String label, android.graphics.drawable.Drawable icon, boolean manual, boolean selected, OnClickListener click) {
+    private View item(String value, String label, android.graphics.drawable.Drawable icon, boolean manual, boolean selected, String state, OnClickListener click) {
         LinearLayout cell = new LinearLayout(getContext());
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
@@ -161,7 +161,7 @@ public final class ControlStripView extends FrameLayout {
         bg.setColor(selected ? 0xFF2E4466 : 0xFF1C1C1E);
         cell.setBackground(bg);
         boolean iconOnly = chips && icon != null;
-        TextView v = new TextView(getContext());
+        TextView v = new FitText(getContext(), chips ? 8 : 8, chips ? 11 : 18);
         v.setText(value);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.setTextColor(manual ? MANUAL : Color.WHITE);
@@ -170,13 +170,11 @@ public final class ControlStripView extends FrameLayout {
         if (!chips) {
             v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             v.setTextSize(18);
-            v.setAutoSizeTextTypeUniformWithConfiguration(11, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         } else {
-            v.setMaxWidth(dp(84));
             v.setTextSize(11);
         }
         if (iconOnly) v.setVisibility(View.GONE);
-        else cell.addView(v, new LinearLayout.LayoutParams(chips ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT,
+        else cell.addView(v, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 chips ? LayoutParams.WRAP_CONTENT : 0, chips ? 0 : 1));
         if (icon != null) {
             android.widget.ImageView iv = new android.widget.ImageView(getContext());
@@ -185,23 +183,49 @@ public final class ControlStripView extends FrameLayout {
             if (iconOnly) cell.addView(iv, 0, new LinearLayout.LayoutParams(size, size));
             else cell.addView(iv, new LinearLayout.LayoutParams(size, size));
         } else {
-            TextView l = new TextView(getContext());
+            TextView l = new FitText(getContext(), chips ? 6 : 8, chips ? 9 : 11);
             l.setText(label);
             l.setTextSize(chips ? 9 : 11);
             l.setTextColor(0xFFC8C8C8);
             l.setGravity(Gravity.CENTER);
             l.setSingleLine();
-            cell.addView(l);
+            cell.addView(l, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }
-        cell.setContentDescription(label + " " + value + (manual ? ", manual" : ""));
+        cell.setContentDescription(label + " " + value + state);
         cell.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                chips ? LayoutParams.WRAP_CONTENT : dp(64), chips ? dp(44) : cellHeight);
+        LinearLayout.LayoutParams lp = chips && !iconOnly
+                ? new LinearLayout.LayoutParams(0, dp(44), 1f)
+                : new LinearLayout.LayoutParams(chips ? LayoutParams.WRAP_CONTENT : dp(64), chips ? dp(44) : cellHeight);
         lp.setMargins(dp(3), dp(2), dp(3), dp(2));
-        cell.setMinimumWidth(dp(chips ? 48 : 64));
+        cell.setMinimumWidth(dp(chips ? (iconOnly ? 44 : 52) : 64));
         cell.setLayoutParams(lp);
         return cell;
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    /** Single-line text that shrinks (never below minSp) until it fits its measured width. */
+    static final class FitText extends TextView {
+        private final float minSp, maxSp;
+
+        FitText(android.content.Context c, float minSp, float maxSp) {
+            super(c);
+            this.minSp = minSp;
+            this.maxSp = maxSp;
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, maxSp);
+            super.onMeasure(w, h);
+            int avail = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
+            CharSequence t = getText();
+            float sp = maxSp;
+            while (avail > 0 && sp > minSp && getPaint().measureText(t, 0, t.length()) > avail) {
+                sp -= 0.5f;
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp);
+            }
+            super.onMeasure(w, h);
+        }
+    }
 }
