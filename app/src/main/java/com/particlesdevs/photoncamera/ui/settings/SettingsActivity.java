@@ -115,7 +115,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         CameraMode cameraMode = CameraMode.valueOf(sCameraMode);
         if (savedInstanceState == null
                 && (cameraMode == CameraMode.VIDEO || cameraMode == CameraMode.RAWVIDEO)) {
-            startSubScreen("pref_video_settings_submenu");
+            startSubScreen(SettingsRegistry.Tab.SHOOTING.key);
         }
 
     }
@@ -209,7 +209,21 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
-            setPreferencesFromResource(R.xml.preferences, rootKey);
+            setPreferencesFromResource(R.xml.preferences, null);
+            PreferenceScreen full = getPreferenceScreen();
+            PreferenceScreen spare = getPreferenceManager()
+                    .inflateFromResource(requireContext(), R.xml.preferences, null);
+            boolean movie = sCameraMode == CameraMode.VIDEO.ordinal()
+                    || sCameraMode == CameraMode.RAWVIDEO.ordinal();
+            boolean advanced = getPreferenceManager().getSharedPreferences()
+                    .getBoolean(SettingsRegistry.ADVANCED_KEY, false);
+            SettingsLayout.apply(requireContext(), getPreferenceManager(), full, spare,
+                    new SettingsRegistry.Context(sCameraMode != -1, movie,
+                            PreferenceKeys.isHdrXOn(), advanced));
+            if (rootKey != null) {
+                Preference target = full.findPreference(rootKey);
+                if (target instanceof PreferenceScreen) setPreferenceScreen((PreferenceScreen) target);
+            }
         }
 
         @Override
@@ -480,10 +494,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         }
 
         private void showHideHdrxSettings() {
-            if (PreferenceKeys.isHdrXOn())
-                removePreferenceFromScreen(mContext.getString(R.string.pref_category_jpg_key));
-            else
-                removePreferenceFromScreen(mContext.getString(R.string.pref_category_hdrx_key));
+            // HDR+ / JPEG processing groups are placed by SettingsRegistry.Proc.
         }
 
         /**
@@ -937,14 +948,6 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             }
         }
 
-        private void removePreferenceFromScreen(String preferenceKey) {
-            PreferenceScreen parentScreen = findPreference(SettingsFragment.KEY_MAIN_PARENT_SCREEN);
-            if (parentScreen != null)
-                if (parentScreen.findPreference(preferenceKey) != null) {
-                    parentScreen.removePreference(Objects.requireNonNull(parentScreen.findPreference(preferenceKey)));
-                }
-        }
-
         @Override
         public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
             // Guard against null key (can happen during preference restore)
@@ -960,6 +963,9 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     PreferenceKeys.loadSettingsForCamera(PreferenceKeys.getCameraID());
                     restartActivity();
                 }
+            }
+            if (key.equals(SettingsRegistry.ADVANCED_KEY)) {
+                restartActivity();
             }
             if (key.equalsIgnoreCase(PreferenceKeys.Key.KEY_THEME.mValue)) {
                 restartActivity();
@@ -1013,7 +1019,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         }
 
         private void setHdrxTitle() {
-            Preference p = findPreference(mContext.getString(R.string.pref_category_hdrx_key));
+            Preference p = findPreference(SettingsRegistry.group("image_quality").preferenceKey());
             if (p != null) {
                 if (PreferenceKeys.isPerLensSettingsOn()) {
                     p.setTitle(mContext.getString(R.string.hdrx) + "\t(Lens: " + PreferenceKeys.getCameraID() + ')');

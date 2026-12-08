@@ -1,5 +1,18 @@
 # Camera consolidation handoff
 
+## Settings registry (2026-12-07)
+
+`ui/settings/SettingsRegistry.java` is the single place that decides where each
+setting lives. Widgets (title, summary, entries) stay in `res/xml/preferences.xml`;
+`SettingsLayout` rebuilds the inflated tree into Sony-style tabs and groups
+(Shooting, Exposure/Color, Focus, Playback, Setup, My Menu). To move a setting,
+change its `group` id (and the group's `Tab`) and its `order`; no pipeline code
+reads the registry. Each entry carries mode (still/movie/both), processing path
+(HDR+/JPEG) and an `advanced` flag; the Setup switch `pref_show_advanced_settings`
+(default off) reveals advanced entries and every mode's entries. `MY_MENU` is a
+plain key list. Pref keys and defaults never change: `SettingsRegistryTest` checks
+every XML key is registered exactly once with the XML default.
+
 ## Lighthouse (LineageOS) is not guarded (2026-12-04)
 
 `CameraProviderRouteGuard` was written for stock ColorOS CPH2841, where opening

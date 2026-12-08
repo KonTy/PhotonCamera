@@ -114,6 +114,13 @@
                 android:defaultValue="false"
                 android:icon="@drawable/ic_tune_black_24dp"
                 />
+        <SwitchPreferenceCompat
+                android:key="pref_show_advanced_settings"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Show advanced settings"
+                android:summary="Reveal merge internals, debug and developer options"
+                />
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"
