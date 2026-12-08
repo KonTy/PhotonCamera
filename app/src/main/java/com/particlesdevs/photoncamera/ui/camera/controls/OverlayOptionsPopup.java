@@ -38,13 +38,13 @@ public final class OverlayOptionsPopup {
         bg.setCornerRadius(14 * dp);
         bg.setColor(0xE6202124);
         list.setBackground(bg);
-        TextView head = text(c, title, 10, 0xB3FFFFFF);
+        TextView head = text(c, title, 10, 0xFFC8C8C8);
         head.setPadding(pad, 0, pad, Math.round(4 * dp));
         list.addView(head);
         PopupWindow[] self = new PopupWindow[1];
         for (ControlOption o : options) {
             TextView row = text(c, (o.current ? "\u2713  " : "     ") + o.label, 15,
-                    !o.enabled ? 0x66FFFFFF : o.current ? 0xFFA8C7FA : Color.WHITE);
+                    !o.enabled ? 0xFF9AA0A6 : o.current ? 0xFFA8C7FA : Color.WHITE);
             row.setMinHeight(Math.round(44 * dp));
             row.setPadding(pad, 0, pad * 2, 0);
             row.setGravity(Gravity.CENTER_VERTICAL);

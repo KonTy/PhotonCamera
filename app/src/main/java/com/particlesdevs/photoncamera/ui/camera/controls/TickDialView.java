@@ -35,7 +35,7 @@ public final class TickDialView extends View {
         float dp = c.getResources().getDisplayMetrics().density;
         tick = 12 * dp;
         scroller = new OverScroller(c);
-        minor.setColor(0x99FFFFFF);
+        minor.setColor(0xFFB0B0B0);
         minor.setStrokeWidth(1.5f * dp);
         major.setColor(0xFFFFFFFF);
         major.setStrokeWidth(2f * dp);

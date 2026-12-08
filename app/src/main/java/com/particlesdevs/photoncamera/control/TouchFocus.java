@@ -24,7 +24,9 @@ import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.circularbarlib.util.Motion;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.ui.camera.views.FocusCircleView;
+import com.particlesdevs.photoncamera.util.UserMessages;
 import com.particlesdevs.photoncamera.ui.camera.views.SpotWbIndicatorView;
 import com.particlesdevs.photoncamera.util.Log;
 
@@ -825,8 +827,11 @@ public class TouchFocus {
         if (!isTouchFocus || !captureController.isPreviewIdleForFocusRelease()) return;
         Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+        Integer afState = result.get(CaptureResult.CONTROL_AF_STATE);
         if (!hold.onFrame(SystemClock.elapsedRealtime(), exposure == null ? 0 : exposure,
-                iso == null ? 0 : iso)) return;
+                iso == null ? 0 : iso, afState == null ? -1 : afState)) return;
+        if (hold.wasLost()) focusCircleView.post(() -> UserMessages.show(focusCircleView.getContext(),
+                R.string.tracking_lost, android.widget.Toast.LENGTH_SHORT));
         Log.d(TAG, "tap focus hold ended, returning to continuous AF and full-frame metering");
         resetFocusCircle();
     }

@@ -85,7 +85,7 @@ public final class CameraQuickControlsView extends LinearLayout {
                 }
             }
             option.setEnabled(choice.enabled);
-            option.setAlpha(choice.enabled ? 1f : .45f);
+            if (!choice.enabled) option.setPaintFlags(option.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
             option.setChecked(choice.value.equals(active.value));
             CameraQuickSettings.Field field = active.field;
             option.setOnClickListener(v -> {
@@ -110,7 +110,7 @@ public final class CameraQuickControlsView extends LinearLayout {
                 tile.setMaxLines(3);
                 boolean editable = false;
                 for (CameraQuickSettings.Choice choice : entry.choices) if (choice.enabled) editable = true;
-                tile.setAlpha(editable ? 1f : .5f);
+                if (!editable) tile.setPaintFlags(tile.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
                 tile.setContentDescription(getContext().getString(entry.field.title) + ": " + entry.label()
                         + (editable ? "" : ". " + getContext().getString(R.string.quick_unavailable)));
                 if (entry.field == CameraQuickSettings.Field.PIPELINE) {

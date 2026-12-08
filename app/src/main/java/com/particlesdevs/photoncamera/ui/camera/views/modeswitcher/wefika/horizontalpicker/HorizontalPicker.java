@@ -544,7 +544,7 @@ public class HorizontalPicker extends View {
             return;
         }
         float band = (itemWidth + dividerSize) * EDGE_FADE_ITEMS;
-        fadeFraction = Math.min(0.45f, band / width);
+        fadeFraction = 0f; // foreground stays fully opaque: no edge fade
     }
 
     /**

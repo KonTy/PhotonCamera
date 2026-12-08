@@ -159,7 +159,7 @@ public class CameraUIViewImpl implements CameraUIView {
         mQuickControls = root.findViewById(R.id.capture_quick_controls);
         mConfigurationHud = root.findViewById(R.id.capture_configuration_hud);
         // Overlay chips replace the textual HUD; it stays laid out as the quick-controls anchor.
-        if (mConfigurationHud != null) mConfigurationHud.setAlpha(0f);
+        if (mConfigurationHud != null) mConfigurationHud.setVisibility(View.INVISIBLE);
         if (mQuickControls != null && mConfigurationHud != null) {
             mQuickSettings = new CameraQuickSettings(cameraFragment, this);
             mQuickControls.bind(mQuickSettings, this::closeQuickControls);
@@ -1171,8 +1171,6 @@ public class CameraUIViewImpl implements CameraUIView {
         if (cameraFragment.cameraFragmentBinding != null) {
             cameraFragment.cameraFragmentBinding.auxButtonsContainer.post(() -> {
                 cameraFragment.cameraFragmentBinding.auxButtonsContainer.setEnabled(!locked);
-                // Also set alpha to visually indicate disabled state
-                cameraFragment.cameraFragmentBinding.auxButtonsContainer.setAlpha(locked ? 0.5f : 1.0f);
                 cameraFragment.auxButtonsViewModel.setEnabled(!locked);
             });
         }
@@ -1181,7 +1179,6 @@ public class CameraUIViewImpl implements CameraUIView {
         if (cameraFragment.cameraFragmentBinding != null) {
             cameraFragment.cameraFragmentBinding.settingsBar.post(() -> {
                 cameraFragment.cameraFragmentBinding.settingsBar.setEnabled(!locked);
-                cameraFragment.cameraFragmentBinding.settingsBar.setAlpha(locked ? 0.5f : 1.0f);
             });
         }
 
@@ -1189,7 +1186,6 @@ public class CameraUIViewImpl implements CameraUIView {
         if (cameraFragment.cameraFragmentBinding != null) {
             cameraFragment.cameraFragmentBinding.manualMode.post(() -> {
                 cameraFragment.cameraFragmentBinding.manualMode.setEnabled(!locked);
-                cameraFragment.cameraFragmentBinding.manualMode.setAlpha(locked ? 0.5f : 1.0f);
             });
         }
 

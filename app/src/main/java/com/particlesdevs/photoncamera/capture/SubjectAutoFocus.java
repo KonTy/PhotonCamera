@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Called only inside the controller's ordinary admission and video-owner lock. */
-final class SubjectAutoFocus {
+public final class SubjectAutoFocus {
     enum Status { OFF, READY, EYE, FACE, FACE_SELECTED, LOST, AMBIGUOUS, UNSUPPORTED, MAPPING_UNKNOWN, OWNER_CHANGED, CONTINUOUS_REQUIRED }
     private static final long TAP_MAX_AGE_NS = 250_000_000L;
     private SubjectFocusPolicy.Target targetPolicy = SubjectFocusPolicy.Target.EYE;
@@ -94,7 +94,7 @@ final class SubjectAutoFocus {
         status = reason;
     }
 
-    static int detectionMode(int[] modes) {
+    public static int detectionMode(int[] modes) {
         if (contains(modes, CaptureRequest.STATISTICS_FACE_DETECT_MODE_FULL))
             return CaptureRequest.STATISTICS_FACE_DETECT_MODE_FULL;
         if (contains(modes, CaptureRequest.STATISTICS_FACE_DETECT_MODE_SIMPLE))

@@ -5,6 +5,8 @@
     <string name="pref_tapped_subject_focus_key" translatable="false">pref_tapped_subject_focus</string>
     <string name="tapped_subject_focus">Experimental tapped-subject autofocus</string>
     <string name="tapped_subject_focus_summary">OFF by default. Requires Android 12/API 31 or later and qualified camera metadata. Tap modes follow the selected visible face; Auto modes reacquire only when exactly one unambiguous face is present. Everything uses local, transient Camera2 face geometry—no biometric identity, enrollment, cloud upload, persistent template or face overlay. Continuous AF ownership, EIS/OIS off, 1x zoom and qualified mapping are still required. Turning OFF restores owned request fields. Auto modes may switch after loss; they never guess among multiple faces, and optical accuracy is not guaranteed.</string>
+    <string name="tracking_lost">Tracking lost, refocusing</string>
+    <string name="quick_person_eye_area">Person / Eye</string>
     <string name="subject_focus_eye">Selected eye landmark AF; accuracy unqualified</string>
     <string name="subject_focus_face">Selected face AF; eye landmark unavailable</string>
     <string name="subject_focus_lost">Subject continuity lost. Tracking stopped; tap to select again.</string>

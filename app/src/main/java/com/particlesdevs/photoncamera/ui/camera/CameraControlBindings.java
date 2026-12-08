@@ -240,6 +240,7 @@ final class CameraControlBindings {
         if (field == CameraQuickSettings.Field.AF_AREA) {
             switch (value) {
                 case "legacy": return "Tap-track";
+                case "person": return "Person";
                 case "auto": return "Auto";
                 case "center": return "Center";
                 case "spot": return "Box";

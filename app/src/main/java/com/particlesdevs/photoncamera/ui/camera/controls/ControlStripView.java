@@ -150,7 +150,7 @@ public final class ControlStripView extends FrameLayout {
         TextView l = new TextView(getContext());
         l.setText(label);
         l.setTextSize(8);
-        l.setTextColor(0xB3FFFFFF);
+        l.setTextColor(0xFFC8C8C8);
         l.setGravity(Gravity.CENTER);
         l.setSingleLine();
         cell.addView(l);

@@ -120,7 +120,7 @@ public final class ControlSliderView extends LinearLayout {
         boolean isAuto = binding != null && binding.isAuto();
         GradientDrawable ring = new GradientDrawable();
         ring.setShape(GradientDrawable.OVAL);
-        ring.setStroke(dp(2), isAuto ? 0xFFA8C7FA : 0x99FFFFFF);
+        ring.setStroke(dp(2), isAuto ? 0xFFA8C7FA : 0xFFB0B0B0);
         ring.setColor(isAuto ? 0x44A8C7FA : 0);
         auto.setBackground(ring);
     }

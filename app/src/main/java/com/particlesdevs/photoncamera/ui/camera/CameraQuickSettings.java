@@ -13,6 +13,7 @@ import android.util.Range;
 import android.util.Size;
 
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.capture.SubjectAutoFocus;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
@@ -467,6 +468,9 @@ final class CameraQuickSettings {
                 choices.add(new Choice("spot", text(R.string.quick_spot_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("wide", text(R.string.quick_wide_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("regions", text(R.string.quick_multi_area), maximum != null && maximum >= 3));
+                choices.add(new Choice("person", text(R.string.quick_person_eye_area), maximum != null && maximum >= 1
+                        && characteristics() != null && SubjectAutoFocus.detectionMode(characteristics()
+                        .get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)) != 0));
                 detail = text(R.string.quick_af_area_detail);
                 break;
             case METERING:
@@ -651,7 +655,10 @@ final class CameraQuickSettings {
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
                 break;
             case FOCUS: changes.put(video() ? Key.KEY_VIDEO_AF_MODE : Key.KEY_AF_MODE, value); break;
-            case AF_AREA: changes.put(Key.KEY_AF_REGION_POLICY, value); break;
+            case AF_AREA:
+                changes.put(Key.KEY_AF_REGION_POLICY, value);
+                if ("person".equals(value)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "EYE");
+                break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION: changes.put(Key.KEY_EIS_PHOTO, value); break;
@@ -699,11 +706,15 @@ final class CameraQuickSettings {
         Map<String, ?> before = prefs.getAll();
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
+        if (field == Field.AF_AREA) edit.putBoolean(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue, "person".equals(value));
         edit.apply();
         try {
             PhotonCamera.getSettings().loadCache();
             if (field == Field.SUBJECT || field == Field.RESPONSE) camera.applySubjectFocusConfiguration();
-            else if (field == Field.FOCUS || field == Field.AF_AREA) camera.applyFocusConfiguration(field == Field.FOCUS);
+            else if (field == Field.FOCUS || field == Field.AF_AREA) {
+                camera.applyFocusConfiguration(field == Field.FOCUS);
+                if (field == Field.AF_AREA) camera.applySubjectFocusConfiguration();
+            }
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
             else if (field == Field.STABILIZATION) camera.applyVideoStabilization();
             else if (field == Field.SCREEN_OFF)

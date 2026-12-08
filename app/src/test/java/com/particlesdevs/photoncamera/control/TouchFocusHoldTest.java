@@ -43,4 +43,25 @@ public class TouchFocusHoldTest {
         TouchFocusHold h = new TouchFocusHold();
         assertFalse(h.onFrame(99999, 1L, 1));
     }
+
+    @Test
+    public void subjectLeavingFrameReleasesToContinuousAf() {
+        TouchFocusHold h = new TouchFocusHold();
+        h.arm(0);
+        boolean released = false;
+        for (int i = 0; i < TouchFocusHold.UNFOCUSED_FRAMES; i++)
+            released = h.onFrame(1000 + i * 33, 10_000_000L, 100, TouchFocusHold.AF_NOT_FOCUSED_LOCKED);
+        assertTrue(released);
+        assertTrue(h.wasLost());
+        assertFalse(h.isArmed());
+    }
+
+    @Test
+    public void focusedFramesNeverCountAsLoss() {
+        TouchFocusHold h = new TouchFocusHold();
+        h.arm(0);
+        for (int i = 0; i < 100; i++)
+            assertFalse(h.onFrame(1000 + i * 33, 10_000_000L, 100, 4));
+        assertFalse(h.wasLost());
+    }
 }

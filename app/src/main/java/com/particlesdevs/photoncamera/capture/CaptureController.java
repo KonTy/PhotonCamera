@@ -11045,7 +11045,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mPreviewAFMode = getPreferredAfMode();
                 setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
             }
-            if ("legacy".equals(PreferenceKeys.getAfRegionPolicy())) {
+            if (("legacy".equals(PreferenceKeys.getAfRegionPolicy()) || "person".equals(PreferenceKeys.getAfRegionPolicy()))) {
                 Integer maximum = mCameraCharacteristics == null ? null
                         : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
                 if (maximum != null && maximum > 0) mPreviewRequestBuilder.set(CONTROL_AF_REGIONS, mInitialMeteringAF);
@@ -11075,7 +11075,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         String policy = PreferenceKeys.getAfRegionPolicy();
-        if (policy == null || "legacy".equals(policy)) return;
+        if (policy == null || "legacy".equals(policy) || "person".equals(policy)) return;
         Integer maximum = mCameraCharacteristics == null ? null
                 : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
         if ("auto".equals(policy)) {

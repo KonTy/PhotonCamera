@@ -156,7 +156,7 @@ final class CameraModeGrid extends GridLayout {
         tile.setMinimumHeight(dp(editing ? 96 : 112));
         tile.setContentDescription(editing && entry.required()
                 ? entry.label() + ", " + getContext().getString(R.string.mode_fixed) : entry.label());
-        if (!entry.available()) tile.setAlpha(0.5f);
+        
         tile.addView(content(entry, editing), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -240,8 +240,7 @@ final class CameraModeGrid extends GridLayout {
         if (owner != generation || !actions.startDrag(entry.id())) return true;
         boolean started = tile.startDragAndDrop(ClipData.newPlainText("camera-mode", entry.id()),
                 new View.DragShadowBuilder(tile), new Drag(entry, role), 0);
-        if (started) tile.setAlpha(0.3f);
-        else Toast.makeText(getContext(), R.string.mode_management_drag_error, Toast.LENGTH_SHORT).show();
+        if (!started) Toast.makeText(getContext(), R.string.mode_management_drag_error, Toast.LENGTH_SHORT).show();
         return true;
     }
 

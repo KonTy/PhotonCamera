@@ -9,7 +9,7 @@
     <color name="cam_surface_container">#991E2227</color>
     <color name="cam_surface_container_high">#E6262B31</color>
     <color name="cam_on_surface">#F2FFFFFF</color>
-    <color name="cam_on_surface_variant">#B3FFFFFF</color>
+    <color name="cam_on_surface_variant">#FFD0D0D0</color>
     <color name="cam_outline">#4DFFFFFF</color>
     <color name="cam_primary">#FFA8C7FA</color>
     <color name="cam_on_primary">#FF08305F</color>
