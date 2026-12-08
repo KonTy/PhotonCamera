@@ -179,6 +179,7 @@ public final class StillHeicEncoder {
                 }
                 sLastBitDepth = 10;
                 Log.i(TAG, "HEIC format bitDepth=10 precision=native codec=hevc-main10 reason=ok");
+                dumpAb8(dest, sdr, width, height);
                 return;
             } catch (Throwable e) {
                 deleteQuietly(dest);
@@ -675,6 +676,37 @@ public final class StillHeicEncoder {
     private static volatile boolean sHighQuality;
     /** Night stills under the experimental tuning: bitrate mode with a much larger budget (CQ was starving shadows). */
     static final double HIGH_QUALITY_RATIO = 0.6;
+
+    /** Debug-only (pref_night_debug_dump): encodes the same frame via the 8-bit path into DCIM/PhotonDebug. */
+    private static void dumpAb8(Path dest, Bitmap sdr, int width, int height) {
+        try {
+            android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
+                    .getSettingsManagerStatic().getContext();
+            if (!androidx.preference.PreferenceManager.getDefaultSharedPreferences(c).getBoolean(
+                    com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup.PREF_DEBUG_DUMP, false)) {
+                return;
+            }
+            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            dir.mkdirs();
+            String n = dest.getFileName().toString().replaceAll("\\.[^.]*$", "");
+            Bitmap s8 = sdr.copy(Bitmap.Config.ARGB_8888, false);
+            if (s8 == null) {
+                return;
+            }
+            try {
+                long t = System.currentTimeMillis();
+                Path out = new java.io.File(dir, n + "_ab8.heic").toPath();
+                encodeToFile(out, s8, width, height, null, false, false);
+                sLastBitDepth = 10;
+                Log.i(TAG, "HEIC ab8 dump " + out + " bytes=" + out.toFile().length()
+                        + " ms=" + (System.currentTimeMillis() - t));
+            } finally {
+                s8.recycle();
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "ab8 dump failed: " + e);
+        }
+    }
 
     private static boolean nightHighQuality() {
         try {
