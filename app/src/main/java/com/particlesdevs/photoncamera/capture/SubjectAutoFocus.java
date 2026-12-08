@@ -19,8 +19,10 @@ import java.util.List;
 
 /** Called only inside the controller's ordinary admission and video-owner lock. */
 public final class SubjectAutoFocus {
-    enum Status { OFF, READY, EYE, FACE, FACE_SELECTED, LOST, AMBIGUOUS, UNSUPPORTED, MAPPING_UNKNOWN, OWNER_CHANGED, CONTINUOUS_REQUIRED }
+    enum Status { OFF, READY, EYE, FACE, FACE_SELECTED, LOST, SEARCHING, AMBIGUOUS, UNSUPPORTED, MAPPING_UNKNOWN, OWNER_CHANGED, CONTINUOUS_REQUIRED }
     private static final long TAP_MAX_AGE_NS = 250_000_000L;
+    /** The AF region stays on the last known spot this long after the person leaves, so AF does not hunt. */
+    static final long HOLD_NS = 3_000_000_000L;
     private SubjectFocusPolicy.Target targetPolicy = SubjectFocusPolicy.Target.EYE;
     private SubjectFocusPolicy.Response response = SubjectFocusPolicy.Response.NORMAL;
     private final TappedSubjectTracker tracker = new TappedSubjectTracker();
@@ -39,6 +41,9 @@ public final class SubjectAutoFocus {
     private boolean configured;
     private boolean video;
     private SubjectFrameMapping selectedMapping;
+    private boolean searching;
+    private long searchSince;
+    private TappedSubjectTracker.Box lastRegion;
 
     private static final class Frame {
         final long epoch, number, timestamp, received;
@@ -62,6 +67,7 @@ public final class SubjectAutoFocus {
     private void bindAppearance(SubjectFrameMapping mapping, TappedSubjectTracker.Box crop, int w, int h) {
         AppearanceSampler s = sampler;
         if (s == null || mapping == null || crop == null) { tracker.setAppearance(null); return; }
+        tracker.setFrame(crop);
         tracker.setAppearance(b -> {
             float[] r = mapping.surfaceRect(b, crop, w, h);
             return r == null ? null : s.histogram(r);
@@ -80,15 +86,19 @@ public final class SubjectAutoFocus {
     TrackSnapshot snapshot(int streamWidth, int streamHeight) {
         if (!active()) return new TrackSnapshot(status == Status.LOST ? TrackSnapshot.LOST : TrackSnapshot.NONE, null);
         Frame last = frames.peekLast();
-        if (last == null || selectedMapping == null) return new TrackSnapshot(TrackSnapshot.NONE, null);
-        float[] rect = selectedMapping.surfaceRect(tracker.region(), last.crop, streamWidth, streamHeight);
+        TappedSubjectTracker.Box region = searching ? lastRegion : tracker.region();
+        if (last == null || selectedMapping == null || region == null) return new TrackSnapshot(TrackSnapshot.NONE, null);
+        float[] rect = selectedMapping.surfaceRect(region, last.crop, streamWidth, streamHeight);
+        if (searching) return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : TrackSnapshot.LOST, rect);
         Integer af = last.afState;
         boolean locked = af != null && (af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
                 || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED);
         return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : locked && !tracker.provisional() ? TrackSnapshot.LOCKED
                 : TrackSnapshot.ACQUIRING, rect);
     }
-    boolean active() { return tracker.active(); }
+    boolean active() { return tracker.active() || searching; }
+    /** Drops the remembered person, e.g. when the user takes over focus. */
+    void forgetPerson() { tracker.forgetPerson(); }
     long epoch() { return epoch; }
     long lastReceived() { return lastReceived; }
     int platformApiLevel() { return Build.VERSION.SDK_INT; }
@@ -106,7 +116,7 @@ public final class SubjectAutoFocus {
     }
 
     void invalidate() {
-        epoch++; tracker.reset(); tracker.forgetPerson(); frames.clear(); session = null; builder = null;
+        epoch++; searching = false; tracker.reset(); tracker.forgetPerson(); frames.clear(); session = null; builder = null;
         characteristics = null; configured = false; writtenRegions = null;
         savedAfRegions = null; savedAfMode = null;
         savedDetectionMode = null;
@@ -122,7 +132,7 @@ public final class SubjectAutoFocus {
 
     void suspend(Status reason) {
         if (status == reason && !active() && frames.isEmpty()) return;
-        epoch++; tracker.reset(); frames.clear(); selectedMapping = null;
+        epoch++; searching = false; tracker.reset(); frames.clear(); selectedMapping = null;
         // Keep request-ownership snapshots for a later admitted restore.
         status = reason;
     }
@@ -218,7 +228,11 @@ public final class SubjectAutoFocus {
         frames.addLast(frame);
         bindAppearance(mapping, crop, streamWidth, streamHeight);
         if (!active()) {
-            return targetPolicy.automatic()
+            if (tracker.memory().expired(timestamp)) {
+                tracker.forgetPerson();
+                if (status == Status.SEARCHING) status = Status.LOST;
+            }
+            return (targetPolicy.automatic() || tracker.memory().isSet())
                     && acquireAutomatic(request, frame, mapping, received,
                     streamWidth, streamHeight);
         }
@@ -230,12 +244,32 @@ public final class SubjectAutoFocus {
                 || !Integer.valueOf(continuousMode).equals(request.get(CaptureRequest.CONTROL_AF_MODE)))
             return cancel(Status.MAPPING_UNKNOWN, true);
         lastReceived = received;
+        if (searching) return search(frame, received);
+        TappedSubjectTracker.Box before = tracker.region();
         tracker.update(tracker.generation(), faces, number, timestamp);
-        if (!active()) return cancel(tracker.state() == TappedSubjectTracker.State.AMBIGUOUS
-                ? Status.AMBIGUOUS : Status.LOST, true);
+        if (!tracker.active()) {
+            if (tracker.memory().isSet() && before != null) {
+                // The chosen person is remembered: hold the region and keep looking for them.
+                searching = true; searchSince = received; lastRegion = before;
+                status = Status.SEARCHING;
+                return false;
+            }
+            return cancel(tracker.state() == TappedSubjectTracker.State.AMBIGUOUS
+                    ? Status.AMBIGUOUS : Status.LOST, true);
+        }
         status = trackingStatus();
         if (received - lastWrite < response.intervalNs) return false;
         return writeRegion(received);
+    }
+
+    private boolean search(Frame frame, long received) {
+        if (tracker.selectAutomatic(frame.faces, detectionMode == CaptureRequest.STATISTICS_FACE_DETECT_MODE_FULL,
+                frame.number, frame.timestamp)) {
+            searching = false;
+            return writeRegion(received);
+        }
+        if (received - searchSince > HOLD_NS) return cancel(Status.SEARCHING, true);
+        return false;
     }
 
     private boolean acquireAutomatic(CaptureRequest request, Frame frame,
@@ -352,6 +386,8 @@ public final class SubjectAutoFocus {
                     ? savedAfRegions : new MeteringRectangle[]{new MeteringRectangle(0, 0, 0, 0, 0)});
         }
         if (writtenRegions != null || active()) epoch++;
+        searching = false; lastRegion = null;
+        if (reason == Status.OFF || reason == Status.OWNER_CHANGED) tracker.forgetPerson();
         tracker.reset(); writtenRegions = null; savedAfMode = null; savedAfRegions = null;
         selectedMapping = null;
         status = reason;

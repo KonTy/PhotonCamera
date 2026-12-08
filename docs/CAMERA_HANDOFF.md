@@ -6104,3 +6104,46 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 - `CameraLayout`: bar width = shutter + 24dp gap + 52dp mode column (`barWidthPx()`); controls keep `marginEnd = MODE_COLUMN_DP`.
 - `CameraFragment.syncBarGap()`: the space between the preview frame and the bars (landscape: right of the frame; portrait: below it) is a view filled by `BarStyle.apply` and blurred like the bars, so Blur and Black match. Measured at 4:3 Blur: gap (20,19,18) vs bars (20-22,19-20,18). Known residual: the top bar over the gap samples black GL there and reads ~16 levels darker.
 - Black mode was not screenshotted: the phone was locked and Settings refused to open.
+
+## Super steady (gyro EIS) — design note
+
+Not to be confused with the offline FlowNet "Super Steady" post-process above (requires EIS and
+OIS off, different product). The top-bar STEADY control is now Off / Standard / Super steady
+(`PreferenceKeys.getVideoStabilization()`, int 0/1/2; Standard == HAL `CONTROL_VIDEO_STABILIZATION_MODE_ON`).
+
+**HAL findings (OPPO Find X9 Ultra, CamX, all 7 cameras).** `CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES`
+= OFF, ON, PREVIEW_STABILIZATION; `LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION` = [OFF] only, so OIS is not
+controllable and no `STATISTICS_OIS_DATA_MODE`. The only vendor tag is an opaque `video.stabilization.mode`
+(no strength/crop/look-ahead). `SENSOR_INFO_TIMESTAMP_SOURCE` = REALTIME, so gyro `SensorEvent.timestamp`
+is directly comparable to `SENSOR_TIMESTAMP`. `LENS_INTRINSIC_CALIBRATION` is present (cam 0 fx=fy=2760.71,
+c=(2040,1532) on 4080x3064). HAL EIS is not tunable or strong enough, so Super = HAL EIS off + our EIS.
+
+**Pipeline** (`processing/eis`, active only while recording in Super):
+camera -> `SurfaceTexture` (OES) -> copy into an RGBA FBO ring -> warp shader -> MediaRecorder surface.
+- `GyroIntegrator`/`Quat`/`AxisMap`: trapezoid integration of the gyro into camera orientation (device->camera
+  axis map from SENSOR_ORIENTATION); gaps >200 ms are not integrated.
+- `EisPlanner`: Gaussian look-ahead path smoother in the tangent space of each frame (sigma 0.15 s, look-ahead
+  ~0.3 s limited by a 256 MB ring: ~5 frames at 4K30, 9 at 1080p30), adaptive sigma when the crop guard
+  utilisation is high, `CropGuard` scales the correction so the output footprint never leaves the source
+  (never a black border), per-frame 17 row rotations for rolling shutter (`SENSOR_ROLLING_SHUTTER_SKEW`, used
+  only if 0 < skew <= frame period).
+- `EisGlRenderer`: output frames carry the original sensor timestamp as presentation time, so A/V sync is
+  unaffected by the delay; the ring is flushed before `MediaRecorder.stop()`.
+- Crop headroom is 15% (`EisCapture.CROP`). `SuperSteadyResolver` moves resolution/fps/HDR/Lab into the
+  envelope (<=4K, <=30 fps, SDR, no Lab) with a toast instead of striking options out; later settings that
+  no longer fit demote Super to Standard.
+- If Super cannot start (front camera, no gyro, HDR/Lab/hyperlapse/slow-motion/non-realtime timestamps, GL
+  failure) the clip records unstabilised with a toast; it never throws.
+
+**Limits.** No horizon lock. Rotation-only model (no lens distortion correction; uncontrolled OIS residual).
+Intrinsics are static, so mid-recording zoom/lens changes are not tracked. Preview is unstabilised.
+
+**Offline tests** (`processing.eis.*`): quaternion math, gyro integration, 5x jitter reduction while a 10 deg/s
+pan is followed, no border exposure under violent motion, delay/flush, rolling-shutter row angle, resolver,
+intrinsics scaling.
+
+**Needs device verification:** shader compile/link on Adreno; recordable EGL surface into MediaRecorder
+(HEVC) and clip playback orientation; gyro axis signs (shake/pan test: horizon should not drift or counter-rotate);
+`SENSOR_ROLLING_SHUTTER_SKEW` availability; A/V sync; 4K30 sustained fps, heat and battery; look-ahead ring
+memory; behaviour with zoom changes; Standard/Super/Off switching without leaks (GL thread and gyro listener
+stop when recording ends).
