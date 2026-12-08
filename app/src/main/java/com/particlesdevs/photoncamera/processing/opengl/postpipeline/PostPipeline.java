@@ -296,6 +296,8 @@ public class PostPipeline extends GLBasePipeline {
     // Output bitmap owned by Run(); the fused driver streams bands into it
     // mid-pipeline (the same pixels runAll would stream into afterwards).
     Bitmap sinkBitmap = null;
+    /** Render the final sink as RGB10_A2 / RGBA_1010102 (set by the processor before Run; non-Night 10-bit HEIC only). */
+    public boolean nativeTenBit = false;
 
     private void computeNoise(Parameters parameters) {
         NoiseModeler modeler = parameters.noiseModeler;
@@ -436,11 +438,13 @@ public class PostPipeline extends GLBasePipeline {
         } else {
             GLDrawParams.TileSize = 256;
         }
-        GLFormat format = new GLFormat(GLFormat.DataType.SIMPLE_8, 4);
+        boolean ten10 = nativeTenBit && android.os.Build.VERSION.SDK_INT >= 33;
+        GLFormat format = new GLFormat(ten10 ? GLFormat.DataType.RGB10_A2 : GLFormat.DataType.SIMPLE_8, 4);
         // The final bitmap is allocated up-front and the render is streamed
         // straight into its pixels: no intermediate full-frame native buffer
         // (~258 MB at 64 MP) and no extra copies.
-        Bitmap res = Bitmap.createBitmap(rotatedSize.x, rotatedSize.y, Bitmap.Config.ARGB_8888);
+        Bitmap res = Bitmap.createBitmap(rotatedSize.x, rotatedSize.y,
+                ten10 ? Bitmap.Config.RGBA_1010102 : Bitmap.Config.ARGB_8888);
         GLCoreBlockProcessing glproc = new GLCoreBlockProcessing(rotatedSize, null, format, GLDrawParams.Allocate.None);
         glint = new GLInterface(glproc);
         stackFrame = inBuffer;

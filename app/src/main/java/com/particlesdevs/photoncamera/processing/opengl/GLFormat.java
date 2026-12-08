@@ -77,7 +77,9 @@ public class GLFormat {
         UNSIGNED_32(10, 4),
         UNSIGNED_64(11, 8),
         BOOLEAN(12, 1),
-        SIMPLE_8(13, 1);
+        SIMPLE_8(13, 1),
+        /** Packed GL_RGB10_A2 sink: 4 bytes/pixel at 4 channels (mSize 1). */
+        RGB10_A2(14, 1);
         final int mID;
         public final int mSize;
 
@@ -124,6 +126,8 @@ public class GLFormat {
         switch (mFormat) {
             case NONE:
                 return -1;
+            case RGB10_A2:
+                return android.opengl.GLES30.GL_RGB10_A2;
             case FLOAT_16:
                 switch (mChannels) {
                     case 1:
@@ -237,6 +241,7 @@ public class GLFormat {
             case FLOAT_64:
             case SIGNED_8:
             case SIMPLE_8:
+            case RGB10_A2:
             case UNSIGNED_8:
                 switch (mChannels) {
                     case 1:
@@ -284,6 +289,8 @@ public class GLFormat {
                 return GL_BYTE;
             case SIMPLE_8:
                 return GL_UNSIGNED_BYTE;
+            case RGB10_A2:
+                return android.opengl.GLES30.GL_UNSIGNED_INT_2_10_10_10_REV;
             case SIGNED_16:
                 return GL_SHORT;
             case SIGNED_32:

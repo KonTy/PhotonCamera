@@ -838,6 +838,9 @@ public class HdrxProcessor extends ProcessorBase {
             esd4d.kernelsMapBase = null;
         }
 
+        pipeline.nativeTenBit = nightPolicy == null && useHeic
+                && !PhotonCamera.getSettings().ultraHdr
+                && com.particlesdevs.photoncamera.processing.encoder.StillHeicEncoder.tenBitAvailable();
         Bitmap img = pipeline.Run(output, processingParameters);
         boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
         if (night3mp) {

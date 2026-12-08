@@ -87,6 +87,22 @@ public final class StillHeicEncoder {
     private static final int PROFILE_MAIN10_STILL = 0x1000;
     private static volatile boolean sTenBitBroken;
 
+    /** True when a P010-capable still encoder exists and 10-bit has not failed this process. */
+    public static boolean tenBitAvailable() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || sTenBitBroken) {
+            return false;
+        }
+        try {
+            for (HeicSupport.HeicCandidate c : HeicSupport.candidates()) {
+                if (supportsP010(c.codecName)) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private static boolean supportsP010(String codecName) {
         try {
             MediaCodecInfo.CodecCapabilities caps = null;
@@ -163,6 +179,18 @@ public final class StillHeicEncoder {
                 }
                 break;
             }
+        }
+        if (native10 && sdr.getConfig() == Bitmap.Config.RGBA_1010102) {
+            Bitmap s8 = sdr.copy(Bitmap.Config.ARGB_8888, false);
+            if (s8 == null) {
+                throw new IllegalStateException("10-bit to 8-bit fallback copy failed");
+            }
+            try {
+                encodeToFile(dest, s8, width, height, exifPayload, attachExif, false);
+            } finally {
+                s8.recycle();
+            }
+            return;
         }
         Log.i(TAG, "HEIC format bitDepth=8 precision=8-promoted-skipped colorFormat=yuv420 profile=default reason=" + tenReason);
 

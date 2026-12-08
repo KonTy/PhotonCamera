@@ -458,7 +458,8 @@ Java_com_particlesdevs_photoncamera_util_Allocator_wrapBitmap(JNIEnv *env, jclas
         LOGD("wrapBitmap: AndroidBitmap_getInfo failed");
         return nullptr;
     }
-    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+    // 10 == ANDROID_BITMAP_FORMAT_RGBA_1010102 (API 33), packed 4 B/px like RGBA_8888.
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 && info.format != 10) {
         LOGD("wrapBitmap: unsupported format %d", info.format);
         return nullptr;
     }
