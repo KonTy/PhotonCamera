@@ -843,8 +843,7 @@ public class CameraFragment extends Fragment {
             }
             left = frame.getRight();
             right = edge;
-            View topBar = container.findViewById(R.id.controls_overlay_host);
-            top = topBar != null && topBar.getVisibility() == View.VISIBLE ? topBar.getBottom() : 0;
+            top = 0;
             bottom = container.getHeight();
         } else {
             left = 0;
