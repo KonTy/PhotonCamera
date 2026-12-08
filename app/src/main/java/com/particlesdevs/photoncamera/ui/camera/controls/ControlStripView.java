@@ -99,6 +99,11 @@ public final class ControlStripView extends FrameLayout {
     /** The chip view of the most recent tap, for anchoring a popup. */
     public View lastTappedView() { return lastTapped; }
 
+    private java.util.function.Consumer<Boolean> onManualChanged;
+
+    /** Notified on every render with whether any visible cell holds a manual value. */
+    public void setOnManualChanged(java.util.function.Consumer<Boolean> c) { onManualChanged = c; }
+
     public void setSelectedId(String id) {
         selectedId = id;
         render();
@@ -127,16 +132,19 @@ public final class ControlStripView extends FrameLayout {
             cellHeight = fitCellHeight(getHeight(), count, dp(4), dp(36), dp(48));
         }
         row.removeAllViews();
+        boolean anyManual = false;
         for (ControlDescriptor d : items) {
             ControlBinding b = bindings.get(d.binding);
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
+            anyManual |= manual;
             String value = valueText(d, b);
             row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), b.stateDescription() != null ? ", " + b.stateDescription() : manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
                 lastTapped = v;
                 if (onTap != null) onTap.accept(d);
             }));
         }
+        if (onManualChanged != null) onManualChanged.accept(anyManual);
         if (onAllAuto != null) row.addView(item("AUTO", "ALL AUTO", autoIcon(), false, false, "", v -> onAllAuto.run()));
     }
 

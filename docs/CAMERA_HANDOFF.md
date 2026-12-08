@@ -6093,3 +6093,7 @@ lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no l
 - 20x lens stop removed. Observed failure: the 9.8x chip showed selected while 20x was active, the image was grainy/noisy, AF did not lock. Likely future path: logical cam 0 with CONTROL_ZOOM_RATIO 20 (HAL tele crop + MFNR), AF regions remapped for the crop.
 - 8K was struck through because `advertisedVideoOnly` required HEVC, SDR, 30 fps, session 0 and 30-130 Mbit/s. `EightKResolver` now adjusts those on selection and restores them on leaving 8K.
 - R4 and top bar cells are flat; the active cell has a thin underline.
+
+## 27569 layout
+- Lens bar is a flat, full-length BarStyle bar with plain number cells (selected = bright text + 2dp underline), flush against the 140dp shutter column. Portrait: full-width flat row.
+- R4 is collapsible: arrow cell on the lens bar or a flick (FlickLinearLayout, >=700dp/s along the bar axis; landscape left opens/right closes, portrait up opens/down closes). It translates over the preview in 200 ms (EasingCurve.IN_OUT) and never resizes the TextureView. State persists in pref_r4_collapsed (default open); the arrow is yellow while collapsed with any manual R4 value.

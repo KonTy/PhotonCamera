@@ -81,6 +81,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_LAB_SLOW_MOTION.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION.mValue);
         COMMON_KEYS.add(Key.KEY_HIDE_8K_PREVIEW_WARNING.mValue);
+        COMMON_KEYS.add(Key.KEY_R4_COLLAPSED.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HEVC.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_TRANSFER.mValue);
@@ -139,6 +140,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_R4_COLLAPSED, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HEVC, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_HDR_TRANSFER, resources.getString(R.string.video_hdr_transfer_default));
@@ -828,6 +830,15 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, false);
     }
 
+    /** UI state of the collapsible fourth control bar; open by default. */
+    public static boolean isR4Collapsed() {
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_R4_COLLAPSED, false);
+    }
+
+    public static void setR4Collapsed(boolean collapsed) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_R4_COLLAPSED, collapsed);
+    }
+
     public static boolean isEightKPreviewWarningHidden() {
         return preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_HIDE_8K_PREVIEW_WARNING, false);
@@ -1099,6 +1110,7 @@ public class PreferenceKeys {
         KEY_VIDEO_LAB_COLOR(R.string.pref_video_lab_color_key),
         KEY_VIDEO_LAB_RECORD_ONLY_HDR(R.string.pref_video_lab_record_only_hdr_key),
         KEY_HIDE_8K_PREVIEW_WARNING(R.string.pref_hide_8k_preview_warning_key),
+        KEY_R4_COLLAPSED(R.string.pref_r4_collapsed_key),
         KEY_VIDEO_LAB_SLOW_MOTION(R.string.pref_video_lab_slow_motion_key),
         KEY_VIDEO_LAB_REGULAR_SLOW_MOTION(R.string.pref_video_lab_regular_slow_motion_key),
         KEY_VIDEO_HEVC(R.string.pref_video_hevc_key),

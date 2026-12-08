@@ -162,12 +162,10 @@
                     animates that move while the panel-alpha offset compensates
                     it (double motion). The lift is driven entirely by the
                     offset in syncLensClusterOffset. -->
-            <LinearLayout
+            <com.particlesdevs.photoncamera.ui.camera.views.FlickLinearLayout
                     android:id="@+id/lens_zoom_bar"
                     android:orientation="horizontal"
                     android:gravity="center"
-                    android:background="@drawable/aux_container_background"
-                    android:padding="2dp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
@@ -184,7 +182,7 @@
                         setAuxButtonModel="@{auxmodel}"
                         setActiveId="@{auxmodel.currentCameraId}"
                         bindViewGroupChildrenRotate="@{uimodel}" />
-            </LinearLayout>
+            </com.particlesdevs.photoncamera.ui.camera.views.FlickLinearLayout>
 
             <!--    Block 1.3d-->
             <!--    Zoom-lock pill: toggles auto lens-switch on zoom. Unlocked

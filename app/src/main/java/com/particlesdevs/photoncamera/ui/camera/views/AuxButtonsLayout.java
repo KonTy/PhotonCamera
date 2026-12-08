@@ -64,10 +64,8 @@ public class AuxButtonsLayout extends LinearLayout {
 public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
 
-        int margin = (int) context.getResources().getDimension(R.dimen.aux_button_internal_margin);
-        int size = (int) context.getResources().getDimension(R.dimen.aux_button_size);
+        int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
         buttonParams = new LinearLayout.LayoutParams(size, size);
-        buttonParams.setMargins(margin, margin, margin, margin);
 
         // The layout editor runs this constructor but not the data-binding adapters,
         // so populate a few sample buttons so the host preview shows the aux palette.
@@ -219,6 +217,9 @@ public AuxButtonsLayout(Context context, @Nullable AttributeSet attrs) {
         b.setLayoutParams(buttonParams);
         b.setText(buttonText);
         b.setTextAppearance(R.style.AuxButtonText);
+        b.setTextColor(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {}}, new int[]{0xFFFFFFFF, 0xB3FFFFFF}));
+        b.setPadding(0, 0, 0, 0);
         b.setBackgroundResource(R.drawable.aux_button_background);
         b.setStateListAnimator(null);
         b.setTransformationMethod(null);

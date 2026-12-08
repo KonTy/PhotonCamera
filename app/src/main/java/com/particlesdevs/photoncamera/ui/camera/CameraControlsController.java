@@ -117,6 +117,9 @@ final class CameraControlsController {
                 orientation = now;
                 r4.setVertical(now == Orientation.LANDSCAPE);
                 slider.setVertical(now == Orientation.LANDSCAPE);
+                r4Host.setTranslationX(0f);
+                r4Host.setTranslationY(0f);
+                r4Host.post(() -> { applyR4Collapsed(false); updateR4Arrow(); });
                 refresh();
             }
         });
@@ -279,6 +282,79 @@ final class CameraControlsController {
         int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
         more.setOnClickListener(v -> showPull(zoomTarget(), v));
         bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
+
+        r4Arrow = new android.widget.TextView(root.getContext());
+        r4Arrow.setTextSize(22);
+        r4Arrow.setGravity(android.view.Gravity.CENTER);
+        r4Arrow.setOnClickListener(v -> setR4Collapsed(!r4Collapsed, true));
+        bar.addView(r4Arrow, new android.widget.LinearLayout.LayoutParams(px, px));
+        if (bar instanceof com.particlesdevs.photoncamera.ui.camera.views.FlickLinearLayout) {
+            com.particlesdevs.photoncamera.ui.camera.views.FlickLinearLayout flick =
+                    (com.particlesdevs.photoncamera.ui.camera.views.FlickLinearLayout) bar;
+            // Landscape: the R4 column lies to the left, so a left flick opens and a right flick closes.
+            // Portrait: R4 lies above, so an up flick opens and a down flick closes.
+            flick.setOnFlick(dir -> setR4Collapsed(dir > 0, true));
+        }
+        r4.setOnManualChanged(m -> { r4Manual = m; updateR4Arrow(); });
+        r4Collapsed = com.particlesdevs.photoncamera.settings.PreferenceKeys.isR4Collapsed();
+        r4Host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r4Collapsed && !r4Animating && v.getVisibility() == View.VISIBLE && v.getTranslationX() == 0
+                    && v.getTranslationY() == 0 && v.getWidth() > 0) {
+                applyR4Collapsed(false);
+            }
+        });
+        updateR4Arrow();
+    }
+
+    private boolean r4Collapsed, r4Manual, r4Animating;
+    private android.widget.TextView r4Arrow;
+
+    private boolean isLandscape() {
+        View rootView = fragment.cameraFragmentBinding.getRoot();
+        return rootView.getWidth() > rootView.getHeight();
+    }
+
+    private void setR4Collapsed(boolean collapsed, boolean animate) {
+        if (collapsed && openId != null) closeSlider();
+        r4Collapsed = collapsed;
+        com.particlesdevs.photoncamera.settings.PreferenceKeys.setR4Collapsed(collapsed);
+        updateR4Arrow();
+        applyR4Collapsed(animate);
+    }
+
+    /** Slides the R4 host along the bar axis; the preview is never re-laid out. */
+    private void applyR4Collapsed(boolean animate) {
+        boolean land = isLandscape();
+        float dist = land ? r4Host.getWidth() : r4Host.getHeight();
+        float target = r4Collapsed ? dist : 0f;
+        android.util.Property<View, Float> prop = land ? View.TRANSLATION_X : View.TRANSLATION_Y;
+        r4Host.setTranslationX(land ? r4Host.getTranslationX() : 0f);
+        r4Host.setTranslationY(land ? 0f : r4Host.getTranslationY());
+        if (!r4Collapsed) r4Host.setVisibility(View.VISIBLE);
+        r4Host.animate().cancel();
+        if (!animate || dist == 0f) {
+            r4Animating = false;
+            r4Host.setTranslationX(land ? target : 0f);
+            r4Host.setTranslationY(land ? 0f : target);
+            r4Host.setVisibility(r4Collapsed ? View.INVISIBLE : View.VISIBLE);
+            return;
+        }
+        r4Animating = true;
+        var curve = com.particlesdevs.photoncamera.ui.camera.pull.EasingCurve.IN_OUT;
+        var anim = r4Host.animate().setDuration(200).setInterpolator(curve::apply)
+                .withEndAction(() -> {
+                    r4Animating = false;
+                    if (r4Collapsed) r4Host.setVisibility(View.INVISIBLE);
+                });
+        if (land) anim.translationX(target); else anim.translationY(target);
+    }
+
+    private void updateR4Arrow() {
+        if (r4Arrow == null) return;
+        boolean land = isLandscape();
+        r4Arrow.setText(land ? (r4Collapsed ? "\u2039" : "\u203A") : (r4Collapsed ? "\u02C4" : "\u02C5"));
+        r4Arrow.setTextColor(r4Collapsed && r4Manual ? 0xFFFFD54F : 0xFFFFFFFF);
+        r4Arrow.setContentDescription(r4Collapsed ? "Open control bar" : "Close control bar");
     }
 
     boolean isAdjusterOpen() { return openId != null; }

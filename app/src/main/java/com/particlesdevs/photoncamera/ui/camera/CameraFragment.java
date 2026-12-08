@@ -806,7 +806,8 @@ public class CameraFragment extends Fragment {
         }
     };
 
-    private static final int[] BAR_IDS = {R.id.controls_overlay_host, R.id.controls_r4_host, R.id.layout_bottombar};
+    private static final int[] BAR_IDS = {R.id.controls_overlay_host, R.id.controls_r4_host, R.id.layout_bottombar,
+            R.id.lens_zoom_bar};
     private BarStyle.Mode appliedBarMode;
 
     /** Every bar background comes from BarStyle; blur regions are added per frame while BLUR. */
@@ -816,8 +817,6 @@ public class CameraFragment extends Fragment {
         for (int id : BAR_IDS) {
             BarStyle.apply(root.findViewById(id));
         }
-        BarStyle.applyPill(cameraFragmentBinding.lensZoomBar,
-                getResources().getDisplayMetrics().density * 50f);
         appliedBlurSpecs = null;
     }
 
@@ -838,7 +837,6 @@ public class CameraFragment extends Fragment {
             for (int id : BAR_IDS) {
                 addRoundedBlurSpec(cameraFragmentBinding.getRoot().findViewById(id), 0f, 1f);
             }
-            addPillBlurSpec(cameraFragmentBinding.lensZoomBar);
         }
         if (textureView.isAvailable()) {
             addRoundedBlurSpec(cameraFragmentBinding.settingsBar, camPanelCornerPx,

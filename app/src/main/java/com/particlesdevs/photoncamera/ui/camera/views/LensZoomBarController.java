@@ -290,6 +290,11 @@ public class LensZoomBarController {
                 landscape ? R.id.layout_bottombar : R.id.camera_container,
                 landscape ? ConstraintSet.START : ConstraintSet.END);
         set.setHorizontalBias(R.id.lens_zoom_bar, 0.5f);
+        if (!landscape) {
+            // Full-width flat bar, flush against the shutter row.
+            set.constrainWidth(R.id.lens_zoom_bar, 0);
+            set.setMargin(R.id.lens_zoom_bar, ConstraintSet.BOTTOM, 0);
+        }
         set.setMargin(R.id.lens_zoom_bar, ConstraintSet.START, 0);
         set.setMargin(R.id.lens_zoom_bar, ConstraintSet.END, 0);
 

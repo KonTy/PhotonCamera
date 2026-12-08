@@ -28,6 +28,7 @@
     <string name="pref_video_lab_color_key" translatable="false">pref_video_lab_color</string>
     <string name="pref_video_lab_record_only_hdr_key" translatable="false">pref_video_lab_record_only_hdr</string>
     <string name="pref_hide_8k_preview_warning_key" translatable="false">pref_hide_8k_preview_warning</string>
+    <string name="pref_r4_collapsed_key" translatable="false">pref_r4_collapsed</string>
     <string name="eight_k_preview_warning_title">8K recording without live preview</string>
     <string name="eight_k_preview_warning_message">This mode pauses the preview while recording. Preview resumes after you stop. The video keeps the selected resolution and color mode.</string>
     <string name="eight_k_preview_warning_hide">Don\'t show again</string>

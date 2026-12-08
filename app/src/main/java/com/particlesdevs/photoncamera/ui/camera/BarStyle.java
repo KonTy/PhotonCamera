@@ -1,7 +1,6 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -37,13 +36,4 @@ public final class BarStyle {
     public static int popupColor() { return popup(current()); }
 
     public static void apply(View bar) { if (bar != null) bar.setBackgroundColor(background(current())); }
-
-    /** Rounded variant for pill bars. */
-    public static void applyPill(View bar, float radiusPx) {
-        if (bar == null) return;
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(background(current()));
-        d.setCornerRadius(radiusPx);
-        bar.setBackground(d);
-    }
 }
