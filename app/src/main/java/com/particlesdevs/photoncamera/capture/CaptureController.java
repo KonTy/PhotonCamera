@@ -3734,9 +3734,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             stopFailed = true;
             Log.e(TAG, "Video finalization failed; retaining owned media for cleanup", e);
             if (qualification != null) Log.e(TAG, "VIDEO_LOG_QUALIFICATION STOP UNKNOWN effect=UNKNOWN", e);
-            showToast(usesPrivateVideoOutput(attempt.input)
+            String why = e.getMessage() != null && e.getMessage().contains("-1007")
+                    ? " (no valid frames: recording too short or camera stalled)" : "";
+            showToast((usesPrivateVideoOutput(attempt.input)
                     ? "Video finalization failed; temporary output will be removed"
-                    : "Video finalization failed; partial media retained");
+                    : "Video finalization failed; partial media retained") + why);
         }
         boolean warnCadence = finalized && !attempt.input.qualification
                 && attempt.input.highSpeedFps == null && attempt.cadence.hasSignificantCadenceLoss();
