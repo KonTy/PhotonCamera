@@ -23,9 +23,13 @@ final class QuickModeOrder {
         this.ids = Collections.unmodifiableList(new ArrayList<>(ids));
     }
 
+    /** First-use order, Samsung style: still modes left of Photo, Video right, so Photo has both neighbours. */
+    static final List<String> DEFAULT_IDS = Collections.unmodifiableList(
+            Arrays.asList(CaptureModeIds.NIGHT, CaptureModeIds.PHOTO, CaptureModeIds.VIDEO));
+
     static QuickModeOrder load(String saved, CameraMode selected) {
         if (saved == null) {
-            List<String> initial = new ArrayList<>(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO));
+            List<String> initial = new ArrayList<>(DEFAULT_IDS);
             if (!initial.contains(idFor(selected))) initial.add(idFor(selected));
             return new QuickModeOrder(initial);
         }

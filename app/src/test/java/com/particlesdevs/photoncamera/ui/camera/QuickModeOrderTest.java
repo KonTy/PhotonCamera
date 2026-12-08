@@ -7,8 +7,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QuickModeOrderTest {
-    @Test public void firstUseContainsOnlyPhotoAndVideo() {
-        assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO),
+    private static final String PV = "v2:built-in:photo,built-in:video";
+
+    @Test public void firstUseCentersPhotoBetweenNightAndVideo() {
+        assertEquals(Arrays.asList(CaptureModeIds.NIGHT, CaptureModeIds.PHOTO, CaptureModeIds.VIDEO),
                 QuickModeOrder.load(null, CameraMode.PHOTO).ids());
     }
 
@@ -28,7 +30,7 @@ public class QuickModeOrderTest {
     }
 
     @Test public void addingAndDraggingBeforeOrAtEndUsesStableModes() {
-        QuickModeOrder order = QuickModeOrder.load(null, CameraMode.PHOTO);
+        QuickModeOrder order = QuickModeOrder.load(PV, CameraMode.PHOTO);
         order = order.placeBefore(CameraMode.RAWVIDEO, CameraMode.PHOTO);
         assertEquals("v2:built-in:rawvideo,built-in:photo,built-in:video", order.save());
         order = order.placeBefore(CameraMode.PHOTO, null);
@@ -39,7 +41,7 @@ public class QuickModeOrderTest {
     }
 
     @Test public void accessibleMoveAndRemovalRetainRequiredModes() {
-        QuickModeOrder order = QuickModeOrder.load(null, CameraMode.NIGHT);
+        QuickModeOrder order = QuickModeOrder.load(PV + ",built-in:night", CameraMode.NIGHT);
         order = order.move(CameraMode.NIGHT, -1).move(CameraMode.PHOTO, 1);
         assertEquals("v2:built-in:night,built-in:photo,built-in:video", order.save());
         order = order.remove(CameraMode.NIGHT);
@@ -95,7 +97,7 @@ public class QuickModeOrderTest {
             assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO), order.remove(id).ids());
         }
         assertTrue(QuickModeOrder.available(CaptureModeIds.HYPERLAPSE));
-        QuickModeOrder panorama = QuickModeOrder.load(null, CameraMode.PHOTO)
+        QuickModeOrder panorama = QuickModeOrder.load(PV, CameraMode.PHOTO)
                 .placeBefore(CaptureModeIds.PANORAMA, null);
         assertTrue(QuickModeOrder.available(CaptureModeIds.PANORAMA));
         assertEquals(Arrays.asList(CaptureModeIds.PHOTO, CaptureModeIds.VIDEO,
