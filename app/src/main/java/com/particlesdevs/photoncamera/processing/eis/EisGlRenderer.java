@@ -163,6 +163,10 @@ public final class EisGlRenderer {
         });
     }
 
+    public void onAccel(long tNs, double ax, double ay, double az) {
+        post(() -> planner.onAccelDevice(tNs, ax, ay, az));
+    }
+
     public void onFrameMeta(long timestampNs, long exposureNs, long skewNs) {
         post(() -> {
             planner.onFrame(new EisPlanner.FrameInfo(timestampNs, exposureNs, skewNs));

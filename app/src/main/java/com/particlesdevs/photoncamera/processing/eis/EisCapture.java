@@ -38,7 +38,7 @@ public final class EisCapture implements SensorEventListener {
      * records unstabilised.
      */
     public static EisCapture start(Context context, CameraCharacteristics cc, int width, int height,
-                                   double fps, Surface encoderSurface, Surface[] cameraTarget) {
+                                   double fps, boolean horizonLock, Surface encoderSurface, Surface[] cameraTarget) {
         SensorManager sm = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
         Sensor gyro = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
@@ -52,13 +52,18 @@ public final class EisCapture implements SensorEventListener {
         WarpModel model = modelFor(cc, width, height, CROP);
         if (model == null) return null;
         int lookahead = EisGlRenderer.lookaheadFor(width, height, fps, RING_BUDGET_BYTES);
-        EisPlanner.Config cfg = new EisPlanner.Config(model, orientation, lookahead, SIGMA_SECONDS, fps);
+        EisPlanner.Config cfg = new EisPlanner.Config(model, orientation, lookahead, SIGMA_SECONDS, fps, horizonLock);
         EisGlRenderer renderer = new EisGlRenderer(cfg, encoderSurface);
         EisCapture capture = new EisCapture(renderer, sm);
         cameraTarget[0] = renderer.start();
         capture.sensorThread.start();
         sm.registerListener(capture, gyro, SensorManager.SENSOR_DELAY_FASTEST,
                 new Handler(capture.sensorThread.getLooper()));
+        Sensor accel = horizonLock ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
+        if (accel != null) {
+            sm.registerListener(capture, accel, SensorManager.SENSOR_DELAY_GAME,
+                    new Handler(capture.sensorThread.getLooper()));
+        }
         capture.listening = true;
         return capture;
     }
@@ -109,7 +114,11 @@ public final class EisCapture implements SensorEventListener {
 
     @Override
     public void onSensorChanged(SensorEvent e) {
-        renderer.onGyro(e.timestamp, e.values[0], e.values[1], e.values[2]);
+        if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            renderer.onAccel(e.timestamp, e.values[0], e.values[1], e.values[2]);
+        } else {
+            renderer.onGyro(e.timestamp, e.values[0], e.values[1], e.values[2]);
+        }
     }
 
     @Override

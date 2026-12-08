@@ -168,4 +168,44 @@ public class EisPlannerTest {
         List<EisPlanner.FramePlan> plans = run(t -> Quat.IDENTITY, config(0.15, 5), 2.0);
         for (EisPlanner.FramePlan p : plans) assertEquals(0.0, p.correction.angle(), 1e-6);
     }
+
+    /** Holds a static camera rolled by {@code rollDeg} and returns the last plan's roll correction. */
+    private static double heldRollCorrection(double rollDeg, boolean lock, WarpModel[] modelOut) {
+        WarpModel m = new WarpModel(W, H, F, F, W / 2.0, H / 2.0, WarpModel.zoomForCrop(0.15));
+        modelOut[0] = m;
+        EisPlanner planner = new EisPlanner(new EisPlanner.Config(m, 90, 4, 0.15, FPS, lock));
+        Quat pose = Quat.exp(0, 0, Math.toRadians(rollDeg));
+        double[] up = pose.conj().rotate(0, -1, 0);
+        double[] dev = AxisMap.toDevice(up[0] * 9.81, up[1] * 9.81, up[2] * 9.81, 90);
+        long t0 = 1_000_000_000L, nextFrame = t0;
+        List<EisPlanner.FramePlan> plans = new ArrayList<>();
+        for (long t = t0; t <= t0 + 6_000_000_000L; t += GYRO_NS) {
+            planner.onGyroDevice(t, 0, 0, 0);
+            planner.onAccelDevice(t, dev[0], dev[1], dev[2]);
+            while (nextFrame + EXPOSURE_NS / 2 + SKEW_NS <= t) {
+                planner.onFrame(new EisPlanner.FrameInfo(nextFrame, EXPOSURE_NS, SKEW_NS));
+                nextFrame += FRAME_NS;
+            }
+            plans.addAll(planner.takeReady());
+        }
+        assertTrue(plans.size() > 100);
+        return plans.get(plans.size() - 1).correction.log()[2];
+    }
+
+    @Test
+    public void horizonLockCounterRotatesATiltedStillCamera() {
+        WarpModel[] m = new WarpModel[1];
+        assertEquals(0.0, heldRollCorrection(3, false, m), 1e-3);
+        double corr = heldRollCorrection(3, true, m);
+        assertEquals(-Math.toRadians(3), corr, Math.toRadians(0.7));
+    }
+
+    @Test
+    public void horizonLockNeverExposesBordersWhenTheTiltExceedsTheCropMargin() {
+        WarpModel[] m = new WarpModel[1];
+        double corr = heldRollCorrection(40, true, m);
+        assertTrue(Math.abs(corr) > Math.toRadians(1));
+        assertTrue(Math.abs(corr) < Math.toRadians(40));
+        assertTrue(m[0].coversOutput(Quat.exp(0, 0, corr).matrix(), CropGuard.MARGIN));
+    }
 }

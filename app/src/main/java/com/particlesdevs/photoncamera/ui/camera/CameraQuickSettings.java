@@ -524,6 +524,10 @@ final class CameraQuickSettings {
                         && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
                         && tsSource != null
                         && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
+                choices.add(new Choice("3", text(R.string.eis_horizon_lock), video() && !rawVideo()
+                        && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
+                        && tsSource != null
+                        && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
@@ -727,7 +731,7 @@ final class CameraQuickSettings {
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION:
                 changes.put(Key.KEY_EIS_PHOTO, value);
-                if (Integer.parseInt(value) == PreferenceKeys.STABILIZATION_SUPER) resolveSuperSteady(changes);
+                if (Integer.parseInt(value) >= PreferenceKeys.STABILIZATION_SUPER) resolveSuperSteady(changes);
                 break;
             case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
@@ -772,7 +776,7 @@ final class CameraQuickSettings {
             }
         }
         if (field != Field.STABILIZATION && video()
-                && PreferenceKeys.getVideoStabilization() == PreferenceKeys.STABILIZATION_SUPER
+                && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
             PhotonCamera.showToast("Super steady needs 4K30 or lower SDR: using Standard steady");

@@ -21,9 +21,17 @@ public final class EisPlanner {
         /** Gaussian smoothing sigma in seconds. */
         public final double sigmaSeconds;
         public final double fps;
+        /** Counter-rotate the frame about the optical axis to keep the horizon level. */
+        public final boolean horizonLock;
 
         public Config(WarpModel model, int sensorOrientationDeg, int lookaheadFrames, double sigmaSeconds,
                       double fps) {
+            this(model, sensorOrientationDeg, lookaheadFrames, sigmaSeconds, fps, false);
+        }
+
+        public Config(WarpModel model, int sensorOrientationDeg, int lookaheadFrames, double sigmaSeconds,
+                      double fps, boolean horizonLock) {
+            this.horizonLock = horizonLock;
             this.model = model;
             this.sensorOrientationDeg = sensorOrientationDeg;
             this.lookaheadFrames = Math.max(0, lookaheadFrames);
@@ -67,6 +75,8 @@ public final class EisPlanner {
         final FrameInfo info;
         final Quat center;
         final Quat[] rows;
+        /** Gravity "up" in the gyro world frame when this frame was resolved, or null. */
+        double[] up;
 
         Resolved(FrameInfo info, Quat center, Quat[] rows) {
             this.info = info;
@@ -85,6 +95,13 @@ public final class EisPlanner {
     private int nextEmit;
     private Quat lastKnown = Quat.IDENTITY;
     private boolean flushing;
+    private double[] upWorld;
+    private long lastAccelNs;
+    private double rollState;
+    /** Time constant of the gravity low-pass, seconds. */
+    static final double GRAVITY_TAU_S = 1.5;
+    /** Per-frame easing of the roll correction toward level. */
+    static final double ROLL_EASE = 0.12;
 
     public EisPlanner(Config cfg) {
         this.cfg = cfg;
@@ -95,6 +112,36 @@ public final class EisPlanner {
         double[] c = AxisMap.toCamera(wx, wy, wz, cfg.sensorOrientationDeg);
         gyro.add(tNs, c[0], c[1], c[2]);
         process();
+    }
+
+    /** Accelerometer sample in Android device axes (m/s^2); only used for Horizon lock. */
+    public void onAccelDevice(long tNs, double ax, double ay, double az) {
+        if (!cfg.horizonLock || gyro.isEmpty()) return;
+        double mag = Math.sqrt(ax * ax + ay * ay + az * az);
+        if (Math.abs(mag - 9.81) > 1.5) return;
+        Quat q = gyro.orientationAt(tNs);
+        if (q == null) q = gyro.latest();
+        double[] c = AxisMap.toCamera(ax / mag, ay / mag, az / mag, cfg.sensorOrientationDeg);
+        double[] w = q.rotate(c[0], c[1], c[2]);
+        if (upWorld == null) {
+            upWorld = w;
+        } else {
+            double a = Math.min(1.0, (tNs - lastAccelNs) * 1e-9 / GRAVITY_TAU_S);
+            double x = upWorld[0] + a * (w[0] - upWorld[0]);
+            double y = upWorld[1] + a * (w[1] - upWorld[1]);
+            double z = upWorld[2] + a * (w[2] - upWorld[2]);
+            double n = Math.sqrt(x * x + y * y + z * z);
+            if (n > 1e-6) upWorld = new double[]{x / n, y / n, z / n};
+        }
+        lastAccelNs = tNs;
+    }
+
+    /** Roll (rad) about the optical axis that makes world "up" vertical in the output frame. */
+    static double levelRoll(Quat stabilized, double[] upWorld) {
+        double[] u = stabilized.conj().rotate(upWorld[0], upWorld[1], upWorld[2]);
+        // Camera y points down, so level means up is along -y.
+        if (u[0] * u[0] + u[1] * u[1] < 0.04) return 0;
+        return Math.atan2(u[0], -u[1]);
     }
 
     public void onFrame(FrameInfo info) {
@@ -143,7 +190,9 @@ public final class EisPlanner {
                 rows[k] = orientation(rowTimeNs(f, (double) k / (ROW_KNOTS - 1)));
             }
             Quat center = orientation(rowTimeNs(f, 0.5));
-            resolved.add(new Resolved(f, center, rows));
+            Resolved r = new Resolved(f, center, rows);
+            r.up = upWorld;
+            resolved.add(r);
         }
         int lookahead = cfg.lookaheadFrames;
         while (nextEmit < resolved.size() && (flushing || nextEmit + lookahead < resolved.size())) {
@@ -187,6 +236,19 @@ public final class EisPlanner {
         }
         double k = Math.min(1.0, 0.98 * guard.maxScale(avg));
         Quat corr = Quat.exp(avg[0] * k, avg[1] * k, avg[2] * k);
+        if (cfg.horizonLock && cur.up != null) {
+            Quat level = cur.center.mul(corr);
+            double target = levelRoll(level, cur.up);
+            double want = rollState + ROLL_EASE * (target - rollState);
+            double t = 1.0;
+            for (int i = 0; i < 10; i++) {
+                double[] v = corr.mul(Quat.exp(0, 0, want * t)).log();
+                if (guard.maxScale(v) >= 1.0) break;
+                t *= 0.7;
+            }
+            rollState = want * t;
+            corr = corr.mul(Quat.exp(0, 0, rollState));
+        }
         Quat stabilized = cur.center.mul(corr);
         float[] mats = new float[ROW_KNOTS * 9];
         for (int r = 0; r < ROW_KNOTS; r++) {

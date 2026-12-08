@@ -145,7 +145,8 @@ public class SettingsBarEntryProvider extends ViewModel {
         eisEntry.addSettingsBarButtonModels(
                 SettingsBarButtonModel.newButtonModel(R.id.eis_off_button, R.drawable.ic_eis_off, R.string.off, 0, eisEntry),
                 SettingsBarButtonModel.newButtonModel(R.id.eis_on_button, R.drawable.ic_eis_on, R.string.eis_standard, 1, eisEntry),
-                SettingsBarButtonModel.newButtonModel(R.id.eis_super_button, R.drawable.ic_eis_on, R.string.eis_super_steady, 2, eisEntry)
+                SettingsBarButtonModel.newButtonModel(R.id.eis_super_button, R.drawable.ic_eis_on, R.string.eis_super_steady, 2, eisEntry),
+                SettingsBarButtonModel.newButtonModel(R.id.eis_horizon_button, R.drawable.ic_eis_on, R.string.eis_horizon_lock, 3, eisEntry)
         );
     }
 

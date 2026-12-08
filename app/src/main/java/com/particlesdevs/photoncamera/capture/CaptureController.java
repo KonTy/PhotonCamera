@@ -12402,7 +12402,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Surface[] target = new Surface[1];
             EisCapture eis = EisCapture.start(activity.getApplicationContext(), mCameraCharacteristics,
                     in.size.getWidth(), in.size.getHeight(), requestedVideoFps(in),
-                    encoderSurface, target);
+                    PreferenceKeys.isHorizonLock(), encoderSurface, target);
             if (eis == null) {
                 showToast("Super steady needs the rear camera and a gyroscope, stabilization off");
                 return encoderSurface;

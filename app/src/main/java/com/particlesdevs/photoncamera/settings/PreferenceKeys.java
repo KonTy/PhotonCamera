@@ -328,7 +328,8 @@ public class PreferenceKeys {
     }
 
     public static boolean isHorizonOn() {
-        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_SHOW_HORIZON);
+        return preferenceKeys.settingsManager.getBoolean(SCOPE_GLOBAL, Key.KEY_SHOW_HORIZON)
+                || isHorizonLock();
     }
 
     public static int isSystemNrOn() {
@@ -531,12 +532,13 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_HDRX, value);
     }
 
-    public static final int STABILIZATION_OFF = 0, STABILIZATION_STANDARD = 1, STABILIZATION_SUPER = 2;
+    public static final int STABILIZATION_OFF = 0, STABILIZATION_STANDARD = 1, STABILIZATION_SUPER = 2,
+            STABILIZATION_HORIZON = 3;
 
-    /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS). */
+    /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS), 3 horizon lock. */
     public static int getVideoStabilization() {
         int v = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO);
-        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_SUPER, v));
+        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_HORIZON, v));
     }
 
     public static void setVideoStabilization(int value) {
@@ -548,8 +550,13 @@ public class PreferenceKeys {
         return getVideoStabilization() == STABILIZATION_STANDARD;
     }
 
+    /** True for every gyro-EIS mode (Super steady and Horizon lock). */
     public static boolean isSuperSteadyEis() {
-        return getVideoStabilization() == STABILIZATION_SUPER;
+        return getVideoStabilization() >= STABILIZATION_SUPER;
+    }
+
+    public static boolean isHorizonLock() {
+        return getVideoStabilization() == STABILIZATION_HORIZON;
     }
 
     /** True when zoom is locked to the current lens (no auto lens-switch on zoom). */
