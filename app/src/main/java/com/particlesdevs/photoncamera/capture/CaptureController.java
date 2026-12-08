@@ -8119,8 +8119,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mPreviewRequestBuilder.set(CONTROL_AF_MODE, mPreviewAFMode);
             // Explicit ON/OFF: leaving the key unset would inherit whatever the
             // previous session left behind.
+            // The vendor HFR pipeline cannot acquire its EIS node at 120/240 fps.
             mPreviewRequestBuilder.set(CONTROL_VIDEO_STABILIZATION_MODE,
-                    PreferenceKeys.isEisPhotoOn()
+                    PreferenceKeys.isEisPhotoOn() && !mHighSpeedRecording
                             ? CONTROL_VIDEO_STABILIZATION_MODE_ON
                             : CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
         }
