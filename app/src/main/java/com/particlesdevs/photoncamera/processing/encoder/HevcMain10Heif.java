@@ -87,7 +87,7 @@ final class HevcMain10Heif {
     private static String findEncoder() {
         String best = null;
         for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
-            if (!i.isEncoder()) {
+            if (!i.isEncoder() || (fixedQp() > 0 && i.getName().contains(".cq"))) {
                 continue;
             }
             try {
