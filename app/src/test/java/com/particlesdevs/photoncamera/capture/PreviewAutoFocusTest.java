@@ -137,7 +137,7 @@ public class PreviewAutoFocusTest {
         TotalCaptureResult result = mock(TotalCaptureResult.class);
         AtomicInteger reads = new AtomicInteger();
         // Local-test keys are null; recovery reads the timestamp after preview metadata.
-        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 11 ? timestamp : null);
+        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 12 ? timestamp : null);
         return result;
     }
 
@@ -327,7 +327,7 @@ public class PreviewAutoFocusTest {
         TotalCaptureResult result = mock(TotalCaptureResult.class);
         AtomicInteger reads = new AtomicInteger();
         // Supply present FLASH_STATE metadata; keys are all null in the local-test jar.
-        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() % 11 == 5 ? 0 : null);
+        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() % 12 == 6 ? 0 : null);
         CameraCaptureSession.CaptureCallback callback = callback();
         for (int i = 0; i < 120; i++)
             callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
@@ -359,7 +359,7 @@ public class PreviewAutoFocusTest {
                 FLASH_STATE_READY, FLASH_STATE_FIRED, FLASH_STATE_PARTIAL}) {
             TotalCaptureResult result = mock(TotalCaptureResult.class);
             AtomicInteger reads = new AtomicInteger();
-            when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 5 ? state : null);
+            when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 6 ? state : null);
             callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
             assertEquals(state == FLASH_STATE_FIRED || state == FLASH_STATE_PARTIAL, controller.mFlashed);
             verify(events).onPreviewCaptureCompleted(result);

@@ -164,7 +164,7 @@ public final class SettingsRegistry {
         s("pref_show_roundedge_key", Type.SWITCH, "true", "shooting_display", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_horizon", Type.SWITCH, "false", "shooting_display", Mode.BOTH, Proc.ANY, false, 30),
         s("pref_video_resolution_key", Type.LIST, "1920x1080", "movie_format", Mode.MOVIE, Proc.ANY, false, 10),
-        s("pref_video_bitrate_key", Type.SEEKBAR, "30", "movie_format", Mode.MOVIE, Proc.ANY, false, 20),
+        s("pref_video_bitrate_key", Type.SEEKBAR, "0", "movie_format", Mode.MOVIE, Proc.ANY, false, 20),
         s("pref_hide_8k_preview_warning", Type.SWITCH, "false", "movie_format", Mode.MOVIE, Proc.ANY, false, 30),
         s("pref_video_lab", Type.SWITCH, "false", "movie_lab", Mode.MOVIE, Proc.ANY, false, 10),
         s("pref_video_lab_preset", Type.LIST, "custom", "movie_lab", Mode.MOVIE, Proc.ANY, false, 20),
