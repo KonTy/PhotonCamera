@@ -87,19 +87,6 @@ public final class StillHeicEncoder {
     private static final int PROFILE_MAIN10_STILL = 0x1000;
     private static volatile boolean sTenBitBroken;
 
-    /** True when a 10-bit still encode will be attempted (callers skip 8-bit dither). */
-    public static boolean tenBitPlanned() {
-        if (sTenBitBroken || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            return false;
-        }
-        for (HeicSupport.HeicCandidate c : HeicSupport.candidates()) {
-            if (supportsP010(c.codecName)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean supportsP010(String codecName) {
         try {
             MediaCodecInfo.CodecCapabilities caps = null;
@@ -141,8 +128,11 @@ public final class StillHeicEncoder {
                     "No HEIC still encoder for " + width + "x" + height);
         }
 
-        String tenReason = allow10Bit ? "no10BitEncoder" : "notRequested";
-        if (allow10Bit && !sTenBitBroken) {
+        boolean native10 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && sdr.getConfig() == Bitmap.Config.RGBA_1010102;
+        String tenReason = !allow10Bit ? "notRequested"
+                : native10 ? "no10BitEncoder" : "source8bit";
+        if (allow10Bit && native10 && !sTenBitBroken) {
             for (HeicSupport.HeicCandidate base : candidates) {
                 if (!supportsP010(base.codecName)) {
                     continue;
@@ -163,7 +153,7 @@ public final class StillHeicEncoder {
                         throw new IllegalStateException("10-bit dims " + size[0] + "x" + size[1]);
                     }
                     Log.i(TAG, "HEIC format bitDepth=10 colorFormat=" + COLOR_P010
-                            + " profile=Main10 codec=" + base.codecName + " reason=ok");
+                            + " profile=Main10 precision=native codec=" + base.codecName + " reason=ok");
                     return;
                 } catch (Throwable e) {
                     deleteQuietly(dest);
@@ -174,7 +164,7 @@ public final class StillHeicEncoder {
                 break;
             }
         }
-        Log.i(TAG, "HEIC format bitDepth=8 colorFormat=yuv420 profile=default reason=" + tenReason);
+        Log.i(TAG, "HEIC format bitDepth=8 precision=8-promoted-skipped colorFormat=yuv420 profile=default reason=" + tenReason);
 
         Throwable last = null;
         for (HeicSupport.HeicCandidate candidate : candidates) {
@@ -563,8 +553,8 @@ public final class StillHeicEncoder {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM);
     }
 
-    /** BT.709 full-range RGBA8 -> P010 (10 bits in the high bits of each 16-bit word). */
-    private static void fillP010(MediaCodec codec, ByteBuffer rgba, int width, int height,
+    /** BT.709 full-range packed RGBA1010102 -> P010 (10 bits in the high bits of each 16-bit word). */
+    private static void fillP010(MediaCodec codec, ByteBuffer src, int width, int height,
             int inIndex) {
         Image image = codec.getInputImage(inIndex);
         if (image == null) {
@@ -578,21 +568,22 @@ public final class StillHeicEncoder {
         int cs = pl[1].getRowStride(), cp = pl[1].getPixelStride();
         int rs = pl.length > 2 ? pl[2].getRowStride() : cs, rp = pl.length > 2 ? pl[2].getPixelStride() : cp;
         boolean interleaved = rb == null || rb == cb;
+        ByteBuffer s = src.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                int o = (y * width + x) * 4;
-                yb.putShort(y * ys + x * yp, (short) (p010Y(rgba.get(o) & 255,
-                        rgba.get(o + 1) & 255, rgba.get(o + 2) & 255) << 6));
+                int v = s.getInt((y * width + x) * 4);
+                yb.putShort(y * ys + x * yp, (short) (p010Y(v & 1023, (v >> 10) & 1023,
+                        (v >> 20) & 1023) << 6));
             }
         }
         for (int y = 0; y < height / 2; y++) {
             for (int x = 0; x < width / 2; x++) {
                 int r = 0, g = 0, b = 0;
                 for (int d = 0; d < 4; d++) {
-                    int o = ((2 * y + (d >> 1)) * width + 2 * x + (d & 1)) * 4;
-                    r += rgba.get(o) & 255;
-                    g += rgba.get(o + 1) & 255;
-                    b += rgba.get(o + 2) & 255;
+                    int v = s.getInt(((2 * y + (d >> 1)) * width + 2 * x + (d & 1)) * 4);
+                    r += v & 1023;
+                    g += (v >> 10) & 1023;
+                    b += (v >> 20) & 1023;
                 }
                 int[] uv = p010UV(r / 4, g / 4, b / 4);
                 cb.putShort(y * cs + x * cp, (short) (uv[0] << 6));
@@ -609,19 +600,16 @@ public final class StillHeicEncoder {
                 MediaCodec.BUFFER_FLAG_END_OF_STREAM);
     }
 
-    /** 10-bit full-range BT.709 luma from 8-bit RGB (value 0..1023). */
+    /** 10-bit full-range BT.709 luma from 10-bit RGB (0..1023). */
     static int p010Y(int r, int g, int b) {
-        double y = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-        return (int) Math.max(0, Math.min(1023, Math.round(y * 1023)));
+        return (int) Math.max(0, Math.min(1023, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)));
     }
 
-    /** 10-bit full-range BT.709 {Cb, Cr} from 8-bit RGB. */
+    /** 10-bit full-range BT.709 {Cb, Cr} from 10-bit RGB. */
     static int[] p010UV(int r, int g, int b) {
         double y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        double cb = (b - y) / 1.8556 + 128.0;
-        double cr = (r - y) / 1.5748 + 128.0;
-        return new int[]{(int) Math.max(0, Math.min(1023, Math.round(cb / 255.0 * 1023))),
-                (int) Math.max(0, Math.min(1023, Math.round(cr / 255.0 * 1023)))};
+        return new int[]{(int) Math.max(0, Math.min(1023, Math.round((b - y) / 1.8556 + 512.0))),
+                (int) Math.max(0, Math.min(1023, Math.round((r - y) / 1.5748 + 512.0)))};
     }
 
     private static void fillYuv420(MediaCodec codec, ByteBuffer rgba, int width, int height,

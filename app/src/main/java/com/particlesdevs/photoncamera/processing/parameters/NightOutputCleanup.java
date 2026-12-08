@@ -120,7 +120,7 @@ public final class NightOutputCleanup {
             }
         } else if (s.rangeSigma >= 3) bilateral(px, w, h, Math.min(28, s.rangeSigma));
         if (preAi == null) dump(px, w, h, "3_after_ai", false);
-        if (NightHandheldPolicy.experimental() && !com.particlesdevs.photoncamera.processing.encoder.StillHeicEncoder.tenBitPlanned()) shadowDither(px, 0x9E3779B9);
+        if (NightHandheldPolicy.experimental()) shadowDither(px, 0x9E3779B9);
         s.elapsedMs = System.currentTimeMillis() - t0;
         return s;
     }
