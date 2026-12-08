@@ -6063,3 +6063,18 @@ runner pins the pre-fix source and is obsolete; any later attempt requires a
 fresh handoff, distinct private output root and newly computed source/state
 bookends. No compiler, package, signing, ADB, install or device action occurred
 while sealing this import-only repair.
+
+## Slow motion (HFR) is blocked in the camera HAL (27553+)
+
+Photon offers 120/240 fps only when `VideoModeSupport.HAL_HFR_BROKEN` is false. On lighthouse the CamX
+`RealTimePreviewVideoHFR` pipeline selects sensor mode 0 (full resolution, 10-15 fps); id 2 fails with
+`ExtIFEAcquireResourceFailure`, id 3 records about 15 fps. A two-surface constrained session and EIS off make no
+difference, so the app is ruled out. Image-side clues to inspect: `/vendor/lib64/camera/com.qti.sensor.lighthouse*.so`,
+`com.qti.sensormodule.lighthouse*.bin` (HFR sensor modes), `/odm/etc/camera/Oplus*.xml` (op-mode / usecase tables)
+and the CamX HFR usecase table. Slow-mo fps choices are listed as unsupported ("camera HAL not supported yet").
+
+## R4 (27560)
+
+R4 order: ⋯ (MORE), EV, ISO, SHUTTER, APERTURE, FOCUS, AUTO. ⋯ swaps R4 for `ControlLayoutConfig.overflow()` (currently
+WB only; metering, locks, anti-banding, zebras etc. have no backend yet). APERTURE shows the fixed f-number of the open
+lens and its picker lists every rear lens ("f/1.6 · 1.0x") to switch lens; no lens reports several apertures.

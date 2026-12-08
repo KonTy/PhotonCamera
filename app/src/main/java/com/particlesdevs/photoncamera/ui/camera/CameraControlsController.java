@@ -172,6 +172,15 @@ final class CameraControlsController {
     private void onR4Tap(ControlDescriptor d) {
         ControlBinding b = bindings.get(d.binding);
         if (b == null) return;
+        if (d.binding == ControlDescriptor.BindingKey.OVERFLOW) {
+            overflowOpen = !overflowOpen;
+            refresh();
+            return;
+        }
+        if (!d.adjustable() && CameraControlRegistry.isPicker(d.id)) {
+            chipTap(d, r4);
+            return;
+        }
         if (!d.adjustable()) {
             b.activate();
             refresh();
@@ -196,6 +205,8 @@ final class CameraControlsController {
         r4.setSelectedId(openId);
         if (onAdjusterChanged != null) onAdjusterChanged.run();
     }
+
+    private boolean overflowOpen;
 
     boolean isAdjusterOpen() { return openId != null; }
 
@@ -222,11 +233,24 @@ final class CameraControlsController {
         r4.post(() -> { if (!destroyed) r4.render(); });
     }
 
+    /** R4 cells: the main list, or the overflow list (led by the same "more" cell) while it is open. */
+    private java.util.List<ControlDescriptor> r4Items() {
+        java.util.List<ControlDescriptor> main = ControlLayoutConfig.resolve(Slot.R4, mode, orientation);
+        if (!overflowOpen) return main;
+        java.util.List<ControlDescriptor> out = new java.util.ArrayList<>();
+        out.add(CameraControlRegistry.get("overflow"));
+        for (String id : ControlLayoutConfig.overflow()) {
+            ControlDescriptor d = CameraControlRegistry.get(id);
+            if (d != null && d.visibleIn(mode)) out.add(d);
+        }
+        return out;
+    }
+
     void refresh() {
         if (destroyed) return;
         r4.post(() -> {
             if (destroyed) return;
-            r4.bind(ControlLayoutConfig.resolve(Slot.R4, mode, orientation), bindings);
+            r4.bind(r4Items(), bindings);
             overlay.bind(ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), bindings);
             pinned.bind(ControlLayoutConfig.resolve(Slot.PINNED, mode, orientation), bindings);
         });

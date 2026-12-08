@@ -30,6 +30,9 @@ public interface ControlBinding {
     /** Discrete values valid right now for the current mode and lens; null for toggles and actions. */
     default java.util.List<ControlOption> options() { return null; }
 
+    /** Extra accessibility state ("fixed"), or null to derive auto/manual. */
+    default String stateDescription() { return null; }
+
     /** Applies an option previously listed by {@link #options()}; false when it was rejected. */
     default boolean select(String value) { return false; }
 }

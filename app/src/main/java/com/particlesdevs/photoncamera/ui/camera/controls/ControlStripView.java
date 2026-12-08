@@ -119,13 +119,21 @@ public final class ControlStripView extends FrameLayout {
     }
 
     public void render() {
+        if (vertical && !chips && getHeight() > 0) {
+            int count = onAllAuto != null ? 1 : 0;
+            for (ControlDescriptor d : items) {
+                ControlBinding b = bindings.get(d.binding);
+                if (b != null && b.available()) count++;
+            }
+            cellHeight = fitCellHeight(getHeight(), count, dp(4), dp(36), dp(48));
+        }
         row.removeAllViews();
         for (ControlDescriptor d : items) {
             ControlBinding b = bindings.get(d.binding);
             if (b == null || !b.available()) continue;
             boolean manual = d.autoCapable && !b.isAuto();
             String value = valueText(d, b);
-            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
+            row.addView(item(value, d.label, iconFor(d, b, manual), manual, d.id.equals(selectedId), b.stateDescription() != null ? ", " + b.stateDescription() : manual ? ", manual" : d.autoCapable ? ", auto" : "", v -> {
                 lastTapped = v;
                 if (onTap != null) onTap.accept(d);
             }));

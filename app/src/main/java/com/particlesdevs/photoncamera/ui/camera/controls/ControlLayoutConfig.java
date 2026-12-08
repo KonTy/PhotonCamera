@@ -12,7 +12,9 @@ import java.util.List;
 public final class ControlLayoutConfig {
     public enum Orientation { PORTRAIT, LANDSCAPE }
 
-    private static final List<String> R4 = Arrays.asList("ev", "iso", "shutter", "wb", "focus", "histogram");
+    private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "histogram");
+    /** Less-used controls behind the R4 overflow cell. */
+    private static final List<String> OVERFLOW = Arrays.asList("wb");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
             "night_preset", "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
@@ -23,6 +25,8 @@ public final class ControlLayoutConfig {
     private static final List<String> PINNED = Arrays.asList("color_profile", "settings");
 
     private ControlLayoutConfig() {}
+
+    public static List<String> overflow() { return OVERFLOW; }
 
     public static List<String> slot(ControlDescriptor.Slot slot, Orientation o) {
         switch (slot) {

@@ -76,6 +76,18 @@ public class CameraControlRegistryTest {
             ids.add(d.id);
         assertFalse(ids.contains("iso"));
         assertFalse(ids.contains("shutter"));
-        assertTrue(ids.containsAll(java.util.Arrays.asList("ev", "wb", "focus")));
+        assertTrue(ids.containsAll(java.util.Arrays.asList("ev", "overflow", "focus")));
+        assertFalse(ids.contains("aperture"));
+    }
+
+    @Test public void apertureFollowsShutterAndWbMovesIntoOverflow() {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (ControlDescriptor d : ControlLayoutConfig.resolve(Slot.R4, Mode.PHOTO, Orientation.LANDSCAPE))
+            ids.add(d.id);
+        assertEquals(ids.indexOf("shutter") + 1, ids.indexOf("aperture"));
+        assertEquals(0, ids.indexOf("overflow"));
+        assertFalse(ids.contains("wb"));
+        assertTrue(ControlLayoutConfig.overflow().contains("wb"));
+        assertFalse(CameraControlRegistry.get("aperture").adjustable());
     }
 }

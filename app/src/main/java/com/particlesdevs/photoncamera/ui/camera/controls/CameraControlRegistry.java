@@ -24,7 +24,7 @@ public final class CameraControlRegistry {
             Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
             Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"),
             Map.entry("codec", "CODEC"), Map.entry("bitrate", "BITRATE"),
-            Map.entry("bit_depth", "BIT DEPTH"));
+            Map.entry("bit_depth", "BIT DEPTH"), Map.entry("aperture", "APERTURE"), Map.entry("overflow", "MORE"));
 
     private static final Map<String, Integer> ICONS = Map.of(
             "ev", com.particlesdevs.photoncamera.R.drawable.ic_r4_ev,
@@ -32,6 +32,7 @@ public final class CameraControlRegistry {
             "shutter", com.particlesdevs.photoncamera.R.drawable.ic_r4_shutter,
             "wb", com.particlesdevs.photoncamera.R.drawable.ic_r4_wb,
             "focus", com.particlesdevs.photoncamera.R.drawable.ic_r4_focus,
+            "aperture", com.particlesdevs.photoncamera.R.drawable.ic_r4_aperture,
             "color_profile", com.particlesdevs.photoncamera.R.drawable.ic_color_profile,
             "settings", com.particlesdevs.photoncamera.R.drawable.ic_settings);
 
@@ -40,7 +41,9 @@ public final class CameraControlRegistry {
         add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.R4);
         add("shutter", CameraControlRegistry::formatShutter, 1e-5f, 30f, 0f, true,
                 BindingKey.SHUTTER, EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.R4);
+        add("overflow", v -> "\u22EF", 0f, 0f, 0f, true, BindingKey.OVERFLOW, ALL, Slot.R4);
         add("wb", ControlDescriptor.plain("%.0fK"), 2000f, 10000f, 100f, true, BindingKey.WB, ALL, Slot.R4);
+        add("aperture", ControlDescriptor.plain("%.1f"), 0f, 0f, 0f, false, BindingKey.APERTURE, EnumSet.of(Mode.PHOTO, Mode.VIDEO), Slot.R4);
         add("focus", ControlDescriptor.plain("%.2f"), 0f, 1f, 0f, true, BindingKey.FOCUS, ALL, Slot.R4);
         add("histogram", v -> v > 0 ? "on" : "off", 0f, 0f, 0f, false, BindingKey.HISTOGRAM, ALL, Slot.R4);
         add("format", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FORMAT, ALL, Slot.OVERLAY);
@@ -69,7 +72,7 @@ public final class CameraControlRegistry {
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 

@@ -66,6 +66,21 @@ final class CameraControlBindings {
             @Override public boolean isAuto() { return true; }
             @Override public boolean available() { return false; }
         });
+        map.put(BindingKey.APERTURE, new Aperture(fragment));
+        map.put(BindingKey.OVERFLOW, new ControlBinding() {
+            @Override public void apply(float value) {}
+            @Override public void setAuto() {}
+            @Override public float current() { return 0; }
+            @Override public boolean isAuto() {
+                for (String id : com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig.overflow()) {
+                    var d = com.particlesdevs.photoncamera.ui.camera.controls.CameraControlRegistry.get(id);
+                    ControlBinding b = d == null ? null : map.get(d.binding);
+                    if (b != null && b.available() && d.autoCapable && !b.isAuto()) return false;
+                }
+                return true;
+            }
+            @Override public String label() { return "\u22EF"; }
+        });
         if (quick != null) {
             ControlBinding legacyFps = map.get(BindingKey.FPS);
             ControlBinding quickFps = new Quick(quick, CameraQuickSettings.Field.FPS, null);
@@ -227,6 +242,47 @@ final class CameraControlBindings {
 
     private static CameraCharacteristics chars() {
         return CaptureController.mCameraCharacteristics;
+    }
+
+    /** Fixed-aperture readout; tapping lists every rear lens with its f-number and switches to the picked one. */
+    private static final class Aperture implements ControlBinding {
+        private final CameraFragment fragment;
+
+        Aperture(CameraFragment fragment) { this.fragment = fragment; }
+
+        private static float fNumber() {
+            CameraCharacteristics c = chars();
+            float[] a = c == null ? null : c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES);
+            return a == null || a.length == 0 ? 0f : a[0];
+        }
+
+        static String text(float f) { return String.format(java.util.Locale.US, "f/%.1f", f); }
+
+        @Override public void apply(float value) {}
+        @Override public void setAuto() {}
+        @Override public float current() { return fNumber(); }
+        @Override public boolean isAuto() { return true; }
+        @Override public boolean available() { return fNumber() > 0; }
+        @Override public String label() { float f = fNumber(); return f > 0 ? text(f) : "\u2014"; }
+        @Override public String stateDescription() { return "fixed"; }
+
+        @Override public List<ControlOption> options() {
+            var model = fragment.auxButtonsViewModel.getAuxButtonsModel();
+            String now = model.getCurrentCameraId();
+            List<ControlOption> out = new java.util.ArrayList<>();
+            for (var lens : model.getBackCameras()) {
+                if (lens.getCameraAperture() <= 0) continue;
+                out.add(new ControlOption(lens.getCameraId(), text(lens.getCameraAperture()) + " \u00B7 "
+                        + String.format(java.util.Locale.US, "%.1fx", lens.getZoomFactor()), true,
+                        lens.getCameraId().equals(now)));
+            }
+            return out;
+        }
+
+        @Override public boolean select(String id) {
+            var l = fragment.auxButtonsViewModel.getAuxButtonsModel().getAuxButtonListener();
+            return l != null && l.onAuxButtonClicked(id);
+        }
     }
 
     private static final class Manual implements ControlBinding {
