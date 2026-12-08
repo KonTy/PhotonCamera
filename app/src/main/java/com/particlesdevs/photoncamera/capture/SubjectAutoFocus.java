@@ -78,7 +78,7 @@ public final class SubjectAutoFocus {
 
     /** Box for the UI: surface rect {l,t,r,b} plus state; rect null when there is nothing to draw. */
     static final class TrackSnapshot {
-        static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3;
+        static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3, SEARCHING = 4;
         final int state; final float[] rect;
         TrackSnapshot(int state, float[] rect) { this.state = state; this.rect = rect; }
     }
@@ -89,7 +89,7 @@ public final class SubjectAutoFocus {
         TappedSubjectTracker.Box region = searching ? lastRegion : tracker.region();
         if (last == null || selectedMapping == null || region == null) return new TrackSnapshot(TrackSnapshot.NONE, null);
         float[] rect = selectedMapping.surfaceRect(region, last.crop, streamWidth, streamHeight);
-        if (searching) return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : TrackSnapshot.LOST, rect);
+        if (searching) return new TrackSnapshot(rect == null ? TrackSnapshot.NONE : TrackSnapshot.SEARCHING, rect);
         Integer af = last.afState;
         boolean locked = af != null && (af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
                 || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED);

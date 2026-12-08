@@ -11,7 +11,7 @@ import android.view.View;
 
 /** The single drawer of the track box: redrawn every vsync from a smoothed model, never cleared between tracker updates. */
 public class TrackBoxView extends View {
-    public static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3;
+    public static final int NONE = 0, ACQUIRING = 1, LOCKED = 2, LOST = 3, SEARCHING = 4;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TrackBoxModel model = new TrackBoxModel();
     private final RectF box = new RectF();
@@ -54,9 +54,9 @@ public class TrackBoxView extends View {
         }
         box.set(model.rect[0], model.rect[1], model.rect[2], model.rect[3]);
         if (!box.isEmpty()) {
-            paint.setColor(state == ACQUIRING ? 0xFFFFFFFF : 0xFF00E676);
+            paint.setColor(state == ACQUIRING ? 0xFFFFFFFF : state == SEARCHING ? 0xFFFFD54F : 0xFF00E676);
             paint.setAlpha(Math.round(255 * model.alpha));
-            paint.setPathEffect(state == ACQUIRING ? new DashPathEffect(new float[]{18f, 12f}, 0f) : null);
+            paint.setPathEffect(state == ACQUIRING || state == SEARCHING ? new DashPathEffect(new float[]{18f, 12f}, 0f) : null);
             float r = Math.min(box.width(), box.height()) / 8f;
             canvas.drawRoundRect(box, r, r, paint);
         }
