@@ -6,6 +6,8 @@ import java.util.List;
 public final class TappedSubjectTracker {
     public static final long MAX_GAP_NS = 500_000_000L;
     public static final int MAX_FACES = 16;
+    /** Colour floor for continuing an already locked person; spatial continuity already holds. */
+    public static final double TRACK_COLOR_MIN = 0.4;
     public enum State { NONE, FACE, EYE, LOST, AMBIGUOUS }
 
     public static final class Box {
@@ -67,6 +69,8 @@ public final class TappedSubjectTracker {
     public void setAppearance(java.util.function.Function<Box, float[]> f) { appearance = f; }
     private float[] hist(Box b) { return appearance == null ? null : appearance.apply(b); }
     public PersonMemory memory() { return memory; }
+    /** Sensor-space bounds of the frame, so partially visible faces at the edge still match. */
+    public void setFrame(Box bounds) { memory.setFrame(bounds); }
     /** Forget the chosen person, e.g. on mode or lens change. */
     public void forgetPerson() { memory.clear(); }
     public boolean active() { return state == State.FACE || state == State.EYE; }
@@ -100,7 +104,7 @@ public final class TappedSubjectTracker {
         double leftDistance = eyeValid(selected.leftEye) ? distance(selected.leftEye, x, y) : Double.POSITIVE_INFINITY;
         double rightDistance = eyeValid(selected.rightEye) ? distance(selected.rightEye, x, y) : Double.POSITIVE_INFINITY;
         eyeSide = leftDistance <= rightDistance ? 0 : 1;
-        memory.remember(selected.bounds, hist(selected.bounds));
+        memory.begin(selected.bounds, hist(selected.bounds), timestamp);
         chooseRegion();
         return true;
     }
@@ -123,9 +127,10 @@ public final class TappedSubjectTracker {
         boolean chosenBefore = memory.isSet();
         boolean isProvisional = false;
         if (valid == 0) return false;
+        if (chosenBefore && memory.expired(timestamp)) { memory.clear(); chosenBefore = false; }
         if (chosenBefore) {
-            // Only the remembered person; a non-matching decoy keeps full-frame AF.
-            selected = memory.best(faces, appearance);
+            // Only the remembered person; a non-matching or ambiguous decoy keeps full-frame AF.
+            selected = memory.best(faces, appearance, timestamp);
             if (selected == null) return false;
         } else if (valid > 1) {
             selected = largest;
@@ -139,7 +144,10 @@ public final class TappedSubjectTracker {
         lastFrame = frame;
         lastTimestamp = timestamp;
         eyeSide = eyeValid(selected.leftEye) ? 0 : eyeValid(selected.rightEye) ? 1 : 0;
-        if (!isProvisional) memory.remember(selected.bounds, hist(selected.bounds));
+        if (!isProvisional) {
+            if (chosenBefore) memory.remember(selected.bounds, hist(selected.bounds), timestamp);
+            else memory.begin(selected.bounds, hist(selected.bounds), timestamp);
+        }
         chooseRegion();
         return true;
     }
@@ -162,7 +170,13 @@ public final class TappedSubjectTracker {
         if (candidates > 1) return stop(State.AMBIGUOUS);
         if (next == null) return stop(State.LOST);
         if (ambiguous(faces, next)) return stop(State.AMBIGUOUS);
-        if (!provisional) memory.remember(next.bounds, hist(next.bounds));
+        if (!provisional) {
+            float[] h = hist(next.bounds);
+            double c = memory.colour(h);
+            // Another person stepping into the same place must not inherit the lock.
+            if (c >= 0 && c < TRACK_COLOR_MIN) return stop(State.LOST);
+            memory.remember(next.bounds, h, timestamp);
+        }
         target = next; lastFrame = frame; lastTimestamp = timestamp;
         chooseRegion();
         return true;
