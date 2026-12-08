@@ -1,5 +1,12 @@
 # Camera consolidation handoff
 
+
+## 27595: user resolution is never overwritten by modes; frozen-frame cover
+
+- Super steady / Hyperlapse no longer write `KEY_VIDEO_RESOLUTION` (neither `CaptureModeOverrides.stage` nor the STEADY menu `resolveSuperSteady`); `CaptureController.effectiveVideoResolution()` supplies the override for preview sizing, and the recording spec already did. Leaving the mode keeps the user's 8K.
+- `CaptureModeOverrides` stores the values it staged (`capture_mode_staged_v1`); `recover()` restores only keys that still equal the staged value, so user edits made inside the mode survive a crash.
+- `PreviewBlackout` now freezes a 96px PixelCopy of the last GL frame, scales it up (soft) and dims it instead of showing black; black remains the fallback if the copy fails. Timeouts and `PreviewFrameWatchdog` unchanged.
+
 ## Settings registry (2026-12-07)
 
 `ui/settings/SettingsRegistry.java` is the single place that decides where each

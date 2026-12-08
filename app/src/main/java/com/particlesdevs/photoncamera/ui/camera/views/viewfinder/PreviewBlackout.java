@@ -1,7 +1,13 @@
 package com.particlesdevs.photoncamera.ui.camera.views.viewfinder;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.view.PixelCopy;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AttributeSet;
@@ -9,24 +15,34 @@ import android.util.Log;
 import android.view.View;
 
 /**
- * Opaque black cover over the preview while a mode or aspect switch reconfigures the stream.
- * Shown immediately, no snapshot or animation; the first new frame (or a timeout) removes it.
+ * Cover over the preview while a mode, lens, fps or resolution switch reconfigures the stream.
+ * It shows a small frozen copy of the last frame, scaled up (soft) and dimmed, so the screen never
+ * goes black; if the copy fails it falls back to opaque black. The first new frame, or a timeout,
+ * removes it.
  */
 public final class PreviewBlackout extends View {
     static final long TIMEOUT_MS = 1500L;
-    private static final long FADE_OUT_MS = 80L;
+    private static final long FADE_OUT_MS = 160L;
+    private static final int FROZEN_LONG_EDGE = 96;
+    private static final int DIM = 0x59000000;
     private static final String TAG = "PreviewBlackout";
 
     private final PreviewBlackoutState state = new PreviewBlackoutState();
     private final Runnable timeout = this::end;
     private long beganAt;
     private long deadline;
+    private GLSurfaceView source;
+    private Bitmap frozen;
+    private int copyToken;
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     public PreviewBlackout(Context context, AttributeSet attrs) {
         super(context, attrs);
         setBackgroundColor(Color.BLACK);
         setVisibility(INVISIBLE);
     }
+
+    public void setSource(GLSurfaceView view) { source = view; }
 
     /** Covers the preview before a reconfigure; any thread. */
     public void begin() {
@@ -35,8 +51,10 @@ public final class PreviewBlackout extends View {
             beganAt = SystemClock.uptimeMillis();
             deadline = 0L;
             animate().cancel();
-            setAlpha(1f);
+            releaseFrozen();
+            setAlpha(0f);
             setVisibility(VISIBLE);
+            freezeLastFrame();
             Log.d(TAG, "begin");
         }
         scheduleEnd(TIMEOUT_MS);
@@ -55,6 +73,50 @@ public final class PreviewBlackout extends View {
         deadline = SystemClock.uptimeMillis() + ms;
         removeCallbacks(timeout);
         postDelayed(timeout, ms);
+    }
+
+    private void freezeLastFrame() {
+        int token = ++copyToken;
+        GLSurfaceView view = source;
+        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0 || !view.getHolder().getSurface().isValid()) {
+            setAlpha(1f);
+            return;
+        }
+        float scale = FROZEN_LONG_EDGE / (float) Math.max(view.getWidth(), view.getHeight());
+        Bitmap target = Bitmap.createBitmap(Math.max(1, Math.round(view.getWidth() * scale)),
+                Math.max(1, Math.round(view.getHeight() * scale)), Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(view, target, result -> {
+                if (token != copyToken || !state.isActive()) {
+                    target.recycle();
+                    return;
+                }
+                if (result == PixelCopy.SUCCESS) {
+                    frozen = target;
+                    invalidate();
+                } else {
+                    target.recycle();
+                }
+                setAlpha(1f);
+            }, new Handler(Looper.getMainLooper()));
+        } catch (RuntimeException e) {
+            target.recycle();
+            setAlpha(1f);
+        }
+    }
+
+    private void releaseFrozen() {
+        Bitmap old = frozen;
+        frozen = null;
+        if (old != null) old.recycle();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        Bitmap bitmap = frozen;
+        if (bitmap == null || bitmap.isRecycled()) return;
+        canvas.drawBitmap(bitmap, null, new android.graphics.Rect(0, 0, getWidth(), getHeight()), paint);
+        canvas.drawColor(DIM);
     }
 
     private void scheduleEnd(long ms) {
@@ -84,19 +146,25 @@ public final class PreviewBlackout extends View {
     public void reset() {
         if (onWrongThread(this::reset)) return;
         state.end();
+        copyToken++;
         removeCallbacks(timeout);
         animate().cancel();
         setVisibility(INVISIBLE);
+        releaseFrozen();
     }
 
     private void end() {
         removeCallbacks(timeout);
         deadline = 0L;
         if (!state.end()) return;
+        copyToken++;
         Log.d(TAG, "end ms=" + (SystemClock.uptimeMillis() - beganAt));
         animate().cancel();
         animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(() -> {
-            if (!state.isActive()) setVisibility(INVISIBLE);
+            if (!state.isActive()) {
+                setVisibility(INVISIBLE);
+                releaseFrozen();
+            }
         });
     }
 

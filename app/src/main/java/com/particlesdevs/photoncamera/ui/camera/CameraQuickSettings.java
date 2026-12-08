@@ -862,7 +862,6 @@ final class CameraQuickSettings {
         SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
         SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);
         if (r.changes.isEmpty()) return;
-        changes.put(Key.KEY_VIDEO_RESOLUTION, r.settings.resolution);
         changes.put(Key.KEY_VIDEO_HDR, "0");
         if (now.lab) {
             changes.put(Key.KEY_VIDEO_LAB, "0");

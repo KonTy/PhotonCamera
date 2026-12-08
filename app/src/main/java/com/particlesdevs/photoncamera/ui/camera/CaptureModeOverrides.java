@@ -15,6 +15,7 @@ import java.util.Map;
 /** Keeps temporary capture recipes out of the user's normal configuration. */
 final class CaptureModeOverrides {
     static final String JOURNAL = "capture_mode_baseline_v1";
+    static final String STAGED = "capture_mode_staged_v1";
     private static final Key[] KEYS = {
             Key.KEY_TIMELAPSE_MOVIE, Key.KEY_INTERVAL_CAPTURE_COUNT, Key.KEY_VIDEO_SCREEN_OFF,
             Key.KEY_ASTROPHOTOGRAPHY, Key.KEY_INTERVAL_CAPTURE_PERIOD,
@@ -74,7 +75,7 @@ final class CaptureModeOverrides {
                 throw new IllegalArgumentException("Night-sky recommendation cannot be stored as an interval");
         }
         boolean restored = pending();
-        if (restored) write(decode(storage.getString(JOURNAL, null)));
+        if (restored) restoreBaseline();
         else if (advanced(id)) putJournal(encode(snapshot()));
         if (restored && !advanced(id)) return;
         boolean wasSlow = PreferenceKeys.isVideoLabSlowMotion();
@@ -114,7 +115,6 @@ final class CaptureModeOverrides {
             PreferenceKeys.getHyperlapseSpeed();
             commit(settings.edit()
                     .putString(Key.KEY_HYPERLAPSE.mValue, "1")
-                    .putString(Key.KEY_VIDEO_RESOLUTION.mValue, "1920x1080")
                     .putString(Key.KEY_FPS_PREVIEW.mValue, "2")
                     .putString(Key.KEY_VIDEO_LAB.mValue, "0")
                     .putString(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR.mValue, "0")
@@ -125,7 +125,6 @@ final class CaptureModeOverrides {
                     .putString(Key.KEY_SUPER_STEADY.mValue, "1")
                     .putString(Key.KEY_SUPER_STEADY_PRESET.mValue,
                             PreferenceKeys.getSuperSteadyPreset())
-                    .putString(Key.KEY_VIDEO_RESOLUTION.mValue, "3840x2160")
                     .putString(Key.KEY_FPS_PREVIEW.mValue, "2")
                     .putString(Key.KEY_VIDEO_HEVC.mValue, "1")
                     .putString(Key.KEY_VIDEO_BITRATE.mValue, "50")
@@ -137,21 +136,44 @@ final class CaptureModeOverrides {
                     .putString(Key.KEY_VIDEO_OIS.mValue, "0")
                     .putString(Key.KEY_EIS_PHOTO.mValue, "0"));
         }
+        if (advanced(id)) putStaged(encode(snapshot()));
     }
 
     void finish(String id) {
-        if (!advanced(id)) putJournal(null);
+        if (!advanced(id)) {
+            putJournal(null);
+            storage.edit().remove(STAGED).commit();
+        }
     }
 
     void rollback(Checkpoint checkpoint) {
         write(checkpoint.values());
         putJournal(checkpoint.journal());
+        if (checkpoint.journal() == null) storage.edit().remove(STAGED).commit();
     }
 
+    /** Restores only what the mode itself changed; values the user edited inside the mode are kept. */
     void recover() {
         if (!pending()) return;
-        write(decode(storage.getString(JOURNAL, null)));
+        restoreBaseline();
         putJournal(null);
+        storage.edit().remove(STAGED).commit();
+    }
+
+    private void restoreBaseline() {
+        Map<String, Object> baseline = decode(storage.getString(JOURNAL, null));
+        String stagedText = storage.getString(STAGED, null);
+        if (stagedText != null) {
+            Map<String, Object> staged = decode(stagedText);
+            Map<String, ?> current = settings.getAll();
+            baseline.keySet().removeIf(key -> !java.util.Objects.equals(current.get(key), staged.get(key)));
+        }
+        write(baseline);
+    }
+
+    private void putStaged(String value) {
+        if (!storage.edit().putString(STAGED, value).commit())
+            throw new IllegalStateException("Capture-mode staged values were not retained");
     }
 
     private Map<String, Object> snapshot() {

@@ -4048,6 +4048,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         this.screenOffRecordingRequested = PreferenceKeys.isVideoScreenOffRecording();
         this.mTextureView = activity.findViewById(R.id.texture);
         this.previewBlackout = activity.findViewById(R.id.preview_blackout);
+        if (previewBlackout != null) previewBlackout.setSource(mTextureView);
         this.mCameraManager = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
         this.mCameraManager2 = new CameraManager2(mCameraManager, PhotonCamera.getInstance(activity).getSettingsManager());
         PreferenceKeys.addIds(mCameraManager2.getCameraIdList());
@@ -6340,11 +6341,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * {@link #VIDEO_PREVIEW_MAX_AREA}. Returns null when nothing suitable
      * exists (caller falls back).
      */
+    /** Modes such as Super steady and Hyperlapse override the resolution without touching the user's pref. */
+    static String effectiveVideoResolution() {
+        if (PreferenceKeys.isHyperlapse()) return "1920x1080";
+        if (PreferenceKeys.isSuperSteady()) return new SuperSteadyCaptureSpec(
+                PreferenceKeys.getSuperSteadyPreset(), SuperSteadyCaptureSpec.DEFAULT_BITRATE_BPS).sourceResolution();
+        return PreferenceKeys.getVideoResolution();
+    }
+
     private Size matchVideoPreviewSize(Size[] allSizes, Size aspectRatio) {
         try {
             int idInt = parseVideoCameraId();
-            CamcorderProfile profile = resolveVideoProfile(idInt, PreferenceKeys.getVideoResolution());
-            android.util.Size videoSize = resolveVideoSize(PreferenceKeys.getVideoResolution(), profile, false);
+            String videoResolution = effectiveVideoResolution();
+            CamcorderProfile profile = resolveVideoProfile(idInt, videoResolution);
+            android.util.Size videoSize = resolveVideoSize(videoResolution, profile, false);
             long targetArea = (long) videoSize.getWidth() * (long) videoSize.getHeight();
             if (targetArea <= 0) return null;
             long cap = Math.min(VIDEO_PREVIEW_MAX_AREA,
