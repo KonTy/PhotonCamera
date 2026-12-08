@@ -59,4 +59,12 @@ public class ViewfinderBrightnessPolicyTest {
         assertEquals(1f, p.initial(), EPS);
         assertEquals(1f, p.onLux(0f, 0), EPS);
     }
+
+    @Test
+    public void keepModeFreezesCurrentBrightness() {
+        ViewfinderBrightnessPolicy p = new ViewfinderBrightnessPolicy("keep", 0.3f);
+        assertEquals(0.3f, p.initial(), EPS);
+        assertEquals(0.3f, p.onLux(5000f, 0), EPS);
+        assertEquals(0.3f, p.onLux(0f, 10_000_000L), EPS);
+    }
 }

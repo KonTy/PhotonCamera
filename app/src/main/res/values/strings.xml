@@ -100,6 +100,7 @@
     <string name="turn_on_grid">Show Grid</string>
     <string name="lens_bar_position">Lens Bar Position</string>
     <string name="viewfinder_brightness">Viewfinder brightness</string>
+    <string name="viewfinder_brightness_keep">Keep current (auto-brightness off in camera)</string>
     <string name="viewfinder_brightness_system">System auto-brightness</string>
     <string name="viewfinder_brightness_steady">Steady (never suddenly dims)</string>
     <string name="viewfinder_brightness_max">Maximum</string>

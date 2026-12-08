@@ -11,6 +11,8 @@ final class ViewfinderBrightnessPolicy {
     static final String MODE_SYSTEM = "system";
     static final String MODE_STEADY = "steady";
     static final String MODE_MAX = "max";
+    /** Freezes the brightness the screen had when the camera opened. */
+    static final String MODE_KEEP = "keep";
 
     /** Value that leaves the brightness to the system. */
     static final float NO_OVERRIDE = -1f;
@@ -26,8 +28,17 @@ final class ViewfinderBrightnessPolicy {
     private float windowPeak;
     private long lowSinceMs = -1;
 
+    private final float kept;
+
     ViewfinderBrightnessPolicy(String mode) {
-        this.mode = MODE_MAX.equals(mode) || MODE_SYSTEM.equals(mode) ? mode : MODE_STEADY;
+        this(mode, NO_OVERRIDE);
+    }
+
+    /** {@code current} is the brightness (0..1) at camera open, or negative if unknown. */
+    ViewfinderBrightnessPolicy(String mode, float current) {
+        this.mode = MODE_MAX.equals(mode) || MODE_SYSTEM.equals(mode) || MODE_KEEP.equals(mode)
+                ? mode : MODE_STEADY;
+        this.kept = current >= 0f ? Math.min(1f, Math.max(0.01f, current)) : INITIAL;
     }
 
     /** Brightness to request before the first light reading arrives. */
@@ -62,6 +73,9 @@ final class ViewfinderBrightnessPolicy {
     private float override(float steadyInitial) {
         if (MODE_SYSTEM.equals(mode)) {
             return NO_OVERRIDE;
+        }
+        if (MODE_KEEP.equals(mode)) {
+            return kept;
         }
         return MODE_MAX.equals(mode) ? 1f : steadyInitial;
     }

@@ -456,7 +456,7 @@ public class PreferenceKeys {
      * center keeps the horizontal centered pill.
      */
     public static String getViewfinderBrightnessMode() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIEWFINDER_BRIGHTNESS, "steady");
+        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIEWFINDER_BRIGHTNESS, "keep");
     }
 
     public static String getLensBarPosition() {

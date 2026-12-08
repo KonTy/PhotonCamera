@@ -40,14 +40,26 @@ public final class ViewfinderBrightnessController implements SensorEventListener
     }
 
     void start() {
-        policy = new ViewfinderBrightnessPolicy(PreferenceKeys.getViewfinderBrightnessMode());
+        policy = new ViewfinderBrightnessPolicy(PreferenceKeys.getViewfinderBrightnessMode(), currentBrightness());
         if (policy.initial() < 0f) lastRequested = Float.NaN;
         apply(policy.initial());
         sensorManager = activity.getSystemService(SensorManager.class);
         Sensor light = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
-        if (light != null && !ViewfinderBrightnessPolicy.MODE_SYSTEM.equals(
-                PreferenceKeys.getViewfinderBrightnessMode())) {
+        String mode = PreferenceKeys.getViewfinderBrightnessMode();
+        if (light != null && !ViewfinderBrightnessPolicy.MODE_SYSTEM.equals(mode)
+                && !ViewfinderBrightnessPolicy.MODE_KEEP.equals(mode)
+                && !ViewfinderBrightnessPolicy.MODE_MAX.equals(mode)) {
             sensorManager.registerListener(this, light, SAMPLING_US);
+        }
+    }
+
+    /** Reads (never writes) the user's brightness setting, 0..1, or -1 if unavailable. */
+    private float currentBrightness() {
+        try {
+            return android.provider.Settings.System.getInt(activity.getContentResolver(),
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f;
+        } catch (Exception e) {
+            return -1f;
         }
     }
 

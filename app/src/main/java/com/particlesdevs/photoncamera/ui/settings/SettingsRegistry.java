@@ -159,7 +159,7 @@ public final class SettingsRegistry {
         s("pref_camera_sounds_key", Type.SWITCH, "true", "shutter_silent", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_hide_gallery_icon_key", Type.SWITCH, "false", "playback_options", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_lens_bar_position_key", Type.LIST, "right", "zoom", Mode.BOTH, Proc.ANY, false, 10),
-        s("pref_viewfinder_brightness_key", Type.LIST, "steady", "finder_monitor", Mode.BOTH, Proc.ANY, false, 10),
+        s("pref_viewfinder_brightness_key", Type.LIST, "keep", "finder_monitor", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_show_grid_key", Type.LIST, "0", "shooting_display", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_show_roundedge_key", Type.SWITCH, "true", "shooting_display", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_horizon", Type.SWITCH, "false", "shooting_display", Mode.BOTH, Proc.ANY, false, 30),

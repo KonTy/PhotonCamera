@@ -6178,3 +6178,8 @@ stop when recording ends).
 - Helpers ready for UI use: `angleToNs/nsToAngle`, `fineStep` (1/10 stop), `parse` (numeric entry "180" → 1/180). Not yet wired: fine/numeric entry UI, haptic detent, real-value readout, angle/speed toggle.
 - `ShutterStops` has a keep rule in `circularbarlib/proguard-rules.pro` (library is minified).
 - 27596+: haptic CLOCK_TICK when the dial lands on the 180° stop (ShutterModel.hapticView set in ManualModeConsoleImpl.init).
+
+### 27598/27599 shutter readout and preview brightness
+- Shutter: double-tap the value for exact entry (180, 1/180, 0.5s, 180°); dialog button toggles speed/angle readout order (persisted). `SENSOR_EXPOSURE_TIME` is shown when the HAL differs >2% from the request.
+- Preview brightness (`pref_viewfinder_brightness_key`): new default `keep` freezes the window brightness read from Settings at camera open (window override only; Settings are never written, override cleared in `stop()`). Other values: system, steady, max (existing). Users with a stored value keep it.
+
