@@ -88,6 +88,7 @@ public final class StillHeicEncoder {
     private static final int PROFILE_MAIN10 = 2;
     private static final int[] TEN_BIT_PROFILES = {2, -1, 0x1000,
             0x6000, 0x6001, 0x6002, 0x6003};
+    private static volatile boolean sTenSurface;
     private static volatile int sP010Profile = PROFILE_MAIN10;
     private static final int PROFILE_MAIN10_STILL = 0x1000;
     private static volatile boolean sTenBitBroken;
@@ -160,10 +161,12 @@ public final class StillHeicEncoder {
                     continue;
                 }
                 HeicSupport.HeicCandidate c10 = new HeicSupport.HeicCandidate(
-                        base.codecName, COLOR_P010, base.hardware, base.constantQuality);
+                        base.codecName, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
+                        base.hardware, base.constantQuality);
                 try (BitmapPixels pixels = BitmapPixels.open(sdr)) {
                     Throwable lastErr = null;
                     boolean ok = false;
+                    sTenSurface = true;
                     for (int profile : TEN_BIT_PROFILES) {
                         sP010Profile = profile;
                         try {
@@ -192,11 +195,13 @@ public final class StillHeicEncoder {
                                     + Log.getStackTraceString(e));
                         }
                     }
+                    sTenSurface = false;
                     if (ok) {
                         return;
                     }
                     throw new IllegalStateException("all 10-bit profiles failed", lastErr);
                 } catch (Throwable e) {
+                    sTenSurface = false;
                     deleteQuietly(dest);
                     tenReason = "tenBitFailed:" + describe(e);
                     sTenBitBroken = true;
@@ -407,7 +412,8 @@ public final class StillHeicEncoder {
             muxer.stop();
             muxerStopped = true;
             if (attachExif) {
-                injectMetadata(dest, exifPayload, width, height, c.colorFormat == COLOR_P010 ? 10 : 8);
+                injectMetadata(dest, exifPayload, width, height,
+                        c.colorFormat == COLOR_P010 || sTenSurface ? 10 : 8);
             }
             finished = true;
             Log.d(TAG, "Muxed 1 frame(s): " + (Files.size(dest) / 1024) + " KB");
@@ -524,7 +530,7 @@ public final class StillHeicEncoder {
                     + " keys=" + keysName(keys)
                     + (allowCq ? " cq" : " bitrate"));
             renderer = new SurfaceInputRenderer();
-            renderer.connect(inputSurface);
+            renderer.connect(inputSurface, sTenSurface);
 
             muxer = new MediaMuxer(dest.toAbsolutePath().toString(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF);
@@ -709,7 +715,7 @@ public final class StillHeicEncoder {
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, c.colorFormat);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 0);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 1);
-        if (c.colorFormat == COLOR_P010) {
+        if (c.colorFormat == COLOR_P010 || sTenSurface) {
             if (sP010Profile >= 0) {
                 format.setInteger(MediaFormat.KEY_PROFILE, sP010Profile);
             }

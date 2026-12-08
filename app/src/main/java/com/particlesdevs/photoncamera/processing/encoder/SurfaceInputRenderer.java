@@ -54,6 +54,7 @@ final class SurfaceInputRenderer {
     private android.opengl.EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private android.opengl.EGLContext context = EGL14.EGL_NO_CONTEXT;
     private android.opengl.EGLSurface surface = EGL14.EGL_NO_SURFACE;
+    private boolean ten;
     private int program = 0;
     private int texture = 0;
     private int textureUniform = -1;
@@ -79,6 +80,14 @@ final class SurfaceInputRenderer {
 
     /** Creates an 8-bit window surface over the codec surface. */
     void connect(Surface input) {
+        connect(input, false);
+    }
+
+    /** {@code ten}: 10:10:10:2 window surface fed by RGBA1010102 pixels. */
+    void connect(Surface input, boolean ten) {
+        this.ten = ten;
+        final int cb = ten ? 10 : 8;
+        final int ab = ten ? 2 : 8;
         display = sharedDisplay();
         // 8-bit requests an alpha channel so the window buffers are
         // RGBA_8888; RGBX_8888 (no alpha) is rejected by some encoders'
@@ -86,10 +95,10 @@ final class SurfaceInputRenderer {
         int[] configAttribs = {
                 EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RED_SIZE, cb,
+                EGL14.EGL_GREEN_SIZE, cb,
+                EGL14.EGL_BLUE_SIZE, cb,
+                EGL14.EGL_ALPHA_SIZE, ab,
                 EGL14.EGL_NONE
         };
         android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
@@ -100,7 +109,7 @@ final class SurfaceInputRenderer {
         }
         int[] redBits = new int[1];
         EGL14.eglGetConfigAttrib(display, configs[0], EGL14.EGL_RED_SIZE, redBits, 0);
-        if (redBits[0] < 8) {
+        if (redBits[0] < cb) {
             throw new IllegalStateException("EGL config is not 8-bit (R="
                     + redBits[0] + ")");
         }
@@ -147,8 +156,14 @@ final class SurfaceInputRenderer {
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture);
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
-                width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba);
+        if (ten) {
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB10_A2,
+                    width, height, 0, GLES30.GL_RGBA,
+                    GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, rgba);
+        } else {
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+                    width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba);
+        }
         GLES30.glViewport(0, 0, width, height);
         GLES30.glUseProgram(program);
         GLES30.glUniform1i(textureUniform, 0);
