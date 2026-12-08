@@ -528,6 +528,10 @@ public final class UltraHdrHeicContainer {
      * @param exifPayload raw {@code Exif\0\0 + TIFF} payload, may be null
      */
     public static byte[] injectExif(byte[] heic, byte[] exifPayload) {
+        return injectExif(heic, exifPayload, 8);
+    }
+
+    public static byte[] injectExif(byte[] heic, byte[] exifPayload, int bitDepth) {
         if (heic == null) {
             throw new IllegalArgumentException("Null HEIC");
         }
@@ -601,7 +605,7 @@ public final class UltraHdrHeicContainer {
         int pixiIndex = ipcoBoxes.size() + 1;
         int colrIndex = ipcoBoxes.size() + 2;
         ipcoBoxes.add(IsoBmff.buildBox("pixi",
-                IsoBmff.fullBoxPayload(0, 0, buildPixiBody(8, 8, 8))));
+                IsoBmff.fullBoxPayload(0, 0, buildPixiBody(bitDepth, bitDepth, bitDepth))));
         ipcoBoxes.add(IsoBmff.buildBox("colr", buildNclxBody(1, 1, 1, true)));
         primaryExtras.add(new PropRef(false, pixiIndex));
         primaryExtras.add(new PropRef(false, colrIndex));

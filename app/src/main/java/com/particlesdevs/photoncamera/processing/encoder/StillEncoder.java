@@ -155,7 +155,7 @@ public final class StillEncoder {
         try {
             StillHeicEncoder.encodeToFile(dest, sdr,
                     sdr.getWidth(), sdr.getHeight(),
-                    ExifBlob.fromExifData(exif), true);
+                    ExifBlob.fromExifData(exif), true, true);
             recycleQuietly(sdr);
             recycleGain(res, gain);
             Log.d(TAG, "SDR HEIC written: " + dest);

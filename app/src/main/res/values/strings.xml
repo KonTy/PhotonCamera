@@ -284,7 +284,7 @@
     <string name="save_heic_summary">Use HEIC instead of JPEG — smaller files at the same quality</string>
     <string name="heic_failed_saved_jpeg">HEIC encoding failed — saved JPEG instead</string>
     <string name="raw_plus_jpg" translatable="false">RAW + JPEG</string>
-    <string name="raw_plus_heic" translatable="false">RAW + HEIC</string>
+    <string name="raw_plus_heic" translatable="false">HEIC + DNG</string>
     <string name="heic_only" translatable="false">HEIC</string>
     <string name="jpg_only" translatable="false">JPEG</string>
     <string name="off">Off</string>
