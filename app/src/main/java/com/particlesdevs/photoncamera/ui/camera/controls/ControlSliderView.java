@@ -65,16 +65,21 @@ public final class ControlSliderView extends LinearLayout {
 
     private void arrange() {
         removeAllViews();
-        setOrientation(vertical ? VERTICAL : HORIZONTAL);
+        setOrientation(VERTICAL);
         dial.setVertical(vertical);
+        value.setTextSize(18);
         int box = dp(48);
-        addView(auto, new LayoutParams(box, box));
+        // Value on top, A at the bottom, so the thumb on the dial never hides the readout.
+        addView(value, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         if (vertical) {
             addView(dial, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-            addView(value, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            addView(auto, new LayoutParams(LayoutParams.MATCH_PARENT, box));
         } else {
-            addView(dial, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
-            addView(value, new LayoutParams(dp(72), LayoutParams.WRAP_CONTENT));
+            LinearLayout row = new LinearLayout(getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(dial, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+            row.addView(auto, new LayoutParams(box, box));
+            addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         }
     }
 

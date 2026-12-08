@@ -25,6 +25,7 @@ public final class TickDialView extends View {
     private float lastTouch;
     private int lastIndex = -1;
     private long lastHaptic;
+    private final DialHaptics haptics = new DialHaptics(getContext());
     private VelocityTracker velocity;
     private IntConsumer onIndex;
     private Runnable onTouchStart;
@@ -69,8 +70,7 @@ public final class TickDialView extends View {
             long now = SystemClock.uptimeMillis();
             if (DialScale.shouldTick(hapticsOn, now, lastHaptic, HAPTIC_MIN_INTERVAL_MS)) {
                 lastHaptic = now;
-                performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 34
-                        ? HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : HapticFeedbackConstants.CLOCK_TICK);
+                haptics.tick();
             }
             if (onIndex != null) onIndex.accept(i);
         }
