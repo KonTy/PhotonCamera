@@ -147,8 +147,10 @@ final class HevcMain10Heif {
                 f.setInteger(MediaFormat.KEY_BIT_RATE, rate);
                 f.setInteger(MediaFormat.KEY_BITRATE_MODE,
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
-                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qp);
-                f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, qp);
+                if (qp < 99) {
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qp);
+                    f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, qp);
+                }
                 rc = "VBR fixedQp=" + qp + " rate=" + rate;
             } else if (enc != null && enc.isBitrateModeSupported(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CQ)) {
