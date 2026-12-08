@@ -1,0 +1,55 @@
+package com.particlesdevs.photoncamera.ui.camera.controls;
+
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.BindingKey;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Mode;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Slot;
+
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** All known camera controls. Add a control by adding one descriptor and one binding. */
+public final class CameraControlRegistry {
+    private static final EnumSet<Mode> ALL = EnumSet.allOf(Mode.class);
+    private static final Map<String, ControlDescriptor> BY_ID = new LinkedHashMap<>();
+
+    static {
+        add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 0.1f, true, BindingKey.EV, ALL, Slot.R4);
+        add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, ALL, Slot.R4);
+        add("shutter", CameraControlRegistry::formatShutter, 1e-5f, 30f, 0f, true,
+                BindingKey.SHUTTER, ALL, Slot.R4);
+        add("wb", ControlDescriptor.plain("%.0fK"), 2000f, 10000f, 50f, true, BindingKey.WB, ALL, Slot.R4);
+        add("focus", ControlDescriptor.plain("%.2f"), 0f, 1f, 0f, true, BindingKey.FOCUS, ALL, Slot.R4);
+        add("histogram", v -> v > 0 ? "on" : "off", 0f, 0f, 0f, false, BindingKey.HISTOGRAM, ALL, Slot.R4);
+        add("format", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FORMAT, ALL, Slot.OVERLAY);
+        add("resolution", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.RESOLUTION, ALL, Slot.OVERLAY);
+        add("aspect", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.ASPECT, ALL, Slot.OVERLAY);
+        add("focus_area", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FOCUS_AREA, ALL, Slot.OVERLAY);
+        add("stabilization", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.STABILIZATION,
+                EnumSet.of(Mode.VIDEO), Slot.OVERLAY);
+        add("color_profile", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.COLOR_PROFILE, ALL, Slot.OVERLAY);
+        add("timer", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.TIMER,
+                EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
+        add("grid", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.GRID, ALL, Slot.OVERLAY);
+        add("flash", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FLASH, ALL, Slot.OVERLAY);
+        add("settings", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.SETTINGS, ALL, Slot.OVERLAY);
+    }
+
+    private CameraControlRegistry() {}
+
+    static String formatShutter(float seconds) {
+        if (seconds >= 1f) return String.format(Locale.US, "%.1fs", seconds);
+        return "1/" + Math.round(1f / Math.max(seconds, 1e-6f));
+    }
+
+    private static void add(String id, ControlDescriptor.Formatter f, float min, float max, float step,
+                            boolean auto, BindingKey key, EnumSet<Mode> modes, Slot slot) {
+        BY_ID.put(id, new ControlDescriptor(id, 0, f, min, max, step, auto, key, modes, slot));
+    }
+
+    public static ControlDescriptor get(String id) { return BY_ID.get(id); }
+
+    public static Map<String, ControlDescriptor> all() { return Collections.unmodifiableMap(BY_ID); }
+}

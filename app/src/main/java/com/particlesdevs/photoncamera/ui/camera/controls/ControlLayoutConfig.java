@@ -1,0 +1,43 @@
+package com.particlesdevs.photoncamera.ui.camera.controls;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Declarative layout: ordered control ids per slot and orientation. Moving or reordering a control
+ * is an edit here, not a layout rewrite.
+ */
+public final class ControlLayoutConfig {
+    public enum Orientation { PORTRAIT, LANDSCAPE }
+
+    private static final List<String> R4 = Arrays.asList("ev", "iso", "shutter", "wb", "focus", "histogram");
+    private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
+            "timer", "grid", "flash", "format", "resolution", "aspect", "focus_area", "stabilization",
+            "color_profile", "settings");
+    private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
+            "settings", "color_profile", "flash", "timer", "grid", "format", "resolution", "aspect",
+            "focus_area", "stabilization");
+
+    private ControlLayoutConfig() {}
+
+    public static List<String> slot(ControlDescriptor.Slot slot, Orientation o) {
+        switch (slot) {
+            case R4: return R4;
+            case OVERLAY: return o == Orientation.LANDSCAPE ? OVERLAY_LANDSCAPE : OVERLAY_PORTRAIT;
+            default: return Collections.emptyList();
+        }
+    }
+
+    /** Controls to render for a slot, mode and orientation, in configured order. */
+    public static List<ControlDescriptor> resolve(ControlDescriptor.Slot slot, ControlDescriptor.Mode mode,
+                                                  Orientation o) {
+        ArrayList<ControlDescriptor> out = new ArrayList<>();
+        for (String id : slot(slot, o)) {
+            ControlDescriptor d = CameraControlRegistry.get(id);
+            if (d != null && d.visibleIn(mode)) out.add(d);
+        }
+        return out;
+    }
+}
