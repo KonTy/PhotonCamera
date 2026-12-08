@@ -81,8 +81,15 @@ public class ShutterModel extends ManualModel<Long> {
     }
 
     @Override
+    public static volatile android.view.View hapticView;
+
     public void onSelectedKnobItemChanged(KnobItemInfo knobItemInfo) {
         currentInfo = knobItemInfo;
+        int fps = ShutterStops.videoFps();
+        if (fps > 0 && knobItemInfo.value > 0 && ShutterStops.is180((long) knobItemInfo.value, fps)) {
+            android.view.View v = hapticView;
+            if (v != null) v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
         manualParamModel.setCurrentExposureValue(knobItemInfo.value);
     }
 

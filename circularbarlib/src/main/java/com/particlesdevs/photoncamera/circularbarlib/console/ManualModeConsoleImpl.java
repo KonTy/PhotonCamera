@@ -94,6 +94,7 @@ public class ManualModeConsoleImpl implements ManualModeConsole {
 
     @Override
     public void init(Activity activity, CameraCharacteristics cameraCharacteristics) {
+        com.particlesdevs.photoncamera.circularbarlib.control.models.ShutterModel.hapticView = activity.getWindow().getDecorView();
         if (viewObserver != null) {
             viewObserver.disableOrientationListener();
         }

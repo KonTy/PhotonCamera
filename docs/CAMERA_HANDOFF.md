@@ -6169,3 +6169,4 @@ stop when recording ends).
 - The dial (`ShutterModel`) uses it; the 180° stop for the current fps (set via `ShutterStops.setVideoFps` before `manualModeConsole.init`) is marked with a diamond and labels carry the shutter angle. `ParamController.setShutter` clamps with it (the old 1/5 s cap is gone).
 - Helpers ready for UI use: `angleToNs/nsToAngle`, `fineStep` (1/10 stop), `parse` (numeric entry "180" → 1/180). Not yet wired: fine/numeric entry UI, haptic detent, real-value readout, angle/speed toggle.
 - `ShutterStops` has a keep rule in `circularbarlib/proguard-rules.pro` (library is minified).
+- 27596+: haptic CLOCK_TICK when the dial lands on the 180° stop (ShutterModel.hapticView set in ManualModeConsoleImpl.init).
