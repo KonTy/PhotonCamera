@@ -22,7 +22,8 @@ public final class CameraControlRegistry {
             Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"),
             Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
             Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
-            Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"));
+            Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"),
+            Map.entry("codec", "CODEC"), Map.entry("bitrate", "BITRATE"));
 
     private static final Map<String, Integer> ICONS = Map.of(
             "color_profile", com.particlesdevs.photoncamera.R.drawable.ic_color_profile,
@@ -52,11 +53,15 @@ public final class CameraControlRegistry {
         add("quad", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.QUAD, ALL, Slot.OVERLAY);
         add("night_preset", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.NIGHT_PRESET,
                 EnumSet.of(Mode.NIGHT), Slot.OVERLAY);
+        add("codec", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.CODEC,
+                EnumSet.of(Mode.VIDEO), Slot.OVERLAY);
+        add("bitrate", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.BITRATE,
+                EnumSet.of(Mode.VIDEO), Slot.OVERLAY);
     }
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 
