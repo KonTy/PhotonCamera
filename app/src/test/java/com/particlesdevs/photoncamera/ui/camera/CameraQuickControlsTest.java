@@ -1180,7 +1180,7 @@ public class CameraQuickControlsTest {
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_EIS_PHOTO, "0");
         assertTrue(settings.select(CameraQuickSettings.Field.STABILIZATION, "1"));
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.on);
+        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         doAnswer(call -> {
             owner.refreshCaptureSettings();
             throw new IllegalStateException("synthetic EIS application failure");
@@ -1188,7 +1188,7 @@ public class CameraQuickControlsTest {
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.STABILIZATION, "0"));
         assertEquals(before, prefs.getAll());
-        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.on);
+        assertLegacySelection(R.id.eis_entry_layout, R.id.eis_on_button, R.string.eis_standard);
         assertPresentationDidNotReconfigureCapture();
     }
 

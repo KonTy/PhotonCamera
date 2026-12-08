@@ -22,6 +22,7 @@ import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
+import com.particlesdevs.photoncamera.processing.eis.SuperSteadyResolver;
 import com.particlesdevs.photoncamera.processing.encoder.EightKResolver;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
@@ -509,12 +510,20 @@ final class CameraQuickSettings {
                 choices.add(choice("2", text(R.string.bracketing_high)));
                 break;
             case STABILIZATION:
-                value = video() ? (PreferenceKeys.isEisPhotoOn() ? "1" : "0") : "n/a";
+                value = video() ? Integer.toString(PreferenceKeys.getVideoStabilization()) : "n/a";
                 int[] eis = characteristics() == null ? null
                         : characteristics().get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
-                choices.add(new Choice("0", "EIS off", video()));
-                choices.add(new Choice("1", "EIS on", video()
+                Integer facing = characteristics() == null ? null
+                        : characteristics().get(CameraCharacteristics.LENS_FACING);
+                Integer tsSource = characteristics() == null ? null
+                        : characteristics().get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
+                choices.add(new Choice("0", text(R.string.off), video()));
+                choices.add(new Choice("1", text(R.string.eis_standard), video()
                         && contains(eis, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON)));
+                choices.add(new Choice("2", text(R.string.eis_super_steady), video() && !rawVideo()
+                        && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
+                        && tsSource != null
+                        && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
@@ -716,7 +725,10 @@ final class CameraQuickSettings {
                 break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
-            case STABILIZATION: changes.put(Key.KEY_EIS_PHOTO, value); break;
+            case STABILIZATION:
+                changes.put(Key.KEY_EIS_PHOTO, value);
+                if (Integer.parseInt(value) == PreferenceKeys.STABILIZATION_SUPER) resolveSuperSteady(changes);
+                break;
             case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
                 changes.put(Key.KEY_VIDEO_SCREEN_OFF, "1".equals(value) ? "1" : "0");
@@ -758,6 +770,12 @@ final class CameraQuickSettings {
                 changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR,
                         PreferenceKeys.isVideoLabRecordOnlyHdr() ? "1" : "0");
             }
+        }
+        if (field != Field.STABILIZATION && video()
+                && PreferenceKeys.getVideoStabilization() == PreferenceKeys.STABILIZATION_SUPER
+                && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
+            changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
+            PhotonCamera.showToast("Super steady needs 4K30 or lower SDR: using Standard steady");
         }
         SharedPreferences prefs = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         Map<String, ?> before = prefs.getAll();
@@ -813,6 +831,43 @@ final class CameraQuickSettings {
             owner.refreshCaptureSettings();
             return false;
         }
+    }
+
+    private SuperSteadyResolver.Settings resultingVideoSettings(Map<Key, String> changes) {
+        boolean lab = "1".equals(changes.getOrDefault(Key.KEY_VIDEO_LAB, PreferenceKeys.isVideoLab() ? "1" : "0"));
+        String modeText = changes.get(Key.KEY_FPS_PREVIEW);
+        int mode = modeText == null ? PreferenceKeys.getFpsMode() : Integer.parseInt(modeText);
+        int ordinaryFps = VideoModeSupport.fpsForMode(mode);
+        int fps = lab ? Integer.parseInt(changes.getOrDefault(Key.KEY_VIDEO_LAB_FPS, PreferenceKeys.getVideoLabFps()))
+                : ordinaryFps == 0 ? 30 : ordinaryFps;
+        boolean hdr = "1".equals(changes.getOrDefault(Key.KEY_VIDEO_HDR, PreferenceKeys.isVideoHdr() ? "1" : "0"));
+        return new SuperSteadyResolver.Settings(
+                changes.getOrDefault(Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution()), fps, hdr, lab);
+    }
+
+    /** Selecting Super steady moves resolution/fps/colour into its supported envelope, never disabling options. */
+    private void resolveSuperSteady(Map<Key, String> changes) {
+        SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
+        SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);
+        if (r.changes.isEmpty()) return;
+        changes.put(Key.KEY_VIDEO_RESOLUTION, r.settings.resolution);
+        changes.put(Key.KEY_VIDEO_HDR, "0");
+        if (now.lab) {
+            changes.put(Key.KEY_VIDEO_LAB, "0");
+            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+            changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
+        }
+        if (now.lab || now.fps != r.settings.fps) {
+            int mode;
+            try {
+                mode = VideoModeSupport.modeForFps(r.settings.fps);
+            } catch (IllegalArgumentException e) {
+                mode = VideoModeSupport.modeForFps(SuperSteadyResolver.MAX_FPS);
+            }
+            changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
+        }
+        PhotonCamera.showToast("Super steady: " + android.text.TextUtils.join(", ", r.changes));
     }
 
     private static final String EIGHT_K_SAVED = "pref_8k_saved_settings", EIGHT_K_ENTERED = "pref_8k_entered_settings";

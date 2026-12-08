@@ -152,8 +152,9 @@ final class CameraUIController implements CameraUIEventsListener,
                             cameraFragment.getString(R.string.hyperlapse_eis_required));
                     return;
                 }
-                PreferenceKeys.setEisPhoto(!PreferenceKeys.isEisPhotoOn());
-                cameraFragment.showSnackBar(cameraFragment.getString(R.string.eis_toggle_text) + ':' + onOff(PreferenceKeys.isEisPhotoOn()));
+                PreferenceKeys.setVideoStabilization((PreferenceKeys.getVideoStabilization() + 1) % 3);
+                cameraFragment.showSnackBar(cameraFragment.getString(R.string.eis_toggle_text) + ':'
+                        + cameraFragment.getString(stabilizationLabel(PreferenceKeys.getVideoStabilization())));
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
                     cameraFragment.captureController.applyVideoStabilization();
                 }
@@ -374,6 +375,11 @@ final class CameraUIController implements CameraUIEventsListener,
         return value ? "On" : "Off";
     }
 
+    private static int stabilizationLabel(int mode) {
+        return mode == PreferenceKeys.STABILIZATION_SUPER ? R.string.eis_super_steady
+                : mode == PreferenceKeys.STABILIZATION_STANDARD ? R.string.eis_standard : R.string.off;
+    }
+
     private void setShutterRecording(boolean recording) {
         if (cameraFragment.getCameraUIView() != null) {
             cameraFragment.getCameraUIView().setShutterRecording(recording);
@@ -487,7 +493,7 @@ final class CameraUIController implements CameraUIEventsListener,
                                     cameraFragment.getString(R.string.hyperlapse_eis_required));
                             break;
                         }
-                        PreferenceKeys.setEisPhoto(value.equals(1));
+                        PreferenceKeys.setVideoStabilization((Integer) value);
                         if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
                             cameraFragment.captureController.applyVideoStabilization();
                         }
