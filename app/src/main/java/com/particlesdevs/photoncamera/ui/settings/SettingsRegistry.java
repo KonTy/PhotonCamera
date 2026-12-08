@@ -234,6 +234,7 @@ public final class SettingsRegistry {
         s("pref_save_per_lens_settings", Type.SWITCH, null, "shooting_mode", Mode.STILL, Proc.ANY, false, 30),
         s("pref_preserve_manual_wb_key", Type.SWITCH, "false", "white_balance", Mode.STILL, Proc.ANY, false, 10),
         s("pref_auto_zoom_switch_key", Type.SWITCH, "false", "zoom", Mode.BOTH, Proc.ANY, false, 20),
+        s("pref_dial_haptics", Type.SWITCH, "true", "finder_monitor", Mode.BOTH, Proc.ANY, false, 50),
         s("pref_save_heic_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.ANY, false, 130),
         s("pref_heic_bit_depth", Type.LIST, "10", "image_quality", Mode.STILL, Proc.ANY, false, 140),
         s("pref_ultrahdr_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.ANY, false, 150),

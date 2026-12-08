@@ -783,6 +783,13 @@
                 android:icon="@drawable/ic_focus"
                 />
         <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                android:key="pref_dial_haptics"
+                android:defaultValue="true"
+                android:layout="@layout/preference_with_margin"
+                android:title="Haptic feedback on dials"
+                android:summary="A short tick on every notch of the manual control dials"
+                />
+        <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                 android:key="@string/pref_save_heic_key"
                 android:defaultValue="@bool/pref_save_heic_default"
                 android:layout="@layout/preference_with_margin"

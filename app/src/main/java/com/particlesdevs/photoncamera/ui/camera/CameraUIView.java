@@ -78,5 +78,10 @@ public interface CameraUIView {
 
     default boolean areQuickControlsVisible() { return false; }
 
+    /** True while an R4 control adjuster (dial) replaces the R4 strip. */
+    default boolean isControlAdjusterOpen() { return false; }
+
+    default void closeControlAdjuster() { }
+
     default void updateConfigurationHud(android.hardware.camera2.CaptureResult result) {}
 }

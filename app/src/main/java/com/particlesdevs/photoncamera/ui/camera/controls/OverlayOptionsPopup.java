@@ -25,10 +25,10 @@ public final class OverlayOptionsPopup {
 
     public boolean isShowing() { return window.isShowing(); }
 
-    /** Shows the options just below {@code anchor}; tapping an option reports its value and closes. */
-    public static OverlayOptionsPopup show(View anchor, String title, List<ControlOption> options,
+    /** Shows the options below the overlay row, under the tapped chip (screen rect {@code chip}); tapping an option reports its value and closes. */
+    public static OverlayOptionsPopup show(View host, android.graphics.Rect chip, int rowBottom, String title, List<ControlOption> options,
                                            Consumer<String> onPick, Runnable onDismiss) {
-        Context c = anchor.getContext();
+        Context c = host.getContext();
         float dp = c.getResources().getDisplayMetrics().density;
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -65,7 +65,11 @@ public final class OverlayOptionsPopup {
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setOnDismissListener(onDismiss::run);
         self[0] = w;
-        w.showAsDropDown(anchor, 0, Math.round(4 * dp));
+        scroll.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int screenW = c.getResources().getDisplayMetrics().widthPixels;
+        int x = Math.max(0, Math.min(chip.left, screenW - scroll.getMeasuredWidth()));
+        w.showAtLocation(host, Gravity.TOP | Gravity.START, x, rowBottom + Math.round(4 * dp));
         return new OverlayOptionsPopup(w);
     }
 

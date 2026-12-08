@@ -38,6 +38,8 @@ final class CameraControlsController {
     private String openId;
     private boolean destroyed;
     private OverlayOptionsPopup popup;
+    private Runnable onAdjusterChanged;
+    private final com.particlesdevs.photoncamera.ui.camera.CameraLayout layout;
 
     CameraControlsController(CameraFragment fragment, ManualParamModel model, CameraQuickSettings quick,
                              Runnable openQuick, Runnable allAuto) {
@@ -71,7 +73,9 @@ final class CameraControlsController {
         });
         androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
         slider.setVisibility(View.GONE);
-        slider.setOnClose(this::closeSlider);
+        layout = root.findViewById(R.id.textureHolder) instanceof CameraLayout
+                ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
+        if (layout != null) layout.setOutsideDismiss(slider, this::closeSlider);
         r4Host.addView(slider, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         r4.setOnTap(this::onR4Tap);
         r4.setOnAllAuto(() -> {
@@ -103,8 +107,16 @@ final class CameraControlsController {
                 ? null : b.options();
         View anchor = strip.lastTappedView();
         if (options != null && !options.isEmpty() && anchor != null) {
+            // Chips are recreated by the re-render below, so measure the anchor first.
+            int[] at = new int[2];
+            anchor.getLocationOnScreen(at);
+            android.graphics.Rect chip = new android.graphics.Rect(at[0], at[1], at[0] + anchor.getWidth(), at[1] + anchor.getHeight());
+            int[] rowAt = new int[2];
+            strip.getLocationOnScreen(rowAt);
+            int rowBottom = Math.max(chip.bottom, rowAt[1] + strip.getHeight());
+            View host = fragment.cameraFragmentBinding.getRoot();
             overlay.setSelectedId(d.id);
-            popup = OverlayOptionsPopup.show(anchor, d.label, options, value -> {
+            popup = OverlayOptionsPopup.show(host, chip, rowBottom, d.label, options, value -> {
                 b.select(value);
                 refresh();
                 overlay.postDelayed(this::refresh, 200);
@@ -153,13 +165,22 @@ final class CameraControlsController {
         slider.setVisibility(View.VISIBLE);
         r4.setVisibility(View.INVISIBLE);
         r4.setSelectedId(openId);
+        if (onAdjusterChanged != null) onAdjusterChanged.run();
     }
 
+    boolean isAdjusterOpen() { return openId != null; }
+
+    void closeAdjuster() { closeSlider(); }
+
+    void setOnAdjusterChanged(Runnable r) { onAdjusterChanged = r; }
+
     private void closeSlider() {
+        boolean was = openId != null;
         openId = null;
         slider.setVisibility(View.GONE);
         r4.setVisibility(View.VISIBLE);
         r4.setSelectedId(null);
+        if (was && onAdjusterChanged != null) onAdjusterChanged.run();
     }
 
     private void refreshStrips() {

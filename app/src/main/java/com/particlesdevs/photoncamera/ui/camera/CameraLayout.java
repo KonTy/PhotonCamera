@@ -111,7 +111,37 @@ public class CameraLayout extends ConstraintLayout {
         intervalShutterGesture = false;
     }
 
+    private View dismissTarget;
+    private Runnable dismissAction;
+    private boolean swallowingDismissTap;
+
+    /** A tap outside {@code target} while it is visible runs {@code action} and is not delivered to anything else. */
+    public void setOutsideDismiss(View target, Runnable action) {
+        dismissTarget = target;
+        dismissAction = action;
+    }
+
+    private boolean consumeOutsideTap(MotionEvent event) {
+        int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            swallowingDismissTap = false;
+            if (dismissTarget != null && dismissAction != null && dismissTarget.getVisibility() == VISIBLE) {
+                Rect r = new Rect();
+                boolean inside = dismissTarget.getGlobalVisibleRect(r)
+                        && r.contains((int) event.getRawX(), (int) event.getRawY());
+                if (!inside) {
+                    swallowingDismissTap = true;
+                    dismissAction.run();
+                }
+            }
+        }
+        boolean swallow = swallowingDismissTap;
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) swallowingDismissTap = false;
+        return swallow;
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (consumeOutsideTap(event)) return true;
         if (!intervalInputLocked) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             View shutter = findViewById(R.id.shutter_button);
@@ -253,7 +283,7 @@ public class CameraLayout extends ConstraintLayout {
         buttonParams.bottomToBottom = LayoutParams.PARENT_ID;
         LayoutParams modes = edit(R.id.mode_switcher);
         // Rotated 270 degrees so the scrolling picker becomes a vertical list on the far-right edge.
-        int listLength = Math.max(dp(160), screenHeight - dp(96));
+        int listLength = Math.max(dp(160), screenHeight - dp(200));
         modes.width = listLength;
         modes.height = dp(48);
         modes.topMargin = modes.bottomMargin = 0;

@@ -29,11 +29,11 @@ public final class CameraControlRegistry {
             "settings", com.particlesdevs.photoncamera.R.drawable.ic_settings);
 
     static {
-        add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 0f, true, BindingKey.EV, ALL, Slot.R4);
+        add("ev", ControlDescriptor.plain("%+.1f"), -4f, 4f, 1f / 3f, true, BindingKey.EV, ALL, Slot.R4);
         add("iso", ControlDescriptor.plain("%.0f"), 50f, 6400f, 1f, true, BindingKey.ISO, ALL, Slot.R4);
         add("shutter", CameraControlRegistry::formatShutter, 1e-5f, 30f, 0f, true,
                 BindingKey.SHUTTER, ALL, Slot.R4);
-        add("wb", ControlDescriptor.plain("%.0fK"), 2000f, 10000f, 50f, true, BindingKey.WB, ALL, Slot.R4);
+        add("wb", ControlDescriptor.plain("%.0fK"), 2000f, 10000f, 100f, true, BindingKey.WB, ALL, Slot.R4);
         add("focus", ControlDescriptor.plain("%.2f"), 0f, 1f, 0f, true, BindingKey.FOCUS, ALL, Slot.R4);
         add("histogram", v -> v > 0 ? "on" : "off", 0f, 0f, 0f, false, BindingKey.HISTOGRAM, ALL, Slot.R4);
         add("format", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FORMAT, ALL, Slot.OVERLAY);

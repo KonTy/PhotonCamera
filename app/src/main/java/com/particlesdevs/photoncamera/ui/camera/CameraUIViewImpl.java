@@ -176,6 +176,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 mControls = new CameraControlsController(cameraFragment,
                         cameraFragment.getManualModeConsole().getManualParamModel(), mQuickSettings,
                         () -> toggleQuick.onClick(null), this::selectAutoControls);
+                mControls.setOnAdjusterChanged(cameraFragment::onQuickControlsVisibilityChanged);
                 mControls.setMode(sessionMode());
             }
             refreshQuickControls();
@@ -1275,6 +1276,12 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mQuickControls != null) mQuickControls.setVisibility(View.GONE);
         cameraFragment.onQuickControlsVisibilityChanged();
     }
+
+    @Override
+    public boolean isControlAdjusterOpen() { return mControls != null && mControls.isAdjusterOpen(); }
+
+    @Override
+    public void closeControlAdjuster() { if (mControls != null) mControls.closeAdjuster(); }
 
     @Override
     public boolean areQuickControlsVisible() {

@@ -1101,7 +1101,8 @@ public class CameraFragment extends Fragment {
         public void handleOnBackStarted(@NonNull BackEventCompat backEvent) {
             // API 34+: remember which surface the gesture started on.
             backProgressTarget = BACK_TARGET_NONE;
-            if (mCameraUIView != null && mCameraUIView.areQuickControlsVisible()) return;
+            if (mCameraUIView != null && (mCameraUIView.areQuickControlsVisible()
+                    || mCameraUIView.isControlAdjusterOpen())) return;
             if (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible()) {
                 backProgressTarget = BACK_TARGET_SETTINGS_BAR;
             } else if (manualModeConsole != null && manualModeConsole.isPanelVisible()) {
@@ -1169,6 +1170,10 @@ public class CameraFragment extends Fragment {
                 updateBackIntercept();
                 return;
             }
+            if (mCameraUIView != null && mCameraUIView.isControlAdjusterOpen()) {
+                mCameraUIView.closeControlAdjuster();
+                return;
+            }
             if (mCameraUIView != null && mCameraUIView.areQuickControlsVisible()) {
                 mCameraUIView.closeQuickControls();
                 return;
@@ -1201,6 +1206,7 @@ public class CameraFragment extends Fragment {
                 || (captureController != null && captureController.isHyperlapseBackOwned())
                 || (captureController != null && captureController.isSuperSteadyBackOwned())
                 || (mCameraUIView != null && mCameraUIView.areQuickControlsVisible())
+                || (mCameraUIView != null && mCameraUIView.isControlAdjusterOpen())
                 || (cameraFragmentViewModel != null && cameraFragmentViewModel.isSettingsBarVisible())
                 || (manualModeConsole != null && manualModeConsole.isPanelVisible());
         cameraBackCallback.setEnabled(intercept);
