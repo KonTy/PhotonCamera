@@ -108,6 +108,12 @@ public final class SettingsRegistry {
         }
     }
 
+    /** Header text for a group; the per-lens suffix is appended to the registry title, never replaces it. */
+    public static String groupTitle(String id, boolean perLens, String cameraId) {
+        String t = group(id).title;
+        return perLens ? t + "\t(Lens: " + cameraId + ')' : t;
+    }
+
     private static Group group(String id, Tab tab, String title, int order, Mode mode, boolean advanced) {
         return new Group(id, tab, title, order, mode, advanced);
     }

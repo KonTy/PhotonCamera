@@ -200,7 +200,7 @@
                     android:onClick="@{top_bar_click_listener}"
                     android:background="@drawable/ic_settings"
                     android:src="@drawable/ic_settings"
-                    android:visibility="gone"
+                    android:visibility="visible"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintDimensionRatio="1:1"
                     app:layout_constraintEnd_toEndOf="parent"

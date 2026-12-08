@@ -612,7 +612,7 @@ public final class NightOutputCleanup {
                 if (c == 0) n0 = n;
                 int acc = 0, half = n / 2, m = 0;
                 while (m < 255 && acc + hist[m] <= half) acc += hist[m++];
-                med[c][x] = m;
+                med[c][x] = tone != null ? trimmedMean(hist, m) : m;
             }
             ok[x] = n0 >= h / 8;
         }
@@ -652,6 +652,16 @@ public final class NightOutputCleanup {
             }
         }
         return Math.sqrt(sq / cnt);
+    }
+
+    /** Mean within +-4 codes of the median: resolves sub-LSB column offsets that the integer median cannot. */
+    static float trimmedMean(int[] hist, int median) {
+        long sum = 0, n = 0;
+        for (int v = Math.max(0, median - 4); v <= Math.min(255, median + 4); v++) {
+            sum += (long) v * hist[v];
+            n += hist[v];
+        }
+        return n == 0 ? median : (float) sum / n;
     }
 
     static double meanLuma(int[] px) {

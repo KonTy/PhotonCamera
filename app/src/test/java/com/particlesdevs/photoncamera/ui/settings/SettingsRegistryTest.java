@@ -130,6 +130,17 @@ public class SettingsRegistryTest {
         throw new AssertionError("pref_heic_bit_depth missing");
     }
 
+    @Test
+    public void imageQualityHeaderKeepsRegistryTitle() {
+        assertEquals("Image Quality", SettingsRegistry.groupTitle("image_quality", false, "0"));
+        assertEquals("Image Quality\t(Lens: 2)", SettingsRegistry.groupTitle("image_quality", true, "2"));
+        for (String key : new String[]{"pref_save_heic_key", "pref_heic_bit_depth", "pref_ultrahdr_key"}) {
+            for (SettingsRegistry.Setting s : SettingsRegistry.SETTINGS) {
+                if (s.key.equals(key)) assertEquals("image_quality", s.group);
+            }
+        }
+    }
+
     private static List<String> keys(List<SettingsRegistry.TabPlan> plan) {
         List<String> out = new ArrayList<>();
         for (SettingsRegistry.TabPlan t : plan)

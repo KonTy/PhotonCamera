@@ -239,6 +239,31 @@ public class NightOutputCleanupTest {
         assertEquals(0xFFE0E0E0, px[80 * w + 100]);
     }
 
+    @Test
+    public void floatPathResolvesSubLsbColumnBanding() {
+        int w = 300, h = 400;
+        int[] px = new int[w * h];
+        Random r = new Random(9);
+        double[] band = new double[w];
+        for (int x = 0; x < w; x++) band[x] = r.nextGaussian() * 0.8;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int v = (int) Math.max(0, Math.min(255, Math.round(30 + band[x] + r.nextGaussian() * 4)));
+            px[y * w + x] = 0xFF000000 | v << 16 | v << 8 | v;
+        }
+        NightFloatTone tone = new NightFloatTone();
+        NightOutputCleanup.removeColumnBanding(px, w, h, tone);
+        double mean = 0;
+        for (int x = 0; x < w; x++) mean += band[x] / w;
+        double bandVar = 0, resVar = 0;
+        for (int x = 8; x < w - 8; x++) {
+            double expect = band[x] - mean;
+            bandVar += expect * expect;
+            double d = expect - tone.bandOff[1][x];
+            resVar += d * d;
+        }
+        assertTrue("residual " + Math.sqrt(resVar) + " vs " + Math.sqrt(bandVar), resVar < bandVar * 0.5);
+    }
+
     private static double colStd(int[] px, int w, int y0, int y1) {
         double[] m = new double[w];
         double mean = 0;

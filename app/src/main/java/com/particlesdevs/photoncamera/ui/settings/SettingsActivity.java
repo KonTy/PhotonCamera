@@ -27,6 +27,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
@@ -167,6 +168,15 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
      * both for user navigation and to auto-open the Video settings screen in
      * video modes.
      */
+    void reopenCurrentScreen() {
+        FragmentManager fm = getSupportFragmentManager();
+        int n = fm.getBackStackEntryCount();
+        if (n == 0) return;
+        String rootKey = fm.getBackStackEntryAt(n - 1).getName();
+        fm.popBackStackImmediate();
+        startSubScreen(rootKey);
+    }
+
     private void startSubScreen(String rootKey) {
         SettingsFragment fragment = new SettingsFragment();
         Bundle args = new Bundle();
@@ -844,6 +854,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         @Override
         public void onDestroy() {
             super.onDestroy();
+            SharedPreferences prefs = getPreferenceManager().getSharedPreferences();
+            if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
             getParentFragmentManager().beginTransaction().remove(SettingsFragment.this).commitAllowingStateLoss();
         }
 
@@ -964,8 +976,13 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     restartActivity();
                 }
             }
-            if (key.equals(SettingsRegistry.ADVANCED_KEY)) {
-                restartActivity();
+            if (key.equals(SettingsRegistry.ADVANCED_KEY) && isResumed()) {
+                if (activity instanceof SettingsActivity && getView() != null) {
+                    SettingsActivity host = (SettingsActivity) activity;
+                    getView().post(host::reopenCurrentScreen);
+                } else {
+                    restartActivity();
+                }
             }
             if (key.equalsIgnoreCase(PreferenceKeys.Key.KEY_THEME.mValue)) {
                 restartActivity();
@@ -1021,11 +1038,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         private void setHdrxTitle() {
             Preference p = findPreference(SettingsRegistry.group("image_quality").preferenceKey());
             if (p != null) {
-                if (PreferenceKeys.isPerLensSettingsOn()) {
-                    p.setTitle(mContext.getString(R.string.hdrx) + "\t(Lens: " + PreferenceKeys.getCameraID() + ')');
-                } else {
-                    p.setTitle(mContext.getString(R.string.hdrx));
-                }
+                p.setTitle(SettingsRegistry.groupTitle("image_quality",
+                        PreferenceKeys.isPerLensSettingsOn(), String.valueOf(PreferenceKeys.getCameraID())));
             }
         }
 
