@@ -114,6 +114,7 @@ import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyGuardrai
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyMotion;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyMoviePipeline;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyRuntimeState;
+import com.particlesdevs.photoncamera.processing.eis.EisCapture;
 import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
 import com.particlesdevs.photoncamera.processing.encoder.TimelapseMovieEncoder;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
@@ -2131,6 +2132,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         File output;
         Path publicationDestination;
         Surface recorderSurface;
+        EisCapture eis;
         CaptureRequest.Builder cadenceBuilder;
         Surface cadenceRecorderTarget;
         CaptureRequest[] cadenceRequests;
@@ -2605,6 +2607,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 requestedVideoFps(attempt.input), result.getFrameNumber(),
                                 result.get(CaptureResult.SENSOR_TIMESTAMP),
                                 result.get(CaptureResult.SENSOR_FRAME_DURATION));
+                        EisCapture eis = attempt.eis;
+                        if (eis != null && attempt.started && !attempt.closing) {
+                            Long eisTs = result.get(CaptureResult.SENSOR_TIMESTAMP);
+                            if (eisTs != null) {
+                                eis.onFrame(eisTs, result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                                        result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW));
+                            }
+                        }
                         if (attempt.input.hyperlapse && attempt.started) {
                             var gyro = PhotonCamera.getGyro();
                             if (gyro != null && attempt.hyperlapseGyro.size() < 12_000) {
@@ -3650,6 +3660,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean mediaFinalized = false;
         boolean stopFailed = false;
         try {
+            stopSuperSteadyEis(attempt);
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
                 attempt.recorder.stop();
@@ -7756,6 +7767,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     : qualification.ledger.expect(DiagnosticDrainOwner.Kind.SURFACE_RELEASE, new Object(), null);
             mVideoRecorderSurface = attempt.recorder.getSurface();
             if (qualification != null) qualification.ledger.bindResource(surfaceCreation, mVideoRecorderSurface);
+            mVideoRecorderSurface = startSuperSteadyEis(attempt, mVideoRecorderSurface);
             attempt.recorderSurface = mVideoRecorderSurface;
             surfaces = attempt.input.lab
                     ? VideoLab.recordingOutputs(attempt.input.labRequest, surface, mVideoRecorderSurface)
@@ -12369,6 +12381,49 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } catch (Exception e) {
             Log.w(TAG, "video HDR pref check failed, using SDR", e);
             return false;
+        }
+    }
+
+    /**
+     * Super steady: routes the camera through the gyro EIS warp and returns the Surface the camera
+     * must target. Falls back to the encoder surface (unstabilised) when the mode cannot run.
+     */
+    private Surface startSuperSteadyEis(VideoAttempt attempt, Surface encoderSurface) {
+        VideoInput in = attempt.input;
+        if (!PreferenceKeys.isSuperSteadyEis() || activity == null || mCameraCharacteristics == null) {
+            return encoderSurface;
+        }
+        if (in.qualification || in.lab || in.hdr || in.hyperlapse || in.superSteady
+                || in.highSpeedFps != null || isSlowMotionInput(in)) {
+            showToast("Super steady unavailable for this recording, stabilization off");
+            return encoderSurface;
+        }
+        try {
+            Surface[] target = new Surface[1];
+            EisCapture eis = EisCapture.start(activity.getApplicationContext(), mCameraCharacteristics,
+                    in.size.getWidth(), in.size.getHeight(), requestedVideoFps(in),
+                    encoderSurface, target);
+            if (eis == null) {
+                showToast("Super steady needs the rear camera and a gyroscope, stabilization off");
+                return encoderSurface;
+            }
+            attempt.eis = eis;
+            return target[0];
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Super steady EIS could not start", e);
+            showToast("Super steady failed to start, stabilization off");
+            return encoderSurface;
+        }
+    }
+
+    private void stopSuperSteadyEis(VideoAttempt attempt) {
+        EisCapture eis = attempt.eis;
+        if (eis == null) return;
+        attempt.eis = null;
+        try {
+            eis.stop();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Super steady EIS stop failed", e);
         }
     }
 
