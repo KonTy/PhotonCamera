@@ -437,6 +437,16 @@ public class HdrxProcessor extends ProcessorBase {
             float[] shake = new float[images.size()];
             for (int i = 0; i < shake.length; i++) shake[i] = images.get(i).frameGyro.shakiness;
             int keep = NightHandheldPolicy.keepCount(shake);
+            final boolean steadyKeep = NightHandheldPolicy.experimental()
+                    && NightHandheldPolicy.captureGyroRms <= NightHandheldPolicy.STEADY_KEEP_DPS;
+            if (steadyKeep) {
+                int floor = NightHandheldPolicy.steadyKeepFloor(images.size());
+                if (keep < floor) {
+                    Log.d(TAG, "Night steady hands (viewfinder gyro " + NightHandheldPolicy.captureGyroRms
+                            + "): gyro keep " + keep + " -> " + floor);
+                    keep = floor;
+                }
+            }
             for (int i = 0; i < images.size(); i++) {
                 Log.d(TAG, "Night frame " + i + " exposure=" + images.get(i).pair.exposure
                         + " iso=" + images.get(i).pair.iso + " shakiness=" + shake[i]);
@@ -499,14 +509,21 @@ public class HdrxProcessor extends ProcessorBase {
                 for (int i = 0; i < prot.length; i++)
                     prot[i] = normals <= 1
                             && images.get(i).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal;
-                boolean[] drop = nightPolicy != null
+                final boolean steadySharp = nightPolicy != null && NightHandheldPolicy.experimental()
+                        && NightHandheldPolicy.captureGyroRms <= NightHandheldPolicy.STEADY_KEEP_DPS;
+                boolean[] drop = steadySharp
+                        ? FrameSharpness.steadyToDrop(sharpScores, prot, FrameSharpness.STEADY_DROP_RATIO,
+                        NightHandheldPolicy.steadyKeepFloor(sharpScores.length))
+                        : nightPolicy != null
                         ? FrameSharpness.nightBlurredToDrop(sharpScores, prot, FrameSharpness.NIGHT_DROP_RATIO)
                         : FrameSharpness.blurredToDrop(sharpScores, prot, FrameSharpness.DROP_RATIO,
                         FrameSharpness.MIN_KEEP);
                 for (int i = drop.length - 1; i >= 0; i--) {
                     if (!drop[i]) continue;
                     ImageFrame f = images.get(i);
-                    Log.d(TAG, "Removing blurred: score:" + sharpScores[i] + " number:" + f.number);
+                    Log.d(TAG, "Removing blurred: score:" + sharpScores[i] + " number:" + f.number
+                            + (steadySharp ? " reason=score<" + FrameSharpness.STEADY_DROP_RATIO + "xmedian"
+                            : " reason=nightBlurGate"));
                     if (f.pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal) normalFrames--;
                     f.close();
                     images.remove(i);
@@ -772,6 +789,15 @@ public class HdrxProcessor extends ProcessorBase {
                         (nm[0].first + nm[1].first + nm[2].first) / 3.0, (nm[0].second + nm[1].second + nm[2].second) / 3.0);
                 Log.i("NightStream", "warmPixelsReplaced=" + warm + " ms=" + (System.currentTimeMillis() - wt));
                 NightHandheldPolicy.lastNoiseProbe += " warmPixelsReplaced=" + warm;
+                if (NightHandheldPolicy.experimental()) {
+                    double[] dsig = new double[1];
+                    long ct = System.currentTimeMillis();
+                    double fixRms = com.particlesdevs.photoncamera.processing.parameters.NightColumnBand.fix(output, pw, ph, dsig);
+                    Log.i("NightStream", String.format(java.util.Locale.US,
+                            "columnBandFixRms=%.6f darkSigma=%.6f ratio=%.2f ms=%d", fixRms, dsig[0],
+                            dsig[0] > 0 ? fixRms / dsig[0] : 0, System.currentTimeMillis() - ct));
+                    NightHandheldPolicy.lastNoiseProbe += String.format(java.util.Locale.US, " columnBandFixRms=%.6f", fixRms);
+                }
             } catch (RuntimeException e) {
                 Log.d(TAG, "warm pixel scrub skipped: " + e);
             }

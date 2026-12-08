@@ -63,4 +63,25 @@ public class FrameSharpnessTest {
         for (boolean b : d2) if (!b) kept++;
         assertTrue(kept >= 12);
     }
+
+    @Test
+    public void steadyDropsOnlyFarBelowMedianAndKeepsFloor() {
+        double[] sc = {8.7, 40.8, 30, 25, 22, 20, 18, 15, 12, 10.5, 9, 9.5};
+        boolean[] prot = new boolean[sc.length];
+        boolean[] d = FrameSharpness.steadyToDrop(sc, prot, FrameSharpness.STEADY_DROP_RATIO, 10);
+        int dropped = 0;
+        for (boolean b : d) if (b) dropped++;
+        assertEquals(0, dropped);
+        double[] bad = {1, 1, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20};
+        d = FrameSharpness.steadyToDrop(bad, new boolean[12], FrameSharpness.STEADY_DROP_RATIO, 10);
+        dropped = 0;
+        for (boolean b : d) if (b) dropped++;
+        assertEquals(2, dropped);
+        double[] worse = {1, 1, 1, 1, 20, 20, 20, 20, 20, 20, 20, 20};
+        d = FrameSharpness.steadyToDrop(worse, new boolean[12], FrameSharpness.STEADY_DROP_RATIO, 10);
+        dropped = 0;
+        for (boolean b : d) if (b) dropped++;
+        assertEquals(2, dropped);
+        assertEquals(10, com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.steadyKeepFloor(12));
+    }
 }

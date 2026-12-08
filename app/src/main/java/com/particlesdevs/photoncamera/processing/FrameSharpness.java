@@ -121,6 +121,30 @@ public final class FrameSharpness {
         return blurredToDrop(capped, protectedFrame, ratio, Math.max(MIN_KEEP, (int) Math.ceil(NIGHT_MIN_KEEP_FRACTION * n)));
     }
 
+    public static final double STEADY_DROP_RATIO = 0.35;
+
+    /** Steady hands: drop only frames far below the burst median, never leaving fewer than minKeep. */
+    public static boolean[] steadyToDrop(double[] scores, boolean[] protectedFrame, double ratio, int minKeep) {
+        int n = scores.length;
+        boolean[] drop = new boolean[n];
+        if (n == 0) return drop;
+        double[] sorted = scores.clone();
+        java.util.Arrays.sort(sorted);
+        double median = sorted[n / 2];
+        if (median <= 0) return drop;
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        java.util.Arrays.sort(order, (a, b) -> Double.compare(scores[a], scores[b]));
+        int remaining = n;
+        for (int i : order) {
+            if (remaining <= minKeep) break;
+            if (protectedFrame[i] || scores[i] >= median * ratio) continue;
+            drop[i] = true;
+            remaining--;
+        }
+        return drop;
+    }
+
     /** Burst frames differ by a few percent in ISO/shutter; only real brackets (>25%) are excluded. */
     public static boolean exposureComparable(float layerMpy, float minMpy) {
         return layerMpy <= minMpy * 1.25f;

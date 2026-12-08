@@ -234,6 +234,13 @@ public final class NightHandheldPolicy {
         return best;
     }
 
+    public static final double STEADY_KEEP_DPS = 1.0;
+
+    /** Steady-hands floor on kept frames: about 10 of 12. */
+    public static int steadyKeepFloor(int n) {
+        return Math.min(n, (int) Math.ceil(n * 10.0 / 12.0));
+    }
+
     public static final String PREF_STILL_STAB_OFF = "pref_night_still_stab_off";
     public static volatile double captureGyroRms = 99;
 
