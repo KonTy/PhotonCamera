@@ -5216,7 +5216,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mLiveBeginNs = SystemClock.elapsedRealtimeNanos();
                 if (previewBlackout != null && mTextureView != null) {
                     previewBlackout.begin();
-                    previewBlackout.endIn(450);
+                    previewBlackout.endIn(1000);
                 }
                 PhotonCamera.getSettings().selectedMode = targetMode;
                 CameraFragment.mSelectedMode = targetMode;
@@ -5345,6 +5345,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (committed) {
                 if (!current || isLivePreviewChangePending()) return;
                 mLiveModeCommitted = true;
+                if (previewBlackout != null) previewBlackout.onFrame();
                 final int token = openToken.get();
                 runOnMain(() -> {
                     synchronized (mVideoLock) {
