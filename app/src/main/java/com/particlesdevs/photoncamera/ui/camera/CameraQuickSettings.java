@@ -706,7 +706,7 @@ final class CameraQuickSettings {
         Map<String, ?> before = prefs.getAll();
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
-        if (field == Field.AF_AREA) edit.putBoolean(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue, "person".equals(value));
+        if (field == Field.AF_AREA) edit.putString(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue, "person".equals(value) ? "1" : "0");
         edit.apply();
         try {
             PhotonCamera.getSettings().loadCache();

@@ -323,12 +323,26 @@ public class SettingsManager {
      */
     public String getString(String scope, PreferenceKeys.Key key, String defaultValue) {
         SharedPreferences preferences = getPreferencesFromScope(scope);
-        return preferences.getString(key.mValue, defaultValue);
+        return readString(preferences, key.mValue, defaultValue);
     }
 
     public String getString(String scope, String key, String defaultValue) {
         SharedPreferences preferences = getPreferencesFromScope(scope);
-        return preferences.getString(key, defaultValue);
+        return readString(preferences, key, defaultValue);
+    }
+
+    /** Tolerates a wrongly typed stored value: converts it in place instead of crashing. */
+    static String readString(SharedPreferences preferences, String key, String defaultValue) {
+        try {
+            return preferences.getString(key, defaultValue);
+        } catch (ClassCastException e) {
+            Object raw = preferences.getAll().get(key);
+            String fixed = raw instanceof Boolean ? ((Boolean) raw ? "1" : "0")
+                    : raw == null ? defaultValue : String.valueOf(raw);
+            android.util.Log.w("SettingsManager", "Pref " + key + " had type " + (raw == null ? "null" : raw.getClass().getSimpleName()) + "; migrated to string");
+            if (raw != null) preferences.edit().putString(key, fixed).apply();
+            return fixed;
+        }
     }
 
     public Set<String> getStringSet(String scope, PreferenceKeys.Key key, Set<String> defaultValue) {
