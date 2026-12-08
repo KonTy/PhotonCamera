@@ -580,7 +580,20 @@ public class PreferenceKeys {
     }
 
     public static int getFpsMode() {
-        return preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_FPS_PREVIEW);
+        int mode = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_FPS_PREVIEW);
+        return apv8kFpsCap(mode);
+    }
+
+    /** The APV encoder does 8K at 30 fps at most; the stored choice is kept and capped on read. */
+    private static int apv8kFpsCap(int mode) {
+        try {
+            if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO
+                    && isVideoApv() && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(getVideoResolution())
+                    && com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode) > 30)
+                return com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.modeForFps(30);
+        } catch (RuntimeException ignored) {
+        }
+        return mode;
     }
 
     public static void setFpsMode(int value) {
@@ -798,16 +811,22 @@ public class PreferenceKeys {
     /** Stored value 0 means Auto; it resolves to a codec-appropriate default. */
     public static boolean isVideoBitrateAuto() {
         try {
-            return Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0")) <= 0;
+            int v = Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0"));
+            return v <= 0 || staleForApv(v);
         } catch (NumberFormatException e) {
             return true;
         }
     }
 
+    /** A manual rate below any sensible APV rate is a leftover from another codec; APV then uses its auto rate. */
+    private static boolean staleForApv(int mbps) {
+        return mbps < 200 && isVideoApv();
+    }
+
     public static int getVideoBitrateMbps() {
         try {
             int v = Integer.parseInt(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_BITRATE, "0"));
-            if (v > 0) return v;
+            if (v > 0 && !staleForApv(v)) return v;
         } catch (NumberFormatException ignored) {
         }
         int fps = com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(getFpsMode());

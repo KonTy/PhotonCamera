@@ -49,6 +49,7 @@
     <string name="quick_af_area_detail" formatted="false">Small, center and wide zones cover 10%, 20% and 50% of each visible sensor-crop dimension. Three regions requires lens support. Zones guide AF, not exposure or white balance; selecting a zone retains manual focus. Tap the preview for an individual focus point, or enable Subject AF and tap a face to track it.</string>
     <string name="quick_settings_requested">Configured values, not measured output. Recording validates the complete camera/encoder configuration at the shutter.</string>
     <string name="quick_unavailable">Unavailable on this lens or capture backend</string>
+    <string name="quick_stop_recording">Stop recording to change this setting.</string>
     <string name="quick_busy">Capture configuration is unavailable while opening, switching, recording, saving, or paused.</string>
     <string name="quick_apply_failed">Could not apply capture configuration. The previous setting was restored.</string>
     <string name="quick_resolution_fallback">Saved photo resolution is unavailable on this lens. Using native automatic resolution without changing the saved setting.</string>

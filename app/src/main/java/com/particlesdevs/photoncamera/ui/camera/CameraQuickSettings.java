@@ -606,15 +606,46 @@ final class CameraQuickSettings {
         }
     }
 
+    private Field pendingField;
+    private String pendingValue;
+    private int pendingTries;
+    private final android.os.Handler pendingHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pendingRetry = new Runnable() {
+        @Override public void run() {
+            Field f = pendingField;
+            CaptureController camera = fragment.captureController;
+            if (f == null || camera == null) return;
+            if (camera.canEditCaptureConfiguration()) {
+                String v = pendingValue;
+                pendingField = null;
+                select(f, v);
+            } else if (camera.mIsRecordingVideo || ++pendingTries > 60) {
+                pendingField = null;
+                PhotonCamera.showToast(camera.mIsRecordingVideo ? R.string.quick_stop_recording : R.string.quick_busy);
+            } else pendingHandler.postDelayed(this, 150);
+        }
+    };
+
+    /** A change requested while the session reconfigures is applied once idle; the latest request wins. */
+    private void deferSelection(Field field, String value) {
+        pendingField = field;
+        pendingValue = value;
+        pendingTries = 0;
+        pendingHandler.removeCallbacks(pendingRetry);
+        pendingHandler.postDelayed(pendingRetry, 150);
+    }
+
     /** Auto-adjustment notes from one change, shown as a single notice. */
     private final java.util.List<String> notices = new java.util.ArrayList<>();
 
     private boolean selectOwned(CaptureController camera, Field field, String value) {
         notices.clear();
         if (!camera.canEditCaptureConfiguration()) {
-            PhotonCamera.showToast(R.string.quick_busy);
+            if (camera.mIsRecordingVideo) PhotonCamera.showToast(R.string.quick_stop_recording);
+            else deferSelection(field, value);
             return false;
         }
+        pendingField = null;
         Entry entry = safeEntry(field);
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;

@@ -237,7 +237,7 @@ final class CameraControlBindings {
             List<ControlOption> out = new java.util.ArrayList<>();
             out.add(new ControlOption("8", "8-bit", true, depth() == 8));
             out.add(new ControlOption("10", tenOk() ? "10-bit" : "10-bit (no 10-bit camera or encoder)", tenOk(), depth() == 10));
-            out.add(new ControlOption("12", "12-bit (needs APV)", false, false));
+            out.add(new ControlOption("12", "apv".equals(codecId()) ? "12-bit (APV encoder is 10-bit)" : "12-bit (needs APV)", false, false));
             return out;
         }
         @Override public boolean select(String value) {
