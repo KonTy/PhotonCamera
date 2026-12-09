@@ -6,6 +6,12 @@
 - Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoCapabilityMatrix`. No: keep the previous selection.
 
 
+## 27617 capability matrix + confirm-and-switch (8K)
+
+- `VideoCapabilityMatrix` (processing/encoder) is the single source for 8K codec/fps limits: HEVC max 60, APV max 30 (APV 4:2:2 only; P010 input is converted internally, output always profile 1; harness ceiling ~1.85 Gpix/s so ~41 fps at 8K, 29.66 on the sensor), AVC unsupported. Normal-path 8K bitrate window is 30-200 Mbit/s.
+- No option is ever disabled. A conflicting pick (FPS 60 while APV; codec APV while 60 fps) goes through `ConflictConfirm` (AlertDialog registered by `CameraFragment`): Yes applies it plus the compatible settings (HEVC, SDR 8-bit, bitrate clamped to 200 max), No changes nothing. Without a handler (tests) it applies directly.
+- Not yet covered by the dialog: 240 fps slow-mo and other non-8K modes.
+
 ## 27597 APV 10-bit 4:2:2 video codec
 
 - Codec picker gains "APV 10-bit 4:2:2" (pref `pref_video_apv_key`, boolean, default false; existing HEVC/HDR prefs untouched). Shown only when `ApvRecorder.isAvailable()` (Android 16+, hardware `video/apv` encoder, prefers `c2.qti`).

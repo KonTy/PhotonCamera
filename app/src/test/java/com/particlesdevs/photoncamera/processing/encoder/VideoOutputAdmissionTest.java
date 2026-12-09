@@ -25,13 +25,13 @@ public class VideoOutputAdmissionTest {
                 () -> VideoCodecSupport.requireEightKSettings(false, false, 2, 0, 80));
         assertThrows(IllegalArgumentException.class,
                 () -> VideoCodecSupport.requireEightKSettings(true, true, 2, 0, 80));
-        for (int fps : new int[]{0, 1, 3}) {
+        for (int fps : new int[]{0, 4, 5, 6, 7}) {
             assertThrows(IllegalArgumentException.class,
                     () -> VideoCodecSupport.requireEightKSettings(true, false, fps, 0, 80));
         }
         assertThrows(IllegalArgumentException.class,
                 () -> VideoCodecSupport.requireEightKSettings(true, false, 2, 32768, 80));
-        for (int bitrate : new int[]{29, 131}) {
+        for (int bitrate : new int[]{29, 201}) {
             assertThrows(IllegalArgumentException.class,
                     () -> VideoCodecSupport.requireEightKSettings(true, false, 2, 0, bitrate));
         }

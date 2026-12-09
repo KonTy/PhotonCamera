@@ -10,7 +10,7 @@ import java.util.List;
  */
 public final class EightKResolver {
     public static final int FPS_MODE_30 = 2;
-    public static final int MIN_MBPS = 30, MAX_MBPS = 130;
+    public static final int MIN_MBPS = 30, MAX_MBPS = 200;
 
     private EightKResolver() {}
 
@@ -39,12 +39,13 @@ public final class EightKResolver {
         Result(Settings s, List<String> c) { settings = s; changes = c; }
     }
 
-    /** The regular 8K HEVC path is fixed 24/25/30/60 fps; APV is left free so its real rate is measured, not assumed. */
+    /** Clamps a saved fps mode to the measured 8K maximum of the codec (see {@link VideoCapabilityMatrix}). */
     public static int capFpsMode(String resolution, int fpsMode, boolean apv) {
-        if (!apv && VideoCodecSupport.isEightKOutput(resolution) && fpsMode > 0
-                && !VideoCodecSupport.isEightKFpsMode(fpsMode))
-            return VideoModeSupport.modeForFps(30);
-        return fpsMode;
+        if (fpsMode <= 0 || !VideoCodecSupport.isEightKOutput(resolution)) return fpsMode;
+        int max = VideoCapabilityMatrix.maxFps(true, apv ? VideoCapabilityMatrix.Codec.APV : VideoCapabilityMatrix.Codec.HEVC);
+        int fps = VideoModeSupport.fpsForMode(fpsMode);
+        if (fps > max) return VideoModeSupport.modeForFps(max);
+        return VideoCodecSupport.isEightKFpsMode(fpsMode) ? fpsMode : FPS_MODE_30;
     }
 
     public static Result toEightK(Settings in, String[] fpsLabels) { return toEightK(in, fpsLabels, false); }
@@ -53,7 +54,7 @@ public final class EightKResolver {
         List<String> ch = new ArrayList<>();
         boolean hevc = true;
         boolean hdr = false;
-        int fpsMode = in.fpsMode > 0 && (apv || VideoCodecSupport.isEightKFpsMode(in.fpsMode)) ? in.fpsMode : FPS_MODE_30;
+        int fpsMode = in.fpsMode > 0 && capFpsMode("7680x4320", in.fpsMode, apv) == in.fpsMode ? in.fpsMode : FPS_MODE_30;
         int session = 0;
         int mbps = Math.max(MIN_MBPS, Math.min(MAX_MBPS, in.mbps <= 0 ? MAX_MBPS : in.mbps));
         if (!in.hevc && !apv) ch.add("codec H.264\u2192HEVC");

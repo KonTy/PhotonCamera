@@ -11,7 +11,7 @@ public class EightKResolverTest {
         EightKResolver.Result r = EightKResolver.toEightK(in, L);
         EightKResolver.Settings s = r.settings;
         assertTrue(VideoCodecSupport.matchesEightKSettings(s.hevc, s.hdr, s.fpsMode, s.sessionType, s.mbps));
-        assertEquals(130, s.mbps);
+        assertEquals(200, s.mbps);
         assertFalse(r.changes.isEmpty());
     }
 
@@ -42,14 +42,13 @@ public class EightKResolverTest {
     @Test public void eightKHevcKeepsUpTo60AndCapsHigherRates() {
         int sixty = VideoModeSupport.modeForFps(60);
         assertEquals(sixty, EightKResolver.capFpsMode("7680x4320", sixty, false));
-        assertEquals(VideoModeSupport.modeForFps(30),
-                EightKResolver.capFpsMode("7680x4320", VideoModeSupport.modeForFps(120), false));
+        assertEquals(sixty, EightKResolver.capFpsMode("7680x4320", VideoModeSupport.modeForFps(120), false));
         assertEquals(sixty, EightKResolver.capFpsMode("3840x2160", sixty, false));
     }
 
     @Test public void apvKeepsItsFpsAtEightK() {
         int sixty = VideoModeSupport.modeForFps(60);
-        assertEquals(sixty, EightKResolver.capFpsMode("7680x4320", sixty, true));
+        assertEquals(VideoModeSupport.modeForFps(30), EightKResolver.capFpsMode("7680x4320", sixty, true));
     }
 
     @Test public void apvAndUnsetFpsAreNotAnnounced() {

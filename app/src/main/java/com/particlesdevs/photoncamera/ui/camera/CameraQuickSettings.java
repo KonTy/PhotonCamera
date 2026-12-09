@@ -24,6 +24,7 @@ import com.particlesdevs.photoncamera.control.AutoFocusStateLabel;
 import com.particlesdevs.photoncamera.processing.encoder.HeicSupport;
 import com.particlesdevs.photoncamera.processing.eis.SuperSteadyResolver;
 import com.particlesdevs.photoncamera.processing.encoder.EightKResolver;
+import com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VerifiedVideoModes;
@@ -444,8 +445,10 @@ final class CameraQuickSettings {
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
-                        boolean fpsOk = video() ? advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
-                                        color(), PreferenceKeys.isVideoHevc(), bitrate(), i) : advertisedFps(rate);
+                        boolean fpsOk = video() ? (!PreferenceKeys.isVideoLab()
+                                && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
+                                || advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
+                                        color(), PreferenceKeys.isVideoHevc(), bitrate(), i)) : advertisedFps(rate);
                         choices.add(new Choice(Integer.toString(i), rate + " fps"
                                 + (!fpsOk && rate >= 90 ? " (needs OS camera update)" : ""), fpsOk));
                     }
@@ -637,9 +640,11 @@ final class CameraQuickSettings {
 
     /** Auto-adjustment notes from one change, shown as a single notice. */
     private final java.util.List<String> notices = new java.util.ArrayList<>();
+    private boolean confirmedConflict;
     private final java.util.List<String> infoNotices = new java.util.ArrayList<>();
 
     private boolean selectOwned(CaptureController camera, Field field, String value) {
+        final String pickedValue = value;
         notices.clear();
         infoNotices.clear();
         if (!camera.canEditCaptureConfiguration()) {
@@ -754,7 +759,49 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_FPS_PREVIEW, value);
                     break;
                 }
-                changes.put(video() && PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW, value);
+                boolean labFps = false;
+                int pickedMode = -1;
+                try {
+                    int n = Integer.parseInt(value);
+                    pickedMode = PreferenceKeys.isVideoLab() && n >= 10 ? VideoModeSupport.modeForFps(n) : n;
+                } catch (IllegalArgumentException ignored) { }
+                if (video() && !rawVideo() && pickedMode > 0
+                        && (!PreferenceKeys.isVideoLab() || PreferenceKeys.isVideoApv())
+                        && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())) {
+                    VideoCapabilityMatrix.Codec was = PreferenceKeys.isVideoApv() ? VideoCapabilityMatrix.Codec.APV
+                            : PreferenceKeys.isVideoHevc() ? VideoCapabilityMatrix.Codec.HEVC : VideoCapabilityMatrix.Codec.AVC;
+                    VideoCapabilityMatrix.Result r = VideoCapabilityMatrix.resolve(true, was,
+                            pickedMode, VideoCapabilityMatrix.Changed.FPS);
+                    value = Integer.toString(r.fpsMode);
+                    changes.put(Key.KEY_VIDEO_APV, r.codec == VideoCapabilityMatrix.Codec.APV ? "1" : "0");
+                    if (PreferenceKeys.isVideoLab()) {
+                        if (r.codec == VideoCapabilityMatrix.Codec.APV) labFps = true;
+                        else {
+                            changes.put(Key.KEY_VIDEO_LAB, "0");
+                            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+                            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+                            changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
+                        }
+                    }
+                    if (r.codec != VideoCapabilityMatrix.Codec.APV) {
+                        changes.put(Key.KEY_VIDEO_HEVC, "1");
+                        if (PreferenceKeys.isVideoHdr()) {
+                            changes.put(Key.KEY_VIDEO_HDR, "0");
+                            infoNotices.add("8K records 8-bit H.265. HDR switched off.");
+                        }
+                        changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
+                        int mbps = bitrate() / 1_000_000;
+                        if (mbps < EightKResolver.MIN_MBPS || mbps > EightKResolver.MAX_MBPS) {
+                            int fixed = Math.max(EightKResolver.MIN_MBPS, Math.min(EightKResolver.MAX_MBPS, mbps));
+                            changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(fixed));
+                            infoNotices.add("8K H.265 bitrate set to " + fixed + " Mbit/s (30-200).");
+                        }
+                    }
+                    infoNotices.addAll(r.notices);
+                }
+                if (labFps) changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(VideoModeSupport.fpsForMode(Integer.parseInt(value))));
+                changes.put(video() && PreferenceKeys.isVideoLab() && !changes.containsKey(Key.KEY_VIDEO_LAB) && !labFps
+                        ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW, value);
                 break;
             case ASPECT:
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
@@ -819,8 +866,20 @@ final class CameraQuickSettings {
             notices.add("Super steady needs 4K30 or lower SDR: using Standard steady");
         }
         if (!infoNotices.isEmpty()) {
-            com.particlesdevs.photoncamera.util.UserMessages.info(android.text.TextUtils.join("\n", infoNotices));
+            String body = android.text.TextUtils.join("\n- ", infoNotices);
             infoNotices.clear();
+            if (!confirmedConflict) {
+                notices.clear();
+                final Field f = field;
+                final String v = pickedValue;
+                final boolean[] applied = {false};
+                ConflictConfirm.ask("This option is only supported with other settings:\n- " + body
+                        + "\nSwitch them?", () -> {
+                    confirmedConflict = true;
+                    try { applied[0] = select(f, v); } finally { confirmedConflict = false; }
+                });
+                return applied[0];
+            }
         }
         if (!notices.isEmpty()) {
             PhotonCamera.showToast(android.text.TextUtils.join("\n", notices));

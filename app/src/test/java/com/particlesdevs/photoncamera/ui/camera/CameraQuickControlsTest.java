@@ -1284,12 +1284,8 @@ public class CameraQuickControlsTest {
         set(Key.KEY_FPS_PREVIEW, "0");
         binding.captureQuickControls.show();
         tile(CameraQuickSettings.Field.FPS);
-        assertFalse(binding.captureQuickControls.findViewWithTag("0").isEnabled());
         assertTrue(binding.captureQuickControls.findViewWithTag("2").isEnabled());
-        assertFalse(binding.captureQuickControls.findViewWithTag("4").isEnabled());
-        Map<String, ?> before = prefs.getAll();
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "0"));
-        assertEquals(before, prefs.getAll());
+        assertTrue(binding.captureQuickControls.findViewWithTag("4").isEnabled());
         option("2");
         assertEquals(2, PreferenceKeys.getFpsMode());
         verify(camera).applyFpsRange();
@@ -1317,34 +1313,73 @@ public class CameraQuickControlsTest {
         verify(camera, never()).callUnlimitedStart();
     }
 
-    @Test public void actualNormalEightKFnRejectsWrongCodecHdrSessionAndOutOfRangeBitrate() {
+    @Test public void actualNormalEightKFnAutoCorrectsWrongCodecHdrSessionAndOutOfRangeBitrate() {
         normalEightK();
-        set(Key.KEY_FPS_PREVIEW, "2");
-        for (String invalidBitrate : new String[]{"29", "131"}) {
-            set(Key.KEY_VIDEO_BITRATE, invalidBitrate);
-            assertFalse(settings.select(CameraQuickSettings.Field.FPS, "2"));
-            assertEquals(invalidBitrate, prefs.getString(Key.KEY_VIDEO_BITRATE.mValue, null));
-        }
-        for (String validBitrate : new String[]{"30", "130"}) {
-            set(Key.KEY_VIDEO_BITRATE, validBitrate);
-            assertTrue(settings.select(CameraQuickSettings.Field.FPS, "2"));
-        }
-        set(Key.KEY_VIDEO_BITRATE, "50");
-        set(Key.KEY_VIDEO_HEVC, "0");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "2"));
+        set(Key.KEY_VIDEO_APV, "0");
         set(Key.KEY_VIDEO_HEVC, "1");
+        set(Key.KEY_FPS_PREVIEW, "2");
+        for (String[] c : new String[][]{{"29", "30"}, {"201", "200"}, {"50", "50"}}) {
+            set(Key.KEY_VIDEO_BITRATE, c[0]);
+            set(Key.KEY_FPS_PREVIEW, "2");
+            assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
+            assertEquals(c[1], prefs.getString(Key.KEY_VIDEO_BITRATE.mValue, null));
+        }
+        set(Key.KEY_VIDEO_HEVC, "0");
+        set(Key.KEY_FPS_PREVIEW, "2");
+        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
+        assertEquals("1", prefs.getString(Key.KEY_VIDEO_HEVC.mValue, null));
         set(Key.KEY_VIDEO_HDR, "1");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "2"));
-        set(Key.KEY_VIDEO_HDR, "0");
+        set(Key.KEY_FPS_PREVIEW, "2");
+        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
+        assertEquals("0", prefs.getString(Key.KEY_VIDEO_HDR.mValue, null));
         set(Key.KEY_VIDEO_SDR_SESSION_TYPE, "1");
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "2"));
-        set(Key.KEY_VIDEO_SDR_SESSION_TYPE, "");
-        camera.sessionType = 1;
-        assertFalse(settings.select(CameraQuickSettings.Field.FPS, "2"));
-        camera.sessionType = 0;
-        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "2"));
+        set(Key.KEY_FPS_PREVIEW, "2");
+        assertTrue(settings.select(CameraQuickSettings.Field.FPS, "3"));
+        assertEquals("0", prefs.getString(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue, null));
         verify(camera, never()).VideoStart();
         verify(camera, never()).callUnlimitedStart();
+    }
+
+    @Test public void conflictingEightKChoiceAsksAndNoKeepsEverythingYesAppliesHighestCompatible() {
+        normalEightK();
+        set(Key.KEY_VIDEO_APV, "1");
+        set(Key.KEY_FPS_PREVIEW, "2");
+        Map<String, ?> before = prefs.getAll();
+        java.util.List<String> asked = new java.util.ArrayList<>();
+        java.util.List<Runnable> yes = new java.util.ArrayList<>();
+        ConflictConfirm.setHandler((m, y) -> { asked.add(m); yes.add(y); });
+        try {
+            assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
+            assertEquals(1, asked.size());
+            assertTrue(asked.get(0).contains("H.265"));
+            assertEquals(before, prefs.getAll());
+            yes.get(0).run();
+            assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
+            assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
+            assertEquals("1", prefs.getString(Key.KEY_VIDEO_HEVC.mValue, null));
+            for (CameraQuickSettings.Choice c : settings.entry(CameraQuickSettings.Field.FPS).choices)
+                if (java.util.Arrays.asList("24", "25", "30", "60").contains(c.value)) assertTrue(c.label, c.enabled);
+        } finally {
+            ConflictConfirm.setHandler(null);
+        }
+    }
+
+    @Test public void eightKApvInVideoLabAlsoConfirmsAndLeavesLabForHevc60() {
+        normalEightK();
+        set(Key.KEY_VIDEO_LAB, "1");
+        set(Key.KEY_VIDEO_LAB_FPS, "30");
+        set(Key.KEY_VIDEO_APV, "1");
+        java.util.List<String> asked = new java.util.ArrayList<>();
+        ConflictConfirm.setHandler((m, y) -> { asked.add(m); y.run(); });
+        try {
+            settings.select(CameraQuickSettings.Field.FPS, "60");
+        } finally {
+            ConflictConfirm.setHandler(null);
+        }
+        assertEquals(1, asked.size());
+        assertEquals("0", prefs.getString(Key.KEY_VIDEO_LAB.mValue, null));
+        assertEquals("0", prefs.getString(Key.KEY_VIDEO_APV.mValue, null));
+        assertEquals("3", prefs.getString(Key.KEY_FPS_PREVIEW.mValue, null));
     }
 
     @Test public void rawOrdinalIsPreservedAndRestoredThroughVideoFnCaptureTile() {

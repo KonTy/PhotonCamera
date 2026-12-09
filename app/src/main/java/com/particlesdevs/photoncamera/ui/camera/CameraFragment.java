@@ -691,6 +691,15 @@ public class CameraFragment extends Fragment {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_BEGIN);
         super.onResume();
+        ConflictConfirm.setHandler((message, yes) -> {
+            Activity a = getActivity();
+            if (a == null || a.isFinishing()) return;
+            new android.app.AlertDialog.Builder(a)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.yes, (d, w) -> yes.run())
+                    .setNegativeButton(android.R.string.no, null)
+                    .show();
+        });
         final int resourceGeneration = ++resumeResourceGeneration;
         updateSettingsBar();
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
@@ -1391,6 +1400,7 @@ public class CameraFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        ConflictConfirm.setHandler(null);
         if (eightKPreviewWarning != null) {
             eightKPreviewWarning.dismiss();
             eightKPreviewWarning = null;

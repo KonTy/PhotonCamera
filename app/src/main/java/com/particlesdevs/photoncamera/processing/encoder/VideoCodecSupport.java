@@ -44,7 +44,7 @@ public final class VideoCodecSupport {
                                              int sessionType, int bitrateMbps) {
         if (!matchesEightKSettings(hevc, hdr, fpsMode, sessionType, bitrateMbps)) {
             throw new IllegalArgumentException(
-                    "8K output requires HEVC, SDR, fixed 24/25/30/60 fps, a regular session and 30-130 Mbit/s");
+                    "8K output requires HEVC, SDR, fixed 24/25/30/60 fps, a regular session and 30-200 Mbit/s");
         }
     }
 
@@ -72,7 +72,7 @@ public final class VideoCodecSupport {
     public static boolean matchesEightKSettings(boolean hevc, boolean hdr, int fpsMode,
                                                 int sessionType, int bitrateMbps) {
         return hevc && !hdr && isEightKFpsMode(fpsMode) && sessionType == 0
-                && bitrateMbps >= 30 && bitrateMbps <= 130;
+                && bitrateMbps >= 30 && bitrateMbps <= 200;
     }
 
     /** Encoder admission only: MediaRecorder chooses its encoder; the camera session is unproved. */

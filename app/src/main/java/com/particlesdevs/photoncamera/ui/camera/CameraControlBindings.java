@@ -179,6 +179,25 @@ final class CameraControlBindings {
             return out;
         }
         @Override public boolean select(String value) {
+            if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()
+                    && com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.isEightKOutput(
+                            com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoResolution())) {
+                int mode = com.particlesdevs.photoncamera.settings.PreferenceKeys.getFpsMode();
+                var r = com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.resolve(true,
+                        value.equals("apv") ? com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.APV
+                                : com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Codec.HEVC,
+                        mode, com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix.Changed.CODEC);
+                if (r.fpsMode != mode) {
+                    ConflictConfirm.ask("This option is only supported with other settings:\n- "
+                            + String.join("\n- ", r.notices) + "\nSwitch them?", () -> {
+                        if (apply(value)) com.particlesdevs.photoncamera.settings.PreferenceKeys.setFpsMode(r.fpsMode);
+                    });
+                    return false;
+                }
+            }
+            return apply(value);
+        }
+        private boolean apply(String value) {
             switch (value) {
                 case "apv": com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoApv(true);
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.setVideoBitrateMbps(0); return true;
