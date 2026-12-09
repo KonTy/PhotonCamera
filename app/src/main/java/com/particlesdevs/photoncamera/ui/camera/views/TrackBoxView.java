@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.View;
 
 /** The single drawer of the track box: redrawn every vsync from a smoothed model, never cleared between tracker updates. */
@@ -17,6 +18,23 @@ public class TrackBoxView extends View {
     private final RectF box = new RectF();
     private final DashPathEffect dash = new DashPathEffect(new float[]{18f, 12f}, 0f);
     private int state = NONE;
+    // Self-measurement for rig runs: per 2 s, vsyncs where the box was drawn vs tracker updates that left it hidden.
+    private int drawnFrames, hiddenUpdates, shownUpdates;
+    private long statsAtMs;
+
+    private void note(boolean drawn, boolean updateHidden, boolean updateShown) {
+        if (drawn) drawnFrames++;
+        if (updateHidden) hiddenUpdates++;
+        if (updateShown) shownUpdates++;
+        long now = SystemClock.uptimeMillis();
+        if (statsAtMs == 0) statsAtMs = now;
+        if (now - statsAtMs >= 2000) {
+            Log.i("TrackBoxStats", "drawn=" + drawnFrames + " updatesShown=" + shownUpdates
+                    + " updatesHidden=" + hiddenUpdates + " state=" + state);
+            drawnFrames = hiddenUpdates = shownUpdates = 0;
+            statsAtMs = now;
+        }
+    }
 
     public TrackBoxView(Context c, AttributeSet a) {
         super(c, a);
@@ -32,8 +50,10 @@ public class TrackBoxView extends View {
             state = NONE;
             model.reset();
             setVisibility(GONE);
+            note(false, true, false);
             return;
         }
+        note(false, false, true);
         if (windowRect != null) {
             int[] o = new int[2];
             getLocationInWindow(o);
@@ -62,6 +82,7 @@ public class TrackBoxView extends View {
             paint.setPathEffect(state == ACQUIRING || state == SEARCHING ? dash : null);
             float r = Math.min(box.width(), box.height()) / 8f;
             canvas.drawRoundRect(box, r, r, paint);
+            note(true, false, false);
         }
         postInvalidateOnAnimation();
     }
