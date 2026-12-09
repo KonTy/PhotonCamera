@@ -1013,7 +1013,12 @@ final class CameraQuickSettings {
                         + "\nSwitch to Video Lab?"
                 : "This option is only supported with other settings:" + body + "\nSwitch them?";
         ConflictConfirm.ask(message, lab ? "Use Lab (unverified)" : null,
-                () -> applyVideoCombo(camera, target, lab));
+                () -> {
+                    applyVideoCombo(camera, target, lab);
+                    if (!result.changes.isEmpty())
+                        PhotonCamera.showToast((lab ? "Lab: " : "Adjusted: ")
+                                + android.text.TextUtils.join(", ", result.changes));
+                });
         return false;
     }
 
