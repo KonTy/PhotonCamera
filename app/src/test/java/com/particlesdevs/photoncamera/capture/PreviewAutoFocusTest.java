@@ -135,10 +135,23 @@ public class PreviewAutoFocusTest {
 
     private TotalCaptureResult recoveryFrame(Long timestamp) {
         TotalCaptureResult result = mock(TotalCaptureResult.class);
-        AtomicInteger reads = new AtomicInteger();
-        // Local-test keys are null; recovery reads the timestamp after preview metadata.
-        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 12 ? timestamp : null);
+        when(result.get(any())).thenAnswer(call -> readOf("SENSOR_TIMESTAMP", timestamp));
         return result;
+    }
+
+    /**
+     * Local-test metadata keys are all null, so identify the key being read from the
+     * production source line that issued the read instead of from a fragile read index.
+     */
+    static Object readOf(String key, Object value) throws Exception {
+        for (StackTraceElement frame : new Throwable().getStackTrace()) {
+            if (!frame.getClassName().startsWith(CaptureController.class.getName())) continue;
+            java.nio.file.Path source = java.nio.file.Paths.get(
+                    "src/main/java/com/particlesdevs/photoncamera/capture/CaptureController.java");
+            String line = java.nio.file.Files.readAllLines(source).get(frame.getLineNumber() - 1);
+            if (line.contains("result.get(")) return line.contains("CaptureResult." + key) ? value : null;
+        }
+        return null;
     }
 
     @Test public void configuringWithoutFramesDoesNotResetRecoveryBudget() throws Exception {
@@ -325,9 +338,8 @@ public class PreviewAutoFocusTest {
         assertEquals(List.of(CONTROL_AF_TRIGGER_IDLE), repeats);
         assertEquals(CONTROL_AF_TRIGGER_IDLE, lastWrite);
         TotalCaptureResult result = mock(TotalCaptureResult.class);
-        AtomicInteger reads = new AtomicInteger();
         // Supply present FLASH_STATE metadata; keys are all null in the local-test jar.
-        when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() % 12 == 6 ? 0 : null);
+        when(result.get(any())).thenAnswer(call -> readOf("FLASH_STATE", 0));
         CameraCaptureSession.CaptureCallback callback = callback();
         for (int i = 0; i < 120; i++)
             callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
@@ -358,8 +370,7 @@ public class PreviewAutoFocusTest {
         for (int state : new int[]{FLASH_STATE_UNAVAILABLE, FLASH_STATE_CHARGING,
                 FLASH_STATE_READY, FLASH_STATE_FIRED, FLASH_STATE_PARTIAL}) {
             TotalCaptureResult result = mock(TotalCaptureResult.class);
-            AtomicInteger reads = new AtomicInteger();
-            when(result.get(any())).thenAnswer(call -> reads.getAndIncrement() == 6 ? state : null);
+            when(result.get(any())).thenAnswer(call -> readOf("FLASH_STATE", state));
             callback.onCaptureCompleted(session, controller.mPreviewInputRequest, result);
             assertEquals(state == FLASH_STATE_FIRED || state == FLASH_STATE_PARTIAL, controller.mFlashed);
             verify(events).onPreviewCaptureCompleted(result);
