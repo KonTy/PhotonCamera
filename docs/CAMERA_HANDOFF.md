@@ -1,5 +1,10 @@
 # Camera consolidation handoff
 
+## HARD REQUIREMENT: menus never disable options (also in AGENTS.md)
+
+- Never disable, grey out or hide a menu option in any camera mode.
+- Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoCapabilityMatrix`. No: keep the previous selection.
+
 
 ## 27597 APV 10-bit 4:2:2 video codec
 
