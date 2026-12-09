@@ -254,6 +254,10 @@ public class CameraFragment extends Fragment {
     private ContentRotator contentRotator;
     private int uiDisplayRotation = -1;
     private android.view.OrientationEventListener uiOrientationListener;
+    // Test hook: `am broadcast -a <action> --ei degrees N` stands in for the sensor, -1 returns control to it.
+    private static final String UI_ORIENTATION_TEST_ACTION = "com.particlesdevs.photoncamera.UI_ORIENTATION_TEST";
+    private android.content.BroadcastReceiver uiOrientationTestReceiver;
+    private boolean uiOrientationOverride;
 
     private int currentDisplayRotation() {
         return activity.getWindowManager().getDefaultDisplay().getRotation();
@@ -278,16 +282,34 @@ public class CameraFragment extends Fragment {
             uiOrientationListener = new android.view.OrientationEventListener(activity) {
                 @Override
                 public void onOrientationChanged(int degrees) {
-                    if (activity == null) return;
+                    if (activity == null || uiOrientationOverride) return;
                     if (uiOrientation.update(degrees, currentDisplayRotation())) applyUiRotation(true);
                 }
             };
         }
         if (uiOrientationListener.canDetectOrientation()) uiOrientationListener.enable();
+        if (uiOrientationTestReceiver == null) {
+            uiOrientationTestReceiver = new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context context, Intent intent) {
+                    int degrees = intent.getIntExtra("degrees", -1);
+                    uiOrientationOverride = degrees >= 0;
+                    if (uiOrientationOverride && uiOrientation.update(degrees, currentDisplayRotation())) {
+                        applyUiRotation(true);
+                    }
+                }
+            };
+            ContextCompat.registerReceiver(activity, uiOrientationTestReceiver,
+                    new android.content.IntentFilter(UI_ORIENTATION_TEST_ACTION), ContextCompat.RECEIVER_EXPORTED);
+        }
     }
 
     private void stopUiOrientation() {
         if (uiOrientationListener != null) uiOrientationListener.disable();
+        if (uiOrientationTestReceiver != null) {
+            activity.unregisterReceiver(uiOrientationTestReceiver);
+            uiOrientationTestReceiver = null;
+        }
     }
 
     public void onDisplayRotationChanged() {
