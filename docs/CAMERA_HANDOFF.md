@@ -6251,3 +6251,7 @@ stays only as the fallback for non-person taps. R8 keep rules for MediaPipe/prot
 required in `proguard-rules.pro`; without them the release build fails at detector creation.
 Live status: detector loads and runs on device; person/eye lock still to be verified on the
 ballet-video rig (single-take clips, split metrics at hard cuts).
+
+## 27631: no disabled video choices (VideoPickResolver)
+
+RESOLUTION/FPS/COLOR/OUTPUT/BITRATE choices in video mode are never `enabled=false`; incompatible ones are flagged `Choice.conflict`. Picking one calls `CameraQuickSettings.resolveVideoPick`, which uses the pure `VideoPickResolver` (tests: `VideoPickResolverTest`): current combo + pick -> highest compatible *verified* combo (dialog lists the exact changes; Yes applies, No changes nothing), or, if no verified combo exists, the dialog offers "Use Lab (unverified)" with the highest advertised values. A small opaque "Lab" badge shows at the top-left while Video Lab is active. Only O-Log2 (hardware-unavailable) stays rejected.

@@ -5,7 +5,7 @@ package com.particlesdevs.photoncamera.ui.camera;
  * Yes applies it together with the compatible settings, No leaves everything unchanged.
  */
 public final class ConflictConfirm {
-    public interface Handler { void ask(String message, Runnable yes); }
+    public interface Handler { void ask(String message, String yesLabel, Runnable yes); }
 
     private static volatile Handler handler;
 
@@ -14,8 +14,10 @@ public final class ConflictConfirm {
     public static void setHandler(Handler h) { handler = h; }
 
     /** Without a UI handler the switch is applied directly. */
-    public static void ask(String message, Runnable yes) {
+    public static void ask(String message, Runnable yes) { ask(message, null, yes); }
+
+    public static void ask(String message, String yesLabel, Runnable yes) {
         Handler h = handler;
-        if (h == null) yes.run(); else h.ask(message, yes);
+        if (h == null) yes.run(); else h.ask(message, yesLabel, yes);
     }
 }

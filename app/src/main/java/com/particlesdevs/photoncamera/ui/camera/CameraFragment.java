@@ -379,7 +379,42 @@ public class CameraFragment extends Fragment {
         mViewfinderHudView = cameraFragmentBinding.layoutViewfinder.viewfinderHudView;
     }
 
-    private android.widget.TextView nightPresetChip;
+    private android.widget.TextView nightPresetChip, labBadge;
+
+    private void installLabBadge() {
+        if (mViewfinderHudView == null || !(mViewfinderHudView.getParent() instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
+        androidx.constraintlayout.widget.ConstraintLayout parent =
+                (androidx.constraintlayout.widget.ConstraintLayout) mViewfinderHudView.getParent();
+        android.widget.TextView badge = new android.widget.TextView(requireContext());
+        float d = getResources().getDisplayMetrics().density;
+        badge.setText("Lab");
+        badge.setTextColor(0xFFFFFFFF);
+        badge.setTextSize(11);
+        badge.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFFB26A00);
+        bg.setCornerRadius(10 * d);
+        badge.setBackground(bg);
+        badge.setVisibility(View.GONE);
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
+                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT);
+        lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.topMargin = (int) (60 * d);
+        lp.setMarginStart((int) (16 * d));
+        badge.setId(View.generateViewId());
+        parent.addView(badge, lp);
+        labBadge = badge;
+    }
+
+    private void refreshLabBadge() {
+        if (labBadge == null) return;
+        boolean lab = PreferenceKeys.isVideoLab()
+                && PreferenceKeys.getCameraModeOrdinal() == CameraMode.VIDEO.ordinal();
+        labBadge.setVisibility(lab ? View.VISIBLE : View.GONE);
+    }
 
     private void installNightPresetChip() {
         if (mViewfinderHudView == null || !(mViewfinderHudView.getParent() instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
@@ -648,11 +683,15 @@ public class CameraFragment extends Fragment {
 
     public void updateSettingsBar(){
         settingsBarEntryProvider.updateAllEntries();
+        if (labBadge == null) installLabBadge();
+        refreshLabBadge();
         settingsBarEntryProvider.addEntries(cameraFragmentBinding.settingsBar);
         this.mCameraUIView.refresh(CaptureController.isProcessing);
     }
 
     void refreshCaptureSettingsEntries() {
+        if (labBadge == null) installLabBadge();
+        refreshLabBadge();
         settingsBarEntryProvider.refreshEntries(cameraFragmentBinding.settingsBar);
         cameraFragmentBinding.invalidateAll();
     }
@@ -691,12 +730,13 @@ public class CameraFragment extends Fragment {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_RESUME_BEGIN);
         super.onResume();
-        ConflictConfirm.setHandler((message, yes) -> {
+        ConflictConfirm.setHandler((message, yesLabel, yes) -> {
             Activity a = getActivity();
             if (a == null || a.isFinishing()) return;
             new android.app.AlertDialog.Builder(a)
                     .setMessage(message)
-                    .setPositiveButton(android.R.string.yes, (d, w) -> yes.run())
+                    .setPositiveButton(yesLabel != null ? yesLabel : getString(android.R.string.yes),
+                            (d, w) -> yes.run())
                     .setNegativeButton(android.R.string.no, null)
                     .show();
         });

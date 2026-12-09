@@ -175,6 +175,7 @@ public class CameraQuickControlsTest {
     }
 
     @After public void restore() {
+        ConflictConfirm.setHandler(null);
         if (ShadowDialog.getLatestDialog() != null) ShadowDialog.getLatestDialog().dismiss();
         ReflectionHelpers.setStaticField(Build.class, "FINGERPRINT", previousFingerprint);
         CaptureController.mCameraCharacteristics = previousCharacteristics;
@@ -368,6 +369,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void measured4k25DoesNotPromoteFailed90fpsOrUntestedCodec() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         verifiedRear4k();
         assertTrue(settings.select(CameraQuickSettings.Field.FPS, "8"));
         Map<String, ?> before = prefs.getAll();
@@ -378,6 +380,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void measured4k60DoesNotPromoteOtherFirmwareLensCodecOrHigherFrameRates() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         verifiedRear4k();
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "9"));
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "6"));
@@ -422,6 +425,7 @@ public class CameraQuickControlsTest {
 
 
     @Test public void actualFnPromotesMeasured8k30Main10SdrWithoutExtrapolatingHdrOrRate() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         bindSharedPresentation();
         for (String cameraId : new String[]{"2", "3", "4", "5"}) {
             verifiedRear4k();
@@ -451,6 +455,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void actualFnPromotesMeasured8kMain10HigherRatesWithoutExtrapolatingHdr() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         bindSharedPresentation();
         for (String cameraId : new String[]{"2", "3", "4", "5"}) {
             for (String fps : new String[]{"50", "60"}) {
@@ -643,6 +648,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void ordinary240UsesHighSpeedTableAndPersistsExactRateWithoutLab() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         CameraCharacteristics chars = camera.getVideoModeCharacteristics();
@@ -660,11 +666,12 @@ public class CameraQuickControlsTest {
         assertFalse(settings.select(CameraQuickSettings.Field.RESOLUTION, "3840x2160"));
         assertEquals("1920x1080", PreferenceKeys.getVideoResolution());
         when(camera.isDirectVideoCameraRoute()).thenReturn(false);
-        assertFalse(settings.entry(CameraQuickSettings.Field.FPS).choices.stream()
-                .filter(choice -> choice.value.equals("7")).findFirst().get().enabled);
+        assertTrue(settings.entry(CameraQuickSettings.Field.FPS).choices.stream()
+                .filter(choice -> choice.value.equals("7")).findFirst().get().conflict);
     }
 
     @Test public void unavailableHighRateLeavesPreferencesAndCameraUntouched() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         Map<String, ?> before = prefs.getAll();
@@ -675,6 +682,7 @@ public class CameraQuickControlsTest {
     }
 
     @Test public void ordinary4k100PersistsOnlyWhenExactRouteIsAdvertised() {
+        ConflictConfirm.setHandler((m, l, y) -> { });
         mode(CameraMode.VIDEO);
         set(Key.KEY_VIDEO_LAB, "0");
         set(Key.KEY_VIDEO_RESOLUTION, "3840x2160");
@@ -1347,7 +1355,7 @@ public class CameraQuickControlsTest {
         Map<String, ?> before = prefs.getAll();
         java.util.List<String> asked = new java.util.ArrayList<>();
         java.util.List<Runnable> yes = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, y) -> { asked.add(m); yes.add(y); });
+        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); yes.add(y); });
         try {
             assertFalse(settings.select(CameraQuickSettings.Field.FPS, "3"));
             assertEquals(1, asked.size());
@@ -1370,7 +1378,7 @@ public class CameraQuickControlsTest {
         set(Key.KEY_VIDEO_LAB_FPS, "30");
         set(Key.KEY_VIDEO_APV, "1");
         java.util.List<String> asked = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((m, y) -> { asked.add(m); y.run(); });
+        ConflictConfirm.setHandler((m, l, y) -> { asked.add(m); y.run(); });
         try {
             settings.select(CameraQuickSettings.Field.FPS, "60");
         } finally {
