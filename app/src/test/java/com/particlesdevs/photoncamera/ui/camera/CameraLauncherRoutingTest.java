@@ -53,8 +53,8 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = Application.class)
 public class CameraLauncherRoutingTest {
-    private static final int REUSE_FLAGS =
-            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP;
+    // CameraActivity is singleTask, so only the reorder flag is needed to reuse the one camera.
+    private static final int REUSE_FLAGS = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT;
     private static final int URI_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION
             | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
@@ -125,8 +125,9 @@ public class CameraLauncherRoutingTest {
             assertEquals(OUTPUT, next.getParcelableExtra(MediaStore.EXTRA_OUTPUT));
             assertEquals(7, next.getIntExtra("synthetic_option", -1));
             assertEquals(URI_FLAGS | Intent.FLAG_ACTIVITY_FORWARD_RESULT
-                    | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP, next.getFlags());
-            assertEquals(0, next.getFlags() & REUSE_FLAGS);
+                    | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP | REUSE_FLAGS, next.getFlags());
+            assertEquals(0, next.getFlags() & (Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK));
             assertNotEquals(0, source.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK);
         }
     }
@@ -259,7 +260,7 @@ public class CameraLauncherRoutingTest {
         assertFalse(Files.exists(pending.getParent()));
     }
 
-    @Test public void launcherShapedPayloadsAndDistinctTaskRequestsAreNotReused() {
+    @Test public void launcherShapedPayloadsAndDistinctTaskRequestsAreNotPlainLaunchers() {
         Intent clippedLauncher = launcher();
         clippedLauncher.setClipData(ClipData.newRawUri("synthetic output", OUTPUT));
         Intent[] requests = {
@@ -277,7 +278,7 @@ public class CameraLauncherRoutingTest {
         assertFalse(SplashActivity.isPlainLauncherIntent(null));
         for (Intent request : requests) {
             assertFalse(SplashActivity.isPlainLauncherIntent(request));
-            assertEquals(0, route(request, null).getFlags() & REUSE_FLAGS);
+            assertEquals(REUSE_FLAGS, route(request, null).getFlags() & REUSE_FLAGS);
         }
     }
 
