@@ -48,8 +48,37 @@ final class ContentRotator implements ViewTreeObserver.OnGlobalLayoutListener {
             return;
         }
         if (view instanceof ViewGroup group) {
+            if (isLabelCluster(group)) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (child.getTag(R.id.ui_rotation_target) != null) {
+                        child.animate().cancel();
+                        child.setRotation(0f);
+                        child.setTag(R.id.ui_rotation_target, null);
+                    }
+                }
+                rotate(group, animate);
+                return;
+            }
             for (int i = 0; i < group.getChildCount(); i++) apply(group.getChildAt(i), animate);
         }
+    }
+
+    /** A small stack of labels and icons turns as one unit so its parts do not overlap each other. */
+    private boolean isLabelCluster(ViewGroup group) {
+        int count = group.getChildCount();
+        if (count < 2 || group.getWidth() == 0) return false;
+        float limit = 200 * group.getResources().getDisplayMetrics().density;
+        int width = group.getWidth(), height = group.getHeight();
+        // A long strip would swing out of its slot when turned, so only compact stacks qualify.
+        if (width > limit || height > limit || Math.max(width, height) > 3 * Math.min(width, height)) return false;
+        if (group.getRotation() != 0f && group.getTag(R.id.ui_rotation_target) == null) return false;
+        for (int i = 0; i < count; i++) {
+            View child = group.getChildAt(i);
+            if (!(child instanceof TextView || child instanceof ImageView) || child instanceof EditText
+                    || (child.getRotation() != 0f && child.getTag(R.id.ui_rotation_target) == null)) return false;
+        }
+        return true;
     }
 
     private void rotate(View view, boolean animate) {
