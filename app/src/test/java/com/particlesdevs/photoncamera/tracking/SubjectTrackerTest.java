@@ -70,6 +70,17 @@ public class SubjectTrackerTest {
         }
     }
 
+    @Test public void targetAdvancesBetweenDetections() {
+        Rig r = new Rig(false);
+        Person a = new Person(1, 2, 0.3, 0.4, 0.08);
+        r.people.add(a);
+        for (int i = 0; i < 20; i++) { a.cx += 0.005; r.step(); }
+        assertTrue(r.t.lock(r.t.tracks().get(0).id, r.ts));
+        double x0 = r.t.target().cx();
+        double x1 = r.t.targetAt(r.ts + 100_000_000L).cx();
+        assertTrue("moves along its velocity", x1 > x0 + 0.005);
+    }
+
     @Test public void idsAreStableThroughMotionAndDropouts() {
         Rig r = new Rig(false);
         Person a = new Person(1, 2, 0.3, 0.4, 0.08), b = new Person(5, 6, 0.7, 0.4, 0.08);

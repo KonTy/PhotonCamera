@@ -18,7 +18,7 @@ public final class SubjectTracker {
             REACQUIRE_TIMEOUT_NS = 30_000_000_000L, RELAX_NS = 2_000_000_000L;
     public static final double APPEARANCE_FLOOR = 0.35, MATCH_GATE = 0.15, LOW_GATE = 0.4;
     static final double GEOMETRY_THRESHOLD = 0.6, RELAXED_GEOMETRY_THRESHOLD = 0.3,
-            COLOR_THRESHOLD = 0.55, MARGIN = 0.05, HIST_KEEP = 0.85, EDGE = 0.02;
+            COLOR_THRESHOLD = 0.65, MARGIN = 0.05, HIST_KEEP = 0.85, EDGE = 0.02;
     private static final int MIN_HITS = 2;
     /** The chosen subject's track coasts this long through detector misses before re-acquisition. */
     static final long HOLD_NS = 900_000_000L;
@@ -415,6 +415,22 @@ public final class SubjectTracker {
         if (state == LockState.SEARCHING)
             return new Target(LockState.SEARCHING, false, heldBox, null, null, null, null, -1, -1);
         return current;
+    }
+
+    /** The target with live boxes advanced by their velocity to {@code ts}, for frames between detections. */
+    public Target targetAt(long ts) {
+        Target t = target();
+        if (t == null || t.state != LockState.TRACKING) return t;
+        Box fb = face != null ? face.predicted(ts) : null, pb = person != null ? person.predicted(ts) : null;
+        double[] eye = t.eye; Box eyeBox = t.eyeBox;
+        if (face != null && eye != null) {
+            double dt = Math.min(Math.max(0, (ts - face.lastSeen) / 1e9), 0.5);
+            double dx = face.kx.v * dt, dy = face.ky.v * dt;
+            eye = new double[]{eye[0] + dx, eye[1] + dy};
+            eyeBox = new Box(eyeBox.left + dx, eyeBox.top + dy, eyeBox.right + dx, eyeBox.bottom + dy);
+        }
+        return new Target(LockState.TRACKING, provisional, fb != null ? fb : pb, fb, pb, eye, eyeBox,
+                t.faceId, t.personId);
     }
 
     private void publish(long ts) {

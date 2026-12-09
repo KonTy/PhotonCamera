@@ -23,6 +23,8 @@ public final class SubjectTrackingService {
     private static final String TAG = "SubjectTracking";
     private static final int MIN_INTERVAL_MS = 66;
     private static final int TAP_MISS_FRAMES = 15;
+    private static final long INTERP_MS = 33;
+    private volatile long lastDetTs;
 
     public interface Listener {
         /** Called on the tracking thread each processed frame. target is null when nobody is held. */
@@ -153,6 +155,14 @@ public final class SubjectTrackingService {
         }
     }
 
+    private int meanLuma() {
+        long sum = 0; int n = 0;
+        for (int y = 0; y < bmp.getHeight(); y += 16) for (int x = 0; x < bmp.getWidth(); x += 16) {
+            int c = bmp.getPixel(x, y); sum += (c >> 8) & 0xff; n++;
+        }
+        return n == 0 ? 0 : (int) (sum / n);
+    }
+
     private void process(int viewW, int viewH) {
         long ts = SystemClock.elapsedRealtimeNanos();
         List<Detection> dets;
@@ -161,7 +171,8 @@ public final class SubjectTrackingService {
         catch (RuntimeException e) { Log.w(TAG, "detect failed", e); return; }
         if (++frames % 30 == 1) Log.d(TAG, "detect " + (SystemClock.elapsedRealtime() - t0) + " ms, "
                 + dets.size() + " detections, " + bmp.getWidth() + "x" + bmp.getHeight() + ", tracks="
-                + tracker.tracks().size() + " lock=" + tracker.lockState());
+                + tracker.tracks().size() + " luma=" + meanLuma() + " lock=" + tracker.lockState());
+        lastDetTs = ts;
         tracker.update(dets, ts);
         float[] tap;
         boolean auto;
@@ -195,5 +206,22 @@ public final class SubjectTrackingService {
         for (SubjectTracker.Track tr : tracker.tracks())
             if (tr.kind == Detection.Kind.FACE && tr.live(ts)) faces.add(tr.box());
         listener.onFrame(t, faces, viewW, viewH);
+        final Handler hh = handler;
+        if (hh != null && t != null) hh.postDelayed(() -> interpolate(viewW, viewH, ts), INTERP_MS);
+    }
+
+    /** Per-frame box propagation between detections (constant velocity). */
+    private void interpolate(int viewW, int viewH, long detTs) {
+        if (!running || lastDetTs != detTs) return;
+        long now = SystemClock.elapsedRealtimeNanos();
+        SubjectTracker.Target t = tracker.targetAt(now);
+        if (t == null || t.state != SubjectTracker.LockState.TRACKING) return;
+        latest = t;
+        List<Box> faces = new ArrayList<>();
+        for (SubjectTracker.Track tr : tracker.tracks())
+            if (tr.kind == Detection.Kind.FACE && tr.live(now)) faces.add(tr.predicted(now));
+        listener.onFrame(t, faces, viewW, viewH);
+        Handler h = handler;
+        if (h != null) h.postDelayed(() -> interpolate(viewW, viewH, detTs), INTERP_MS);
     }
 }
