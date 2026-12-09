@@ -6217,3 +6217,6 @@ With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 fa
 
 ### 27612
 - Hold-shutter auto-record now waits for videoStartSlotAvailable + settled session (3 consecutive 150 ms polls, 6 s cap); red banner is cleared when a recording starts (UserMessages.clearBanner). Live: hold from Photo recorded ~10 s at 30 fps without the "not ready" error.
+
+### 27613
+- REC pill moved below the top chip row (marginTop 68dp) so it no longer covers BIT DEPTH/BITRATE. Live (8K APV 422 10-bit): FPS chip 30, REC pill clear of chips, "Finalizing video" toast shown.
