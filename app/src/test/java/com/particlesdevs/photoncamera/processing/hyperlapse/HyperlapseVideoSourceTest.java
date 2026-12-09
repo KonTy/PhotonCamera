@@ -44,6 +44,26 @@ public class HyperlapseVideoSourceTest {
         }
     }
 
+    @Test public void streamedFramesKeepAtMostOneScratchFileOnDisk() throws Exception {
+        Path scratch = Files.createTempDirectory("hyperlapse-stream-");
+        try (HyperlapseVideoSource source = new HyperlapseVideoSource(new FakeDecoder(5_000_000))) {
+            Path directory;
+            try (HyperlapseVideoSource.Materialized streamed = source.streamSelected(
+                    List.of(0L, 1_000_000L, 2_000_000L, 3_000_000L), 32, 18, scratch, () -> false)) {
+                directory = Files.list(scratch).findFirst().orElseThrow();
+                for (int i = 0; i < 4; i++) {
+                    assertTrue(Files.isRegularFile(streamed.frames().get(i)));
+                    try (var files = Files.list(directory)) {
+                        assertEquals(1, files.count());
+                    }
+                }
+            }
+            assertTrue(!Files.exists(directory));
+        } finally {
+            Files.deleteIfExists(scratch);
+        }
+    }
+
     @Test public void sourceLongerThanFrameBudgetIsDownsampledNotRefused() throws Exception {
         try (HyperlapseVideoSource source =
                      new HyperlapseVideoSource(new FakeDecoder(100_000_000))) {

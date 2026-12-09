@@ -56,9 +56,18 @@ public final class HyperlapseVideoSource implements AutoCloseable {
         private final Path directory;
         private final List<Path> frames;
 
+        private final boolean lazy;
+
         Materialized(Path directory, List<Path> frames) {
             this.directory = Objects.requireNonNull(directory);
             this.frames = List.copyOf(frames);
+            this.lazy = false;
+        }
+
+        Materialized(Path directory, List<Path> frames, boolean lazy) {
+            this.directory = Objects.requireNonNull(directory);
+            this.frames = frames;
+            this.lazy = lazy;
         }
 
         public List<Path> frames() {
@@ -67,6 +76,14 @@ public final class HyperlapseVideoSource implements AutoCloseable {
 
         @Override public void close() throws IOException {
             IOException failure = null;
+            if (lazy) {
+                try (var scratch = Files.list(directory)) {
+                    for (Path leftover : (Iterable<Path>) scratch::iterator)
+                        Files.deleteIfExists(leftover);
+                }
+                Files.deleteIfExists(directory);
+                return;
+            }
             for (Path frame : frames) {
                 try {
                     Files.deleteIfExists(frame);
@@ -186,6 +203,44 @@ public final class HyperlapseVideoSource implements AutoCloseable {
             if (cleanup != null) error.addSuppressed(cleanup);
             throw error;
         }
+    }
+
+    /**
+     * Lazily decodes each selected frame to a scratch JPEG when first read in order and deletes the
+     * previous one, so disk use stays at one frame regardless of output length.
+     */
+    public Materialized streamSelected(
+            List<Long> timestampsUs, int width, int height, Path scratchRoot,
+            BooleanSupplier cancelled) throws IOException {
+        Objects.requireNonNull(cancelled);
+        if (timestampsUs == null || timestampsUs.size() < 2)
+            throw new IllegalArgumentException("At least two hyperlapse frames must be selected");
+        if (width <= 0 || height <= 0)
+            throw new IllegalArgumentException("Invalid hyperlapse output dimensions");
+        Files.createDirectories(scratchRoot);
+        Path directory = Files.createTempDirectory(scratchRoot, "hyperlapse-");
+        List<Long> times = List.copyOf(timestampsUs);
+        List<Path> lazy = new java.util.AbstractList<>() {
+            private int lastIndex = -1;
+            @Override public int size() { return times.size(); }
+            @Override public Path get(int index) {
+                try {
+                    requireNotCancelled(cancelled);
+                    Path frame = directory.resolve(String.format(
+                            java.util.Locale.ROOT, "frame-%06d.jpg", index));
+                    if (index != lastIndex) {
+                        if (lastIndex >= 0) Files.deleteIfExists(directory.resolve(String.format(
+                                java.util.Locale.ROOT, "frame-%06d.jpg", lastIndex)));
+                        decoder.writeJpeg(times.get(index), width, height, frame, 92);
+                        lastIndex = index;
+                    }
+                    return frame;
+                } catch (IOException error) {
+                    throw new java.io.UncheckedIOException(error);
+                }
+            }
+        };
+        return new Materialized(directory, lazy, true);
     }
 
     @Override public void close() throws IOException {

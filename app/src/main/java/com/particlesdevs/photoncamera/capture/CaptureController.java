@@ -2841,6 +2841,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private Range<Integer> mHighSpeedFpsRange;
     /** Recording start (elapsedRealtime) + UI ticker for the REC badge. */
     private long mVideoRecordStartMs = 0;
+    private HikeGyroLogger mHikeGyro;
     private android.os.Handler mVideoRecTickHandler;
     private Runnable mVideoRecTickRunnable;
     private Size target;
@@ -3032,7 +3033,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                         result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW));
                             }
                         }
-                        if (attempt.input.hyperlapse && attempt.started) {
+                        if (attempt.input.hyperlapse && !(attempt.input.hike && mHikeGyro != null) && attempt.started) {
                             var gyro = PhotonCamera.getGyro();
                             if (gyro != null && attempt.hyperlapseGyro.size()
                                     < 30 * 3600 * 4) {
@@ -4211,10 +4212,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PhotonCamera.showToast(R.string.video_frame_cadence_warning);
         boolean renderHyperlapse = finalized && attempt.input.hyperlapse
                 && attempt.input.hyperlapseSpec != null && attempt.output != null;
+        List<HyperlapseGyroPath.Sample> renderGyro = attempt.hyperlapseGyro;
+        HikeGyroLogger hikeGyro = mHikeGyro;
+        mHikeGyro = null;
+        if (hikeGyro != null) {
+            List<HyperlapseGyroPath.Sample> batched = hikeGyro.stop();
+            if (batched.size() > 1) renderGyro = batched;
+        }
         if (renderHyperlapse) {
             try {
                 startHyperlapseRender(attempt.output.toPath(), attempt.input.hyperlapseSpec,
-                        attempt.hyperlapseGyro);
+                        renderGyro);
             } catch (RuntimeException error) {
                 Log.e(TAG, "Hyperlapse render admission failed", error);
                 renderHyperlapse = false;
@@ -13442,6 +13450,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void startVideoRecTicker() {
         stopVideoRecTicker();
         mVideoRecordStartMs = SystemClock.elapsedRealtime();
+        VideoAttempt hikeAttempt = mVideoAttempt;
+        if (hikeAttempt != null && hikeAttempt.input.hike && activity != null) {
+            if (mHikeGyro != null) mHikeGyro.stop();
+            mHikeGyro = HikeGyroLogger.start(activity.getApplicationContext(),
+                    mVideoRecordStartMs * 1_000_000L);
+            Log.i(TAG, "Hike batched gyro " + (mHikeGyro != null ? "on" : "unavailable"));
+        }
         try {
             cameraEventsListener.onVideoRecordingStarted();
         } catch (Exception ignored) {

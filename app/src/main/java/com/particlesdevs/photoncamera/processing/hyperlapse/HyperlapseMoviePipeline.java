@@ -93,7 +93,7 @@ public final class HyperlapseMoviePipeline {
                 sampling.maxFrames(), planning, cancelled);
         requireNotCancelled(cancelled);
         try (HyperlapseVideoSource.Materialized materialized =
-                     source.materializeSelected(videoPlan.selectedTimestampsUs(),
+                     source.streamSelected(videoPlan.selectedTimestampsUs(),
                              render.width(), render.height(), scratchRoot, cancelled)) {
             requireNotCancelled(cancelled);
             HyperlapseRenderPlanBuilder.Plan plan = videoPlan.renderPlan();

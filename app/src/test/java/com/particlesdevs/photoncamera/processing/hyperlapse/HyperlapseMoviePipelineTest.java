@@ -37,6 +37,7 @@ public class HyperlapseMoviePipelineTest {
                 new AtomicReference<>();
         HyperlapseMoviePipeline.Encoder encoder = (spec, frames, corrections, target, cancelled) -> {
             encodedSpec.set(spec);
+            for (Path frame : frames) assertTrue(Files.isRegularFile(frame));
             encodedFrames.set(frames);
             encodedCorrections.set(corrections);
             Files.createFile(target);
@@ -53,9 +54,8 @@ public class HyperlapseMoviePipelineTest {
         }
 
         assertEquals(3, encodedSpec.get().frameCount());
-        assertEquals(3, encodedFrames.get().size());
+        assertEquals(3, encodedFrames.get().size()); // size is known without decoding
         assertEquals(3, encodedCorrections.get().size());
-        for (Path frame : encodedFrames.get()) assertFalse(Files.exists(frame));
         Files.deleteIfExists(output);
         try (var entries = Files.list(scratch)) {
             assertEquals(0, entries.count());
@@ -131,7 +131,6 @@ public class HyperlapseMoviePipelineTest {
                     }));
         }
         assertFalse(Files.exists(output));
-        for (Path frame : encodedFrames.get()) assertFalse(Files.exists(frame));
         try (var entries = Files.list(scratch)) {
             assertEquals(0, entries.count());
         }
