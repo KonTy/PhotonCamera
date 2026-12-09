@@ -122,6 +122,11 @@ public final class NoticeBanner extends LinearLayout {
         render();
     }
 
+    public void dismissAll() {
+        while (!queue.isEmpty()) queue.dismissNewest();
+        render();
+    }
+
     public int pendingCount() { return queue.pending(); }
 
     public CharSequence shownText() { return text.getText(); }

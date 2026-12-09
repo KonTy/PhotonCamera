@@ -6214,3 +6214,6 @@ With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 fa
 ### 27611
 - Reconfigure watchdog: a session configuration pending over 5 s triggers restartCamera (RECONFIGURE_WATCHDOG log).
 - Long-press on the Photo shutter switches to Video and starts recording once the session is settled (isVideoStartReady). Live-unverified (phone locked during test).
+
+### 27612
+- Hold-shutter auto-record now waits for videoStartSlotAvailable + settled session (3 consecutive 150 ms polls, 6 s cap); red banner is cleared when a recording starts (UserMessages.clearBanner). Live: hold from Photo recorded ~10 s at 30 fps without the "not ready" error.

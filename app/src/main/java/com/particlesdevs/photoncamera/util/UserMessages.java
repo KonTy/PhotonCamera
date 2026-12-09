@@ -60,6 +60,14 @@ public final class UserMessages {
         });
     }
 
+    /** Clears stale banners, e.g. once a recording has actually started. */
+    public static void clearBanner() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            NoticeBanner b = banner == null ? null : banner.get();
+            if (b != null) b.dismissAll();
+        });
+    }
+
     /** Forgets the last message so tests are not affected by repeats from earlier tests. */
     public static void resetRepeatWindow() {
         lastText = null;

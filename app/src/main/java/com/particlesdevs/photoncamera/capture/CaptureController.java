@@ -5439,8 +5439,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** True once a settled preview session exists, so a recording can start without racing a reconfigure. */
     public boolean isVideoStartReady() {
-        return mCaptureSession != null && mVideoAttempt == null && !mIsRecordingVideo && isCameraResumed
-                && !mSubjectClosing && !mCameraOpening.get() && !lensSwitchScheduler.isActive()
+        return mCaptureSession != null && !mIsRecordingVideo && isCameraResumed
+                && !mSubjectClosing && videoStartSlotAvailable()
                 && !previewFrameWatchdog.active() && !reconfigureWatchdog.active();
     }
 
@@ -12397,6 +12397,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 attempt.routeKey = routeKey;
                 mVideoAttempt = attempt;
                 mIsRecordingVideo = true;
+                UserMessages.clearBanner();
                 mVideoHdrActive = false;
                 cancelLogicalZoom();
                 createCameraPreviewSession(false);

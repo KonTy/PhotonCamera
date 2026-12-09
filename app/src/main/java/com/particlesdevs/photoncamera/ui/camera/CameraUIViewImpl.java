@@ -734,18 +734,21 @@ public class CameraUIViewImpl implements CameraUIView {
             return false;
         long deadline = android.os.SystemClock.uptimeMillis() + HOLD_VIDEO_WAIT_MS;
         Runnable start = new Runnable() {
+            int stable;
             @Override public void run() {
                 CaptureController camera = cameraFragment.captureController;
                 if (mDestroyed || camera == null || sessionMode() != CameraMode.VIDEO || camera.mIsRecordingVideo)
                     return;
-                if (camera.isVideoStartReady()) {
+                // Two consecutive ready polls so the mode-switch reconfigure has really begun and finished.
+                stable = camera.isVideoStartReady() ? stable + 1 : 0;
+                if (stable >= 3) {
                     uiEventsListener.onClick(mShutterButton);
                 } else if (android.os.SystemClock.uptimeMillis() < deadline) {
                     mShutterButton.postDelayed(this, 150);
                 }
             }
         };
-        mShutterButton.postDelayed(start, 150);
+        mShutterButton.postDelayed(start, 300);
         return true;
     }
 
