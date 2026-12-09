@@ -175,6 +175,7 @@ public class CameraActivity extends BaseActivity {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_LAYOUT_READY);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        stealthHost = new java.lang.ref.WeakReference<>(this);
 
         PreferenceManager.setDefaultValues(this, R.xml.preferences, MigrationManager.readAgain);
         PreferenceKeys.setDefaults(this);
@@ -715,8 +716,56 @@ public class CameraActivity extends BaseActivity {
         super.onDestroy();
     }
 
+    private static java.lang.ref.WeakReference<CameraActivity> stealthHost;
+    private StealthOverlayView stealthOverlay;
+
+    /** Enters the black "stealth" cover over the live viewfinder; recording keeps running underneath. */
+    static boolean enterStealth() {
+        CameraActivity activity = stealthHost != null ? stealthHost.get() : null;
+        if (activity == null || activity.isFinishing()) return false;
+        activity.runOnUiThread(activity::showStealth);
+        return true;
+    }
+
+    private void showStealth() {
+        if (stealthOverlay != null) return;
+        stealthOverlay = new StealthOverlayView(this, () -> {
+            com.particlesdevs.photoncamera.capture.CaptureController c = PhotonCamera.getCaptureController();
+            return c != null && c.mIsRecordingVideo;
+        }, this::hideStealth);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(stealthOverlay,
+                new android.view.ViewGroup.LayoutParams(-1, -1));
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = 0.01f;
+        getWindow().setAttributes(lp);
+    }
+
+    private void hideStealth() {
+        if (stealthOverlay == null) return;
+        ((android.view.ViewGroup) getWindow().getDecorView()).removeView(stealthOverlay);
+        stealthOverlay = null;
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (stealthOverlay != null) {
+            hideStealth();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (stealthOverlay != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
+                || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            hideStealth();
+            return true;
+        }
         if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,
                 this::performCameraHardwareFocus)) {
             return true;

@@ -54,6 +54,7 @@ final class CameraControlBindings {
         map.put(BindingKey.CODEC, new Codec());
         map.put(BindingKey.BITRATE, new Bitrate());
         map.put(BindingKey.SPEED, new HyperlapseSpeed());
+        map.put(BindingKey.STEALTH, new Stealth());
         map.put(BindingKey.BIT_DEPTH, new BitDepth());
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
@@ -243,6 +244,17 @@ final class CameraControlBindings {
         @Override public String label() {
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed() + "x";
         }
+    }
+
+    /** Stealth chip: picking the entry covers the screen in black with a blinking recording dot. */
+    private static final class Stealth extends VideoPref {
+        @Override public List<ControlOption> options() {
+            List<ControlOption> out = new java.util.ArrayList<>();
+            out.add(new ControlOption("black", "Black screen + red dot", true, false));
+            return out;
+        }
+        @Override public boolean select(String value) { return CameraActivity.enterStealth(); }
+        @Override public String label() { return "Black"; }
     }
 
     /** Bitrate picker: Auto plus steps clamped to the selected encoder's reported maximum. */
