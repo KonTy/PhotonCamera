@@ -632,9 +632,11 @@ final class CameraQuickSettings {
 
     /** Auto-adjustment notes from one change, shown as a single notice. */
     private final java.util.List<String> notices = new java.util.ArrayList<>();
+    private final java.util.List<String> infoNotices = new java.util.ArrayList<>();
 
     private boolean selectOwned(CaptureController camera, Field field, String value) {
         notices.clear();
+        infoNotices.clear();
         if (!camera.canEditCaptureConfiguration()) {
             if (camera.mIsRecordingVideo) PhotonCamera.showToast(R.string.quick_stop_recording);
             else deferSelection(field, value);
@@ -811,6 +813,10 @@ final class CameraQuickSettings {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
             notices.add("Super steady needs 4K30 or lower SDR: using Standard steady");
         }
+        if (!infoNotices.isEmpty()) {
+            com.particlesdevs.photoncamera.util.UserMessages.info(android.text.TextUtils.join("\n", infoNotices));
+            infoNotices.clear();
+        }
         if (!notices.isEmpty()) {
             PhotonCamera.showToast(android.text.TextUtils.join("\n", notices));
             notices.clear();
@@ -942,10 +948,10 @@ final class CameraQuickSettings {
         SharedPreferences p = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
         EightKResolver.Settings now = currentVideoSettings();
         if (to8k && !was8k) {
-            EightKResolver.Result r = EightKResolver.toEightK(now, null);
+            EightKResolver.Result r = EightKResolver.toEightK(now, null, PreferenceKeys.isVideoApv());
             p.edit().putString(EIGHT_K_SAVED, encode(now)).putString(EIGHT_K_ENTERED, encode(r.settings)).apply();
             putSettings(changes, r.settings);
-            if (!r.changes.isEmpty()) notices.add("8K: " + android.text.TextUtils.join(", ", r.changes));
+            if (!r.changes.isEmpty()) infoNotices.add("8K: " + android.text.TextUtils.join(", ", r.changes));
         } else if (!to8k && was8k) {
             EightKResolver.Settings saved = decode(p.getString(EIGHT_K_SAVED, null));
             EightKResolver.Settings entered = decode(p.getString(EIGHT_K_ENTERED, null));

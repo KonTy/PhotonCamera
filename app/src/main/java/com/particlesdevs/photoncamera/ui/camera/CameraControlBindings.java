@@ -224,7 +224,7 @@ final class CameraControlBindings {
         }
         @Override public String label() {
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
-                    ? "AUTO " + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
+                    ? "AUTO " + ("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
                     : (("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s");
         }
     }

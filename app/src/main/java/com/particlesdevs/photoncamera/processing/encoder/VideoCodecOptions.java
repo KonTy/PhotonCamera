@@ -107,9 +107,11 @@ public final class VideoCodecOptions {
     }
 
     /** APV auto bitrate in Mbit/s: ~1.6 bit/pixel (4K30=400, 4K60=800), 1.2 above 20 MP (8K30 ~1.2 Gbit/s), VBR target. */
+    public static final int APV_MAX_MBPS = 1000;
+
     public static int apvAutoBitrateMbps(int width, int height, int fps) {
         double px = Math.max(1, width) * (double) Math.max(1, height);
         double bpp = px > 20e6 ? 1.2 : 1.6;
-        return (int) Math.max(50, Math.min(2000, Math.round(px * Math.max(1, fps) * bpp / 1e6)));
+        return (int) Math.max(50, Math.min(APV_MAX_MBPS, Math.round(px * Math.max(1, fps) * bpp / 1e6)));
     }
 }

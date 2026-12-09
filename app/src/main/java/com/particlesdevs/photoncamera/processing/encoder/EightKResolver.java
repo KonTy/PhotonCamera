@@ -46,16 +46,18 @@ public final class EightKResolver {
         return fpsMode;
     }
 
-    public static Result toEightK(Settings in, String[] fpsLabels) {
+    public static Result toEightK(Settings in, String[] fpsLabels) { return toEightK(in, fpsLabels, false); }
+
+    public static Result toEightK(Settings in, String[] fpsLabels, boolean apv) {
         List<String> ch = new ArrayList<>();
         boolean hevc = true;
         boolean hdr = false;
         int fpsMode = FPS_MODE_30;
         int session = 0;
         int mbps = Math.max(MIN_MBPS, Math.min(MAX_MBPS, in.mbps <= 0 ? MAX_MBPS : in.mbps));
-        if (!in.hevc) ch.add("codec H.264\u2192HEVC");
+        if (!in.hevc && !apv) ch.add("codec H.264\u2192HEVC");
         if (in.hdr) ch.add("HDR\u2192SDR");
-        if (in.fpsMode != fpsMode) ch.add("fps " + label(fpsLabels, in.fpsMode) + "\u219230");
+        if (in.fpsMode != fpsMode && in.fpsMode > 0) ch.add("fps " + label(fpsLabels, in.fpsMode) + "\u219230");
         if (in.mbps != mbps && in.mbps > 0) ch.add("bitrate " + in.mbps + "\u2192" + mbps + " Mbit/s");
         return new Result(new Settings(hevc, hdr, fpsMode, session, mbps), ch);
     }

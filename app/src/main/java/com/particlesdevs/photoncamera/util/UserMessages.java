@@ -49,6 +49,17 @@ public final class UserMessages {
         });
     }
 
+    /** Neutral, auto-dismissing note for automatic setting adjustments; never styled as an error. */
+    public static void info(CharSequence text) {
+        if (text == null) return;
+        String msg = text.toString();
+        Log.i(TAG, msg);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            NoticeBanner b = banner == null ? null : banner.get();
+            if (b != null) b.postInfo(msg);
+        });
+    }
+
     /** Forgets the last message so tests are not affected by repeats from earlier tests. */
     public static void resetRepeatWindow() {
         lastText = null;

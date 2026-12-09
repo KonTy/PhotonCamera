@@ -6196,3 +6196,6 @@ APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab w
 ## APV rate analysis (user 8K clip)
 - 8K30 APV menu 1000 Mbit/s produced ~728 Mbit/s (701-766 per second); 4K/1080p reach ~95% of request (docs APV_CODEC.md). The encoder (c2.qti.apv, VBR) is quality/QP limited, so APV rates are labelled "up to" / "<=". Stored values are unchanged.
 - Logged "[apvE] Few parameters failed to configure" and the single 66 ms sensor gap are not yet root-caused (needs a device C2 param dump while the phone is Asleep).
+
+### 27603: resolver notes are informational
+8K resolver adjustments now use `UserMessages.info` (neutral grey, auto-dismiss), never the red banner; they no longer announce HEVC when APV is selected or an unset (0) fps. APV auto bitrate is capped at the 1000 Mbit/s menu maximum and the chip reads "AUTO ≤N M".

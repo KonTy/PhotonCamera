@@ -44,4 +44,14 @@ public class EightKResolverTest {
         assertEquals(VideoModeSupport.modeForFps(30), EightKResolver.capFpsMode("7680x4320", sixty));
         assertEquals(sixty, EightKResolver.capFpsMode("3840x2160", sixty));
     }
+
+    @Test public void apvAndUnsetFpsAreNotAnnounced() {
+        EightKResolver.Settings in = new EightKResolver.Settings(false, false, 0, 0, 0);
+        assertTrue(EightKResolver.toEightK(in, L, true).changes.isEmpty());
+        assertFalse(EightKResolver.toEightK(in, L, false).changes.isEmpty());
+    }
+
+    @Test public void apvAutoBitrateNeverExceedsMenuMaximum() {
+        assertEquals(VideoCodecOptions.APV_MAX_MBPS, VideoCodecOptions.apvAutoBitrateMbps(7680, 4320, 30));
+    }
 }

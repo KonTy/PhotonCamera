@@ -55,8 +55,10 @@ public final class NoticeBanner extends LinearLayout {
         int pending() { return messages.size(); }
     }
 
+    private static final android.os.Handler HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Queue queue = new Queue();
     private final TextView text;
+    private final java.util.Set<String> infos = new java.util.HashSet<>();
 
     public NoticeBanner(Activity activity) {
         super(activity);
@@ -105,7 +107,14 @@ public final class NoticeBanner extends LinearLayout {
     public void post(String msg, boolean persistent) {
         queue.add(msg);
         render();
-        if (!persistent) postDelayed(() -> { queue.remove(msg); render(); }, INFO_MIN_MS);
+        if (!persistent) HANDLER.postDelayed(() -> { queue.remove(msg); render(); }, INFO_MIN_MS);
+    }
+
+    public void postInfo(String msg) {
+        infos.add(msg);
+        queue.add(msg);
+        render();
+        HANDLER.postDelayed(() -> { queue.remove(msg); infos.remove(msg); render(); }, INFO_MIN_MS);
     }
 
     public void dismissNewest() {
@@ -128,6 +137,7 @@ public final class NoticeBanner extends LinearLayout {
         if (c > 1) sb.append("  \u00d7").append(c);
         if (more > 0) sb.append("  (+").append(more).append(")");
         text.setText(sb);
+        setBackgroundColor(infos.contains(queue.newest()) ? 0xFF37474F : 0xFF8B1A1A);
         setVisibility(VISIBLE);
     }
 }
