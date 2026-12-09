@@ -44,6 +44,15 @@ public class HyperlapseVideoSourceTest {
         }
     }
 
+    @Test public void sourceLongerThanFrameBudgetIsDownsampledNotRefused() throws Exception {
+        try (HyperlapseVideoSource source =
+                     new HyperlapseVideoSource(new FakeDecoder(100_000_000))) {
+            HyperlapseVideoSource.Sample sample = source.sample(1_000_000, 24, 18, 8);
+            org.junit.Assert.assertTrue(sample.frames().size() <= 8);
+            org.junit.Assert.assertTrue(sample.frames().size() >= 2);
+        }
+    }
+
     @Test public void sourceRequiresEnoughFramesAndRejectsUnreliableMotion()
             throws Exception {
         try (HyperlapseVideoSource shortSource =

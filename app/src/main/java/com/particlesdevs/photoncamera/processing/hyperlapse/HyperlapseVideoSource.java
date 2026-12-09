@@ -110,8 +110,11 @@ public final class HyperlapseVideoSource implements AutoCloseable {
         if (duration <= 0)
             throw new IOException("Hyperlapse source duration is unavailable");
         long count = (duration + intervalUs - 1) / intervalUs;
-        if (count > maxFrames)
-            throw new IOException("Hyperlapse source exceeds the admitted frame budget");
+        if (count > maxFrames) {
+            // Never refuse after capture: widen the analysis stride to fit the frame budget.
+            intervalUs = (duration + maxFrames - 1) / maxFrames;
+            count = (duration + intervalUs - 1) / intervalUs;
+        }
         if (count < 2)
             throw new IOException("Hyperlapse source has fewer than two sampled frames");
         List<HyperlapseMotionEstimator.Frame> frames = new ArrayList<>();
