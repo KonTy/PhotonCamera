@@ -4164,9 +4164,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (usesPrivateVideoOutput(attempt.input) && attempt.output != null) {
             Path temporary = attempt.output.toPath();
+            boolean keepPartial = false;
             if (stopFailed && attempt.publicationDestination != null && attempt.output.length() > 0
                     && !isSlowMotionInput(attempt.input)) {
                 // Never lose a clip: recover the partial file instead of deleting it.
+                keepPartial = true;
                 try {
                     SharedMediaOutput.publish(temporary, attempt.publicationDestination);
                     attempt.output = attempt.publicationDestination.toFile();
@@ -4201,7 +4203,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             : "Screen-off recording could not publish a complete file");
                 }
             }
-            if (!finalized && !stopFailed) {
+            if (!finalized && !keepPartial) {
                 discardPrivateVideoTemporary(attempt);
             }
         }
