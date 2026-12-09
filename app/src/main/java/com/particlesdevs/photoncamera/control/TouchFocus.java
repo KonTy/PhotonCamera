@@ -398,6 +398,25 @@ public class TouchFocus {
         startFocusSequence(region);
     }
 
+    /**
+     * AF region centred on a preview-surface point, side scaled by {@code scale} from the tap size.
+     * Used by the subject tracker for Person/Eye AF; surface and viewfinder frame share an origin
+     * apart from the layout offset, which is corrected here.
+     */
+    public MeteringRectangle subjectRegion(float surfaceX, float surfaceY, float scale) {
+        View surface = captureController.previewSurface();
+        if (surface == null) return null;
+        int[] fl = new int[2], sl = new int[2];
+        viewfinderFrame.getLocationInWindow(fl);
+        surface.getLocationInWindow(sl);
+        MeteringRectangle r = computeTapRegion(surfaceX + sl[0] - fl[0], surfaceY + sl[1] - fl[1]);
+        if (r == null || scale == 1f) return r;
+        int side = Math.max(8, Math.round(r.getWidth() * scale));
+        int cx = r.getX() + r.getWidth() / 2, cy = r.getY() + r.getHeight() / 2;
+        return new MeteringRectangle(Math.max(0, cx - side / 2), Math.max(0, cy - side / 2), side, side,
+                r.getMeteringWeight());
+    }
+
     /** Tracked object left the frame: full-frame continuous AF through the normal release path. */
     public void releaseObject() { resetAutoFocus(); }
 

@@ -19,6 +19,9 @@ import com.particlesdevs.photoncamera.util.UserMessages;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import com.particlesdevs.photoncamera.tracking.Box;
+import com.particlesdevs.photoncamera.tracking.SubjectTracker;
+import com.particlesdevs.photoncamera.tracking.SubjectTrackingService;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -364,8 +367,135 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final com.particlesdevs.photoncamera.control.ObjectFocusGate mObjectGate =
             new com.particlesdevs.photoncamera.control.ObjectFocusGate();
 
-    /** Tap-to-object: follow the tapped patch on a quarter-size luma copy; box hides when it leaves the frame. */
+    /**
+     * Tap-to-subject: people and faces go to the shared SubjectTracker (re-acquired after occlusion);
+     * anything else falls back to the luma patch tracker below.
+     */
     public void startObjectTrack(float x, float y, View frame) {
+        if (mTextureView == null || frame == null) return;
+        int[] fl = new int[2], sl = new int[2];
+        frame.getLocationInWindow(fl);
+        mTextureView.getLocationInWindow(sl);
+        SubjectTrackingService svc = tracking();
+        if (svc.available()) {
+            mObjectOffX = fl[0] - sl[0]; mObjectOffY = fl[1] - sl[1];
+            mTrackedByService = true;
+            mServiceHadBox = false;
+            mObjectGate.reset();
+            svc.tap(x + fl[0] - sl[0], y + fl[1] - sl[1]);
+            return;
+        }
+        startLumaObjectTrack(x, y, frame);
+    }
+
+    public View previewSurface() { return mTextureView; }
+
+    private SubjectTrackingService mTracking;
+    private volatile boolean mTrackedByService, mServiceHadBox;
+
+    private SubjectTrackingService tracking() {
+        if (mTracking == null) mTracking = new SubjectTrackingService(activity, () -> mTextureView,
+                new SubjectTrackingService.Listener() {
+                    @Override public void onFrame(SubjectTracker.Target t, java.util.List<Box> faces, int vw, int vh) {
+                        onSubjectFrame(t, faces, vw, vh);
+                    }
+                    @Override public void onTapMiss(float x, float y) {
+                        mTrackedByService = false;
+                        View frame = mTextureView;
+                        if (frame != null) startLumaObjectTrack(x, y, frame);
+                    }
+                });
+        return mTracking;
+    }
+
+    /** Tracking thread: draw the subject/face boxes and steer AF at the eye, else the face, else the body. */
+    private void onSubjectFrame(SubjectTracker.Target t, java.util.List<Box> faces, int vw, int vh) {
+        final GLPreview view = mTextureView;
+        if (view == null) return;
+        boolean tapMode = mTrackedByService;
+        boolean personAf = "person".equals(PreferenceKeys.getAfRegionPolicy());
+        int[] o = new int[2];
+        view.getLocationInWindow(o);
+        if (tapMode && mTrackBox != null) {
+            final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
+            final int state; final float[] r;
+            if (t == null) { state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.NONE; r = null; }
+            else {
+                state = t.state == SubjectTracker.LockState.TRACKING
+                        ? com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.LOCKED
+                        : com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.SEARCHING;
+                r = new float[]{(float) t.box.left * vw + o[0], (float) t.box.top * vh + o[1],
+                        (float) t.box.right * vw + o[0], (float) t.box.bottom * vh + o[1]};
+            }
+            tb.post(() -> tb.update(state, r));
+        }
+        if (!tapMode && personAf && mFaceBox != null) {
+            final com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView fb = mFaceBox;
+            int n = 0;
+            final float[] rects = new float[com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView.MAX * 4];
+            Box primary = t != null && t.faceBox != null ? t.faceBox : null;
+            if (primary != null) {
+                n = putRect(rects, n, primary, vw, vh, o);
+            }
+            for (Box f : faces) {
+                if (n >= com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView.MAX) break;
+                if (primary != null && f.iou(primary) > 0.7) continue;
+                n = putRect(rects, n, f, vw, vh, o);
+            }
+            final int count = n;
+            final float[] eyeBox = t != null && t.eye != null && t.eyeBox != null && t.state == SubjectTracker.LockState.TRACKING
+                    ? new float[]{(float) t.eye[0] * vw + o[0], (float) t.eye[1] * vh + o[1],
+                    Math.max(10f, (float) t.eyeBox.width() * vw / 2f)} : null;
+            mFaceShown = n > 0;
+            fb.post(() -> fb.update(count, rects, eyeBox));
+        }
+        if (t == null || t.state != SubjectTracker.LockState.TRACKING) {
+            if (tapMode && mServiceHadBox && t == null) { mServiceHadBox = false; mTouchFocus.releaseObject(); }
+            if (!tapMode && personAf && mFaceAfActive && SystemClock.elapsedRealtime() - mFaceSeenAt > 700) clearFaceAf();
+            if (t == null && tapMode && !mTracking.hasSubject()) mTrackedByService = false;
+            return;
+        }
+        mFaceSeenAt = SystemClock.elapsedRealtime();
+        double fx = t.eye != null ? t.eye[0] : t.box.cx(), fy = t.eye != null ? t.eye[1] : t.box.cy();
+        if (t.eye == null && t.faceBox == null) fy = t.box.top + t.box.height() * 0.2;
+        if (tapMode) {
+            float cx = (float) fx * vw - mObjectOffX, cy = (float) fy * vh - mObjectOffY;
+            if (mObjectGate.accept(SystemClock.elapsedRealtime(), cx, cy, vw)) {
+                try { mTouchFocus.followObject(cx, cy); } catch (RuntimeException e) { Log.w(TAG, "subject follow skipped", e); }
+            }
+            mServiceHadBox = true;
+        } else if (personAf) {
+            drivePersonAf((float) fx * vw, (float) fy * vh, t.eye != null, vw, SystemClock.elapsedRealtime());
+        }
+    }
+
+    private static int putRect(float[] out, int n, Box b, int vw, int vh, int[] o) {
+        out[n * 4] = (float) b.left * vw + o[0]; out[n * 4 + 1] = (float) b.top * vh + o[1];
+        out[n * 4 + 2] = (float) b.right * vw + o[0]; out[n * 4 + 3] = (float) b.bottom * vh + o[1];
+        return n + 1;
+    }
+
+    private float mPersonAfX = Float.NaN, mPersonAfY;
+
+    private void drivePersonAf(float x, float y, boolean eye, int vw, long now) {
+        CaptureRequest.Builder builder = mPreviewRequestBuilder;
+        TouchFocus tf = mTouchFocus;
+        if (builder == null || tf == null || burst || tf.isTouchFocus || isSubjectFocusActive()
+                || mCameraCharacteristics == null) return;
+        Integer maximum = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        if (maximum == null || maximum <= 0) return;
+        float moved = Float.isNaN(mPersonAfX) ? Float.MAX_VALUE : (float) Math.hypot(x - mPersonAfX, y - mPersonAfY);
+        if (mFaceAfActive && (moved < 0.03f * vw || now - mFaceAfAt < 250)) return;
+        android.hardware.camera2.params.MeteringRectangle region = tf.subjectRegion(x, y, eye ? 0.5f : 1f);
+        if (region == null) return;
+        builder.set(CaptureRequest.CONTROL_AF_REGIONS, new android.hardware.camera2.params.MeteringRectangle[]{region});
+        mPreviewMeteringAF = new android.hardware.camera2.params.MeteringRectangle[]{region};
+        mFaceAfActive = true; mPersonAfX = x; mPersonAfY = y; mFaceAfAt = now;
+        try { rebuildPreviewBuilder(); } catch (RuntimeException e) { Log.w(TAG, "person AF update skipped", e); }
+    }
+
+    /** Luma patch tracker for non-person objects. */
+    private void startLumaObjectTrack(float x, float y, View frame) {
         if (mTextureView == null || frame == null) return;
         int[] fl = new int[2], sl = new int[2];
         frame.getLocationInWindow(fl);
@@ -398,6 +528,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public void stopObjectTrack() {
+        mTrackedByService = false;
+        if (mTracking != null) mTracking.release();
+        final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
+        if (tb != null && mSubjectFocus != null && !mSubjectFocus.active())
+            tb.post(() -> tb.update(com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.NONE, null));
         synchronized (this) { mObjectTracker.reset(); mObjectTap = null; }
         publishObjectBox(null);
     }
@@ -991,10 +1126,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final GLPreview view = mTextureView;
         if (fb == null || view == null) return;
         if (!"person".equals(PreferenceKeys.getAfRegionPolicy())) {
+            if (mTracking != null && !mTrackedByService) mTracking.setAutoLock(false);
             if (mFaceShown) { mFaceShown = false; fb.post(() -> fb.update(0, null, null)); }
             if (mFaceAfActive) clearFaceAf();
             return;
         }
+        SubjectTrackingService svc = tracking();
+        if (svc.available()) { svc.setAutoLock(true); return; }
         long now = SystemClock.elapsedRealtime();
         android.hardware.camera2.params.Face[] faces = result.get(CaptureResult.STATISTICS_FACES);
         Rect crop = result.getRequest().get(CaptureRequest.SCALER_CROP_REGION);
@@ -1106,7 +1244,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void clearFaceAf() {
-        mFaceAfActive = false; mFaceAfX = Integer.MIN_VALUE;
+        mFaceAfActive = false; mFaceAfX = Integer.MIN_VALUE; mPersonAfX = Float.NaN;
         CaptureRequest.Builder builder = mPreviewRequestBuilder;
         if (builder == null || mCameraCharacteristics == null) return;
         Integer maximum = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
@@ -4523,6 +4661,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 cancelSavedModeRecallLocked(savedModeRecall.ticket, "camera closed/backgrounded");
         }
         cancelPanoramaCapture();
+        if (mTracking != null) { mTrackedByService = false; mTracking.stop(); }
         cancelHyperlapseRender();
         cancelSuperSteadyRender();
         retireIntervalCapture();

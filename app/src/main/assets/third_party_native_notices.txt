@@ -170,3 +170,10 @@ NAFNet-SIDD-width32 denoise model (optional Night "AI denoise")
 Licence text: native_notices/nafnet-LICENSE.txt (MIT, (c) 2022 megvii-model)
 See tools/ai-denoise/THIRD_PARTY.md for sources, SIDD dataset licence and SHA-256s.
 Runtime: ncnn (BSD-3-Clause), see native_notices/ncnn-LICENSE.txt.
+
+------------------------------------------------------------------------
+Subject tracking (person / face / eye AF, auto framing)
+MediaPipe Tasks Vision (Apache-2.0, (c) Google LLC), runs fully on device, no Play Services.
+Models bundled in assets/tracking/: BlazeFace short-range (Apache-2.0) and
+EfficientDet-Lite0 COCO (Apache-2.0).
+Association: ByteTrack-style two-stage matching (MIT, (c) 2021 Yifu Zhang).

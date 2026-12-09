@@ -6239,3 +6239,15 @@ With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 fa
 ### 27615 — 8K24/25/60 through the normal HEVC path
 - `VideoCodecSupport.isEightKFpsMode` admits fps modes 1/2/3/8 (24/30/60/25) at 8K; `lenientEightKHevcEncoder` skips the (soft) advertised size/rate check; `EightKResolver` only caps non-APV 8K above 60 fps.
 - Live (lighthouse, 7680x4320 H.265 60 fps, 200 Mbit/s menu pick): 893 active frames over 14.87 s of SENSOR_TIMESTAMP = 60.04 fps, min gap 16.66 ms, one 33 ms gap at frame 2 (start-up); file 897 frames, 346 MB / ~14 s. Log tag was VIDEO_LAB_CADENCE because the bitrate was outside the 30-130 normal window.
+
+## Shared subject tracker (backlog 34-36 consumers)
+
+`tracking/SubjectTracker` is the single tracker for tap-to-subject, Person AF/eye AF and
+(next) Auto Framing and Super Steady follow-person. `MediaPipeSubjectDetector` (BlazeFace +
+EfficientDet-Lite0 person, ~55 ms per 1056x480 frame on the test phone) feeds it through
+`SubjectTrackingService` (PixelCopy of the preview, own thread, runs only while a subject is wanted).
+Consumers read `SubjectTrackingService.latest()` (normalised view coordinates). The luma tracker
+stays only as the fallback for non-person taps. R8 keep rules for MediaPipe/protobuf/flogger are
+required in `proguard-rules.pro`; without them the release build fails at detector creation.
+Live status: detector loads and runs on device; person/eye lock still to be verified on the
+ballet-video rig (single-take clips, split metrics at hard cuts).

@@ -92,3 +92,10 @@
 # which are accessed by native code.
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+# MediaPipe tasks-vision: lite protobuf reflects over generated fields; JNI calls back by name.
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**

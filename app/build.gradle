@@ -241,6 +241,7 @@ dependencies {
     implementation "com.anggrayudi:storage:2.2.0"
     implementation 'me.zhanghai.android.libarchive:library:1.1.6'
     //implementation 'com.microsoft.onnxruntime:onnxruntime-android:latest.release'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.26'
     //Leak Canary
     //Use this lib to detect memory leaks when debugging
     //debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.6'
