@@ -105,10 +105,10 @@ public final class VideoPickResolver {
 
     private static List<String> describe(Combo picked, Combo result) {
         List<String> out = new ArrayList<>();
-        if (!picked.resolution.equals(result.resolution)) out.add("Resolution: " + result.resolution);
+        if (!java.util.Objects.equals(picked.resolution, result.resolution)) out.add("Resolution: " + result.resolution);
         if (picked.fps != result.fps) out.add("FPS: " + result.fps);
-        if (!picked.color.equals(result.color)) out.add("Color: " + result.color);
-        if (!picked.codec.equals(result.codec)) out.add("Codec: " + result.codec);
+        if (!java.util.Objects.equals(picked.color, result.color)) out.add("Color: " + result.color);
+        if (!java.util.Objects.equals(picked.codec, result.codec)) out.add("Codec: " + result.codec);
         if (picked.mbps != result.mbps) out.add("Bitrate: " + result.mbps + " Mbit/s");
         return out;
     }

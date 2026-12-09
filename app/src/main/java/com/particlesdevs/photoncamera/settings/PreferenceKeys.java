@@ -656,8 +656,21 @@ public class PreferenceKeys {
                 Key.KEY_VIDEO_AF_MODE, "3"));
     }
 
-    public static String getAfRegionPolicy() {
+    private static String storedAfArea() {
         return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_AF_REGION_POLICY, "legacy");
+    }
+
+    public static String getAfRegionPolicy() {
+        return FocusSettings.area(storedAfArea());
+    }
+
+    public static String getAfSubject() {
+        return FocusSettings.subject(preferenceKeys.settingsManager.getString(SCOPE_GLOBAL,
+                Key.KEY_AF_SUBJECT, ""), storedAfArea());
+    }
+
+    public static boolean isPersonAf() {
+        return FocusSettings.SUBJECT_PERSON.equals(getAfSubject());
     }
 
     public static String getPhotoResolution() {
@@ -1151,6 +1164,7 @@ public class PreferenceKeys {
         KEY_AF_MODE(R.string.pref_af_mode_key),
         KEY_VIDEO_AF_MODE(R.string.pref_video_af_mode_key),
         KEY_AF_REGION_POLICY(R.string.pref_af_region_policy_key),
+        KEY_AF_SUBJECT(R.string.pref_af_subject_key),
         KEY_PHOTO_RESOLUTION(R.string.pref_photo_resolution_key),
         KEY_TAPPED_SUBJECT_FOCUS(R.string.pref_tapped_subject_focus_key),
         KEY_SUBJECT_FOCUS_TARGET(R.string.pref_subject_focus_target_key),

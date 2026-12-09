@@ -415,7 +415,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final GLPreview view = mTextureView;
         if (view == null) return;
         boolean tapMode = mTrackedByService;
-        boolean personAf = "person".equals(PreferenceKeys.getAfRegionPolicy());
+        boolean personAf = PreferenceKeys.isPersonAf();
         int[] o = new int[2];
         view.getLocationInWindow(o);
         if (tapMode && mTrackBox != null) {
@@ -1149,7 +1149,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView fb = mFaceBox;
         final GLPreview view = mTextureView;
         if (fb == null || view == null) return;
-        if (!"person".equals(PreferenceKeys.getAfRegionPolicy())) {
+        if (!PreferenceKeys.isPersonAf()) {
             if (mTracking != null && !mTrackedByService) mTracking.setAutoLock(false);
             if (mFaceShown) { mFaceShown = false; fb.post(() -> fb.update(0, null, null)); }
             if (mFaceAfActive) clearFaceAf();
@@ -11778,7 +11778,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 mPreviewAFMode = getPreferredAfMode();
                 setAFMode(mPreviewRequestBuilder, mPreviewAFMode);
             }
-            if (("legacy".equals(PreferenceKeys.getAfRegionPolicy()) || "person".equals(PreferenceKeys.getAfRegionPolicy()))) {
+            if (("legacy".equals(PreferenceKeys.getAfRegionPolicy()) || PreferenceKeys.isPersonAf())) {
                 Integer maximum = mCameraCharacteristics == null ? null
                         : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
                 if (maximum != null && maximum > 0) mPreviewRequestBuilder.set(CONTROL_AF_REGIONS, mInitialMeteringAF);

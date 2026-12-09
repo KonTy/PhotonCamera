@@ -27,6 +27,7 @@ import com.particlesdevs.photoncamera.processing.encoder.EightKResolver;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCapabilityMatrix;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver;
+import com.particlesdevs.photoncamera.settings.FocusSettings;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VerifiedVideoModes;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
@@ -495,7 +496,7 @@ final class CameraQuickSettings {
                 detail = text(R.string.quick_focus_detail);
                 break;
             case AF_AREA:
-                value = PreferenceKeys.getAfRegionPolicy();
+                value = FocusSettings.menuValue(PreferenceKeys.getAfRegionPolicy(), PreferenceKeys.getAfSubject());
                 Integer maximum = characteristics() == null ? null
                         : characteristics().get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
                 choices.add(choice("legacy", text(R.string.quick_legacy_area)));
@@ -837,8 +838,10 @@ final class CameraQuickSettings {
                 break;
             case FOCUS: changes.put(video() ? Key.KEY_VIDEO_AF_MODE : Key.KEY_AF_MODE, value); break;
             case AF_AREA:
-                changes.put(Key.KEY_AF_REGION_POLICY, value);
-                if ("person".equals(value)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE");
+                FocusSettings.Update focus = FocusSettings.pick(PreferenceKeys.getAfRegionPolicy(), value);
+                changes.put(Key.KEY_AF_REGION_POLICY, focus.area);
+                changes.put(Key.KEY_AF_SUBJECT, focus.subject);
+                if (FocusSettings.SUBJECT_PERSON.equals(focus.subject)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE");
                 break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
@@ -909,6 +912,7 @@ final class CameraQuickSettings {
                         + "\nSwitch them?", () -> {
                     confirmedConflict = true;
                     try { applied[0] = select(f, v); } finally { confirmedConflict = false; }
+                    if (applied[0]) PhotonCamera.showToast("Adjusted:\n- " + body);
                 });
                 return applied[0];
             }
@@ -921,7 +925,6 @@ final class CameraQuickSettings {
         Map<String, ?> before = prefs.getAll();
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
-        if (field == Field.AF_AREA) edit.putString(Key.KEY_TAPPED_SUBJECT_FOCUS.mValue, "person".equals(value) ? "1" : "0");
         edit.apply();
         try {
             PhotonCamera.getSettings().loadCache();
