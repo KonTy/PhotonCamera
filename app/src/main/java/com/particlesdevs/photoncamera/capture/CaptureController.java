@@ -3030,7 +3030,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         }
                         if (attempt.input.hyperlapse && attempt.started) {
                             var gyro = PhotonCamera.getGyro();
-                            if (gyro != null && attempt.hyperlapseGyro.size() < 12_000) {
+                            if (gyro != null && attempt.hyperlapseGyro.size()
+                                    < (attempt.input.hyperlapseSpec.maxOutputFrames() > HyperlapseCaptureSpec.MAX_OUTPUT_FRAMES
+                                    ? 30 * 3600 * 4 : 12_000)) {
                                 long elapsedUs = Math.max(0L,
                                         (SystemClock.elapsedRealtime() - mVideoRecordStartMs) * 1000L);
                                 attempt.hyperlapseGyro.add(new HyperlapseGyroPath.Sample(

@@ -210,7 +210,7 @@ public class CameraQuickControlsTest {
         CameraQuickSettings.Entry speed = settings.entry(
                 CameraQuickSettings.Field.HYPERLAPSE_SPEED);
         assertEquals("8", speed.value);
-        assertEquals(4, speed.choices.size());
+        assertEquals(7, speed.choices.size());
         assertTrue(settings.select(
                 CameraQuickSettings.Field.HYPERLAPSE_SPEED, "16"));
         assertEquals(16, PreferenceKeys.getHyperlapseSpeed());

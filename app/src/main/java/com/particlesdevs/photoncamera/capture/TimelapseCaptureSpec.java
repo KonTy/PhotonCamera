@@ -28,9 +28,16 @@ public final class TimelapseCaptureSpec {
     public TimelapseCaptureSpec(Variant variant, int frameCount, long intervalMillis,
                                 int outputWidth, int outputHeight, int outputFps,
                                 int bitrateBps, boolean hevc) {
+        this(variant, frameCount, intervalMillis, outputWidth, outputHeight, outputFps,
+                bitrateBps, hevc, MAX_FRAMES);
+    }
+
+    private TimelapseCaptureSpec(Variant variant, int frameCount, long intervalMillis,
+                                 int outputWidth, int outputHeight, int outputFps,
+                                 int bitrateBps, boolean hevc, int maxFrames) {
         this.variant = Objects.requireNonNull(variant, "Timelapse variant is required");
-        if (frameCount < MIN_FRAMES || frameCount > MAX_FRAMES)
-            throw new IllegalArgumentException("Timelapse frame count is outside 2-600");
+        if (frameCount < MIN_FRAMES || frameCount > maxFrames)
+            throw new IllegalArgumentException("Timelapse frame count is outside 2-" + maxFrames);
         if (intervalMillis < MIN_INTERVAL_MS || intervalMillis > MAX_INTERVAL_MS)
             throw new IllegalArgumentException("Timelapse interval is outside 1-300 seconds");
         if (outputWidth <= 0 || outputHeight <= 0
@@ -55,6 +62,13 @@ public final class TimelapseCaptureSpec {
                                               int bitrateBps, boolean hevc) {
         return new TimelapseCaptureSpec(Variant.NORMAL, frameCount, intervalMillis,
                 width, height, fps, bitrateBps, hevc);
+    }
+
+    /** Long hike hyperlapse render: the 600-frame cap of the still timelapse modes does not apply. */
+    public static TimelapseCaptureSpec hyperlapse(int frameCount, int width, int height, int fps,
+                                                  int bitrateBps, boolean hevc) {
+        return new TimelapseCaptureSpec(Variant.NORMAL, frameCount, MIN_INTERVAL_MS, width, height,
+                fps, bitrateBps, hevc, HyperlapseCaptureSpec.MAX_HIKE_OUTPUT_FRAMES);
     }
 
     public static TimelapseCaptureSpec nightSky(int frameCount, long intervalMillis,

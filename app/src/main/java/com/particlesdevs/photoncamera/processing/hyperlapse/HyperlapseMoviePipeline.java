@@ -97,8 +97,8 @@ public final class HyperlapseMoviePipeline {
                              render.width(), render.height(), scratchRoot, cancelled)) {
             requireNotCancelled(cancelled);
             HyperlapseRenderPlanBuilder.Plan plan = videoPlan.renderPlan();
-            TimelapseCaptureSpec spec = TimelapseCaptureSpec.normal(
-                    plan.sourceFrames().length, 1_000, render.width(), render.height(),
+            TimelapseCaptureSpec spec = TimelapseCaptureSpec.hyperlapse(
+                    plan.sourceFrames().length, render.width(), render.height(),
                     render.fps(), render.bitrateBps(), render.hevc());
             try {
                 List<HyperlapsePathSmoother.Affine2D> corrections =

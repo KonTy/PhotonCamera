@@ -26,4 +26,14 @@ public class HyperlapseCaptureSpecTest {
         assertThrows(IllegalArgumentException.class, () ->
                 new HyperlapseCaptureSpec(8, 30, 1921, 1080, 30_000_000, true));
     }
+
+    @Test public void hikeSpeedsAreUncappedAndSampleSlowly() {
+        for (int speed : HyperlapseCaptureSpec.HIKE_SPEED_PRESETS) {
+            HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(speed, 30, 1920, 1080, 20_000_000, true);
+            assertTrue(spec.maxOutputFrames() > 600);
+            assertEquals(1_000_000L * speed / 30, spec.samplingIntervalUs());
+        }
+        // 2 h at 60x keeps every 2 s: 3601 output frames, beyond the old 600 cap.
+        assertTrue(TimelapseCaptureSpec.hyperlapse(3601, 1920, 1080, 30, 20_000_000, true).frameCount() > 600);
+    }
 }

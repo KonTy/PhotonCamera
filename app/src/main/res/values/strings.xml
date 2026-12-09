@@ -184,6 +184,9 @@
     <string name="hyperlapse_speed_4">4x</string>
     <string name="hyperlapse_speed_8">8x</string>
     <string name="hyperlapse_speed_16">16x</string>
+    <string name="hyperlapse_speed_30">30x hike</string>
+    <string name="hyperlapse_speed_60">60x hike</string>
+    <string name="hyperlapse_speed_120">120x hike</string>
     <string name="hyperlapse_eis_required">Hyperlapse requires electronic video stabilization.</string>
     <string name="mode_panorama">Panorama</string>
     <string name="panorama_native_unavailable">Panorama stitching requires a 64-bit ARM device.</string>

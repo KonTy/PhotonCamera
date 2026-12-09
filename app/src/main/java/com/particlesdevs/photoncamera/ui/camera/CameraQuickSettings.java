@@ -266,12 +266,15 @@ final class CameraQuickSettings {
                 break;
             case HYPERLAPSE_SPEED:
                 value = Integer.toString(PreferenceKeys.getHyperlapseSpeed());
-                for (int speed : new int[]{2, 4, 8, 16})
+                for (int speed : new int[]{2, 4, 8, 16, 30, 60, 120})
                     choices.add(choice(Integer.toString(speed),
                             context.getString(speed == 2 ? R.string.hyperlapse_speed_2
                                     : speed == 4 ? R.string.hyperlapse_speed_4
                                     : speed == 8 ? R.string.hyperlapse_speed_8
-                                    : R.string.hyperlapse_speed_16)));
+                                    : speed == 16 ? R.string.hyperlapse_speed_16
+                                    : speed == 30 ? R.string.hyperlapse_speed_30
+                                    : speed == 60 ? R.string.hyperlapse_speed_60
+                                    : R.string.hyperlapse_speed_120)));
                 detail = text(R.string.hyperlapse_speed_detail);
                 break;
             case SUPER_STEADY_PRESET:
