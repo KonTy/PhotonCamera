@@ -527,11 +527,11 @@ public class StartupOpenLifecycleTest {
             applySafeAf.invoke(controller, safeStillBuilder);
             org.mockito.ArgumentCaptor<Object> safeAfValues =
                     org.mockito.ArgumentCaptor.forClass(Object.class);
-            verify(safeStillBuilder, times(4)).set(isNull(), safeAfValues.capture());
+            verify(safeStillBuilder, times(3)).set(isNull(), safeAfValues.capture());
+            // RAW-less recovery keeps AF running (AUTO without a continuous mode) and clears no regions.
             assertEquals(Arrays.asList(
-                    CaptureRequest.CONTROL_AF_MODE_OFF,
+                    CaptureRequest.CONTROL_AF_MODE_AUTO,
                     CaptureRequest.CONTROL_AF_TRIGGER_IDLE,
-                    null,
                     CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF), safeAfValues.getAllValues());
 
             when(preview.getImageFormat()).thenReturn(ImageFormat.YUV_420_888);

@@ -227,7 +227,8 @@ public class SubjectFocusControllerTest {
     }
 
     @Test public void subjectControlsRejectUnadmittedAndRecordingOwnersWithoutMutation() throws Exception {
-        assertThrows(IllegalStateException.class,controller::applySubjectFocusConfiguration);
+        // Unadmitted tracking fails open (no red error); only a busy capture owner throws.
+        controller.applySubjectFocusConfiguration();
         verify(focus,never()).setPolicy(any(),any());
         recording();
         publish();
@@ -315,6 +316,8 @@ public class SubjectFocusControllerTest {
         assertEquals(Arrays.asList("cancel",0,2f,0,"build","submit"),trace);
         verify(focus).cancel(SubjectAutoFocus.Status.OFF,true);
         preferences.verify(PreferenceKeys::getAfRegionPolicy);
+        // Face-detect ownership asks whether tapped-subject focus owns the statistics mode.
+        preferences.verify(PreferenceKeys::isTappedSubjectFocus, atLeastOnce());
         preferences.verifyNoMoreInteractions();
     }
 

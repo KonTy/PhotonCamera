@@ -569,7 +569,7 @@ public class InitialVideoRequestBatchTest {
                 params.get(LENS_OPTICAL_STABILIZATION_MODE));
     }
 
-    @Test public void rawlessProviderSessionAndRequestsUseFixedFocusWithoutAfRegions() throws Exception {
+    @Test public void rawlessProviderSessionAndRequestsKeepAutoFocusAndAfRegions() throws Exception {
         var manager = mock(com.particlesdevs.photoncamera.settings.SettingsManager.class);
         when(manager.getContext()).thenReturn(org.robolectric.RuntimeEnvironment.getApplication());
         app.when(PhotonCamera::getSettingsManagerStatic).thenReturn(manager);
@@ -613,10 +613,11 @@ public class InitialVideoRequestBatchTest {
             set("safePreviewWithoutRaw", true);
             CaptureRequest safeParams = org.robolectric.util.ReflectionHelpers.callInstanceMethod(
                     controller, "buildSessionParams");
-            assertEquals(Integer.valueOf(CONTROL_AF_MODE_OFF), safeParams.get(CONTROL_AF_MODE));
+            // RAW-less recovery keeps AF running instead of fixing focus.
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_AUTO), safeParams.get(CONTROL_AF_MODE));
             assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_IDLE),
                     safeParams.get(CONTROL_AF_TRIGGER));
-            assertNull(safeParams.get(CONTROL_AF_REGIONS));
+            assertArrayEquals(new MeteringRectangle[]{region}, safeParams.get(CONTROL_AF_REGIONS));
             assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_OFF),
                     safeParams.get(STATISTICS_FACE_DETECT_MODE));
 
@@ -624,10 +625,10 @@ public class InitialVideoRequestBatchTest {
                     controller, "buildVideoCadenceRequest",
                     org.robolectric.util.ReflectionHelpers.ClassParameter.from(
                             CaptureRequest.Builder.class, safeBuilder));
-            assertEquals(Integer.valueOf(CONTROL_AF_MODE_OFF), safeRequest.get(CONTROL_AF_MODE));
+            assertEquals(Integer.valueOf(CONTROL_AF_MODE_AUTO), safeRequest.get(CONTROL_AF_MODE));
             assertEquals(Integer.valueOf(CONTROL_AF_TRIGGER_IDLE),
                     safeRequest.get(CONTROL_AF_TRIGGER));
-            assertNull(safeRequest.get(CONTROL_AF_REGIONS));
+            assertArrayEquals(new MeteringRectangle[]{region}, safeRequest.get(CONTROL_AF_REGIONS));
             assertEquals(Integer.valueOf(STATISTICS_FACE_DETECT_MODE_OFF),
                     safeRequest.get(STATISTICS_FACE_DETECT_MODE));
 
