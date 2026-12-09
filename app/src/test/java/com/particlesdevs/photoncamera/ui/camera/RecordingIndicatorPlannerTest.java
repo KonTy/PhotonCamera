@@ -71,7 +71,15 @@ public class RecordingIndicatorPlannerTest {
         org.junit.Assert.assertTrue(RecordingIndicatorPlanner.frame(false, 0).radiusScale > 1f);
     }
 
-    @org.junit.Test public void indicatorIsOnByDefault() {
-        org.junit.Assert.assertTrue(com.particlesdevs.photoncamera.settings.PreferenceKeys.isScreenOffIndicator());
+    @org.junit.Test public void indicatorIsOnByDefault() throws Exception {
+        String xml = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/res/xml/preferences.xml")), java.nio.charset.StandardCharsets.UTF_8);
+        int at = xml.indexOf("@string/pref_video_screen_off_indicator_key");
+        org.junit.Assert.assertTrue(at > 0);
+        org.junit.Assert.assertTrue(xml.substring(at, xml.indexOf("/>", at)).contains("defaultValue=\"true\""));
+        String keys = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/com/particlesdevs/photoncamera/settings/PreferenceKeys.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue(keys.contains("Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true)"));
     }
 }
