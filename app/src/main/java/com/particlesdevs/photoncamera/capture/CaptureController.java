@@ -3035,8 +3035,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         if (attempt.input.hyperlapse && attempt.started) {
                             var gyro = PhotonCamera.getGyro();
                             if (gyro != null && attempt.hyperlapseGyro.size()
-                                    < (attempt.input.hyperlapseSpec.maxOutputFrames() > HyperlapseCaptureSpec.MAX_OUTPUT_FRAMES
-                                    ? 30 * 3600 * 4 : 12_000)) {
+                                    < 30 * 3600 * 4) {
                                 long elapsedUs = Math.max(0L,
                                         (SystemClock.elapsedRealtime() - mVideoRecordStartMs) * 1000L);
                                 attempt.hyperlapseGyro.add(new HyperlapseGyroPath.Sample(
@@ -13185,9 +13184,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }));
             mMediaRecorder.setMaxDuration(5000);
         } else {
-            if (input.hyperlapse && input.hyperlapseSpec != null)
-                mMediaRecorder.setMaxDuration(input.hyperlapseSpec.maximumSourceDurationMs());
-            else if (input.superSteady && input.superSteadySpec != null)
+            if (input.hyperlapse && input.hyperlapseSpec != null) {
+                // No length cap: recording ends on stop, low storage or low battery.
+            } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
                         SuperSteadyCaptureSpec.MAX_SOURCE_DURATION_MS);
             mMediaRecorder.setOnInfoListener(this);
@@ -13497,6 +13496,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     showToast("Screen-off recording stopped: " + admission.reason());
                     return;
                 }
+            } else if (recording != null && recording.input.hyperlapse) {
+                String stop = HyperlapseRecordingGuard.stopReason(availableBytes,
+                        recordingBitrateBps(recording.input), batteryPercent(), batteryCharging());
+                if (stop != null) {
+                    synchronized (mVideoLock) {
+                        finishVideoLocked(recording, true, "hyperlapse guard: " + stop);
+                    }
+                    showToast("Hyperlapse stopped and saved: " + stop);
+                    return;
+                }
             } else if (recording != null && isSlowMotionInput(recording.input)) {
                 ScreenOffRecordingGuard.Admission admission =
                         ScreenOffRecordingGuard.evaluate(
@@ -13516,6 +13525,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } catch (Exception e) {
             Log.w(TAG, "video rec tick failed", e);
         }
+    }
+
+    private int batteryPercent() {
+        android.content.Intent i = activity.registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (i == null) return 100;
+        int level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        return level < 0 ? 100 : level * 100 / Math.max(1, scale);
+    }
+
+    private boolean batteryCharging() {
+        android.content.Intent i = activity.registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        return i != null && i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
     }
 
     private long mUsableSpaceCachedBytes;

@@ -9,13 +9,11 @@ public final class HyperlapseCaptureSpec {
     public static final int[] HIKE_SPEED_PRESETS = {30, 60, 120};
     /** Lowest fixed AE range the sensor advertises (10-10): hike capture runs at this rate. */
     public static final int HIKE_SOURCE_FPS = 10;
-    public static final int MAX_OUTPUT_FRAMES = TimelapseCaptureSpec.MAX_FRAMES;
+    /** Analysis frames kept in RAM; longer sources widen the sampling stride rather than being refused. */
+    public static final int ANALYSIS_FRAME_BUDGET = 20_000;
     private static final int OUTPUT_FPS = 30;
     private static final int ANALYSIS_WIDTH = 96;
     private static final int ANALYSIS_HEIGHT = 54;
-
-    /** Hike mode keeps the 1080p source at a low frame rate, so any sampling stride is allowed. */
-    public static final int MAX_HIKE_OUTPUT_FRAMES = 30 * 60 * 60;
 
     private final int speed;
     private final int maxOutputFrames;
@@ -28,7 +26,7 @@ public final class HyperlapseCaptureSpec {
     public HyperlapseCaptureSpec(int speed, int sourceFps, int width, int height,
                                  int bitrateBps, boolean hevc) {
         this(speed, sourceFps, width, height, bitrateBps, hevc,
-                isHikeSpeed(speed) ? MAX_HIKE_OUTPUT_FRAMES : MAX_OUTPUT_FRAMES, isHikeSpeed(speed));
+                Integer.MAX_VALUE, isHikeSpeed(speed));
     }
 
     private HyperlapseCaptureSpec(int speed, int sourceFps, int width, int height,
@@ -75,18 +73,9 @@ public final class HyperlapseCaptureSpec {
         return Math.max(1L, (1_000_000L * speed) / perOutputFrame);
     }
 
-    public int maximumSourceDurationMs() {
-        long microseconds = Math.multiplyExact(
-                maxOutputFrames, samplingIntervalUs());
-        long milliseconds = (microseconds + 999L) / 1000L;
-        if (milliseconds > Integer.MAX_VALUE)
-            throw new IllegalStateException("Hyperlapse duration exceeds MediaRecorder range");
-        return (int) milliseconds;
-    }
-
     public HyperlapseMoviePipeline.Sampling sampling() {
         return new HyperlapseMoviePipeline.Sampling(
-                samplingIntervalUs(), ANALYSIS_WIDTH, ANALYSIS_HEIGHT, maxOutputFrames);
+                samplingIntervalUs(), ANALYSIS_WIDTH, ANALYSIS_HEIGHT, ANALYSIS_FRAME_BUDGET);
     }
 
     public HyperlapseRenderPlanBuilder.Config planning() {

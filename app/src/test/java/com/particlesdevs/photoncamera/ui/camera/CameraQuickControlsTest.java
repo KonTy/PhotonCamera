@@ -721,7 +721,7 @@ public class CameraQuickControlsTest {
 
     @Test public void subjectControlsKeepDefaultsAndRequireExplicitTapWithHonestEyeFallback() {
         assertFalse(PreferenceKeys.isTappedSubjectFocus());
-        assertEquals(com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target.EYE,
+        assertEquals(com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target.AUTO_EYE,
                 PreferenceKeys.getSubjectFocusTarget());
         assertEquals(com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Response.NORMAL,
                 PreferenceKeys.getSubjectFocusResponse());
@@ -737,7 +737,7 @@ public class CameraQuickControlsTest {
         assertEquals(com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Response.FAST,
                 PreferenceKeys.getSubjectFocusResponse());
         tile(CameraQuickSettings.Field.SUBJECT);
-        assertTrue(settings.entry(CameraQuickSettings.Field.SUBJECT).choices.get(2).label.contains("fallback"));
+        assertTrue(settings.entry(CameraQuickSettings.Field.SUBJECT).choices.get(4).label.contains("fallback"));
         option("OFF");
         assertFalse(PreferenceKeys.isTappedSubjectFocus());
         verify(camera,times(3)).applySubjectFocusConfiguration();
@@ -748,7 +748,7 @@ public class CameraQuickControlsTest {
 
     @Test public void subjectControlsOfferExplicitOptInAutomaticFaceAndEyeAcquisition() {
         CameraQuickSettings.Entry subject = settings.entry(CameraQuickSettings.Field.SUBJECT);
-        assertEquals(List.of("OFF","FACE","EYE","AUTO_FACE","AUTO_EYE"),
+        assertEquals(List.of("OFF","BODY","AUTO_BODY","FACE","EYE","AUTO_FACE","AUTO_EYE"),
                 subject.choices.stream().map(choice -> choice.value).toList());
         assertTrue(settings.select(CameraQuickSettings.Field.SUBJECT,"AUTO_FACE"));
         assertTrue(PreferenceKeys.isTappedSubjectFocus());

@@ -64,11 +64,11 @@ public final class TimelapseCaptureSpec {
                 width, height, fps, bitrateBps, hevc);
     }
 
-    /** Long hike hyperlapse render: the 600-frame cap of the still timelapse modes does not apply. */
+    /** Long hike hyperlapse render: the 600-frame cap of the still timelapse modes does not apply (no cap at all). */
     public static TimelapseCaptureSpec hyperlapse(int frameCount, int width, int height, int fps,
                                                   int bitrateBps, boolean hevc) {
         return new TimelapseCaptureSpec(Variant.NORMAL, frameCount, MIN_INTERVAL_MS, width, height,
-                fps, bitrateBps, hevc, HyperlapseCaptureSpec.MAX_HIKE_OUTPUT_FRAMES);
+                fps, bitrateBps, hevc, Integer.MAX_VALUE);
     }
 
     public static TimelapseCaptureSpec nightSky(int frameCount, long intervalMillis,
