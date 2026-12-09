@@ -250,18 +250,58 @@ public class CameraFragment extends Fragment {
         return cameraFragmentViewModel;
     }
 
+    private final UiOrientation uiOrientation = new UiOrientation();
+    private ContentRotator contentRotator;
+    private int uiDisplayRotation = -1;
+    private android.view.OrientationEventListener uiOrientationListener;
+
+    private int currentDisplayRotation() {
+        return activity.getWindowManager().getDefaultDisplay().getRotation();
+    }
+
+    /** Pushes the in-place control rotation to the views and overlays that follow it. */
+    private void applyUiRotation(boolean animate) {
+        if (cameraFragmentBinding == null || cameraFragmentViewModel == null) return;
+        int degrees = uiOrientation.viewRotation();
+        CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
+        model.setDuration(animate ? 220 : 0);
+        model.setOrientation(degrees);
+        cameraFragmentBinding.executePendingBindings();
+        if (contentRotator == null) contentRotator = new ContentRotator(cameraFragmentBinding.getRoot());
+        contentRotator.setRotation(degrees, animate);
+        if (mViewfinderHudView != null) mViewfinderHudView.setOrientation(degrees);
+        if (mTouchFocus != null) mTouchFocus.setOrientation(degrees);
+    }
+
+    private void startUiOrientation() {
+        if (uiOrientationListener == null) {
+            uiOrientationListener = new android.view.OrientationEventListener(activity) {
+                @Override
+                public void onOrientationChanged(int degrees) {
+                    if (activity == null) return;
+                    if (uiOrientation.update(degrees, currentDisplayRotation())) applyUiRotation(true);
+                }
+            };
+        }
+        if (uiOrientationListener.canDetectOrientation()) uiOrientationListener.enable();
+    }
+
+    private void stopUiOrientation() {
+        if (uiOrientationListener != null) uiOrientationListener.disable();
+    }
+
     public void onDisplayRotationChanged() {
         if (getView() == null || cameraFragmentBinding == null || captureController == null
                 || cameraFragmentViewModel == null) return;
-        // The window now rotates; rotating individual controls as well would double-rotate them.
-        CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
-        model.setDuration(0);
-        model.setOrientation(0);
-        cameraFragmentBinding.executePendingBindings();
+        int display = currentDisplayRotation();
+        // The window keeps the controls upright when it rotates, so only the remaining device turn is applied.
+        if (uiDisplayRotation >= 0 && uiDisplayRotation != display) {
+            uiOrientation.onDisplayRotationChanged(uiDisplayRotation, display);
+        }
+        uiDisplayRotation = display;
+        applyUiRotation(false);
         cameraFragmentBinding.textureHolder.requestLayout();
         captureController.onDisplayRotationChanged();
-        if (mViewfinderHudView != null) mViewfinderHudView.setOrientation(0);
-        if (mTouchFocus != null) mTouchFocus.setOrientation(0);
         if (mHorizonIndicatorView != null) {
             mHorizonIndicatorView.updateDisplayRotation(activity.getWindowManager().getDefaultDisplay().getRotation());
         }
@@ -668,6 +708,7 @@ public class CameraFragment extends Fragment {
         initTouchFocus();
         manualModeConsole.onResume();
         onDisplayRotationChanged();
+        startUiOrientation();
     }
 
     private void initTouchFocus() {
@@ -693,6 +734,7 @@ public class CameraFragment extends Fragment {
         ++resumeResourceGeneration;
         if (mCameraUIView != null) mCameraUIView.closeQuickControls();
         textureView.getStartupTiming().end();
+        stopUiOrientation();
         PhotonCamera.getGravity().unregister();
         PhotonCamera.getGyro().unregister();
         if (DiagnosticWriteScope.allowStatusWrite("CameraFragment.onPause.saveID")) {
@@ -1372,6 +1414,10 @@ public class CameraFragment extends Fragment {
         if (manualModeConsole != null && manualPanelObserver != null) {
             ((ManualModeConsoleImpl) manualModeConsole).getManualModeModel().deleteObserver(manualPanelObserver);
             manualPanelObserver = null;
+        }
+        if (contentRotator != null) {
+            contentRotator.detach();
+            contentRotator = null;
         }
         cameraFragmentBinding = null;
         mCameraUIView.destroy();

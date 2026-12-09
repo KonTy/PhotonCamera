@@ -59,4 +59,5 @@
     <item name="quick_pipeline_entry" type="id"/>
     <item name="quick_capture_encoded_video" type="id"/>
     <item name="quick_capture_raw_video" type="id"/>
+    <item name="ui_rotation_target" type="id"/>
 </resources>

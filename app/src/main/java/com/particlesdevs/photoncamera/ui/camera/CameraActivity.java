@@ -170,7 +170,7 @@ public class CameraActivity extends BaseActivity {
                 + " action=" + (getIntent() != null ? getIntent().getAction() : null));
         // Hide system UI immediately to prevent flickering (like gallery view)
         hideSystemUI();
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         setContentView(R.layout.activity_camera);
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_LAYOUT_READY);
@@ -658,13 +658,16 @@ public class CameraActivity extends BaseActivity {
         }
     }
 
-    /** Debug override ("Force UI orientation", advanced) so both layouts can be checked on a flat device. */
+    /**
+     * The window stays landscape and only the control labels follow the phone (see UiOrientation).
+     * "Force UI orientation" (advanced) still pins either window layout for debugging.
+     */
     private void applyForcedOrientation() {
         String forced = PreferenceManager.getDefaultSharedPreferences(this)
                 .getString("pref_force_ui_orientation", "auto");
         setRequestedOrientation("landscape".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 : "portrait".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                : ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override
