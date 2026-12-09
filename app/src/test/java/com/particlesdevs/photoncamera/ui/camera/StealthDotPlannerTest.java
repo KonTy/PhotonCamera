@@ -42,11 +42,23 @@ public class StealthDotPlannerTest {
     }
 
     @Test
-    public void stoppedRecorderIsAlwaysWarningNeverBlinks() {
-        for (long t = 0; t < 5000; t += 250) {
-            assertEquals(StealthDotPlanner.Indicator.WARNING, StealthDotPlanner.indicator(false, t));
-        }
+    public void stoppedRecorderBlinksFastWhileRunningBlinksSlow() {
+        assertEquals(StealthDotPlanner.Indicator.WARNING, StealthDotPlanner.indicator(false, 0));
+        assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(false, 200));
         assertEquals(StealthDotPlanner.Indicator.DOT, StealthDotPlanner.indicator(true, 0));
         assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(true, 1000));
+    }
+
+    @org.junit.Test public void overlayDrawsOnlyPureRedDotInEveryState() {
+        for (boolean rec : new boolean[]{true, false}) {
+            for (long t = 0; t < 20_000; t += 100) {
+                StealthDotPlanner.Frame f = StealthDotPlanner.frame(rec, t);
+                if (f.visible) org.junit.Assert.assertEquals(0xFFFF0000, f.color);
+            }
+        }
+        org.junit.Assert.assertTrue(StealthDotPlanner.frame(false, 0).visible);
+        org.junit.Assert.assertFalse(StealthDotPlanner.frame(false, 200).visible);
+        org.junit.Assert.assertTrue(StealthDotPlanner.shouldAutoExit(6000));
+        org.junit.Assert.assertFalse(StealthDotPlanner.shouldAutoExit(1000));
     }
 }

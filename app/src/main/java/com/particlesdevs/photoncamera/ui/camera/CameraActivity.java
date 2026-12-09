@@ -723,12 +723,68 @@ public class CameraActivity extends BaseActivity {
     static boolean enterStealth() {
         CameraActivity activity = stealthHost != null ? stealthHost.get() : null;
         if (activity == null || activity.isFinishing()) return false;
-        activity.runOnUiThread(activity::showStealth);
+        activity.runOnUiThread(activity::armOrShowStealth);
         return true;
+    }
+
+    private boolean stealthArmed;
+
+    /**
+     * Not recording: arm the recorder-only (no preview surface) path so Power cannot end the clip, and
+     * cover the screen as soon as recording starts. Already recording: cover immediately.
+     */
+    private void armOrShowStealth() {
+        com.particlesdevs.photoncamera.capture.CaptureController cc = PhotonCamera.getCaptureController();
+        if (cc == null || cc.mIsRecordingVideo) {
+            showStealth();
+            return;
+        }
+        if (stealthArmed) return;
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7311);
+            return;
+        }
+        cc.setScreenOffRecordingRequested(true);
+        stealthArmed = true;
+        android.widget.Toast.makeText(this, "Stealth armed: start recording, the screen goes black",
+                android.widget.Toast.LENGTH_LONG).show();
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long armedAt = android.os.SystemClock.elapsedRealtime();
+        h.post(new Runnable() {
+            boolean shown;
+            @Override public void run() {
+                com.particlesdevs.photoncamera.capture.CaptureController c = PhotonCamera.getCaptureController();
+                boolean rec = c != null && c.mIsRecordingVideo;
+                if (!shown && !rec) {
+                    com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.grantVisibleConsent(
+                            CameraActivity.this, true);
+                    if (android.os.SystemClock.elapsedRealtime() - armedAt > 120_000L) {
+                        disarm(c);
+                        return;
+                    }
+                } else if (!shown) {
+                    shown = true;
+                    showStealth();
+                } else if (!rec) {
+                    disarm(c);
+                    return;
+                }
+                if (!isDestroyed()) h.postDelayed(this, 250L);
+            }
+        });
+    }
+
+    private void disarm(com.particlesdevs.photoncamera.capture.CaptureController c) {
+        stealthArmed = false;
+        if (c != null) c.setScreenOffRecordingRequested(
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoScreenOffRecording());
     }
 
     private void showStealth() {
         if (stealthOverlay != null) return;
+        setShowWhenLocked(true);
         stealthOverlay = new StealthOverlayView(this, () -> {
             com.particlesdevs.photoncamera.capture.CaptureController c = PhotonCamera.getCaptureController();
             return c != null && c.mIsRecordingVideo;
@@ -744,6 +800,7 @@ public class CameraActivity extends BaseActivity {
         if (stealthOverlay == null) return;
         ((android.view.ViewGroup) getWindow().getDecorView()).removeView(stealthOverlay);
         stealthOverlay = null;
+        setShowWhenLocked(false);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(lp);

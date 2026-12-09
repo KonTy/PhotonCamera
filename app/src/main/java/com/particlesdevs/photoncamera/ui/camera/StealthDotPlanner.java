@@ -14,10 +14,35 @@ final class StealthDotPlanner {
 
     enum Indicator { DOT, HIDDEN, WARNING }
 
-    /** Recorder not running (stopped, errored or storage full) always shows a steady warning. */
+    static final int RED = 0xFFFF0000;
+    static final long WARNING_HALF_PERIOD_MS = 200L;
+    static final long AUTO_EXIT_AFTER_STOP_MS = 6000L;
+
+    /** The only thing the overlay may draw: one pure-red circle, or nothing. */
+    static final class Frame {
+        final boolean visible;
+        final int color;
+        final float radiusScale;
+        Frame(boolean visible, int color, float radiusScale) {
+            this.visible = visible; this.color = color; this.radiusScale = radiusScale;
+        }
+    }
+
+    /** Recorder running: slow 1 s blink. Not running (stopped/error/full): fast blink of a larger dot. */
     static Indicator indicator(boolean recording, long elapsedMs) {
-        if (!recording) return Indicator.WARNING;
+        if (!recording) return (elapsedMs / WARNING_HALF_PERIOD_MS) % 2 == 0
+                ? Indicator.WARNING : Indicator.HIDDEN;
         return blinkOn(elapsedMs) ? Indicator.DOT : Indicator.HIDDEN;
+    }
+
+    static Frame frame(boolean recording, long elapsedMs) {
+        Indicator i = indicator(recording, elapsedMs);
+        if (i == Indicator.HIDDEN) return new Frame(false, RED, 1f);
+        return new Frame(true, RED, i == Indicator.WARNING ? 1.6f : 1f);
+    }
+
+    static boolean shouldAutoExit(long stoppedForMs) {
+        return stoppedForMs >= AUTO_EXIT_AFTER_STOP_MS;
     }
 
     static boolean blinkOn(long elapsedMs) {

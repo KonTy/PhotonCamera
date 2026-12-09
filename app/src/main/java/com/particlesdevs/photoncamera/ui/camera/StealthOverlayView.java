@@ -11,19 +11,18 @@ import android.view.View;
 
 import java.util.function.BooleanSupplier;
 
-/** Pure black full-screen cover with a dim blinking red dot driven by the real recorder state. */
+/** Pure black full-screen cover with a blinking pure-red dot (no text) driven by the real recorder state. */
 final class StealthOverlayView extends View {
-    private static final int DOT_RED = 0xFF8A0000;
-    private static final int WARN = 0xFFFF9000;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final BooleanSupplier recording;
     private final Runnable onExit;
+    private long stoppedSinceMs = -1L;
     private final long startMs = SystemClock.elapsedRealtime();
     private final GestureDetector doubleTap;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             invalidate();
-            postDelayed(this, 500L);
+            postDelayed(this, 100L);
         }
     };
 
@@ -32,7 +31,6 @@ final class StealthOverlayView extends View {
         this.recording = recording;
         this.onExit = onExit;
         setBackgroundColor(Color.BLACK);
-        paint.setTextAlign(Paint.Align.CENTER);
         doubleTap = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
@@ -58,22 +56,18 @@ final class StealthOverlayView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         long elapsed = SystemClock.elapsedRealtime() - startMs;
-        float[] pos = StealthDotPlanner.position(StealthDotPlanner.step(elapsed));
-        float cx = pos[0] * getWidth();
-        float cy = pos[1] * getHeight();
-        float r = getResources().getDisplayMetrics().density * 5f;
-        StealthDotPlanner.Indicator ind = StealthDotPlanner.indicator(recording.getAsBoolean(), elapsed);
-        if (ind == StealthDotPlanner.Indicator.HIDDEN) return;
-        if (ind == StealthDotPlanner.Indicator.DOT) {
-            paint.setColor(DOT_RED);
-            canvas.drawCircle(cx, cy, r, paint);
-        } else {
-            // Recorder stopped or failed: steady warning, not a blink.
-            paint.setColor(WARN);
-            canvas.drawCircle(cx, cy, r * 1.6f, paint);
-            paint.setTextSize(r * 4f);
-            canvas.drawText("Recording stopped - double-tap to exit",
-                    getWidth() / 2f, getHeight() / 2f, paint);
+        boolean rec = recording.getAsBoolean();
+        if (rec) stoppedSinceMs = -1L;
+        else if (stoppedSinceMs < 0) stoppedSinceMs = elapsed;
+        if (!rec && StealthDotPlanner.shouldAutoExit(elapsed - stoppedSinceMs)) {
+            post(onExit);
+            return;
         }
+        StealthDotPlanner.Frame f = StealthDotPlanner.frame(rec, elapsed);
+        if (!f.visible) return;
+        float[] pos = StealthDotPlanner.position(StealthDotPlanner.step(elapsed));
+        paint.setColor(f.color);
+        canvas.drawCircle(pos[0] * getWidth(), pos[1] * getHeight(),
+                getResources().getDisplayMetrics().density * 7f * f.radiusScale, paint);
     }
 }
