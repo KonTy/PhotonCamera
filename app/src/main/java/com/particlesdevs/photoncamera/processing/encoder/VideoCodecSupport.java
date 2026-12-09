@@ -36,6 +36,21 @@ public final class VideoCodecSupport {
     public static final String EIGHT_K_OUTPUT = "7680x4320";
     public static final String FORCED_EIGHT_K_OUTPUT = "7680x4320-forced-50";
 
+    /** Largest edge the C2 video encoders accept; a 10240 APV encode hung, so larger sizes never reach them. */
+    public static final int ENCODER_MAX_EDGE = 8192;
+
+    /** Clamps an unsupported stored resolution (e.g. 10240x5760) to 8K instead of letting the encoder hang. */
+    public static String clampVideoResolution(String resolution) {
+        if (resolution == null || FORCED_EIGHT_K_OUTPUT.equals(resolution)) return resolution;
+        try {
+            String[] wh = resolution.trim().split("x");
+            int w = Integer.parseInt(wh[0].trim()), h = Integer.parseInt(wh[1].trim());
+            if (w > ENCODER_MAX_EDGE || h > ENCODER_MAX_EDGE) return EIGHT_K_OUTPUT;
+        } catch (RuntimeException ignored) {
+        }
+        return resolution;
+    }
+
     public static boolean isEightKOutput(String resolution) {
         return EIGHT_K_OUTPUT.equals(resolution) || FORCED_EIGHT_K_OUTPUT.equals(resolution);
     }

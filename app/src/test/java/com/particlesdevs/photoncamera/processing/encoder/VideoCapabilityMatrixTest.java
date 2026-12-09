@@ -38,4 +38,12 @@ public class VideoCapabilityMatrixTest {
         assertEquals(M120, r.fpsMode);
         assertTrue(r.notices.isEmpty());
     }
+
+    @Test public void oversizeStoredResolutionIsClampedToEightK() {
+        assertEquals("7680x4320", VideoCodecSupport.clampVideoResolution("10240x5760"));
+        assertEquals("7680x4320", VideoCodecSupport.clampVideoResolution("4320x10240"));
+        assertEquals("8192x4320", VideoCodecSupport.clampVideoResolution("8192x4320"));
+        assertEquals("3840x2160", VideoCodecSupport.clampVideoResolution("3840x2160"));
+        assertEquals("7680x4320-forced-50", VideoCodecSupport.clampVideoResolution("7680x4320-forced-50"));
+    }
 }

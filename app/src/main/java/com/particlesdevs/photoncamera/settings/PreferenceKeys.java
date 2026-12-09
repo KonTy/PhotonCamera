@@ -805,7 +805,8 @@ public class PreferenceKeys {
     }
 
     public static String getVideoResolution() {
-        return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_RESOLUTION, "1920x1080");
+        return com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport.clampVideoResolution(
+                preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_VIDEO_RESOLUTION, "1920x1080"));
     }
 
     public static void setVideoResolution(String value) {
