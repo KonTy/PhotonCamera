@@ -81,6 +81,13 @@ public class LandscapeCameraLayoutTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, width, height);
+        // The rotated mode strip re-sizes and re-positions itself across layout passes.
+        for (int pass = 0; pass < 3; pass++) {
+            root.forceLayout();
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, width, height);
+        }
     }
 
     private Rect bounds(int id) {
@@ -282,11 +289,15 @@ public class LandscapeCameraLayoutTest {
                 .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(24, 0, 0, 12))
                 .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 0, 32, 0)).build();
         WindowInsetsCompat remaining = ViewCompat.dispatchApplyWindowInsets(binding.textureHolder, insets);
-        assertEquals(24, binding.textureHolder.getPaddingLeft());
-        assertEquals(32, binding.textureHolder.getPaddingRight());
-        assertEquals(12, binding.textureHolder.getPaddingBottom());
-        assertEquals(Insets.NONE, remaining.getInsets(WindowInsetsCompat.Type.navigationBars()
-                | WindowInsetsCompat.Type.displayCutout()));
+        // Edge to edge: the container is never padded, only the control columns are inset by margins.
+        assertEquals(0, binding.textureHolder.getPaddingLeft());
+        assertEquals(0, binding.textureHolder.getPaddingRight());
+        assertEquals(0, binding.textureHolder.getPaddingBottom());
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams barParams =
+                (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) bottomBar.getLayoutParams();
+        assertEquals(32, barParams.rightMargin);
+        assertEquals(12, barParams.bottomMargin);
+        assertEquals(Insets.NONE, remaining.getInsets(WindowInsetsCompat.Type.navigationBars()));
         assertEquals(0, bottomBar.getPaddingLeft());
         assertEquals(0, bottomBar.getPaddingBottom());
         model.setViewfinderAspectRatio("9:16");
@@ -384,7 +395,8 @@ public class LandscapeCameraLayoutTest {
             org.robolectric.util.ReflectionHelpers.callInstanceMethod(ui, "toggleConstraints",
                     org.robolectric.util.ReflectionHelpers.ClassParameter.from(
                             com.particlesdevs.photoncamera.api.CameraMode.class, mode));
-            assertEquals(R.id.layout_topbar,
+            // Landscape pins the container to the top; the portrait anchor is only remembered for restoration.
+            assertEquals(-1,
                     ((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
                             binding.cameraContainer.getLayoutParams()).topToBottom);
             layout(360, 640);
@@ -407,7 +419,8 @@ public class LandscapeCameraLayoutTest {
             View lensButton = new View(binding.getRoot().getContext());
             binding.auxButtonsContainer.addView(lensButton, new android.widget.LinearLayout.LayoutParams(200, 40));
             java.util.concurrent.atomic.AtomicInteger lensClicks = new java.util.concurrent.atomic.AtomicInteger();
-            binding.lensZoomBar.setOnClickListener(v -> lensClicks.incrementAndGet());
+            // The lens bar only flicks; taps are handled by its child buttons.
+            lensButton.setOnClickListener(v -> lensClicks.incrementAndGet());
             android.widget.Button option = new android.widget.Button(binding.getRoot().getContext());
             java.util.concurrent.atomic.AtomicInteger choices = new java.util.concurrent.atomic.AtomicInteger();
             option.setOnClickListener(v -> choices.incrementAndGet());
@@ -460,7 +473,8 @@ public class LandscapeCameraLayoutTest {
             assertFalse(Rect.intersects(currentViewport, currentLens));
             assertFalse("production correction must remain stable", Rect.intersects(currentArrow, currentLens));
             assertFalse(Rect.intersects(currentViewport, currentArrow));
-            tap(currentLens.centerX(), currentLens.centerY());
+            Rect lensTarget = localBounds(lensButton);
+            tap(lensTarget.centerX(), lensTarget.centerY());
             assertEquals("dispatch=" + touches + " lens=" + currentLens + " manual=" + currentArrow
                     + " fn=" + currentViewport, 1, lensClicks.get());
             assertEquals(1, choices.get());

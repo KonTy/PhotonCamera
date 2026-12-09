@@ -28,6 +28,7 @@ final class QuickControlsViewport {
         float bottom = image.bottom;
         float gap = 8 * root.getResources().getDisplayMetrics().density;
         obstacles.clear();
+        float leftInset = 0, rightInset = 0;
         for (int id : new int[]{R.id.open_close_manual, R.id.manual_mode, R.id.lens_zoom_bar,
                 R.id.zoom_lock_pill, R.id.zoom_slider_container, R.id.zoom_indicator, R.id.settings_bar}) {
             View chrome = root.findViewById(id);
@@ -36,6 +37,12 @@ final class QuickControlsViewport {
             RectF rect = bounds(root, chrome);
             if (rect.left < image.right && image.left < rect.right
                     && rect.top < bottom && top < rect.bottom) {
+                // A full-height column (landscape lens) cannot be dodged vertically; Fn narrows beside it.
+                if (rect.top <= top + gap && rect.bottom >= bottom - gap) {
+                    if (rect.centerX() > image.centerX()) rightInset = Math.max(rightInset, image.right - rect.left + gap);
+                    else leftInset = Math.max(leftInset, rect.right - image.left + gap);
+                    continue;
+                }
                 rect.top -= gap;
                 rect.bottom += gap;
                 obstacles.add(rect);
@@ -56,7 +63,9 @@ final class QuickControlsViewport {
             bestBottom = bottom;
         }
         // Keep the open state for Back, but do not expose untappable clipped descendants.
-        int visibility = bestBottom - bestTop >= 48 * root.getResources().getDisplayMetrics().density
+        float density = root.getResources().getDisplayMetrics().density;
+        int visibility = bestBottom - bestTop >= 48 * density
+                && image.width() - leftInset - rightInset >= 96 * density
                 ? View.VISIBLE : View.INVISIBLE;
         boolean changed = scroll.getVisibility() != visibility;
         if (changed) scroll.setVisibility(visibility);
@@ -64,9 +73,13 @@ final class QuickControlsViewport {
         ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) scroll.getLayoutParams();
         int topMargin = Math.max(0, (int) Math.ceil(bestTop - header.bottom));
         int bottomMargin = Math.max(0, (int) Math.ceil(image.bottom - bestBottom));
-        if (params.topMargin != topMargin || params.bottomMargin != bottomMargin) {
+        int leftMargin = (int) Math.ceil(leftInset), rightMargin = (int) Math.ceil(rightInset);
+        if (params.topMargin != topMargin || params.bottomMargin != bottomMargin
+                || params.leftMargin != leftMargin || params.rightMargin != rightMargin) {
             params.topMargin = topMargin;
             params.bottomMargin = bottomMargin;
+            params.leftMargin = leftMargin;
+            params.rightMargin = rightMargin;
             scroll.setLayoutParams(params);
             changed = true;
         }
