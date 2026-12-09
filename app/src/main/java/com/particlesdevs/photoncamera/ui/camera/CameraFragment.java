@@ -846,7 +846,9 @@ public class CameraFragment extends Fragment {
             }
             left = frame.getRight();
             right = edge;
-            top = 0;
+            // The top chip row is its own tinted bar; running the gap under it double-tints that cell.
+            View topRow = container.findViewById(R.id.controls_overlay_host);
+            top = topRow != null && topRow.getVisibility() == View.VISIBLE ? topRow.getBottom() : 0;
             bottom = container.getHeight();
         } else {
             left = 0;
