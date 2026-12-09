@@ -5,7 +5,9 @@ package com.particlesdevs.photoncamera.ui.camera;
  * position that wanders over the whole screen so no OLED pixel stays lit.
  */
 final class StealthDotPlanner {
-    static final long BLINK_HALF_PERIOD_MS = 1000L;
+    /** 1.5 s on / 0.5 s off so the dot is on screen most of the time and easy to spot. */
+    static final long BLINK_ON_MS = 1500L;
+    static final long BLINK_PERIOD_MS = 2000L;
     static final long MOVE_INTERVAL_MS = 90_000L;
     /** Keeps the dot (and its radius) inside the panel. */
     private static final float MARGIN = 0.08f;
@@ -46,7 +48,7 @@ final class StealthDotPlanner {
     }
 
     static boolean blinkOn(long elapsedMs) {
-        return (elapsedMs / BLINK_HALF_PERIOD_MS) % 2 == 0;
+        return Math.floorMod(elapsedMs, BLINK_PERIOD_MS) < BLINK_ON_MS;
     }
 
     static int step(long elapsedMs) {

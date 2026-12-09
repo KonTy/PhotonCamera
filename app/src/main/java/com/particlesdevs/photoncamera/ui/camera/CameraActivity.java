@@ -785,6 +785,12 @@ public class CameraActivity extends BaseActivity {
     private void showStealth() {
         if (stealthOverlay != null) return;
         setShowWhenLocked(true);
+        com.particlesdevs.photoncamera.capture.CaptureController cc0 = PhotonCamera.getCaptureController();
+        if (cc0 != null && cc0.mIsRecordingVideo && !cc0.isRecorderOnlyScreenOffRecording()
+                && !cc0.stealthLease && cc0.setStealthPreviewDetached(true)) {
+            if (com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.grantVisibleConsent(this, true))
+                cc0.stealthLease = com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.start(this, true);
+        }
         stealthOverlay = new StealthOverlayView(this, () -> {
             com.particlesdevs.photoncamera.capture.CaptureController c = PhotonCamera.getCaptureController();
             return c != null && c.mIsRecordingVideo;
@@ -792,7 +798,7 @@ public class CameraActivity extends BaseActivity {
         ((android.view.ViewGroup) getWindow().getDecorView()).addView(stealthOverlay,
                 new android.view.ViewGroup.LayoutParams(-1, -1));
         WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.screenBrightness = 0.01f;
+        lp.screenBrightness = 0.3f;
         getWindow().setAttributes(lp);
     }
 
@@ -801,6 +807,8 @@ public class CameraActivity extends BaseActivity {
         ((android.view.ViewGroup) getWindow().getDecorView()).removeView(stealthOverlay);
         stealthOverlay = null;
         setShowWhenLocked(false);
+        com.particlesdevs.photoncamera.capture.CaptureController cc1 = PhotonCamera.getCaptureController();
+        if (cc1 != null) cc1.setStealthPreviewDetached(false);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(lp);

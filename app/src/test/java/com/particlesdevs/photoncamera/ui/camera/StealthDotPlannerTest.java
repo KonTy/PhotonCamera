@@ -10,10 +10,12 @@ import org.junit.Test;
 
 public class StealthDotPlannerTest {
     @Test
-    public void blinksOneSecondOnOneSecondOff() {
+    public void blinksOnLongerThanOff() {
         assertTrue(StealthDotPlanner.blinkOn(0));
         assertTrue(StealthDotPlanner.blinkOn(999));
-        assertFalse(StealthDotPlanner.blinkOn(1000));
+        assertTrue(StealthDotPlanner.blinkOn(1499));
+        assertFalse(StealthDotPlanner.blinkOn(1500));
+        assertFalse(StealthDotPlanner.blinkOn(1999));
         assertTrue(StealthDotPlanner.blinkOn(2000));
     }
 
@@ -46,7 +48,7 @@ public class StealthDotPlannerTest {
         assertEquals(StealthDotPlanner.Indicator.WARNING, StealthDotPlanner.indicator(false, 0));
         assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(false, 200));
         assertEquals(StealthDotPlanner.Indicator.DOT, StealthDotPlanner.indicator(true, 0));
-        assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(true, 1000));
+        assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(true, 1600));
     }
 
     @org.junit.Test public void overlayDrawsOnlyPureRedDotInEveryState() {

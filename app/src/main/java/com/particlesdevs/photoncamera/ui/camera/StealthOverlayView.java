@@ -68,6 +68,6 @@ final class StealthOverlayView extends View {
         float[] pos = StealthDotPlanner.position(StealthDotPlanner.step(elapsed));
         paint.setColor(f.color);
         canvas.drawCircle(pos[0] * getWidth(), pos[1] * getHeight(),
-                getResources().getDisplayMetrics().density * 7f * f.radiusScale, paint);
+                getResources().getDisplayMetrics().density * 13f * f.radiusScale, paint);
     }
 }
