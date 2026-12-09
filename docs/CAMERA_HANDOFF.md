@@ -6199,3 +6199,8 @@ APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab w
 
 ### 27603: resolver notes are informational
 8K resolver adjustments now use `UserMessages.info` (neutral grey, auto-dismiss), never the red banner; they no longer announce HEVC when APV is selected or an unset (0) fps. APV auto bitrate is capped at the 1000 Mbit/s menu maximum and the chip reads "AUTO ≤N M".
+
+## 27604: tracking fails open, visible AF area
+- Subject tracking unavailable on a route (logical-opened/aux lens) no longer throws a red "could not apply" error; it falls back to app-side tracking and ordinary focus. The unsupported/mapping notices are neutral info banners.
+- TrackBoxView is fully opaque (held target turns amber instead of fading). Fixed AF policies (center/auto/spot/wide) draw a white AF-area box (`CaptureController.fixedAfAreaFraction`).
+- Not done: eye/face/body-specific boxes (need HAL-independent face source), per-frame allocation cleanup in objectTick.

@@ -972,15 +972,36 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (box == null || mTextureView == null || mObjectLoop) return;
         SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
                 mBufferSize == null ? 0 : mBufferSize.getHeight(), mBufferSize == null ? 0 : mBufferSize.getWidth());
+        final float areaFraction = s.state == 0 ? fixedAfAreaFraction(PreferenceKeys.getAfRegionPolicy()) : 0f;
         box.post(() -> {
             float[] r = s.rect;
+            int state = s.state;
             if (r != null) {
                 int[] o = new int[2];
                 mTextureView.getLocationInWindow(o);
                 r = new float[]{r[0] + o[0], r[1] + o[1], r[2] + o[0], r[3] + o[1]};
+            } else if (areaFraction > 0f && mTextureView.getWidth() > 0) {
+                int[] o = new int[2];
+                mTextureView.getLocationInWindow(o);
+                float w = mTextureView.getWidth(), h = mTextureView.getHeight();
+                float hw = w * areaFraction / 2f, hh = h * areaFraction / 2f;
+                float cx = o[0] + w / 2f, cy = o[1] + h / 2f;
+                r = new float[]{cx - hw, cy - hh, cx + hw, cy + hh};
+                state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.AREA;
             }
-            box.update(s.state, r);
+            box.update(state, r);
         });
+    }
+
+    /** Fraction of the preview covered by a fixed AF area; mirrors the regions written by applyAfRegionPolicy. 0 = none. */
+    static float fixedAfAreaFraction(String policy) {
+        if (policy == null) return 0f;
+        switch (policy) {
+            case "center": case "auto": return 0.2f;
+            case "spot": return 0.1f;
+            case "wide": return 0.5f;
+            default: return 0f;
+        }
     }
 
     public boolean isSubjectFocusActive() {
@@ -1031,8 +1052,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (mVideoLock) {
             if (!canEditCaptureConfiguration())
                 throw new IllegalStateException("Subject controls have no current idle owner");
-            if (PreferenceKeys.isTappedSubjectFocus() && getSubjectFocusUnavailableReason() != 0)
-                throw new IllegalStateException("Subject tracking is unavailable on the current route");
+            // Fail open: routes without HAL subject tracking keep app-side tracking and ordinary focus.
+            if (PreferenceKeys.isTappedSubjectFocus() && getSubjectFocusUnavailableReason() != 0) return;
             boolean[] applied = {false};
             subjectWrite("subjectFocus.policy", () -> {
                 boolean changed = mSubjectFocus.setPolicy(PreferenceKeys.getSubjectFocusTarget(),
@@ -1212,7 +1233,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 synchronized (mVideoLock) {
                     if (session != mCaptureSession || epoch != mSubjectFocus.epoch()
                             || status != mSubjectFocus.status() || !isCameraResumed) return;
-                    UserMessages.show(activity, resource, Toast.LENGTH_SHORT);
+                    if (resource == R.string.subject_focus_unsupported
+                            || resource == R.string.subject_focus_mapping_unknown)
+                        UserMessages.info(activity.getString(resource));
+                    else UserMessages.show(activity, resource, Toast.LENGTH_SHORT);
                 }
             });
         }
