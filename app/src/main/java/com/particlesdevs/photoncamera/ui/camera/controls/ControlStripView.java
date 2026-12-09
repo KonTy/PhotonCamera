@@ -201,7 +201,7 @@ public final class ControlStripView extends FrameLayout {
         if (icon != null) {
             android.widget.ImageView iv = new android.widget.ImageView(getContext());
             iv.setImageDrawable(icon);
-            int size = dp(chips ? 16 : 20);
+            int size = dp(iconOnly ? 28 : chips ? 16 : 20);
             if (iconOnly) cell.addView(iv, 0, new LinearLayout.LayoutParams(size, size));
             else cell.addView(iv, new LinearLayout.LayoutParams(size, size));
         } else {
@@ -219,7 +219,7 @@ public final class ControlStripView extends FrameLayout {
                 ? new LinearLayout.LayoutParams(0, dp(48), 1f)
                 : new LinearLayout.LayoutParams(dp(64), cellHeight);
         lp.setMargins(dp(chips ? 0 : 3), dp(2), dp(chips ? 0 : 3), dp(2));
-        cell.setMinimumWidth(dp(chips ? 44 : 64));
+        cell.setMinimumWidth(dp(chips ? 48 : 64));
         cell.setLayoutParams(lp);
         return cell;
     }
