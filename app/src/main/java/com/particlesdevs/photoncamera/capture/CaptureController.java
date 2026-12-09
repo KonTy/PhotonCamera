@@ -3894,7 +3894,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             stopSuperSteadyEis(attempt);
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
-                if (attempt.apvRecorder != null) attempt.apvRecorder.stop();
+                if (attempt.apvRecorder != null) {
+                    showToast("Finalizing video, keep the app open…");
+                    attempt.apvRecorder.stop();
+                }
                 else attempt.recorder.stop();
                 mediaFinalized = true;
                 finalized = attempt.successful;
