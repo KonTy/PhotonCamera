@@ -123,6 +123,7 @@ public class CameraQuickControlsTest {
         codecs = mockStatic(VideoCodecSupport.class);
         codecs.when(() -> VideoCodecSupport.advertisesQuickVideoFormat(anyInt(), anyInt(), anyInt(),
                 anyInt(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(true);
+        codecs.when(() -> VideoCodecSupport.clampVideoResolution(any())).thenCallRealMethod();
         codecs.when(() -> VideoCodecSupport.isEightKOutput(anyString())).thenCallRealMethod();
         codecs.when(() -> VideoCodecSupport.isEightKFpsMode(anyInt())).thenCallRealMethod();
         codecs.when(() -> VideoCodecSupport.matchesEightKSettings(anyBoolean(), anyBoolean(),
