@@ -53,6 +53,7 @@ final class CameraControlBindings {
         map.put(BindingKey.NIGHT_PRESET, new NightPreset());
         map.put(BindingKey.CODEC, new Codec());
         map.put(BindingKey.BITRATE, new Bitrate());
+        map.put(BindingKey.SPEED, new HyperlapseSpeed());
         map.put(BindingKey.BIT_DEPTH, new BitDepth());
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
@@ -217,6 +218,30 @@ final class CameraControlBindings {
         }
         @Override public String label() {
             switch (codecId()) { case "apv": return "APV 422"; case "hevc10": return "H.265 10-bit"; case "hevc": return "H.265"; default: return "H.264"; }
+        }
+    }
+
+    /** Hyperlapse speed chip, shown only while Hyperlapse is on; 30x and up are battery-saving hike speeds. */
+    private static final class HyperlapseSpeed extends VideoPref {
+        private static final int[] SPEEDS = {2, 4, 8, 16, 30, 60, 120};
+        @Override public boolean available() {
+            return com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse();
+        }
+        @Override public List<ControlOption> options() {
+            int now = com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed();
+            List<ControlOption> out = new java.util.ArrayList<>();
+            for (int s : SPEEDS)
+                out.add(new ControlOption(String.valueOf(s), s + "x" + (s >= 30 ? " hike" : ""), true, s == now));
+            return out;
+        }
+        @Override public boolean select(String value) {
+            try {
+                com.particlesdevs.photoncamera.settings.PreferenceKeys.setHyperlapseSpeed(Integer.parseInt(value));
+                return true;
+            } catch (IllegalArgumentException e) { return false; }
+        }
+        @Override public String label() {
+            return com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed() + "x";
         }
     }
 
