@@ -409,6 +409,8 @@ final class CameraQuickSettings {
                     detail = text(R.string.quick_raw_color);
                 } else if (video()) {
                     value = color();
+                    // APV is always 10-bit 4:2:2, so the chip must agree with BIT DEPTH.
+                    if ("sdr8".equals(value) && PreferenceKeys.isVideoApv()) value = "sdr10";
                     for (String color : new String[]{"sdr8", "sdr10", "hlg10", "hdr10"})
                         choices.add(new Choice(color, videoColorLabel(color), advertisedVideo(
                                 PreferenceKeys.getVideoResolution(), fps(), color,
