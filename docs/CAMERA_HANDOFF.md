@@ -6255,3 +6255,10 @@ ballet-video rig (single-take clips, split metrics at hard cuts).
 ## 27631: no disabled video choices (VideoPickResolver)
 
 RESOLUTION/FPS/COLOR/OUTPUT/BITRATE choices in video mode are never `enabled=false`; incompatible ones are flagged `Choice.conflict`. Picking one calls `CameraQuickSettings.resolveVideoPick`, which uses the pure `VideoPickResolver` (tests: `VideoPickResolverTest`): current combo + pick -> highest compatible *verified* combo (dialog lists the exact changes; Yes applies, No changes nothing), or, if no verified combo exists, the dialog offers "Use Lab (unverified)" with the highest advertised values. A small opaque "Lab" badge shows at the top-left while Video Lab is active. Only O-Log2 (hardware-unavailable) stays rejected.
+
+## Hike hyperlapse (27642, partially wired)
+
+- `HikeHyperlapsePlan` (pure, tests `HikeHyperlapsePlanTest`) turns hike length + output length or interval into speed, shots, sensor fps (stream strategy under 3 s, idle-between-shots from 3 s) and gyro bytes. Default: 120 s output at 30 fps.
+- `HyperlapseCaptureSpec.HIKE_SPEED_PRESETS` = 30/60/120x (STEADY speed chip). Hike speeds lift the 600-frame cap (`MAX_HIKE_OUTPUT_FRAMES` = 108000; `TimelapseCaptureSpec.hyperlapse`), and the gyro roll log cap scales up.
+- NOT done: low-fps sensor stream (the source still runs at the selected video fps), idle-between-shots, SensorManager batched gyro, streaming render (frames are still materialized to scratch), deflicker. NOT measured: battery %/h and thermals. The test phone is USB-powered over adb, so the battery counter cannot show drain without unplugging it.
+- Known bug (investigate, not fixed): launching via the Photon Gallery launcher alias (`.gallery.ui.GalleryActivityLauncher`) can fail with "No app can perform this action"; launch via `.ui.SplashActivity`.
