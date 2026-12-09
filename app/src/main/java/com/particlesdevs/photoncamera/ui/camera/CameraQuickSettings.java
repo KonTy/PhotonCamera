@@ -748,6 +748,15 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_VIDEO_SDR_SESSION_TYPE, "0");
                     changes.put(Key.KEY_VIDEO_HDR_SESSION_TYPE, "0");
                     changes.put(Key.KEY_VIDEO_HDR, "0");
+                    String slowFps = value.substring(4);
+                    if (!p.resolution.equals(PreferenceKeys.getVideoResolution()))
+                        infoNotices.add(slowFps + " fps slow motion is only supported at " + p.resolution + ".");
+                    if (PreferenceKeys.isVideoHevc() || PreferenceKeys.isVideoApv())
+                        infoNotices.add(slowFps + " fps slow motion uses H.264; codec switched.");
+                    if (!p.color.equals(color()))
+                        infoNotices.add("Colour switched to " + p.color + " for " + slowFps + " fps.");
+                    if (Integer.parseInt(p.mbps) != bitrate() / 1_000_000)
+                        infoNotices.add("Bitrate set to " + p.mbps + " Mbit/s.");
                     break;
                 }
                 if (video() && PreferenceKeys.isVideoLabSlowMotion()) {
