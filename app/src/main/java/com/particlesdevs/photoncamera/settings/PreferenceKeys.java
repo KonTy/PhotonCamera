@@ -89,6 +89,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_VIDEO_COLOR_RANGE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_OIS.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF.mValue);
+        COMMON_KEYS.add(Key.KEY_VIDEO_SCREEN_OFF_INDICATOR.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_HDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_SDR_SESSION_TYPE.mValue);
         COMMON_KEYS.add(Key.KEY_VIDEO_USE_LOGICAL_ID.mValue);
@@ -157,6 +158,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_COLOR_RANGE, resources.getString(R.string.video_color_range_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, resources.getBoolean(R.bool.pref_video_ois_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_HYPERLAPSE_SPEED,
                 resources.getString(R.string.pref_hyperlapse_speed_default));
@@ -1006,6 +1008,12 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_OIS, value);
     }
 
+    /** Screen-off chip: true shows a black cover with a blinking red dot, false leaves the screen to the Power button. */
+    public static boolean isScreenOffIndicator() {
+        return preferenceKeys == null || preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
+    }
+
     public static boolean isVideoScreenOffRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);
@@ -1202,6 +1210,7 @@ public class PreferenceKeys {
         KEY_VIDEO_COLOR_RANGE(R.string.pref_video_color_range_key),
         KEY_VIDEO_OIS(R.string.pref_video_ois_key),
         KEY_VIDEO_SCREEN_OFF(R.string.pref_video_screen_off_key),
+        KEY_VIDEO_SCREEN_OFF_INDICATOR(R.string.pref_video_screen_off_indicator_key),
         KEY_VIDEO_HDR_SESSION_TYPE(R.string.pref_video_hdr_session_type_key),
         KEY_VIDEO_SDR_SESSION_TYPE(R.string.pref_video_sdr_session_type_key),
         KEY_VIDEO_USE_LOGICAL_ID(R.string.pref_video_use_logical_id_key),

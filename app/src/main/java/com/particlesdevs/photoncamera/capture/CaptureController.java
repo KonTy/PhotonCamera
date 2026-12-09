@@ -4207,10 +4207,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 discardPrivateVideoTemporary(attempt);
             }
         }
-        stealthDetached = false;
-        stealthPreviewSurface = null;
-        if ((attempt.input.screenOffRecordOnly || stealthLease) && !attempt.cleanupFailed) {
-            stealthLease = false;
+        screenOffDetached = false;
+        screenOffPreviewSurface = null;
+        if ((attempt.input.screenOffRecordOnly || screenOffLease) && !attempt.cleanupFailed) {
+            screenOffLease = false;
             ScreenOffRecordingLease.stop(activity);
         }
         mVideoAttempt = null;
@@ -12523,36 +12523,36 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
-    /** Stealth lease held by the black cover; the preview surface is detached from the repeating request. */
-    public volatile boolean stealthLease;
-    private volatile boolean stealthDetached;
-    private Surface stealthPreviewSurface;
+    /** Screen-off lease held by the black cover; the preview surface is detached from the repeating request. */
+    public volatile boolean screenOffLease;
+    private volatile boolean screenOffDetached;
+    private Surface screenOffPreviewSurface;
 
     /**
-     * Mid-recording stealth: drops (or restores) only the preview target of the repeating request. The
+     * Mid-recording screen off: drops (or restores) only the preview target of the repeating request. The
      * session is not reconfigured, so the clip continues unbroken while the preview surface may die.
      */
-    public boolean setStealthPreviewDetached(boolean detach) {
+    public boolean setScreenOffPreviewDetached(boolean detach) {
         synchronized (mVideoLock) {
             VideoAttempt attempt = mVideoAttempt;
             if (attempt == null || !mIsRecordingVideo || attempt.input.recordOnly()
                     || attempt.input.qualification || mHighSpeedRecording
                     || surface == null || mPreviewRequestBuilder == null) return false;
-            if (detach == stealthDetached) return true;
-            if (!detach && stealthPreviewSurface != surface) return false;
+            if (detach == screenOffDetached) return true;
+            if (!detach && screenOffPreviewSurface != surface) return false;
             try {
                 if (detach) {
-                    stealthPreviewSurface = surface;
+                    screenOffPreviewSurface = surface;
                     removePreviewTarget(surface);
                 } else {
                     addPreviewTarget(surface);
                 }
                 mPreviewInputRequest = buildPreviewRequest();
                 submitVideoRepeatingLocked();
-                stealthDetached = detach;
+                screenOffDetached = detach;
                 return true;
             } catch (CameraAccessException | RuntimeException e) {
-                Log.e(TAG, "stealth preview target switch failed", e);
+                Log.e(TAG, "screen-off preview target switch failed", e);
                 return false;
             }
         }
@@ -12560,7 +12560,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     public boolean pauseForScreenOffRecording() {
         synchronized (mVideoLock) {
-            if (stealthDetached && mIsRecordingVideo) {
+            if (screenOffDetached && mIsRecordingVideo) {
                 cameraDisplayActive = false;
                 return true;
             }

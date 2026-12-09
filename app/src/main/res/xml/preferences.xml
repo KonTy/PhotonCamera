@@ -250,6 +250,13 @@
                     android:summary="@string/video_ois_summary"
                     android:icon="@drawable/ic_ois"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="@string/pref_video_screen_off_indicator_key"
+                    android:defaultValue="true"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Show recording indicator during screen off recording"
+                    android:summary="The SOR (screen off recording) chip shows a black screen with a blinking red dot. Off leaves the screen to the Power button; recording continues either way"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="@string/pref_video_use_logical_id_key"
                     android:defaultValue="false"
                     android:layout="@layout/preference_with_margin"

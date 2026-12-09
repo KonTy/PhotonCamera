@@ -1,10 +1,10 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
 /**
- * Pure logic for the stealth (black screen) recording indicator: a 1 s on / 1 s off blink and a
+ * Pure logic for the screen-off recording indicator: a 1.5 s on / 0.5 s off blink and a
  * position that wanders over the whole screen so no OLED pixel stays lit.
  */
-final class StealthDotPlanner {
+final class RecordingIndicatorPlanner {
     /** 1.5 s on / 0.5 s off so the dot is on screen most of the time and easy to spot. */
     static final long BLINK_ON_MS = 1500L;
     static final long BLINK_PERIOD_MS = 2000L;
@@ -12,7 +12,7 @@ final class StealthDotPlanner {
     /** Keeps the dot (and its radius) inside the panel. */
     private static final float MARGIN = 0.08f;
 
-    private StealthDotPlanner() {}
+    private RecordingIndicatorPlanner() {}
 
     enum Indicator { DOT, HIDDEN, WARNING }
 

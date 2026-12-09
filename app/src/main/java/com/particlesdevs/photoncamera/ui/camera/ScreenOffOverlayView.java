@@ -12,7 +12,7 @@ import android.view.View;
 import java.util.function.BooleanSupplier;
 
 /** Pure black full-screen cover with a blinking pure-red dot (no text) driven by the real recorder state. */
-final class StealthOverlayView extends View {
+final class ScreenOffOverlayView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final BooleanSupplier recording;
     private final Runnable onExit;
@@ -26,7 +26,7 @@ final class StealthOverlayView extends View {
         }
     };
 
-    StealthOverlayView(Context context, BooleanSupplier recording, Runnable onExit) {
+    ScreenOffOverlayView(Context context, BooleanSupplier recording, Runnable onExit) {
         super(context);
         this.recording = recording;
         this.onExit = onExit;
@@ -34,7 +34,7 @@ final class StealthOverlayView extends View {
         doubleTap = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
-                StealthOverlayView.this.onExit.run();
+                ScreenOffOverlayView.this.onExit.run();
                 return true;
             }
         });
@@ -59,13 +59,13 @@ final class StealthOverlayView extends View {
         boolean rec = recording.getAsBoolean();
         if (rec) stoppedSinceMs = -1L;
         else if (stoppedSinceMs < 0) stoppedSinceMs = elapsed;
-        if (!rec && StealthDotPlanner.shouldAutoExit(elapsed - stoppedSinceMs)) {
+        if (!rec && RecordingIndicatorPlanner.shouldAutoExit(elapsed - stoppedSinceMs)) {
             post(onExit);
             return;
         }
-        StealthDotPlanner.Frame f = StealthDotPlanner.frame(rec, elapsed);
+        RecordingIndicatorPlanner.Frame f = RecordingIndicatorPlanner.frame(rec, elapsed);
         if (!f.visible) return;
-        float[] pos = StealthDotPlanner.position(StealthDotPlanner.step(elapsed));
+        float[] pos = RecordingIndicatorPlanner.position(RecordingIndicatorPlanner.step(elapsed));
         paint.setColor(f.color);
         canvas.drawCircle(pos[0] * getWidth(), pos[1] * getHeight(),
                 getResources().getDisplayMetrics().density * 13f * f.radiusScale, paint);

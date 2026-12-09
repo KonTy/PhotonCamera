@@ -179,6 +179,7 @@ public final class SettingsRegistry {
         s("pref_video_hdr_transfer_key", Type.LIST, "hlg", "movie_format", Mode.MOVIE, Proc.ANY, false, 60),
         s("pref_video_color_range_key", Type.LIST, "limited", "movie_format", Mode.MOVIE, Proc.ANY, false, 70),
         s("pref_video_ois_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 10),
+        s("pref_video_screen_off_indicator_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
         s("pref_video_use_logical_id_key", Type.SWITCH, "false", "debug", Mode.MOVIE, Proc.ANY, true, 10),
         s("pref_video_logical_id_key", Type.TEXT, "0", "debug", Mode.MOVIE, Proc.ANY, true, 20),
         s("pref_video_logical_lenses_key", Type.TEXT, "", "debug", Mode.MOVIE, Proc.ANY, true, 30),

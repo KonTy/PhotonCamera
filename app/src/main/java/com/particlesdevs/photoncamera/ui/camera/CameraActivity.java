@@ -175,7 +175,7 @@ public class CameraActivity extends BaseActivity {
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_LAYOUT_READY);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        stealthHost = new java.lang.ref.WeakReference<>(this);
+        screenOffHost = new java.lang.ref.WeakReference<>(this);
 
         PreferenceManager.setDefaultValues(this, R.xml.preferences, MigrationManager.readAgain);
         PreferenceKeys.setDefaults(this);
@@ -674,6 +674,14 @@ public class CameraActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (screenOffOverlay == null) {
+            // Back from a screen-off recording without the cover: reattach the preview.
+            com.particlesdevs.photoncamera.capture.CaptureController cr = PhotonCamera.getCaptureController();
+            if (cr != null && cr.screenOffLease) {
+                cr.setScreenOffPreviewDetached(false);
+                setShowWhenLocked(false);
+            }
+        }
         com.particlesdevs.photoncamera.util.UserMessages.setBanner(
                 com.particlesdevs.photoncamera.util.NoticeBanner.attach(this));
         applyForcedOrientation();
@@ -716,30 +724,30 @@ public class CameraActivity extends BaseActivity {
         super.onDestroy();
     }
 
-    private static java.lang.ref.WeakReference<CameraActivity> stealthHost;
-    private StealthOverlayView stealthOverlay;
+    private static java.lang.ref.WeakReference<CameraActivity> screenOffHost;
+    private ScreenOffOverlayView screenOffOverlay;
 
-    /** Enters the black "stealth" cover over the live viewfinder; recording keeps running underneath. */
-    static boolean enterStealth() {
-        CameraActivity activity = stealthHost != null ? stealthHost.get() : null;
+    /** Enters the screen-off cover over the live viewfinder; recording keeps running underneath. */
+    static boolean enterScreenOff() {
+        CameraActivity activity = screenOffHost != null ? screenOffHost.get() : null;
         if (activity == null || activity.isFinishing()) return false;
-        activity.runOnUiThread(activity::armOrShowStealth);
+        activity.runOnUiThread(activity::armOrShowScreenOff);
         return true;
     }
 
-    private boolean stealthArmed;
+    private boolean screenOffArmed;
 
     /**
      * Not recording: arm the recorder-only (no preview surface) path so Power cannot end the clip, and
      * cover the screen as soon as recording starts. Already recording: cover immediately.
      */
-    private void armOrShowStealth() {
+    private void armOrShowScreenOff() {
         com.particlesdevs.photoncamera.capture.CaptureController cc = PhotonCamera.getCaptureController();
         if (cc == null || cc.mIsRecordingVideo) {
-            showStealth();
+            showScreenOff();
             return;
         }
-        if (stealthArmed) return;
+        if (screenOffArmed) return;
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
                 android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -747,8 +755,8 @@ public class CameraActivity extends BaseActivity {
             return;
         }
         cc.setScreenOffRecordingRequested(true);
-        stealthArmed = true;
-        android.widget.Toast.makeText(this, "Stealth armed: start recording, the screen goes black",
+        screenOffArmed = true;
+        android.widget.Toast.makeText(this, "Screen off armed: start recording, the screen goes black",
                 android.widget.Toast.LENGTH_LONG).show();
         final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
         final long armedAt = android.os.SystemClock.elapsedRealtime();
@@ -766,7 +774,7 @@ public class CameraActivity extends BaseActivity {
                     }
                 } else if (!shown) {
                     shown = true;
-                    showStealth();
+                    showScreenOff();
                 } else if (!rec) {
                     disarm(c);
                     return;
@@ -777,38 +785,39 @@ public class CameraActivity extends BaseActivity {
     }
 
     private void disarm(com.particlesdevs.photoncamera.capture.CaptureController c) {
-        stealthArmed = false;
+        screenOffArmed = false;
         if (c != null) c.setScreenOffRecordingRequested(
                 com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoScreenOffRecording());
     }
 
-    private void showStealth() {
-        if (stealthOverlay != null) return;
+    private void showScreenOff() {
         setShowWhenLocked(true);
         com.particlesdevs.photoncamera.capture.CaptureController cc0 = PhotonCamera.getCaptureController();
         if (cc0 != null && cc0.mIsRecordingVideo && !cc0.isRecorderOnlyScreenOffRecording()
-                && !cc0.stealthLease && cc0.setStealthPreviewDetached(true)) {
+                && !cc0.screenOffLease && cc0.setScreenOffPreviewDetached(true)) {
             if (com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.grantVisibleConsent(this, true))
-                cc0.stealthLease = com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.start(this, true);
+                cc0.screenOffLease = com.particlesdevs.photoncamera.app.ScreenOffRecordingLease.start(this, true);
         }
-        stealthOverlay = new StealthOverlayView(this, () -> {
+        if (screenOffOverlay != null
+                || !com.particlesdevs.photoncamera.settings.PreferenceKeys.isScreenOffIndicator()) return;
+        screenOffOverlay = new ScreenOffOverlayView(this, () -> {
             com.particlesdevs.photoncamera.capture.CaptureController c = PhotonCamera.getCaptureController();
             return c != null && c.mIsRecordingVideo;
-        }, this::hideStealth);
-        ((android.view.ViewGroup) getWindow().getDecorView()).addView(stealthOverlay,
+        }, this::hideScreenOff);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(screenOffOverlay,
                 new android.view.ViewGroup.LayoutParams(-1, -1));
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = 0.3f;
         getWindow().setAttributes(lp);
     }
 
-    private void hideStealth() {
-        if (stealthOverlay == null) return;
-        ((android.view.ViewGroup) getWindow().getDecorView()).removeView(stealthOverlay);
-        stealthOverlay = null;
+    private void hideScreenOff() {
+        if (screenOffOverlay == null) return;
+        ((android.view.ViewGroup) getWindow().getDecorView()).removeView(screenOffOverlay);
+        screenOffOverlay = null;
         setShowWhenLocked(false);
         com.particlesdevs.photoncamera.capture.CaptureController cc1 = PhotonCamera.getCaptureController();
-        if (cc1 != null) cc1.setStealthPreviewDetached(false);
+        if (cc1 != null) cc1.setScreenOffPreviewDetached(false);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(lp);
@@ -816,8 +825,8 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     public void onBackPressed() {
-        if (stealthOverlay != null) {
-            hideStealth();
+        if (screenOffOverlay != null) {
+            hideScreenOff();
             return;
         }
         super.onBackPressed();
@@ -825,10 +834,10 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (stealthOverlay != null && event.getAction() == KeyEvent.ACTION_DOWN
+        if (screenOffOverlay != null && event.getAction() == KeyEvent.ACTION_DOWN
                 && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
                 || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            hideStealth();
+            hideScreenOff();
             return true;
         }
         if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,

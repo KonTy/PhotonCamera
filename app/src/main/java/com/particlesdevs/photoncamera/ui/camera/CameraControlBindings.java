@@ -54,7 +54,7 @@ final class CameraControlBindings {
         map.put(BindingKey.CODEC, new Codec());
         map.put(BindingKey.BITRATE, new Bitrate());
         map.put(BindingKey.SPEED, new HyperlapseSpeed());
-        map.put(BindingKey.STEALTH, new Stealth());
+        map.put(BindingKey.SCREEN_OFF, new ScreenOff());
         map.put(BindingKey.BIT_DEPTH, new BitDepth());
         map.put(BindingKey.EV, new Manual(model, Kind.EV));
         map.put(BindingKey.ISO, new Manual(model, Kind.ISO));
@@ -246,15 +246,19 @@ final class CameraControlBindings {
         }
     }
 
-    /** Stealth chip: picking the entry covers the screen in black with a blinking recording dot. */
-    private static final class Stealth extends VideoPref {
+    /**
+     * Screen-off chip. Settings > Video decides whether a black cover with a blinking red dot is shown or the
+     * screen is left to the Power button; recording survives either way, before or during a clip.
+     */
+    private static final class ScreenOff extends VideoPref {
         @Override public List<ControlOption> options() {
+            boolean dot = com.particlesdevs.photoncamera.settings.PreferenceKeys.isScreenOffIndicator();
             List<ControlOption> out = new java.util.ArrayList<>();
-            out.add(new ControlOption("black", "Black screen + red dot", true, false));
+            out.add(new ControlOption("go", dot ? "Black screen + red dot" : "Keep recording with screen off", true, false));
             return out;
         }
-        @Override public boolean select(String value) { return CameraActivity.enterStealth(); }
-        @Override public String label() { return "Black"; }
+        @Override public boolean select(String value) { return CameraActivity.enterScreenOff(); }
+        @Override public String label() { return "Off"; }
     }
 
     /** Bitrate picker: Auto plus steps clamped to the selected encoder's reported maximum. */
