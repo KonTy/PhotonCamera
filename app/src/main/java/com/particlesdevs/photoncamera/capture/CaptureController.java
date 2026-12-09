@@ -2271,7 +2271,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             hdr = !qualification && !hyperlapse && !superSteady && !apv && PreferenceKeys.isVideoHdr();
             transfer = qualification ? "sdr" : PreferenceKeys.getVideoHdrTransfer();
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
-            bitrateMbps = qualification ? 20 : PreferenceKeys.getVideoBitrateMbps();
+            bitrateMbps = qualification ? 20 : hike
+                    ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.HIKE_SOURCE_MAX_MBPS)
+                    : PreferenceKeys.getVideoBitrateMbps();
             audioKbps = PreferenceKeys.getAudioBitrateKbps();
             stereo = PreferenceKeys.isAudioStereo();
             fpsMode = qualification || hyperlapse || superSteady

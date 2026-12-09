@@ -9,6 +9,8 @@ public final class HyperlapseCaptureSpec {
     public static final int[] HIKE_SPEED_PRESETS = {30, 60, 120};
     /** Lowest fixed AE range the sensor advertises (10-10): hike capture runs at this rate. */
     public static final int HIKE_SOURCE_FPS = 10;
+    /** Hike sources are 1080p at 10 fps and run for hours, so they never take a full-rate video bitrate. */
+    public static final int HIKE_SOURCE_MAX_MBPS = 12;
     /** Analysis frames kept in RAM; longer sources widen the sampling stride rather than being refused. */
     public static final int ANALYSIS_FRAME_BUDGET = 20_000;
     private static final int OUTPUT_FPS = 30;
