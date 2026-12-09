@@ -152,7 +152,7 @@ final class CameraUIController implements CameraUIEventsListener,
                             cameraFragment.getString(R.string.hyperlapse_eis_required));
                     return;
                 }
-                PreferenceKeys.setVideoStabilization((PreferenceKeys.getVideoStabilization() + 1) % 5);
+                PreferenceKeys.setVideoStabilization((PreferenceKeys.getVideoStabilization() + 1) % PreferenceKeys.STABILIZATION_AUTO_FRAME);
                 cameraFragment.showSnackBar(cameraFragment.getString(R.string.eis_toggle_text) + ':'
                         + cameraFragment.getString(stabilizationLabel(PreferenceKeys.getVideoStabilization())));
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
