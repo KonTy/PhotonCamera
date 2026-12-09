@@ -62,8 +62,9 @@ final class StealthOverlayView extends View {
         float cx = pos[0] * getWidth();
         float cy = pos[1] * getHeight();
         float r = getResources().getDisplayMetrics().density * 5f;
-        if (recording.getAsBoolean()) {
-            if (!StealthDotPlanner.blinkOn(elapsed)) return;
+        StealthDotPlanner.Indicator ind = StealthDotPlanner.indicator(recording.getAsBoolean(), elapsed);
+        if (ind == StealthDotPlanner.Indicator.HIDDEN) return;
+        if (ind == StealthDotPlanner.Indicator.DOT) {
             paint.setColor(DOT_RED);
             canvas.drawCircle(cx, cy, r, paint);
         } else {

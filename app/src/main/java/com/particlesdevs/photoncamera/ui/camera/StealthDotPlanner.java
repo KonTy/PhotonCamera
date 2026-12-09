@@ -12,6 +12,14 @@ final class StealthDotPlanner {
 
     private StealthDotPlanner() {}
 
+    enum Indicator { DOT, HIDDEN, WARNING }
+
+    /** Recorder not running (stopped, errored or storage full) always shows a steady warning. */
+    static Indicator indicator(boolean recording, long elapsedMs) {
+        if (!recording) return Indicator.WARNING;
+        return blinkOn(elapsedMs) ? Indicator.DOT : Indicator.HIDDEN;
+    }
+
     static boolean blinkOn(long elapsedMs) {
         return (elapsedMs / BLINK_HALF_PERIOD_MS) % 2 == 0;
     }

@@ -40,4 +40,13 @@ public class StealthDotPlannerTest {
             assertTrue(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 0.1f);
         }
     }
+
+    @Test
+    public void stoppedRecorderIsAlwaysWarningNeverBlinks() {
+        for (long t = 0; t < 5000; t += 250) {
+            assertEquals(StealthDotPlanner.Indicator.WARNING, StealthDotPlanner.indicator(false, t));
+        }
+        assertEquals(StealthDotPlanner.Indicator.DOT, StealthDotPlanner.indicator(true, 0));
+        assertEquals(StealthDotPlanner.Indicator.HIDDEN, StealthDotPlanner.indicator(true, 1000));
+    }
 }
