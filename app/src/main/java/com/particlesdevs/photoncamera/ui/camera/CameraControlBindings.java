@@ -209,10 +209,11 @@ final class CameraControlBindings {
                 boolean auto = com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto();
             int now = com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps();
             String mime = "avc".equals(codecId()) ? "video/avc" : "apv".equals(codecId()) ? "video/apv" : "video/hevc";
+            boolean apv = "apv".equals(codecId());
             List<ControlOption> out = new java.util.ArrayList<>();
             for (int m : com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions.bitrateStepsMbps(encoders, mime))
                 out.add(m == 0 ? new ControlOption("0", "Auto", true, auto)
-                        : new ControlOption(String.valueOf(m), m + " Mbit/s", true, !auto && m == now));
+                        : new ControlOption(String.valueOf(m), (apv ? "up to " : "") + m + " Mbit/s", true, !auto && m == now));
             return out;
         }
         @Override public boolean select(String value) {
@@ -224,7 +225,7 @@ final class CameraControlBindings {
         @Override public String label() {
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
                     ? "AUTO " + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
-                    : com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s";
+                    : (("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s");
         }
     }
 
