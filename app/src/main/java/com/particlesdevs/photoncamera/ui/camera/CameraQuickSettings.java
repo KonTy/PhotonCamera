@@ -872,7 +872,7 @@ final class CameraQuickSettings {
                 && PreferenceKeys.isSuperSteadyEis()
                 && !SuperSteadyResolver.fits(resultingVideoSettings(changes))) {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
-            notices.add("Super steady needs 4K30 or lower SDR: using Standard steady");
+            infoNotices.add("Super steady needs 4K30 or lower SDR: steadiness switched to Standard.");
         }
         if (!infoNotices.isEmpty()) {
             String body = android.text.TextUtils.join("\n- ", infoNotices);
