@@ -107,6 +107,7 @@ public class CameraUIViewImpl implements CameraUIView {
         this.mCaptureProgressBar = cameraFragment.cameraFragmentBinding.layoutViewfinder.captureProgressBar;
         this.mProcessingProgressBar = bottombuttons.processingProgressBar;
         this.mShutterButton = bottombuttons.shutterButton;
+        this.mShutterButton.setOnLongClickListener(v -> startVideoFromHold());
         this.mShutterMorph = MorphShapeDrawable.shutter(cameraFragment.requireContext());
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_SHUTTER_MORPH_READY);
@@ -722,6 +723,29 @@ public class CameraUIViewImpl implements CameraUIView {
                     R.string.mode_management_save_error);
             return false;
         }
+        return true;
+    }
+
+    private static final long HOLD_VIDEO_WAIT_MS = 6000L;
+
+    /** Holding the Photo shutter switches to Video and starts recording once the new session is ready. */
+    private boolean startVideoFromHold() {
+        if (mDestroyed || sessionMode() != CameraMode.PHOTO || !selectCaptureMode(CaptureModeIds.VIDEO))
+            return false;
+        long deadline = android.os.SystemClock.uptimeMillis() + HOLD_VIDEO_WAIT_MS;
+        Runnable start = new Runnable() {
+            @Override public void run() {
+                CaptureController camera = cameraFragment.captureController;
+                if (mDestroyed || camera == null || sessionMode() != CameraMode.VIDEO || camera.mIsRecordingVideo)
+                    return;
+                if (camera.isVideoStartReady()) {
+                    uiEventsListener.onClick(mShutterButton);
+                } else if (android.os.SystemClock.uptimeMillis() < deadline) {
+                    mShutterButton.postDelayed(this, 150);
+                }
+            }
+        };
+        mShutterButton.postDelayed(start, 150);
         return true;
     }
 

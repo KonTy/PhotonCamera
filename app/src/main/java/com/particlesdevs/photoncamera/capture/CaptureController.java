@@ -1618,6 +1618,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final PreviewFrameWatchdog previewFrameWatchdog =
             new PreviewFrameWatchdog();
     private static final long PREVIEW_FIRST_FRAME_TIMEOUT_MS = 4_000L;
+    private static final long RECONFIGURE_TIMEOUT_MS = 5_000L;
+    private final PreviewFrameWatchdog reconfigureWatchdog = new PreviewFrameWatchdog();
     private final PreviewFallbackLatch previewFallbackLatch =
             new PreviewFallbackLatch();
     private boolean simulatedBlackPreviewPending;
@@ -5435,6 +5437,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** True once a settled preview session exists, so a recording can start without racing a reconfigure. */
+    public boolean isVideoStartReady() {
+        return mCaptureSession != null && mVideoAttempt == null && !mIsRecordingVideo && isCameraResumed
+                && !mSubjectClosing && !mCameraOpening.get() && !lensSwitchScheduler.isActive()
+                && !previewFrameWatchdog.active() && !reconfigureWatchdog.active();
+    }
+
     public boolean isLivePreviewChangePending() {
         return mTextureView != null && mTextureView.isLivePreviewChangePending();
     }
@@ -7480,6 +7489,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         }
                     }
                     Log.d(TAG, "CameraCaptureSession onConfigured():" + cameraCaptureSession);
+                    reconfigureWatchdog.cancel();
                     if (recordingAttempt != null) {
                         if (cameraCaptureSession.getDevice() != recordingAttempt.device) {
                             cameraCaptureSession.close();
@@ -7633,6 +7643,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 public void onConfigureFailed(
                         @NonNull CameraCaptureSession cameraCaptureSession) {
                     Log.d(TAG, "CameraCaptureSession onConfigureFailed()");
+                    reconfigureWatchdog.cancel();
                     synchronized (mVideoLock) {
                         if (hiResInSession && mImageReaderHiRes == hiResReader && recordingAttempt == null) {
                             cameraCaptureSession.close();
@@ -7688,6 +7699,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (recordingAttempt == null && qualification == null && !isBurstSession
                     && isCameraResumed && sessionToken == startupOpenToken) {
                 markStartup(com.particlesdevs.photoncamera.util.CameraStartupTiming.SESSION_REQUEST_BEGIN);
+            }
+            if (recordingAttempt == null && qualification == null && !isBurstSession && mMainHandler != null) {
+                reconfigureWatchdog.arm(mMainHandler, RECONFIGURE_TIMEOUT_MS, () -> {
+                    if (sessionToken != openToken.get() || !isCameraResumed || mSubjectClosing) return;
+                    Log.e(TAG, "RECONFIGURE_WATCHDOG session configuration hung token=" + sessionToken
+                            + "; restarting camera");
+                    restartCamera();
+                });
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 SessionConfiguration configuration = new SessionConfiguration(
