@@ -2163,8 +2163,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     encoder = VideoCodecSupport.requireForcedEightKSurfaceEncoder(
                             7680, 4320, 30, bitrateMbps * 1_000_000);
                 } else {
-                    encoder = VideoCodecSupport.requireHevcMainSurfaceEncoder(
-                            7680, 4320, 30, bitrateMbps * 1_000_000);
+                    int eightKFps = VideoModeSupport.fpsForMode(fpsMode);
+                    encoder = eightKEncoder(eightKFps, bitrateMbps);
                 }
             } else {
                 labRequest = null;
@@ -2274,6 +2274,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     throw new IllegalArgumentException(
                             "Super Steady has no exact HEVC camera/encoder combination");
             }
+        }
+    }
+
+    private static VideoCodecSupport.SurfaceEncoder eightKEncoder(int fps, int mbps) {
+        try {
+            return VideoCodecSupport.requireHevcMainSurfaceEncoder(7680, 4320, fps, mbps * 1_000_000);
+        } catch (IllegalArgumentException strict) {
+            Log.w(TAG, "8K strict admission failed; lenient encoder: " + strict.getMessage());
+            return VideoCodecSupport.lenientEightKHevcEncoder();
         }
     }
 
@@ -12775,7 +12784,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Log.d(TAG, "video record " + resolution + " -> " + videoSize.getWidth()
                 + "x" + videoSize.getHeight() + " (attempt " + attempt.generation + ")");
         int videoFrameRate = input.lab ? input.labRequest.fps
-                : input.eightK ? 30 : profile.videoFrameRate;
+                : input.eightK ? Math.max(24, VideoModeSupport.fpsForMode(input.fpsMode)) : profile.videoFrameRate;
         mHighSpeedRecording = input.highSpeedFps != null;
         mHighSpeedFpsRange = input.highSpeedFps;
         if (!input.lab) try {

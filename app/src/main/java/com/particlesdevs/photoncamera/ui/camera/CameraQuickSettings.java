@@ -1021,8 +1021,9 @@ final class CameraQuickSettings {
             String saved = PreferenceKeys.getVideoSdrSessionType();
             int session = saved == null || saved.isEmpty()
                     ? fragment.captureController.sessionType : Integer.parseInt(saved);
-            if (fps != 30 || !VideoCodecSupport.matchesEightKSettings(
+            if (!VideoCodecSupport.matchesEightKSettings(
                     hevc, !"sdr8".equals(color), fpsMode, session, bitrate / 1_000_000)) return false;
+            return true;
         }
         boolean hdr = "hlg10".equals(color) || "hdr10".equals(color);
         StreamConfigurationMap map = streams();

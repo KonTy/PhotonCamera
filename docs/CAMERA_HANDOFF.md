@@ -6224,3 +6224,7 @@ With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 fa
 ### 27614 – 8K APV fps no longer capped
 
 `EightKResolver.capFpsMode(resolution, fpsMode, apv)` caps only the regular 8K HEVC path to 30 fps; APV keeps its stored fps so the real rate is measured. Standalone encoder harness (synthetic frames, encoder-only): APV 7680x4320 ~41 fps, HEVC 7680x4320 ~58 fps single instance. Real 8K60 sensor rate (SENSOR_TIMESTAMP deltas), 10K/DCI-8K, and the capability-matrix menu are NOT done yet.
+
+### 27615 — 8K24/25/60 through the normal HEVC path
+- `VideoCodecSupport.isEightKFpsMode` admits fps modes 1/2/3/8 (24/30/60/25) at 8K; `lenientEightKHevcEncoder` skips the (soft) advertised size/rate check; `EightKResolver` only caps non-APV 8K above 60 fps.
+- Live (lighthouse, 7680x4320 H.265 60 fps, 200 Mbit/s menu pick): 893 active frames over 14.87 s of SENSOR_TIMESTAMP = 60.04 fps, min gap 16.66 ms, one 33 ms gap at frame 2 (start-up); file 897 frames, 346 MB / ~14 s. Log tag was VIDEO_LAB_CADENCE because the bitrate was outside the 30-130 normal window.

@@ -124,6 +124,7 @@ public class CameraQuickControlsTest {
         codecs.when(() -> VideoCodecSupport.advertisesQuickVideoFormat(anyInt(), anyInt(), anyInt(),
                 anyInt(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn(true);
         codecs.when(() -> VideoCodecSupport.isEightKOutput(anyString())).thenCallRealMethod();
+        codecs.when(() -> VideoCodecSupport.isEightKFpsMode(anyInt())).thenCallRealMethod();
         codecs.when(() -> VideoCodecSupport.matchesEightKSettings(anyBoolean(), anyBoolean(),
                 anyInt(), anyInt(), anyInt())).thenCallRealMethod();
         previousCharacteristics = CaptureController.mCameraCharacteristics;
@@ -1284,9 +1285,8 @@ public class CameraQuickControlsTest {
         binding.captureQuickControls.show();
         tile(CameraQuickSettings.Field.FPS);
         assertFalse(binding.captureQuickControls.findViewWithTag("0").isEnabled());
-        assertFalse(binding.captureQuickControls.findViewWithTag("1").isEnabled());
         assertTrue(binding.captureQuickControls.findViewWithTag("2").isEnabled());
-        assertFalse(binding.captureQuickControls.findViewWithTag("3").isEnabled());
+        assertFalse(binding.captureQuickControls.findViewWithTag("4").isEnabled());
         Map<String, ?> before = prefs.getAll();
         assertFalse(settings.select(CameraQuickSettings.Field.FPS, "0"));
         assertEquals(before, prefs.getAll());

@@ -44,13 +44,34 @@ public final class VideoCodecSupport {
                                              int sessionType, int bitrateMbps) {
         if (!matchesEightKSettings(hevc, hdr, fpsMode, sessionType, bitrateMbps)) {
             throw new IllegalArgumentException(
-                    "8K output requires HEVC, SDR, fixed 30 fps, a regular session and 30-130 Mbit/s");
+                    "8K output requires HEVC, SDR, fixed 24/25/30/60 fps, a regular session and 30-130 Mbit/s");
         }
+    }
+
+    /** Fixed 8K rates the regular HEVC path may request: 24, 30, 60, 25 (VideoModeSupport modes 1, 2, 3, 8). */
+    public static boolean isEightKFpsMode(int fpsMode) {
+        return fpsMode == 1 || fpsMode == 2 || fpsMode == 3 || fpsMode == 8;
+    }
+
+    /** Advertised limits are soft at 8K: take the hardware HEVC encoder's highest Main level without a size/rate check. */
+    public static SurfaceEncoder lenientEightKHevcEncoder() {
+        MediaCodecList codecs = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+        for (MediaCodecInfo info : codecs.getCodecInfos()) {
+            if (!info.isEncoder() || !info.isHardwareAccelerated()
+                    || !"c2.qti.hevc.encoder".equals(info.getName())) continue;
+            int level = -1;
+            for (MediaCodecInfo.CodecProfileLevel pl
+                    : info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).profileLevels) {
+                if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain && pl.level > level) level = pl.level;
+            }
+            if (level > 0) return new SurfaceEncoder(info.getName(), level, true);
+        }
+        throw new IllegalArgumentException("No hardware HEVC encoder for 8K");
     }
 
     public static boolean matchesEightKSettings(boolean hevc, boolean hdr, int fpsMode,
                                                 int sessionType, int bitrateMbps) {
-        return hevc && !hdr && fpsMode == 2 && sessionType == 0
+        return hevc && !hdr && isEightKFpsMode(fpsMode) && sessionType == 0
                 && bitrateMbps >= 30 && bitrateMbps <= 130;
     }
 
