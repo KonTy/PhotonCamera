@@ -118,6 +118,8 @@ import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyMotion;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyMoviePipeline;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyRuntimeState;
 import com.particlesdevs.photoncamera.processing.eis.EisCapture;
+import com.particlesdevs.photoncamera.processing.autoframe.AutoFrameGlRenderer;
+import com.particlesdevs.photoncamera.processing.autoframe.AutoFramePath;
 import com.particlesdevs.photoncamera.processing.encoder.ImageFormatConfig;
 import com.particlesdevs.photoncamera.processing.encoder.TimelapseMovieEncoder;
 import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
@@ -456,8 +458,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         mFaceSeenAt = SystemClock.elapsedRealtime();
-        double fx = t.eye != null ? t.eye[0] : t.box.cx(), fy = t.eye != null ? t.eye[1] : t.box.cy();
-        if (t.eye == null && t.faceBox == null) fy = t.box.top + t.box.height() * 0.2;
+        if (tapMode && (mObjectTap != null || mObjectTracker.active())) {
+            synchronized (this) { mObjectTracker.reset(); mObjectTap = null; }
+            publishObjectBox(null);
+        }
+        double fx, fy;
+        com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target part = PreferenceKeys.getSubjectFocusTarget();
+        boolean wantEye = part.usesEye(), wantFace = part.name().endsWith("FACE") || wantEye;
+        Box body = t.personBox != null ? t.personBox : t.box;
+        if (wantEye && t.eye != null) { fx = t.eye[0]; fy = t.eye[1]; }
+        else if (wantFace && t.faceBox != null) { fx = t.faceBox.cx(); fy = t.faceBox.cy(); }
+        else {
+            fx = body.cx(); fy = body.top + body.height() * (wantFace ? 0.2 : 0.35);
+            if (wantFace && !part.automatic()) subjectPartHint(wantEye && t.faceBox != null ? "Eye not resolved - following face"
+                    : "Face too small - following body");
+        }
         if (tapMode) {
             float cx = (float) fx * vw - mObjectOffX, cy = (float) fy * vh - mObjectOffY;
             if (mObjectGate.accept(SystemClock.elapsedRealtime(), cx, cy, vw)) {
@@ -467,6 +482,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } else if (personAf) {
             drivePersonAf((float) fx * vw, (float) fy * vh, t.eye != null, vw, SystemClock.elapsedRealtime());
         }
+    }
+
+    private long mPartHintAt;
+
+    private void subjectPartHint(String msg) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - mPartHintAt < 4000) return;
+        mPartHintAt = now;
+        showToast(msg);
     }
 
     private static int putRect(float[] out, int n, Box b, int vw, int vh, int[] o) {
@@ -2197,6 +2221,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final boolean hyperlapse;
         final HyperlapseCaptureSpec hyperlapseSpec;
         final boolean superSteady;
+        final boolean autoFrame;
+        final Size recordSize;
         final SuperSteadyCaptureSpec superSteadySpec;
         final SuperSteadyMotion.SensorGeometry superSteadyGeometry;
         final String superSteadyTimestampDomain;
@@ -2268,6 +2294,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                     : MediaRecorder.AudioSource.CAMCORDER)
                     : owner.resolveAudioSource();
             orientation = PhotonCamera.getGravity().getCameraRotation(owner.mSensorOrientation);
+            autoFrame = !qualification && !hyperlapse && !superSteady && !apv && !lab && eightK && !forcedEightK
+                    && PreferenceKeys.isAutoFrame();
             autoFps = owner.FpsRangeAuto;
             if (lab) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -2339,6 +2367,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         ? owner.superSteadyTimestampDomain()
                         : null;
             }
+            boolean quarterTurn = orientation == 90 || orientation == 270;
+            recordSize = autoFrame
+                    ? new Size(quarterTurn ? size.getHeight() / 2 : size.getWidth() / 2,
+                            quarterTurn ? size.getWidth() / 2 : size.getHeight() / 2)
+                    : size;
             // CHS is the default slow-motion route unless a regular-session trial was selected.
             highSpeedFps = lab && labRequest.slowMotion && !labRequest.regularSlowMotion
                     ? VideoModeSupport.requireConstrainedHighSpeedRoute(
@@ -2509,6 +2542,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Path publicationDestination;
         Surface recorderSurface;
         EisCapture eis;
+        AutoFrameGlRenderer autoFrame;
         CaptureRequest.Builder cadenceBuilder;
         Surface cadenceRecorderTarget;
         CaptureRequest[] cadenceRequests;
@@ -4041,6 +4075,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean stopFailed = false;
         try {
             stopSuperSteadyEis(attempt);
+            stopAutoFrame(attempt);
             if (attempt.started && !attempt.stopAttempted) {
                 attempt.stopAttempted = true;
                 if (attempt.apvRecorder != null) {
@@ -8201,7 +8236,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     : qualification.ledger.expect(DiagnosticDrainOwner.Kind.SURFACE_RELEASE, new Object(), null);
             mVideoRecorderSurface = recorderSurfaceOf(attempt);
             if (qualification != null) qualification.ledger.bindResource(surfaceCreation, mVideoRecorderSurface);
-            mVideoRecorderSurface = startSuperSteadyEis(attempt, mVideoRecorderSurface);
+            mVideoRecorderSurface = startAutoFrame(attempt, startSuperSteadyEis(attempt, mVideoRecorderSurface));
             attempt.recorderSurface = mVideoRecorderSurface;
             surfaces = attempt.input.lab
                     ? VideoLab.recordingOutputs(attempt.input.labRequest, surface, mVideoRecorderSurface)
@@ -12872,6 +12907,43 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Auto framing: 8K camera stream, cropped to the tracked subject into the 4K encoder. */
+    private Surface startAutoFrame(VideoAttempt attempt, Surface encoderSurface) {
+        VideoInput in = attempt.input;
+        if (!in.autoFrame) return encoderSurface;
+        try {
+            AutoFramePath.Config cfg = new AutoFramePath.Config();
+            AutoFramePath path = new AutoFramePath(cfg);
+            SubjectTrackingService svc = tracking();
+            svc.setAutoLock(true);
+            attempt.autoFrame = new AutoFrameGlRenderer(encoderSurface, in.size.getWidth(), in.size.getHeight(),
+                    in.orientation, path, () -> {
+                        SubjectTracker.Target t = svc.latest();
+                        return t != null && t.state == SubjectTracker.LockState.TRACKING
+                                ? new double[]{t.box.cx(), t.box.cy()} : null;
+                    });
+            return attempt.autoFrame.start();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Auto framing could not start", e);
+            attempt.autoFrame = null;
+            showToast("Auto framing failed to start");
+            return encoderSurface;
+        }
+    }
+
+    private void stopAutoFrame(VideoAttempt attempt) {
+        AutoFrameGlRenderer renderer = attempt.autoFrame;
+        if (renderer == null) return;
+        attempt.autoFrame = null;
+        try {
+            Log.i(TAG, "Auto framing wrote " + renderer.framesWritten() + " frames at "
+                    + String.format(java.util.Locale.US, "%.1f", renderer.averageFps()) + " fps");
+            renderer.stop();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Auto framing stop failed", e);
+        }
+    }
+
     private void stopSuperSteadyEis(VideoAttempt attempt) {
         EisCapture eis = attempt.eis;
         if (eis == null) return;
@@ -12946,7 +13018,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mMediaRecorder.setVideoFrameRate(slowMotion ? input.labRequest.playbackFps : videoFrameRate);
         // Keep the session at capture FPS; only the explicit silent trial retimes playback.
         mMediaRecorder.setCaptureRate(videoFrameRate);
-        mMediaRecorder.setVideoSize(videoSize.getWidth(), videoSize.getHeight());
+        mMediaRecorder.setVideoSize(input.recordSize.getWidth(), input.recordSize.getHeight());
         mVideoSize = videoSize;
         boolean useHevc = false;
         boolean wantHdr = false;
@@ -13117,7 +13189,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
             }
         });
-        mMediaRecorder.setOrientationHint(input.orientation);
+        mMediaRecorder.setOrientationHint(input.autoFrame ? 0 : input.orientation);
         Date currentDate = new Date();
         DateFormat dateFormat = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
         String dateText = dateFormat.format(currentDate);
@@ -13203,7 +13275,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     input.size.getWidth(), input.size.getHeight(),
                     input.labRequest.playbackFps, input.labRequest.bitrate);
         } else VideoCodecSupport.requirePreparedMetrics(metrics,
-                input.size.getWidth(), input.size.getHeight(),
+                input.recordSize.getWidth(), input.recordSize.getHeight(),
                 requestedVideoFps(input),
                 input.lab ? input.labRequest.bitrate : input.bitrateMbps * 1_000_000,
                 input.audioKbps * 1000, input.stereo ? 2 : 1, input.profile.audioSampleRate);

@@ -152,7 +152,7 @@ final class CameraUIController implements CameraUIEventsListener,
                             cameraFragment.getString(R.string.hyperlapse_eis_required));
                     return;
                 }
-                PreferenceKeys.setVideoStabilization((PreferenceKeys.getVideoStabilization() + 1) % 4);
+                PreferenceKeys.setVideoStabilization((PreferenceKeys.getVideoStabilization() + 1) % 5);
                 cameraFragment.showSnackBar(cameraFragment.getString(R.string.eis_toggle_text) + ':'
                         + cameraFragment.getString(stabilizationLabel(PreferenceKeys.getVideoStabilization())));
                 if (PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) {
@@ -376,7 +376,8 @@ final class CameraUIController implements CameraUIEventsListener,
     }
 
     private static int stabilizationLabel(int mode) {
-        return mode == PreferenceKeys.STABILIZATION_HORIZON ? R.string.eis_horizon_lock
+        return mode == PreferenceKeys.STABILIZATION_AUTO_FRAME ? R.string.eis_auto_frame
+                : mode == PreferenceKeys.STABILIZATION_HORIZON ? R.string.eis_horizon_lock
                 : mode == PreferenceKeys.STABILIZATION_SUPER ? R.string.eis_super_steady
                 : mode == PreferenceKeys.STABILIZATION_STANDARD ? R.string.eis_standard : R.string.off;
     }

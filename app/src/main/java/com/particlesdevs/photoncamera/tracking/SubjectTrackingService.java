@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 public final class SubjectTrackingService {
     private static final String TAG = "SubjectTracking";
     private static final int MIN_INTERVAL_MS = 66;
-    private static final int TAP_MISS_FRAMES = 4;
+    private static final int TAP_MISS_FRAMES = 15;
 
     public interface Listener {
         /** Called on the tracking thread each processed frame. target is null when nobody is held. */
@@ -41,7 +41,9 @@ public final class SubjectTrackingService {
     private MediaPipeSubjectDetector detector;
     private boolean detectorFailed;
     private boolean running, autoLock;
+    private int lastPid = -1;
     private float[] pendingTap;
+    private static final boolean TRACE = true;
     private int tapFrames, frames;
     private Bitmap bmp;
     private volatile SubjectTracker.Target latest;
@@ -136,7 +138,7 @@ public final class SubjectTrackingService {
                 return;
             }
         }
-        final int w = Math.max(64, view.getWidth() / 3), hh = Math.max(64, view.getHeight() / 3);
+        final int w = Math.max(64, view.getWidth() / 2), hh = Math.max(64, view.getHeight() / 2);
         if (bmp == null || bmp.getWidth() != w || bmp.getHeight() != hh)
             bmp = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888);
         final long started = SystemClock.elapsedRealtime();
@@ -169,12 +171,26 @@ public final class SubjectTrackingService {
                 synchronized (this) { pendingTap = null; }
             } else if (++tapFrames >= TAP_MISS_FRAMES) {
                 synchronized (this) { pendingTap = null; }
-                listener.onTapMiss(tap[0], tap[1]);
+                if (!tracker.lockNearest(tap[0] / viewW, tap[1] / viewH, ts))
+                    listener.onTapMiss(tap[0], tap[1]);
             }
         }
         if (auto && !tracker.hasSubject()) tracker.autoLock(ts);
         SubjectTracker.Target t = tracker.target();
+        if (t != null && t.personId != lastPid && t.personId >= 0) {
+            Log.i(TAG, "identity pid " + lastPid + " -> " + t.personId + " state=" + t.state);
+            lastPid = t.personId;
+        }
         latest = t;
+        if (Log.isLoggable(TAG, Log.VERBOSE) || TRACE) {
+            StringBuilder sb = new StringBuilder("trace ").append(ts / 1000000).append(" dets=").append(dets.size())
+                    .append(" tracks=").append(tracker.tracks().size());
+            if (t == null) sb.append(" none");
+            else sb.append(' ').append(t.state).append(" pid=").append(t.personId).append(" fid=").append(t.faceId)
+                    .append(String.format(java.util.Locale.US, " box=%.3f,%.3f,%.3f,%.3f",
+                            t.box.left, t.box.top, t.box.right, t.box.bottom));
+            Log.i(TAG, sb.toString());
+        }
         List<Box> faces = new ArrayList<>();
         for (SubjectTracker.Track tr : tracker.tracks())
             if (tr.kind == Detection.Kind.FACE && tr.live(ts)) faces.add(tr.box());

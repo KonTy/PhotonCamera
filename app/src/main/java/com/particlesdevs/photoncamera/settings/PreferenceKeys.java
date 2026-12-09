@@ -535,12 +535,12 @@ public class PreferenceKeys {
     }
 
     public static final int STABILIZATION_OFF = 0, STABILIZATION_STANDARD = 1, STABILIZATION_SUPER = 2,
-            STABILIZATION_HORIZON = 3;
+            STABILIZATION_HORIZON = 3, STABILIZATION_AUTO_FRAME = 4;
 
-    /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS), 3 horizon lock. */
+    /** Video stabilisation: 0 off, 1 standard (HAL EIS), 2 super steady (gyro EIS), 3 horizon lock, 4 auto framing. */
     public static int getVideoStabilization() {
         int v = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO);
-        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_HORIZON, v));
+        return Math.max(STABILIZATION_OFF, Math.min(STABILIZATION_AUTO_FRAME, v));
     }
 
     public static void setVideoStabilization(int value) {
@@ -554,7 +554,13 @@ public class PreferenceKeys {
 
     /** True for every gyro-EIS mode (Super steady and Horizon lock). */
     public static boolean isSuperSteadyEis() {
-        return getVideoStabilization() >= STABILIZATION_SUPER;
+        int v = getVideoStabilization();
+        return v == STABILIZATION_SUPER || v == STABILIZATION_HORIZON;
+    }
+
+    /** True when 8K is captured and a 4K window follows the tracked subject. */
+    public static boolean isAutoFrame() {
+        return getVideoStabilization() == STABILIZATION_AUTO_FRAME;
     }
 
     public static boolean isHorizonLock() {
@@ -669,7 +675,7 @@ public class PreferenceKeys {
 
     public static com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target getSubjectFocusTarget() {
         return com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Target.valueOf(
-                preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_SUBJECT_FOCUS_TARGET, "EYE"));
+                preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE"));
     }
 
     public static com.particlesdevs.photoncamera.control.SubjectFocusPolicy.Response getSubjectFocusResponse() {

@@ -38,10 +38,12 @@ public final class MediaPipeSubjectDetector implements AutoCloseable {
         persons = ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath(PERSON_MODEL).build())
                 .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(java.util.Collections.singletonList("person"))
-                .setScoreThreshold(0.2f).setMaxResults(6).build());
+                .setScoreThreshold(0.2f).setMaxResults(10).build());
     }
 
     /** Detect faces and people in an upright ARGB bitmap; boxes come back normalised to its size. */
+    private int tick;
+
     public List<Detection> detect(Bitmap bmp) {
         List<Detection> out = new ArrayList<>();
         int w = bmp.getWidth(), h = bmp.getHeight();
@@ -62,13 +64,34 @@ public final class MediaPipeSubjectDetector implements AutoCloseable {
             }
             out.add(new Detection(Detection.Kind.FACE, b, score, l, r, embed(px, w, h, b, true)));
         }
-        ObjectDetectorResult pr = persons.detect(img);
-        for (com.google.mediapipe.tasks.components.containers.Detection d : pr.detections()) {
-            Box b = norm(d.boundingBox(), w, h);
-            if (!b.valid()) continue;
-            out.add(new Detection(Detection.Kind.PERSON, b, score(d.categories()), null, null,
-                    embed(px, w, h, b, false)));
+        // Small, distant people are missed at the model's 320 px input, so also scan overlapping halves
+        // at higher effective resolution and merge the results.
+        List<Detection> people = new ArrayList<>();
+        int half = (int) (w * 0.6);
+        int[][] tiles = {{0, w}, (tick++ & 1) == 0 ? new int[]{0, half} : new int[]{w - half, w}};
+        for (int[] tile : tiles) {
+            int x0 = tile[0], tw = tile[1] - tile[0];
+            Bitmap sub = tw == w ? bmp : Bitmap.createBitmap(bmp, x0, 0, tw, h);
+            ObjectDetectorResult pr = persons.detect(sub == bmp ? img : new BitmapImageBuilder(sub).build());
+            for (com.google.mediapipe.tasks.components.containers.Detection d : pr.detections()) {
+                RectF r = d.boundingBox();
+                Box b = norm(new RectF(r.left + x0, r.top, r.right + x0, r.bottom), w, h);
+                if (!b.valid()) continue;
+                float sc = score(d.categories());
+                boolean dup = false;
+                for (int i = 0; i < people.size() && !dup; i++) {
+                    Detection o = people.get(i);
+                    if (o.box.iou(b) > 0.5) {
+                        dup = true;
+                        if (sc > o.score) people.set(i, new Detection(Detection.Kind.PERSON, b, sc, null, null,
+                                embed(px, w, h, b, false)));
+                    }
+                }
+                if (!dup) people.add(new Detection(Detection.Kind.PERSON, b, sc, null, null, embed(px, w, h, b, false)));
+            }
+            if (sub != bmp) sub.recycle();
         }
+        out.addAll(people);
         return out;
     }
 

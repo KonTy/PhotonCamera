@@ -4,6 +4,8 @@ package com.particlesdevs.photoncamera.control;
 public final class LumaTracker {
     public static final double TRACK_MIN = 0.6, REACQUIRE_MIN = 0.8, UPDATE_MIN = 0.9;
     public static final int LOST_AFTER = 4;
+    /** Flat patches (dark drapes, sky) match anything under NCC, so they never count as a match. */
+    private static final double MIN_VARIANCE = 25;
     private static final double[] NEAR_SCALES = {0.9, 0.94, 1.06, 1.1}, WIDE_SCALES = {0.8, 0.9, 0.94, 1.06, 1.1, 1.25};
     public enum State { IDLE, TRACKING, LOST }
 
@@ -132,7 +134,7 @@ public final class LumaTracker {
             }
         }
         double cov = sft - sf * st / n, vf = sff - sf * sf / n, vt = stt - st * st / n;
-        if (vf < 1e-6 || vt < 1e-6) return -1;
+        if (vf / n < MIN_VARIANCE || vt / n < MIN_VARIANCE) return -1;
         return cov / Math.sqrt(vf * vt);
     }
 }

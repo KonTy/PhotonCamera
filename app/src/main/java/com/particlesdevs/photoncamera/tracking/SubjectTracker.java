@@ -20,6 +20,8 @@ public final class SubjectTracker {
     static final double GEOMETRY_THRESHOLD = 0.6, RELAXED_GEOMETRY_THRESHOLD = 0.3,
             COLOR_THRESHOLD = 0.55, MARGIN = 0.05, HIST_KEEP = 0.85, EDGE = 0.02;
     private static final int MIN_HITS = 2;
+    /** The chosen subject's track coasts this long through detector misses before re-acquisition. */
+    static final long HOLD_NS = 400_000_000L;
 
     public enum LockState { NONE, TRACKING, SEARCHING }
 
@@ -249,8 +251,32 @@ public final class SubjectTracker {
             if (best == null || t.kind.ordinal() < best.kind.ordinal()
                     || (t.kind == best.kind && t.box().area() < best.box().area())) best = t;
         }
+        if (best == null) {
+            double bestD = SNAP_RADIUS;
+            for (Track t : tracks) {
+                if (!t.live(ts)) continue;
+                Box b = t.box();
+                double dx = Math.max(0, Math.max(b.left - x, x - b.right)), dy = Math.max(0, Math.max(b.top - y, y - b.bottom));
+                double d = Math.hypot(dx, dy);
+                if (d < bestD) { bestD = d; best = t; }
+            }
+        }
         return best != null && lock(best.id, ts);
     }
+
+    /** Lock the live person/face track nearest to a point, however far; false when none is live. */
+    public boolean lockNearest(double x, double y, long ts) {
+        Track best = null; double bd = Double.MAX_VALUE;
+        for (Track t : tracks) {
+            if (!t.live(ts)) continue;
+            double d = Math.hypot(t.box().cx() - x, t.box().cy() - y);
+            if (d < bd) { bd = d; best = t; }
+        }
+        return best != null && lock(best.id, ts);
+    }
+
+    /** A tap this close (normalised) to a box still selects it, so a slightly off tap on a small dancer works. */
+    private static final double SNAP_RADIUS = 0.06;
 
     public boolean lock(int trackId, long ts) {
         Track chosen = null;
@@ -299,7 +325,7 @@ public final class SubjectTracker {
         if (memory == null) return;
         if (face != null && !tracks.contains(face)) face = null;
         if (person != null && !tracks.contains(person)) person = null;
-        boolean faceLive = face != null && face.live(ts), personLive = person != null && person.live(ts);
+        boolean faceLive = face != null && ts - face.lastSeen <= HOLD_NS, personLive = person != null && ts - person.lastSeen <= HOLD_NS;
         if (faceLive) memory.remember(face, ts);
         if (personLive) memory.remember(person, ts);
         if (faceLive || personLive) {

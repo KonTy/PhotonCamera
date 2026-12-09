@@ -315,6 +315,8 @@ final class CameraQuickSettings {
                         : fragment.captureController.getSubjectFocusUnavailableReason();
                 value = PreferenceKeys.isTappedSubjectFocus() ? PreferenceKeys.getSubjectFocusTarget().name() : "OFF";
                 choices.add(choice("OFF", text(R.string.subject_controls_off)));
+                choices.add(new Choice("BODY", text(R.string.subject_controls_body), reason == 0));
+                choices.add(new Choice("AUTO_BODY", text(R.string.subject_controls_auto_body), reason == 0));
                 choices.add(new Choice("FACE", text(R.string.subject_controls_face), reason == 0));
                 choices.add(new Choice("EYE", text(R.string.subject_controls_eye), reason == 0));
                 choices.add(new Choice("AUTO_FACE", text(R.string.subject_controls_auto_face), reason == 0));
@@ -536,6 +538,7 @@ final class CameraQuickSettings {
                         && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
                         && tsSource != null
                         && tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME));
+                choices.add(new Choice("4", text(R.string.eis_auto_frame), video() && !rawVideo()));
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
@@ -824,7 +827,10 @@ final class CameraQuickSettings {
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION:
                 changes.put(Key.KEY_EIS_PHOTO, value);
-                if (Integer.parseInt(value) >= PreferenceKeys.STABILIZATION_SUPER) resolveSuperSteady(changes);
+                int stab = Integer.parseInt(value);
+                if (stab == PreferenceKeys.STABILIZATION_SUPER || stab == PreferenceKeys.STABILIZATION_HORIZON)
+                    resolveSuperSteady(changes);
+                if (stab == PreferenceKeys.STABILIZATION_AUTO_FRAME) resolveAutoFrame(changes);
                 break;
             case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
@@ -963,6 +969,25 @@ final class CameraQuickSettings {
     }
 
     /** Selecting Super steady moves resolution/fps/colour into its supported envelope, never disabling options. */
+    /** Auto framing crops a 4K window from 8K HEVC, so it moves resolution and codec there. */
+    private void resolveAutoFrame(Map<Key, String> changes) {
+        if (PreferenceKeys.isVideoLab()) {
+            changes.put(Key.KEY_VIDEO_LAB, "0");
+            changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
+            changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
+            changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
+        }
+        if (PreferenceKeys.isVideoApv()) {
+            changes.put(Key.KEY_VIDEO_APV, "0");
+            infoNotices.add("Auto framing records H.265: APV switched off.");
+        }
+        if (!VideoCodecSupport.EIGHT_K_OUTPUT.equals(PreferenceKeys.getVideoResolution())) {
+            changes.put(Key.KEY_VIDEO_RESOLUTION, VideoCodecSupport.EIGHT_K_OUTPUT);
+            resolveEightK(changes, VideoCodecSupport.EIGHT_K_OUTPUT);
+            infoNotices.add("Auto framing captures 8K and records a 4K window that follows the subject.");
+        }
+    }
+
     private void resolveSuperSteady(Map<Key, String> changes) {
         SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
         SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);

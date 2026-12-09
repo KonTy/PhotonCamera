@@ -99,4 +99,18 @@ public class LumaTrackerTest {
         float inter = iw * ih, uni = (b[2] - b[0]) * (b[3] - b[1]) + n * n - inter;
         return inter / uni;
     }
+
+    @org.junit.Test
+    public void doesNotDriftOntoFlatDarkRegion() {
+        int w = 200, h = 120;
+        byte[] f = new byte[w * h];
+        java.util.Random r = new java.util.Random(1);
+        for (int i = 0; i < f.length; i++) f[i] = (byte) (r.nextInt(200) + 20);
+        LumaTracker t = new LumaTracker();
+        org.junit.Assert.assertTrue(t.start(f, w, h, 100, 60, 24));
+        byte[] dark = new byte[w * h];
+        for (int i = 0; i < dark.length; i++) dark[i] = (byte) (8 + r.nextInt(2));
+        for (int i = 0; i < 12; i++) t.update(dark, w, h);
+        org.junit.Assert.assertEquals(LumaTracker.State.LOST, t.state());
+    }
 }

@@ -157,6 +157,8 @@
     <string name="quick_subject">Subject AF</string>
     <string name="quick_subject_response">Tracking response</string>
     <string name="subject_controls_off">Off</string>
+    <string name="subject_controls_body">Body: tap a person</string>
+    <string name="subject_controls_auto_body">Auto body: most prominent person</string>
     <string name="subject_controls_face">Face: tap to select</string>
     <string name="subject_controls_auto_face">Auto face: single face only</string>
     <string name="subject_focus_face_selected">Selected face AF; Face policy</string>
@@ -245,6 +247,7 @@
     <string name="eis_standard">Standard</string>
     <string name="eis_super_steady">Super steady</string>
     <string name="eis_horizon_lock">Horizon lock</string>
+    <string name="eis_auto_frame">Auto framing</string>
     <string name="eis_toggle_text">Image Stabilization</string>
     <string name="fps_60_toggle_text">Frame rate</string>
     <string name="fps_auto" translatable="false">AUTO</string>

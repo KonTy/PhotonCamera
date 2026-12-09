@@ -2,6 +2,8 @@ package com.particlesdevs.photoncamera.control;
 
 public final class SubjectFocusPolicy {
     public enum Target {
+        BODY(false, false),
+        AUTO_BODY(true, false),
         FACE(false, false),
         EYE(false, true),
         AUTO_FACE(true, false),
