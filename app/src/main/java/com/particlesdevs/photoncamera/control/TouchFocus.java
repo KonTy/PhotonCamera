@@ -420,14 +420,29 @@ public class TouchFocus {
     /** Tracked object left the frame: full-frame continuous AF through the normal release path. */
     public void releaseObject() { resetAutoFocus(); }
 
+    /** View-pixel side of the square really sent as the AF/AE region, for the view's shorter edge. */
+    static float regionViewSide(float minViewEdge) {
+        return REGION_HALF_SIDE_RATIO * 2f * minViewEdge;
+    }
+
+    /** Scale that makes the drawn square (0.8 of the view width) equal the real region. */
+    static float circleScaleFor(float regionSide, float viewWidth) {
+        return viewWidth <= 0f ? 1f : regionSide / (0.8f * viewWidth);
+    }
+
     private void showFocusCircle(float fx, float fy) {
+        float minEdge = Math.min(viewfinderFrame.getWidth(), viewfinderFrame.getHeight());
+        final float base = minEdge > 0f
+                ? circleScaleFor(regionViewSide(minEdge), focusCircleView.getMeasuredWidth()) : 1f;
+        focusCircleView.setScaleX(base);
+        focusCircleView.setScaleY(base);
         focusCircleView.setX(fx - focusCircleView.getMeasuredWidth() / 2.0f);
         focusCircleView.setY(fy - focusCircleView.getMeasuredHeight() / 2.0f);
         focusCircleView.setVisibility(View.VISIBLE);
-        focusCircleView.animate().scaleY(1.2f).scaleX(1.2f)
+        focusCircleView.animate().scaleY(base * 1.2f).scaleX(base * 1.2f)
                 .setDuration(Motion.durationMedium1(focusCircleView.getContext()))
                 .setInterpolator(Motion.emphasized(focusCircleView.getContext()))
-                .withEndAction(() -> focusCircleView.animate().scaleY(1f).scaleX(1f)
+                .withEndAction(() -> focusCircleView.animate().scaleY(base).scaleX(base)
                         .setDuration(Motion.durationMedium1(focusCircleView.getContext()))
                         .setInterpolator(Motion.emphasized(focusCircleView.getContext())).start())
                 .start();

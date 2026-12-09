@@ -378,4 +378,13 @@ public class TouchFocusTest {
             CaptureController.burst = previousBurst;
         }
     }
+
+    @org.junit.Test
+    public void drawnCircleMatchesTheRealMeteringRegion() {
+        float side = TouchFocus.regionViewSide(1000f);
+        org.junit.Assert.assertEquals(122.5f, side, 0.01f);
+        float scale = TouchFocus.circleScaleFor(side, 200f);
+        org.junit.Assert.assertEquals(side, 0.8f * 200f * scale, 0.01f);
+        org.junit.Assert.assertEquals(1f, TouchFocus.circleScaleFor(side, 0f), 0f);
+    }
 }
