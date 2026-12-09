@@ -83,6 +83,12 @@ public class DynamicModeAccessibilityTest {
         when(manager.isTouchExplorationEnabled()).thenReturn(true);
         picker = mock(HorizontalPicker.class, CALLS_REAL_METHODS);
         when(picker.getContext()).thenReturn(context);
+        android.content.res.Resources resources = mock(android.content.res.Resources.class);
+        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+        metrics.scaledDensity = 1f;
+        metrics.density = 1f;
+        when(resources.getDisplayMetrics()).thenReturn(metrics);
+        when(picker.getResources()).thenReturn(resources);
         when(picker.isEnabled()).thenReturn(true);
         when(picker.isFocused()).thenReturn(true);
         when(picker.getWidth()).thenReturn(1440);
@@ -91,6 +97,10 @@ public class DynamicModeAccessibilityTest {
         doAnswer(call -> { scroll.set(call.getArgument(0)); return null; })
                 .when(picker).scrollTo(anyInt(), anyInt());
         when(picker.post(any())).thenAnswer(call -> { posts.add(call.getArgument(0)); return true; });
+        android.text.TextPaint paint = mock(android.text.TextPaint.class);
+        when(paint.getTextSize()).thenReturn(40f);
+        when(paint.measureText(any(CharSequence.class), anyInt(), anyInt())).thenReturn(100f);
+        set(picker, HorizontalPicker.class, "textPaint", paint);
         set(picker, HorizontalPicker.class, "values", new CharSequence[]{"PHOTO", "VIDEO", "NIGHT", "More"});
         set(picker, HorizontalPicker.class, "itemWidth", 299);
         set(picker, HorizontalPicker.class, "sideItems", 2);
@@ -295,6 +305,9 @@ public class DynamicModeAccessibilityTest {
 
     @Test public void activeNodeGeometryUsesDisplayIndexNotMonotonicVirtualIdentity() throws Exception {
         picker.setValues(new CharSequence[]{"VIDEO", "PHOTO", "More"});
+        set(picker, HorizontalPicker.class, "fitAll", false);
+        set(picker, HorizontalPicker.class, "itemWidth", 299);
+        set(picker, HorizontalPicker.class, "dividerSize", 0f);
         picker.setSelectedItem(1);
         ExploreByTouchHelper current = helper();
         int photo = visible(current).get(1);
