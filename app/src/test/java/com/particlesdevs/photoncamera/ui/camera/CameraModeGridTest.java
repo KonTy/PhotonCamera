@@ -66,7 +66,8 @@ public class CameraModeGridTest {
         assertNull(pool.findViewWithTag("add:RAW"));
         assertFalse(unsupported.isClickable());
         assertFalse(unsupported.isLongClickable());
-        assertEquals(0.5f, unsupported.getAlpha(), 0f);
+        // Foreground is never alpha-faded; unavailable tiles are simply inert.
+        assertEquals(1f, unsupported.getAlpha(), 0f);
         assertEquals(List.of("pin:PANORAMA:true", "pin:PANORAMA:true"), events);
     }
 

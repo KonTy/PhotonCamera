@@ -58,7 +58,9 @@ public class ViewfinderModeGeometryTest {
                 assertTrue(frame.getWidth() <= size[0]);
                 assertTrue(frame.getHeight() <= size[1]);
                 assertTrue(frame.getWidth() > 0 && frame.getHeight() > 0);
-                assertEquals((double) aspect[0] / aspect[1],
+                double portraitRatio = (double) aspect[0] / aspect[1];
+                // A wider-than-tall box (landscape layout) fits the landscape ratio.
+                assertEquals(size[0] > size[1] ? 1 / portraitRatio : portraitRatio,
                         (double) frame.getWidth() / frame.getHeight(), 0.003);
                 assertTrue(frame.getWidth() == size[0] || frame.getHeight() == size[1]);
                 assertEquals(size[0] / 2f, (frame.getLeft() + frame.getRight()) / 2f, 1f);
