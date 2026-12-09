@@ -33,7 +33,7 @@ public class TrackBoxModelTest {
         for (; t < 300; t += 16) m.step(t);
         assertTrue(m.alpha > 0.4f && m.alpha < 1f);
         for (; t < 480; t += 16) assertTrue(m.step(t));
-        for (; t < 1000; t += 16) m.step(t);
+        for (; t < 2000; t += 16) m.step(t);
         assertEquals(0f, m.alpha, 0f);
         assertFalse(m.step(t));
     }

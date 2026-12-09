@@ -29,7 +29,7 @@ public class HyperlapseCaptureSpecTest {
 
     @Test public void hikeSpeedsAreUncappedAndSampleSlowly() {
         for (int speed : HyperlapseCaptureSpec.HIKE_SPEED_PRESETS) {
-            HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(speed, 30, 1920, 1080, 20_000_000, true);
+            HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(speed, HyperlapseCaptureSpec.HIKE_SOURCE_FPS, 1920, 1080, 20_000_000, true);
             assertTrue(spec.maxOutputFrames() > 600);
             assertEquals(1_000_000L * speed / 30, spec.samplingIntervalUs());
         }

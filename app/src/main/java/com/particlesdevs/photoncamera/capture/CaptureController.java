@@ -421,7 +421,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (tapMode && mTrackBox != null) {
             final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
             final int state; final float[] r;
-            if (t == null) { state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.NONE; r = null; }
+            if (t == null) { state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.LOST; r = null; }
             else {
                 state = t.state == SubjectTracker.LockState.TRACKING
                         ? com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.LOCKED
@@ -2219,6 +2219,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final Range<Integer> highSpeedFps;
         final boolean screenOffRecordOnly;
         final boolean hyperlapse;
+        final boolean hike;
         final HyperlapseCaptureSpec hyperlapseSpec;
         final boolean superSteady;
         final boolean autoFrame;
@@ -2246,6 +2247,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         VideoInput(CaptureController owner, boolean qualification) {
             this.qualification = qualification;
             hyperlapse = !qualification && PreferenceKeys.isHyperlapse();
+            hike = hyperlapse && HyperlapseCaptureSpec.isHikeSpeed(PreferenceKeys.getHyperlapseSpeed());
             superSteady = !qualification && !hyperlapse && PreferenceKeys.isSuperSteady();
             if (hyperlapse && PreferenceKeys.isSuperSteady())
                 throw new IllegalArgumentException("Hyperlapse and Super Steady are mutually exclusive");
@@ -2408,7 +2410,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 int bitrate;
                 try {
-                    bitrate = Math.multiplyExact(bitrateMbps, 1_000_000);
+                    bitrate = Math.min(Math.multiplyExact(bitrateMbps, 1_000_000),
+                            TimelapseCaptureSpec.MAX_BITRATE_BPS);
                 } catch (ArithmeticException error) {
                     throw new IllegalArgumentException("Hyperlapse bitrate is invalid", error);
                 }
@@ -2458,6 +2461,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private static int requestedVideoFps(VideoInput input) {
+        if (input.hike) return HyperlapseCaptureSpec.HIKE_SOURCE_FPS;
         if (input.lab) return input.labRequest.fps;
         int fixed = VideoModeSupport.fpsForMode(input.fpsMode);
         return fixed != 0 ? fixed : input.autoFps != null ? input.autoFps.getUpper() : 30;
@@ -4876,6 +4880,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mIsRecordingVideo && attempt != null && attempt.input.lab) {
             int fps = attempt.input.labRequest.fps;
             return new Range<>(fps, fps);
+        }
+        if (mIsRecordingVideo && attempt != null && attempt.input.hike) {
+            return new Range<>(HyperlapseCaptureSpec.HIKE_SOURCE_FPS, HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
         }
         int fpsMode = mIsRecordingVideo && attempt != null
                 ? attempt.input.fpsMode : PhotonCamera.getSettings().fpsMode;

@@ -7,6 +7,8 @@ public final class HyperlapseCaptureSpec {
     public static final int[] SPEED_PRESETS = {2, 4, 8, 16};
     /** Hike speeds: uncapped output, for hours-long captures (60x turns a 2 h hike into 2 min). */
     public static final int[] HIKE_SPEED_PRESETS = {30, 60, 120};
+    /** Lowest fixed AE range the sensor advertises (10-10): hike capture runs at this rate. */
+    public static final int HIKE_SOURCE_FPS = 10;
     public static final int MAX_OUTPUT_FRAMES = TimelapseCaptureSpec.MAX_FRAMES;
     private static final int OUTPUT_FPS = 30;
     private static final int ANALYSIS_WIDTH = 96;
@@ -45,17 +47,6 @@ public final class HyperlapseCaptureSpec {
         this.hevc = hevc;
     }
 
-    /** Uncapped long-hike capture: the source runs at the plan's low sensor fps and every Nth frame is sampled. */
-    public static HyperlapseCaptureSpec forHike(HikeHyperlapsePlan plan, int width, int height,
-                                                int bitrateBps, boolean hevc) {
-        if (plan.outputFrames > MAX_HIKE_OUTPUT_FRAMES)
-            throw new IllegalArgumentException("Hike hyperlapse output is too long");
-        int sourceFps = Math.max(1, plan.sensorFps);
-        int stride = (int) Math.max(1, Math.round(plan.intervalMillis * sourceFps / 1000.0));
-        return new HyperlapseCaptureSpec(stride, sourceFps, width, height, bitrateBps, hevc,
-                (int) plan.outputFrames, true);
-    }
-
     public int maxOutputFrames() { return maxOutputFrames; }
 
     /** Gyro samples to keep for the whole capture, at the batched hike rate. */
@@ -79,7 +70,9 @@ public final class HyperlapseCaptureSpec {
     public int height() { return height; }
 
     public long samplingIntervalUs() {
-        return Math.max(1L, (1_000_000L * speed) / sourceFps);
+        // Hike speeds are relative to the 30 fps output, independent of the low source rate.
+        long perOutputFrame = isHikeSpeed(speed) ? OUTPUT_FPS : sourceFps;
+        return Math.max(1L, (1_000_000L * speed) / perOutputFrame);
     }
 
     public int maximumSourceDurationMs() {

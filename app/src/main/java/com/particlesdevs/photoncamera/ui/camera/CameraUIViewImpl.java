@@ -581,9 +581,25 @@ public class CameraUIViewImpl implements CameraUIView {
         CharSequence[] labels = new CharSequence[modes.size() + saved.size() + 1];
         for (int index = 0; index < modes.size(); index++) labels[index] = captureModeName(modes.get(index));
         for (int index = 0; index < saved.size(); index++) labels[modes.size() + index] = saved.get(index).name();
-        labels[labels.length - 1] = cameraFragment.getString(R.string.saved_mode_more);
+        labels[labels.length - 1] = overflowLabel(modes, saved);
         mModePicker.setValues(labels);
         restoreModePickerSelection();
+    }
+
+    // The overflow pill shows the active mode's real name when that mode isn't on the rail.
+    private CharSequence overflowLabel(java.util.List<String> modes,
+                                       java.util.List<SavedCameraMode> pinned) {
+        String active = activeModeIdentity();
+        if (modes.contains(active)) return cameraFragment.getString(R.string.saved_mode_more);
+        for (SavedCameraMode mode : pinned)
+            if (("saved:" + mode.id()).equals(active))
+                return cameraFragment.getString(R.string.saved_mode_more);
+        if (active.startsWith("saved:")) {
+            for (SavedCameraMode mode : savedModes())
+                if (("saved:" + mode.id()).equals(active)) return mode.name();
+            return cameraFragment.getString(R.string.saved_mode_more);
+        }
+        return captureModeName(active);
     }
 
     private void restoreModePickerSelection() {
@@ -598,6 +614,13 @@ public class CameraUIViewImpl implements CameraUIView {
         }
         int more = modes.size() + pinned.size();
         int index = modes.indexOf(active);
+        if (index < 0) {
+            CharSequence[] labels = new CharSequence[modes.size() + pinned.size() + 1];
+            for (int i = 0; i < modes.size(); i++) labels[i] = captureModeName(modes.get(i));
+            for (int i = 0; i < pinned.size(); i++) labels[modes.size() + i] = pinned.get(i).name();
+            labels[labels.length - 1] = overflowLabel(modes, pinned);
+            mModePicker.setValues(labels);
+        }
         mModePicker.setSelectedItem(index < 0 ? more : index);
     }
 

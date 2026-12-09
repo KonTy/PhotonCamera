@@ -5,7 +5,7 @@ package com.particlesdevs.photoncamera.ui.camera.views;
  * when the target is missing, then faded out; alpha is rate-limited so it can never strobe.
  */
 public final class TrackBoxModel {
-    static final long HOLD_MS = 500, FADE_OUT_MS = 200, FADE_IN_MS = 150, TAU_MS = 60;
+    static final long HOLD_MS = 1500, FADE_OUT_MS = 200, FADE_IN_MS = 150, TAU_MS = 60;
     static final float DIM = 0.45f;
 
     public final float[] rect = new float[4];
