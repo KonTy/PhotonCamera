@@ -402,6 +402,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         publishObjectBox(null);
     }
 
+    private android.graphics.Bitmap mObjBmp;
+    private int[] mObjPx;
+    private byte[] mObjLuma;
+
     private void objectTick() {
         final android.opengl.GLSurfaceView view = mTextureView;
         synchronized (this) {
@@ -417,16 +421,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         final int w = Math.max(1, view.getWidth() / 6), h = Math.max(1, view.getHeight() / 6);
-        final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        if (mObjBmp == null || mObjBmp.getWidth() != w || mObjBmp.getHeight() != h) {
+            mObjBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            mObjPx = new int[w * h];
+            mObjLuma = new byte[w * h];
+        }
+        final android.graphics.Bitmap bmp = mObjBmp;
+        final int[] px = mObjPx;
+        final byte[] luma = mObjLuma;
         try {
             android.view.PixelCopy.request(view, bmp, result -> {
                 float[] box = null;
                 synchronized (CaptureController.this) {
                     if (result == android.view.PixelCopy.SUCCESS && (mObjectTap != null || mObjectTracker.active())) {
                         long t0 = SystemClock.elapsedRealtimeNanos();
-                        int[] px = new int[w * h];
                         bmp.getPixels(px, 0, w, 0, 0, w, h);
-                        byte[] luma = new byte[w * h];
                         for (int i = 0; i < px.length; i++) {
                             int c = px[i];
                             luma[i] = (byte) (((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8);
@@ -450,7 +459,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                 b[2] * view.getWidth() / w, b[3] * view.getHeight() / h};
                     }
                 }
-                bmp.recycle();
                 if (tickHandler != mBackgroundHandler) {
                     synchronized (CaptureController.this) { mObjectLoop = false; }
                     return;
@@ -464,7 +472,6 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 scheduleObjectTick(66);
             }, tickHandler);
         } catch (RuntimeException e) {
-            bmp.recycle();
             scheduleObjectTick(200);
         }
     }
@@ -962,9 +969,150 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView mTrackBox;
+    private com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView mFaceBox;
+    private boolean mFaceDetectByUs, mFaceAfActive;
+    private long mFacePostedAt, mFaceSeenAt, mFaceAfAt;
+    private int mFaceAfX = Integer.MIN_VALUE, mFaceAfY;
+    private final float[] mFaceView = new float[com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView.MAX * 4];
+    private final float[] mFaceTmp = new float[4], mFaceEye = new float[3], mFaceEyeBox = new float[3];
+    private final int[] mFaceOrigin = new int[2];
 
     public void setTrackBox(com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView view) {
         mTrackBox = view;
+    }
+
+    public void setFaceBox(com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView view) {
+        mFaceBox = view;
+    }
+
+    /** Person AF policy: draws Camera2 face-detect boxes (eye lock when landmarks exist) and aims AF at the primary face. */
+    private void processFaceOverlay(TotalCaptureResult result) {
+        final com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView fb = mFaceBox;
+        final GLPreview view = mTextureView;
+        if (fb == null || view == null) return;
+        if (!"person".equals(PreferenceKeys.getAfRegionPolicy())) {
+            if (mFaceShown) { mFaceShown = false; fb.post(() -> fb.update(0, null, null)); }
+            if (mFaceAfActive) clearFaceAf();
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        android.hardware.camera2.params.Face[] faces = result.get(CaptureResult.STATISTICS_FACES);
+        Rect crop = result.getRequest().get(CaptureRequest.SCALER_CROP_REGION);
+        if (crop == null && mCameraCharacteristics != null)
+            crop = mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        if (crop != null && mBufferSize != null)
+            crop = centeredPreviewCrop(crop, mBufferSize.getHeight(), mBufferSize.getWidth());
+        int vw = view.getWidth(), vh = view.getHeight();
+        int n = 0, best = -1, bestArea = 0;
+        Integer facing = mCameraCharacteristics == null ? null : mCameraCharacteristics.get(CameraCharacteristics.LENS_FACING);
+        boolean mirrored = facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
+        int rot = 90;
+        try {
+            android.view.Display d = view.getDisplay();
+            if (d != null) rot = com.particlesdevs.photoncamera.control.Gravity.rotationForDisplay(d.getRotation());
+        } catch (RuntimeException ignored) { }
+        if (faces != null && crop != null && vw > 0) {
+            for (int i = 0; i < faces.length && n < com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView.MAX; i++) {
+                if (faces[i].getScore() < 30) continue;
+                Rect fr = faces[i].getBounds();
+                if (!com.particlesdevs.photoncamera.control.FaceMapping.sensorToView(fr.left, fr.top, fr.right,
+                        fr.bottom, crop.left, crop.top, crop.width(), crop.height(), vw, vh, mSensorOrientation,
+                        rot, mirrored, mFaceTmp)) continue;
+                System.arraycopy(mFaceTmp, 0, mFaceView, n * 4, 4);
+                int area = fr.width() * fr.height();
+                if (area > bestArea) { bestArea = area; best = n; }
+                n++;
+            }
+        }
+        if (best > 0) { // primary face first
+            float[] t = new float[4];
+            System.arraycopy(mFaceView, 0, t, 0, 4);
+            System.arraycopy(mFaceView, best * 4, mFaceView, 0, 4);
+            System.arraycopy(t, 0, mFaceView, best * 4, 4);
+        }
+        boolean eyeLock = false;
+        if (n > 0) {
+            mFaceSeenAt = now;
+            android.hardware.camera2.params.Face primary = null;
+            int idx = 0;
+            for (int i = 0, k = 0; faces != null && i < faces.length && k < n; i++) {
+                if (faces[i].getScore() < 30) continue;
+                if (k == best) { primary = faces[i]; }
+                k++;
+            }
+            float fw = mFaceView[2] - mFaceView[0];
+            mFaceEyeBox[2] = Math.max(10f, fw * 0.11f);
+            Point le = primary == null ? null : primary.getLeftEyePosition();
+            Point re = primary == null ? null : primary.getRightEyePosition();
+            float cxv = vw / 2f, bestDist = Float.MAX_VALUE;
+            Point lockedEye = null;
+            for (int e = 0; e < 2 && crop != null; e++) {
+                Point pt = e == 0 ? le : re;
+                if (pt == null || !com.particlesdevs.photoncamera.control.FaceMapping.sensorToView(pt.x, pt.y,
+                        pt.x, pt.y, crop.left, crop.top, crop.width(), crop.height(), vw, vh,
+                        mSensorOrientation, rot, mirrored, mFaceTmp)) continue;
+                float dist = Math.abs(mFaceTmp[0] - cxv);
+                if (dist < bestDist) { bestDist = dist; mFaceEyeBox[0] = mFaceTmp[0]; mFaceEyeBox[1] = mFaceTmp[1]; lockedEye = pt; }
+            }
+            eyeLock = lockedEye != null;
+            if (!eyeLock && primary != null && n > 0) {
+                // SIMPLE detection reports no landmarks: estimate the eye inside the face box.
+                float[] fr = new float[]{mFaceView[0], mFaceView[1], mFaceView[2], mFaceView[3]};
+                com.particlesdevs.photoncamera.control.FaceMapping.estimateEye(fr, true, mFaceEye);
+                mFaceEyeBox[0] = mFaceEye[0]; mFaceEyeBox[1] = mFaceEye[1];
+            }
+            if (primary != null) driveFaceAf(primary, lockedEye, crop, now);
+        } else if (mFaceAfActive && now - mFaceSeenAt > 700) {
+            clearFaceAf();
+        }
+        if (now - mFacePostedAt < 33 && n > 0) return;
+        if (n == 0 && !mFaceShown) return;
+        mFacePostedAt = now;
+        mFaceShown = n > 0;
+        final int count = n;
+        final boolean lock = eyeLock;
+        view.getLocationInWindow(mFaceOrigin);
+        final float[] rects = new float[n * 4];
+        for (int i = 0; i < n; i++) {
+            rects[i * 4] = mFaceView[i * 4] + mFaceOrigin[0]; rects[i * 4 + 1] = mFaceView[i * 4 + 1] + mFaceOrigin[1];
+            rects[i * 4 + 2] = mFaceView[i * 4 + 2] + mFaceOrigin[0]; rects[i * 4 + 3] = mFaceView[i * 4 + 3] + mFaceOrigin[1];
+        }
+        final float[] eyeBox = lock ? new float[]{mFaceEyeBox[0] + mFaceOrigin[0], mFaceEyeBox[1] + mFaceOrigin[1], mFaceEyeBox[2]} : null;
+        fb.post(() -> fb.update(count, rects, eyeBox));
+    }
+    private boolean mFaceShown;
+
+    private void driveFaceAf(android.hardware.camera2.params.Face face, Point eye, Rect crop, long now) {
+        CaptureRequest.Builder builder = mPreviewRequestBuilder;
+        TouchFocus tf = mTouchFocus;
+        if (builder == null || crop == null || burst || (tf != null && tf.isTouchFocus) || isSubjectFocusActive()
+                || mCameraCharacteristics == null) return;
+        Integer maximum = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        if (maximum == null || maximum <= 0) return;
+        Rect b = face.getBounds();
+        int cx = eye != null ? eye.x : b.centerX(), cy = eye != null ? eye.y : b.centerY();
+        int side = eye != null ? Math.max(8, b.width() / 4) : Math.max(8, Math.min(b.width(), b.height()));
+        int moved = Math.max(Math.abs(cx - mFaceAfX), Math.abs(cy - mFaceAfY));
+        if (mFaceAfActive && (moved < side / 3 || now - mFaceAfAt < 250)) return;
+        Rect area = mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        if (area == null) area = crop;
+        int x = Math.max(area.left, Math.min(cx - side / 2, area.right - side));
+        int y = Math.max(area.top, Math.min(cy - side / 2, area.bottom - side));
+        MeteringRectangle[] region = {new MeteringRectangle(x, y, side, side, MeteringRectangle.METERING_WEIGHT_MAX)};
+        builder.set(CaptureRequest.CONTROL_AF_REGIONS, region);
+        mPreviewMeteringAF = region;
+        mFaceAfActive = true; mFaceAfX = cx; mFaceAfY = cy; mFaceAfAt = now;
+        try { rebuildPreviewBuilder(); } catch (RuntimeException e) { Log.w(TAG, "face AF update skipped", e); }
+    }
+
+    private void clearFaceAf() {
+        mFaceAfActive = false; mFaceAfX = Integer.MIN_VALUE;
+        CaptureRequest.Builder builder = mPreviewRequestBuilder;
+        if (builder == null || mCameraCharacteristics == null) return;
+        Integer maximum = mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        if (maximum != null && maximum > 0) builder.set(CaptureRequest.CONTROL_AF_REGIONS, null);
+        mPreviewMeteringAF = null;
+        try { rebuildPreviewBuilder(); } catch (RuntimeException e) { Log.w(TAG, "face AF clear skipped", e); }
     }
 
     private void publishTrackBox() {
@@ -2822,6 +2970,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             try (var trace = startupRequestScope(CameraRequestTiming.SUBJECT_RESULT)) {
                 processSubjectResult(session, request, result);
             }
+            try { processFaceOverlay(result); } catch (RuntimeException e) { Log.w(TAG, "face overlay skipped", e); }
             admitPreviewImageResult(session, request, result);
             if (BuildConfig.CAMERA_STARTUP_TIMING) {
                 recordStartupRequest(CameraRequestTiming.RESULT_AFTER_SUBJECT,
@@ -11438,6 +11587,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         String policy = PreferenceKeys.getAfRegionPolicy();
+        updateFaceDetect(builder, "person".equals(policy));
         if (policy == null || "legacy".equals(policy) || "person".equals(policy)) return;
         Integer maximum = mCameraCharacteristics == null ? null
                 : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
@@ -11464,6 +11614,22 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         MeteringRectangle[] regions = focusRegions(policy, crop, maximum == null ? 0 : maximum);
         builder.set(CONTROL_AF_REGIONS, regions);
         mPreviewMeteringAF = regions;
+    }
+
+    /** Person policy needs Camera2 face statistics; the tapped-subject tracker owns the mode when it is enabled. */
+    private void updateFaceDetect(CaptureRequest.Builder builder, boolean want) {
+        if (PreferenceKeys.isTappedSubjectFocus() || mCameraCharacteristics == null) return;
+        if (want) {
+            int mode = SubjectAutoFocus.detectionMode(
+                    mCameraCharacteristics.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES));
+            if (mode != CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF) {
+                builder.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, mode);
+                mFaceDetectByUs = true;
+            }
+        } else if (mFaceDetectByUs) {
+            builder.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, CaptureRequest.STATISTICS_FACE_DETECT_MODE_OFF);
+            mFaceDetectByUs = false;
+        }
     }
 
     static MeteringRectangle[] focusRegions(String policy, Rect crop, int maximum) {

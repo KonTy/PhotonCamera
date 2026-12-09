@@ -6204,3 +6204,7 @@ APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab w
 - Subject tracking unavailable on a route (logical-opened/aux lens) no longer throws a red "could not apply" error; it falls back to app-side tracking and ordinary focus. The unsupported/mapping notices are neutral info banners.
 - TrackBoxView is fully opaque (held target turns amber instead of fading). Fixed AF policies (center/auto/spot/wide) draw a white AF-area box (`CaptureController.fixedAfAreaFraction`).
 - Not done: eye/face/body-specific boxes (need HAL-independent face source), per-frame allocation cleanup in objectTick.
+
+## 27605: face/eye overlay
+
+With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 face detection (FULL, else SIMPLE; skipped when the tapped-subject tracker owns the mode), maps `STATISTICS_FACES` through `FaceMapping.sensorToView` (inverse of `TouchFocus.mapTapToCrop`) and draws opaque corner brackets in `FaceBoxView`. A green eye square marks a locked eye (FULL landmarks; estimated for SIMPLE). AF regions follow the primary face or eye, rate-limited to 250 ms. `objectTick` now reuses its bitmap and buffers. Live face lock is unverified on the phone; the top-bar RES-cell background mismatch is not yet root-caused.

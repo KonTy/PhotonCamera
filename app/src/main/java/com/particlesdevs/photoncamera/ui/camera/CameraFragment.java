@@ -674,6 +674,7 @@ public class CameraFragment extends Fragment {
         if (cameraFragmentBinding != null && captureController != null) {
             View focusCircle = cameraFragmentBinding.layoutViewfinder.touchFocus;
             captureController.setTrackBox(cameraFragmentBinding.layoutViewfinder.trackBox);
+            captureController.setFaceBox(cameraFragmentBinding.layoutViewfinder.faceBox);
             View spotWbIndicator = cameraFragmentBinding.layoutViewfinder.spotWbIndicator;
             View viewfinderFrame = cameraFragmentBinding.layoutViewfinder.viewfinderFrame;
             textureView.post(() -> {
