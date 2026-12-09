@@ -27,6 +27,9 @@ public final class BarStyle {
 
     public static int background(Mode m) { return m == Mode.BLACK ? Color.BLACK : BLUR_TINT; }
 
+    /** Solid so the row looks identical over the live preview and over the black letterbox strip. */
+    public static int topRowColor(Mode m) { return m == Mode.BLACK ? Color.BLACK : 0xFF1C1C1C; }
+
     public static int popup(Mode m) { return m == Mode.BLACK ? Color.BLACK : BLUR_POPUP; }
 
     public static boolean blurs(Mode m) { return m == Mode.BLUR; }

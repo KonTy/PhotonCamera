@@ -938,6 +938,9 @@ public class CameraFragment extends Fragment {
         for (int id : BAR_IDS) {
             BarStyle.apply(root.findViewById(id));
         }
+        // The top row spans the preview and the letterbox strip; a translucent tint would be darker over the strip.
+        View topRow = root.findViewById(R.id.controls_overlay_host);
+        if (topRow != null) topRow.setBackgroundColor(BarStyle.topRowColor(mode));
         BarStyle.apply(barGap);
         appliedBlurSpecs = null;
     }
@@ -959,6 +962,7 @@ public class CameraFragment extends Fragment {
         if (textureView.isAvailable() && BarStyle.blurs(barMode)) {
             addRoundedBlurSpec(barGap, 0f, 1f);
             for (int id : BAR_IDS) {
+                if (id == R.id.controls_overlay_host) continue;
                 addRoundedBlurSpec(cameraFragmentBinding.getRoot().findViewById(id), 0f, 1f);
             }
         }
