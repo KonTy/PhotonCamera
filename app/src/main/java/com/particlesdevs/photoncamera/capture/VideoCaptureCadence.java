@@ -28,6 +28,8 @@ final class VideoCaptureCadence {
     private long lastFrameNumber = -1;
     private long minimumGap = Long.MAX_VALUE;
     private long maximumGap;
+    private long maximumGapFrameIndex;
+    private long maximumGapOffsetNs;
     private long largeGaps;
     private long minimumFrameDuration = Long.MAX_VALUE;
     private long maximumFrameDuration;
@@ -115,7 +117,11 @@ final class VideoCaptureCadence {
             if (lastTimestamp != 0) {
                 long gap = timestamp - lastTimestamp;
                 minimumGap = Math.min(minimumGap, gap);
-                maximumGap = Math.max(maximumGap, gap);
+                if (gap > maximumGap) {
+                    maximumGap = gap;
+                    maximumGapFrameIndex = activeFrames;
+                    maximumGapOffsetNs = timestamp - firstTimestamp;
+                }
                 if (gap > 1_500_000_000L / fps) largeGaps++;
             }
             lastTimestamp = timestamp;
@@ -200,6 +206,8 @@ final class VideoCaptureCadence {
                 + " sensor_span_ns=" + (lastTimestamp - firstTimestamp)
                 + " minimum_gap_ns=" + (maximumGap == 0 ? "UNOBSERVED" : minimumGap)
                 + " maximum_gap_ns=" + maximumGap
+                + " maximum_gap_frame_index=" + maximumGapFrameIndex
+                + " maximum_gap_offset_ns=" + maximumGapOffsetNs
                 + " gaps_above_one_and_half_nominal_periods=" + largeGaps
                 + " invalid_timestamps=" + invalidTimestamps
                 + " non_increasing_timestamps=" + nonIncreasingTimestamps
