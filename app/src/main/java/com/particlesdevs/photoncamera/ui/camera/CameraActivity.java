@@ -834,10 +834,10 @@ public class CameraActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (screenOffOverlay != null && event.getAction() == KeyEvent.ACTION_DOWN
-                && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
+        if (screenOffOverlay != null && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
                 || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            hideScreenOff();
+            // Every volume key is consumed; only a long press exits, so a chord or a pocket press does not.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.isLongPress()) hideScreenOff();
             return true;
         }
         if (dispatchCameraHardwareKey(event, this::performCameraHardwareShutter,
