@@ -187,7 +187,7 @@ public class SubjectTrackerTest {
         r.run(5);
         assertTrue(r.t.lockAt(0.5, 0.4, r.ts));
         a.visible = false;
-        r.run(20);
+        r.run(40);
         r.people.add(new Person(1, 2, 0.45, 0.4, 0.1));
         r.people.add(new Person(1, 2, 0.55, 0.4, 0.1));
         for (int i = 0; i < 10; i++) { r.step(); assertEquals(LockState.SEARCHING, r.t.lockState()); }
@@ -200,7 +200,7 @@ public class SubjectTrackerTest {
         r.run(5);
         assertTrue(r.t.lockAt(0.5, 0.4, r.ts));
         a.visible = false;
-        r.run(20);
+        r.run(40);
         assertEquals(LockState.SEARCHING, r.t.lockState());
         r.ts += SubjectTracker.REACQUIRE_TIMEOUT_NS;
         r.step();

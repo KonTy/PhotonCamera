@@ -21,7 +21,7 @@ public final class SubjectTracker {
             COLOR_THRESHOLD = 0.55, MARGIN = 0.05, HIST_KEEP = 0.85, EDGE = 0.02;
     private static final int MIN_HITS = 2;
     /** The chosen subject's track coasts this long through detector misses before re-acquisition. */
-    static final long HOLD_NS = 400_000_000L;
+    static final long HOLD_NS = 900_000_000L;
 
     public enum LockState { NONE, TRACKING, SEARCHING }
 
@@ -325,7 +325,7 @@ public final class SubjectTracker {
         if (memory == null) return;
         if (face != null && !tracks.contains(face)) face = null;
         if (person != null && !tracks.contains(person)) person = null;
-        boolean faceLive = face != null && ts - face.lastSeen <= HOLD_NS, personLive = person != null && ts - person.lastSeen <= HOLD_NS;
+        boolean faceLive = held(face, ts), personLive = held(person, ts);
         if (faceLive) memory.remember(face, ts);
         if (personLive) memory.remember(person, ts);
         if (faceLive || personLive) {
@@ -350,6 +350,16 @@ public final class SubjectTracker {
         } else {
             state = LockState.SEARCHING;
         }
+    }
+
+    /** Live, or a recently unseen ghost that no other live detection overlaps (so it is not a decoy's spot). */
+    private boolean held(Track t, long ts) {
+        if (t == null) return false;
+        if (t.live(ts)) return true;
+        if (provisional || ts - t.lastSeen > HOLD_NS) return false;
+        Box g = t.predicted(ts);
+        for (Track o : tracks) if (o != t && o.kind == t.kind && o.live(ts) && o.box().iou(g) > 0.2) return false;
+        return true;
     }
 
     private Track reacquire(long ts) {
