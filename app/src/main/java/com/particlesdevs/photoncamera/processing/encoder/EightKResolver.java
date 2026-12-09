@@ -39,9 +39,9 @@ public final class EightKResolver {
         Result(Settings s, List<String> c) { settings = s; changes = c; }
     }
 
-    /** 8K output cannot exceed 30 fps with any codec; other resolutions are unchanged. */
-    public static int capFpsMode(String resolution, int fpsMode) {
-        if (VideoCodecSupport.isEightKOutput(resolution) && VideoModeSupport.fpsForMode(fpsMode) > 30)
+    /** The regular 8K HEVC path is fixed 30 fps; APV is left free so its real rate is measured, not assumed. */
+    public static int capFpsMode(String resolution, int fpsMode, boolean apv) {
+        if (!apv && VideoCodecSupport.isEightKOutput(resolution) && VideoModeSupport.fpsForMode(fpsMode) > 30)
             return VideoModeSupport.modeForFps(30);
         return fpsMode;
     }
@@ -52,7 +52,7 @@ public final class EightKResolver {
         List<String> ch = new ArrayList<>();
         boolean hevc = true;
         boolean hdr = false;
-        int fpsMode = FPS_MODE_30;
+        int fpsMode = apv && in.fpsMode > 0 ? in.fpsMode : FPS_MODE_30;
         int session = 0;
         int mbps = Math.max(MIN_MBPS, Math.min(MAX_MBPS, in.mbps <= 0 ? MAX_MBPS : in.mbps));
         if (!in.hevc && !apv) ch.add("codec H.264\u2192HEVC");

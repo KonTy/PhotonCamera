@@ -584,11 +584,11 @@ public class PreferenceKeys {
         return apv8kFpsCap(mode);
     }
 
-    /** 8K output is 30 fps at most for every codec; the stored choice is kept and capped on read. */
+    /** Regular 8K HEVC is 30 fps; the stored choice is kept and capped on read (APV is not capped). */
     private static int apv8kFpsCap(int mode) {
         try {
             if (PhotonCamera.getSettings().selectedMode == com.particlesdevs.photoncamera.api.CameraMode.VIDEO)
-                return com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode);
+                return com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(getVideoResolution(), mode, isVideoApv());
         } catch (RuntimeException ignored) {
         }
         return mode;

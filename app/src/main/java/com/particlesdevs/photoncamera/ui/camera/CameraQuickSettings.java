@@ -431,7 +431,7 @@ final class CameraQuickSettings {
                         ? PreferenceKeys.getVideoLabFps() : Integer.toString(
                         !video() && PreferenceKeys.getFpsMode() >= 4 ? 0 : video()
                                 ? com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(
-                                        PreferenceKeys.getVideoResolution(), PreferenceKeys.getFpsMode())
+                                        PreferenceKeys.getVideoResolution(), PreferenceKeys.getFpsMode(), PreferenceKeys.isVideoApv())
                                 : PreferenceKeys.getFpsMode());
                 if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()) {
                     for (String fps : new String[]{"24", "25", "30", "50", "60", "90", "100", "120", "240"})

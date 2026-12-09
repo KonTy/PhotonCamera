@@ -6220,3 +6220,7 @@ With AF AREA = Person, `CaptureController.processFaceOverlay` enables Camera2 fa
 
 ### 27613
 - REC pill moved below the top chip row (marginTop 68dp) so it no longer covers BIT DEPTH/BITRATE. Live (8K APV 422 10-bit): FPS chip 30, REC pill clear of chips, "Finalizing video" toast shown.
+
+### 27614 – 8K APV fps no longer capped
+
+`EightKResolver.capFpsMode(resolution, fpsMode, apv)` caps only the regular 8K HEVC path to 30 fps; APV keeps its stored fps so the real rate is measured. Standalone encoder harness (synthetic frames, encoder-only): APV 7680x4320 ~41 fps, HEVC 7680x4320 ~58 fps single instance. Real 8K60 sensor rate (SENSOR_TIMESTAMP deltas), 10K/DCI-8K, and the capability-matrix menu are NOT done yet.
