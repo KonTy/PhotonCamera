@@ -13052,9 +13052,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (bitrateBps <= 0) {
             throw new IllegalArgumentException("Video bitrate must be positive");
         }
-        if (!input.lab && !input.exact()
-                && VideoCodecSupport.clampVideoBitrate(mime, bitrateBps) != bitrateBps) {
-            throw new IllegalArgumentException("Selected video bitrate is outside the encoder range");
+        if (!input.lab && !input.exact()) {
+            int clamped = VideoCodecSupport.clampVideoBitrate(mime, bitrateBps);
+            if (clamped != bitrateBps) {
+                // Never an error banner: record within the encoder range and keep the chip honest.
+                Log.w(TAG, "video bitrate " + bitrateBps + " clamped to " + clamped);
+                bitrateBps = clamped;
+                PreferenceKeys.setVideoBitrateMbps(Math.max(1, clamped / 1_000_000));
+            }
         }
         Log.d(TAG, "video bitrate requested=" + bitrateBps + "; not measured output");
         mMediaRecorder.setVideoEncodingBitRate(bitrateBps);

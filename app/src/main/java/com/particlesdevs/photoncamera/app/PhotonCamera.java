@@ -273,6 +273,9 @@ public class PhotonCamera extends Application {
         MigrationManager.migrate(mSettingsManager);
 
         PreferenceKeys.initialise(mSettingsManager);
+        // Auto framing records a 4K crop of 8K, so it is never carried over from an earlier session.
+        if (PreferenceKeys.isAutoFrame())
+            PreferenceKeys.setVideoStabilization(PreferenceKeys.STABILIZATION_STANDARD);
 
         mSettings = new Settings();
         CameraBootTiming.mark(CameraBootTiming.SETTINGS_READY);

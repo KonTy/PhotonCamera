@@ -525,11 +525,12 @@ final class CameraControlBindings {
         }
 
         private CameraQuickSettings.Entry entry() {
+            // Build only this field: one failing sibling entry must not hide every quick chip.
             try {
-                for (CameraQuickSettings.Entry e : quick.entries()) if (e.field == field) return e;
+                return quick.entry(field);
             } catch (RuntimeException ignored) {
+                return null;
             }
-            return null;
         }
 
         @Override public void apply(float value) {}

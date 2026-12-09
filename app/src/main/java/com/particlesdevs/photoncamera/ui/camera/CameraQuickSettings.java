@@ -1094,8 +1094,8 @@ final class CameraQuickSettings {
         if (!VideoCodecSupport.EIGHT_K_OUTPUT.equals(PreferenceKeys.getVideoResolution())) {
             changes.put(Key.KEY_VIDEO_RESOLUTION, VideoCodecSupport.EIGHT_K_OUTPUT);
             resolveEightK(changes, VideoCodecSupport.EIGHT_K_OUTPUT);
-            infoNotices.add("Auto framing captures 8K and records a 4K window that follows the subject.");
         }
+        infoNotices.add("Auto framing captures 8K but the recording is 4K (a window that follows the subject).");
     }
 
     private void resolveSuperSteady(Map<Key, String> changes) {
