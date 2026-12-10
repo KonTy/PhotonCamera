@@ -72,6 +72,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="com.particlesdevs.photoncamera.capture.HfrProbeActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="true" />
+        <activity
             android:name="com.particlesdevs.photoncamera.ui.settings.SettingsActivity"
             android:theme="@style/Theme.Photon.SettingsActivity" />
         <service
