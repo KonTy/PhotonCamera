@@ -705,6 +705,11 @@ public class PreferenceKeys {
         return count;
     }
 
+    public static void setIntervalCapture(Integer count, Integer periodSeconds) {
+        if (count != null) preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_COUNT, Integer.toString(count));
+        if (periodSeconds != null) preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_PERIOD, Integer.toString(periodSeconds));
+    }
+
     public static long getIntervalCapturePeriodMillis() {
         int seconds = Integer.parseInt(preferenceKeys.settingsManager.getString(
                 SCOPE_GLOBAL, Key.KEY_INTERVAL_CAPTURE_PERIOD, "30"));

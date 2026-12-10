@@ -78,4 +78,16 @@ public class DebugLapseCommandTest {
         }
         assertEquals(Integer.valueOf(30), DebugLapseCommand.parse(k -> "speed".equals(k) ? "30" : null).speed);
     }
+
+    @Test public void intervalExtrasAreRangeChecked() {
+        DebugLapseCommand c = DebugLapseCommand.parse(k -> "tlCount".equals(k) ? "12" : "tlPeriod".equals(k) ? "2" : null);
+        assertEquals(Integer.valueOf(12), c.tlCount);
+        assertEquals(Integer.valueOf(2), c.tlPeriod);
+        try {
+            DebugLapseCommand.parse(k -> "tlCount".equals(k) ? "0" : null);
+            org.junit.Assert.fail("accepted 0");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("tlCount"));
+        }
+    }
 }

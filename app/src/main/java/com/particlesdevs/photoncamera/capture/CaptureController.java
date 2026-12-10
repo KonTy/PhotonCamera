@@ -13348,7 +13348,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 // No length cap: recording ends on stop, low storage or low battery.
                 if (PreferenceKeys.isLapseProcessWhileRecording() && !usesPrivateVideoOutput(input)) {
                     attempt.lapseSession = UUID.randomUUID().toString().substring(0, 8);
-                    mMediaRecorder.setMaxDuration((int) lapseSegmentMs());
+                    // setNextOutputFile only rolls over on the file-size limit, never on the duration limit.
+                    mMediaRecorder.setMaxFileSize(Math.max(8L << 20, bitrateBps / 8L * lapseSegmentMs() / 1000L));
                 }
             } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
@@ -13599,7 +13600,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     && what == MediaRecorder.MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED) {
                 rolloverLapseSegment(attempt);
             } else if (attempt != null && mr == attempt.recorder
-                    && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
+                    && (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
+                    || what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)
                     && !(attempt.lapseSession != null && attempt.lapseNextFile != null)) {
                 finishVideoLocked(attempt, true, "maximum duration reached");
             }

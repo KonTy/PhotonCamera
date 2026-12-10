@@ -24,9 +24,12 @@ final class DebugLapseCommand {
     final Integer segSeconds;
     final Boolean timelapseInService;
     final Cmd cmd;
+    final Integer tlCount;
+    final Integer tlPeriod;
 
     private DebugLapseCommand(Mode mode, Integer speed, Boolean pwr, Boolean finishLater,
-                              Integer segSeconds, Boolean tlService, Cmd cmd) {
+                              Integer segSeconds, Boolean tlService, Cmd cmd,
+                              Integer tlCount, Integer tlPeriod) {
         this.mode = mode;
         this.speed = speed;
         this.processWhileRecording = pwr;
@@ -34,6 +37,8 @@ final class DebugLapseCommand {
         this.segSeconds = segSeconds;
         this.timelapseInService = tlService;
         this.cmd = cmd;
+        this.tlCount = tlCount;
+        this.tlPeriod = tlPeriod;
     }
 
     /** The receiver only acts while the segment-length override file exists in the app's files dir. */
@@ -74,7 +79,16 @@ final class DebugLapseCommand {
             if (seg < 10 || seg > 300) throw new IllegalArgumentException("segSeconds must be 10..300");
         }
         return new DebugLapseCommand(mode, speed, bool(extras.get("pwr")),
-                bool(extras.get("finishLater")), seg, bool(extras.get("tlService")), cmd);
+                bool(extras.get("finishLater")), seg, bool(extras.get("tlService")), cmd,
+                ranged(extras.get("tlCount"), "tlCount", 1, 300),
+                ranged(extras.get("tlPeriod"), "tlPeriod", 1, 300));
+    }
+
+    private static Integer ranged(String v, String name, int min, int max) {
+        if (v == null) return null;
+        int n = Integer.parseInt(v.trim());
+        if (n < min || n > max) throw new IllegalArgumentException(name + " must be " + min + ".." + max);
+        return n;
     }
 
     /** Why a start must not proceed given the committed mode prefs, or null when it may. */

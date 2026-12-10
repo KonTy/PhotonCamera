@@ -12,14 +12,15 @@ $A shell svc power stayon usb
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
 $A shell "mkdir -p /sdcard/Android/data/$PKG/files; echo 20 > /sdcard/Android/data/$PKG/files/lapse_segment_seconds"
 $A shell am start -n $PKG/.ui.SplashActivity; sleep 5
+$A logcat -v time >"$OUT/live.log" 2>/dev/null & LC=$!; trap "kill $LC 2>/dev/null" EXIT
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
 # start recording and wait for the receiver to confirm the record path; fails the run step on mismatch
 startrec(){ want=$1; $B --es cmd start >/dev/null
-  for i in $(seq 40); do sleep 1; l=$($A logcat -d -s PhotonLapseDebug:I PhotonLapseDebug:E | tail -3)
+  for i in $(seq 40); do sleep 1; l=$(grep PhotonLapseDebug "$OUT/live.log" | tail -3)
     echo "$l" | grep -q "start recordPath=$want" && { echo "recordPath=$want OK"; return 0; }
     echo "$l" | grep -q "start \(rejected\|mismatch\)" && break; done
   echo "FAIL: record path $want not confirmed"; echo "$l"; return 1; }
-dbg(){ $B "$@" >/dev/null; sleep 2; $A logcat -d -s PhotonLapseDebug:I | tail -1; }
+dbg(){ $B "$@" >/dev/null; sleep 2; grep PhotonLapseDebug "$OUT/live.log" | tail -1; }
 dbg --es cmd status
 before=$($A shell ls $D | sort)
 # 1. rollover/gapless: ~70 s with 20 s parts, process while recording, then join
@@ -40,16 +41,17 @@ ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 "$J
  END{printf "pts: frames=%d min_dt=%.4f max_dt=%.4f nonmonotonic=%d (PASS if nonmonotonic=0 and max_dt<=2*min_dt)\n",NR,min,max,bad}'
 ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$J" | grep -c audio | xargs echo "audio streams:"; } 2>&1 | tee "$OUT/join_analysis.txt"
 # 2. Timelapse frame gaps (phone may lie still)
-dbg --es mode timelapse --ez pwr false
-startrec timelapse && { sleep 25; dbg --es cmd stop; sleep 60; }
-$A logcat -d | grep "TimelapseEncodeFrameGaps" | tail -5 | tee "$OUT/frame_gaps.txt"
+dbg --es mode timelapse --ez pwr false --ei tlCount 12 --ei tlPeriod 2
+startrec timelapse && { sleep 40; dbg --es cmd stop; sleep 90; }
+grep "TimelapseEncodeFrameGaps" "$OUT/live.log" | tail -5 | tee "$OUT/frame_gaps.txt"
 echo "stalls>0 during encode => processExecutor blocks the camera => move encode into LapseRenderService."
 # 3. GUIDED PAN (user): record hyperlapse; hold 10 s, yaw left/right 10 s each, pitch up/down 10 s each.
 #    dbg --es mode hyperlapse --es cmd start ... --es cmd stop; if output pans WITH motion flip sign in HyperlapseGyroPath.combine.
+grep -i "lapse\|hyperlapse\|MediaRecorder\|rollover\|segment" "$OUT/live.log" | grep -v "^$" > "$OUT/lapse_events.txt"
 # cleanup (analysis already saved in $OUT/*.txt): delete device clips and host scratch copies
 rm -f "$OUT"/VID_*.mp4 "$OUT"/HYPERLAPSE_*.mp4
 for f in $new; do $A shell rm -f "$D/$f"; done
-dbg --es mode hyperlapse --ez pwr false --ez finishLater false
+dbg --es mode hyperlapse --ez pwr false --ez finishLater false --ei tlCount 1 --ei tlPeriod 30
 $A shell "rm -f /sdcard/Android/data/$PKG/files/lapse_segment_seconds"
 $A shell settings put system screen_off_timeout 60000; $A shell svc power stayon false
 $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP

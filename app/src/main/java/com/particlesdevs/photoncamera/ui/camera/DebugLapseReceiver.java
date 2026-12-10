@@ -53,6 +53,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
         if (cmd.timelapseInService != null)
             PreferenceKeys.setTimelapseEncodeInService(cmd.timelapseInService);
         if (cmd.speed != null) PreferenceKeys.setHyperlapseSpeed(cmd.speed);
+        PreferenceKeys.setIntervalCapture(cmd.tlCount, cmd.tlPeriod);
         if (cmd.segSeconds != null) {
             Files.write(new File(dir, DebugLapseCommand.GATE_FILE).toPath(),
                     Integer.toString(cmd.segSeconds).getBytes());
@@ -76,6 +77,8 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
         Log.i(TAG, "state hyperlapse=" + PreferenceKeys.isHyperlapse()
                 + " timelapse=" + PreferenceKeys.isTimelapseMovie()
                 + " speed=" + safeSpeed()
+                + " tlCount=" + PreferenceKeys.getIntervalCaptureCount()
+                + " tlPeriod=" + PreferenceKeys.getIntervalCapturePeriodMillis() / 1000
                 + " pwr=" + PreferenceKeys.isLapseProcessWhileRecording()
                 + " tlService=" + PreferenceKeys.isTimelapseEncodeInService()
                 + " finishLater=" + PreferenceKeys.isLapseFinishLater()
