@@ -291,6 +291,10 @@ public class PhotonCamera extends Application {
         applyGalleryIconVisibility();
         CameraBootTiming.mark(CameraBootTiming.GALLERY_VISIBILITY_END);
         //test();
+        try {
+            com.particlesdevs.photoncamera.processing.BurstReplayRunner.startIfRequested(getExternalFilesDir(null));
+        } catch (RuntimeException ignored) {
+        }
     }
     
     /**

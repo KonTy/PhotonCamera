@@ -74,7 +74,7 @@ public class HdrxProcessor extends ProcessorBase {
     }
 
     /** Hidden flag files/burst_dump: write the selected burst to files/burst.bin as the fixed replay input. */
-    private static void dumpBurstIfRequested(ArrayList<ImageFrame> frames) {
+    private static void dumpBurstIfRequested(ArrayList<ImageFrame> frames, Parameters params) {
         java.io.File dir = filesDir();
         if (!BurstReplay.flag(dir, "burst_dump")) return;
         try (java.io.OutputStream out = new java.io.BufferedOutputStream(
@@ -90,6 +90,10 @@ public class HdrxProcessor extends ProcessorBase {
                         f.pair == null ? 1f : f.pair.layerMpy, raw));
             }
             BurstReplay.write(out, list);
+            try (java.io.OutputStream po = new java.io.BufferedOutputStream(
+                    new java.io.FileOutputStream(new java.io.File(dir, "burst_params.bin")))) {
+                BurstReplay.writeParams(po, com.particlesdevs.photoncamera.processing.BurstReplayRunner.fromParameters(params));
+            }
             Log.d("HdrxProcessor", "Stage[burst-dump] frames=" + list.size());
         } catch (Throwable t) {
             Log.e("HdrxProcessor", "burst dump failed", t);
@@ -698,7 +702,7 @@ public class HdrxProcessor extends ProcessorBase {
         try {
         if(images.size() > 1) {
             long esdT = System.currentTimeMillis();
-            dumpBurstIfRequested(images);
+            dumpBurstIfRequested(images, processingParameters);
             esd4d = new ESD4D(new Point(width, height), images);
             Log.d(TAG, "Stage[esd4d-init] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             esdT = System.currentTimeMillis();

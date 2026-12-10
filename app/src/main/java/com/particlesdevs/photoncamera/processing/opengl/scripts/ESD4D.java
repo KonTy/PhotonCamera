@@ -935,7 +935,7 @@ public class ESD4D extends GLOneScript {
                     double commitS = fitS;
                     double commitO = fitO;
                     DynamicNoiseStore.NoiseEstimate blended = null;
-                    if (enableNoiseStore) {
+                    if (enableNoiseStore && !com.particlesdevs.photoncamera.processing.BurstReplay.replaying) {
                         blended = DynamicNoiseStore.dynamicNoiseStore.commitAndGet(
                                 parameters.physicalID, parameters.iso,
                                 parameters.noiseModeler.AnalogueISO,
