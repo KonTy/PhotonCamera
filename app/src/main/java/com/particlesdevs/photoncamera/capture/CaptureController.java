@@ -8782,8 +8782,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     PreferenceKeys.getIntervalCaptureCount());
             long intervalMillis = Math.max(
                     45_000L, PreferenceKeys.getIntervalCapturePeriodMillis());
+            Size nightOutput = Size.parseSize(PreferenceKeys.getVideoResolution());
             TimelapseCaptureSpec spec = TimelapseCaptureSpec.nightSky(
-                    frameCount, intervalMillis, 1920, 1080, 30,
+                    frameCount, intervalMillis, nightOutput.getWidth(), nightOutput.getHeight(), 30,
                     10_000_000, true);
             NightSkyTimelapsePlan plan = nightSkyTimelapsePlan(
                     spec, minimumExposure, maximumExposure, minimumIso, maximumIso);

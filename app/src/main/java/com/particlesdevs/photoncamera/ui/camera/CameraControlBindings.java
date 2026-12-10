@@ -167,6 +167,8 @@ final class CameraControlBindings {
         if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoApv()
                 && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable()) return "apv";
         if (!com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoHevc()) return "avc";
+        // Hyperlapse records 8-bit SDR whatever the video colour settings say.
+        if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse()) return "hevc";
         // Video Lab records with its own colour, so the chips must show that effective depth.
         if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab())
             return "sdr8".equals(com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoLabColor()) ? "hevc" : "hevc10";
@@ -305,6 +307,13 @@ final class CameraControlBindings {
             } catch (NumberFormatException e) { return false; }
         }
         @Override public String label() {
+            if (com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse()) {
+                int cap = com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.isHikeSpeed(
+                        com.particlesdevs.photoncamera.settings.PreferenceKeys.getHyperlapseSpeed())
+                        ? com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.HIKE_SOURCE_MAX_MBPS
+                        : com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.SOURCE_MAX_MBPS;
+                return Math.min(com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps(), cap) + " Mbit/s";
+            }
             return com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoBitrateAuto()
                     ? "AUTO " + ("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + "M"
                     : (("apv".equals(codecId()) ? "≤" : "") + com.particlesdevs.photoncamera.settings.PreferenceKeys.getVideoBitrateMbps() + " Mbit/s");

@@ -379,7 +379,7 @@ public class CameraFragment extends Fragment {
         mViewfinderHudView = cameraFragmentBinding.layoutViewfinder.viewfinderHudView;
     }
 
-    private android.widget.TextView nightPresetChip, labBadge;
+    private android.widget.TextView nightPresetChip, labBadge, lapseBadge;
 
     private void installLabBadge() {
         if (mViewfinderHudView == null || !(mViewfinderHudView.getParent() instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
@@ -407,6 +407,31 @@ public class CameraFragment extends Fragment {
         badge.setId(View.generateViewId());
         parent.addView(badge, lp);
         labBadge = badge;
+        installLapseBadge(parent, d);
+    }
+
+    private void installLapseBadge(androidx.constraintlayout.widget.ConstraintLayout parent, float d) {
+        android.widget.TextView badge = new android.widget.TextView(requireContext());
+        badge.setTextColor(0xFFFFFFFF);
+        badge.setTextSize(11);
+        badge.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFF1A5FB4);
+        bg.setCornerRadius(10 * d);
+        badge.setBackground(bg);
+        badge.setVisibility(View.GONE);
+        badge.setOnClickListener(v -> com.particlesdevs.photoncamera.ui.settings.LapseProcessingDialog.show(requireActivity()));
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
+                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT);
+        lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.topMargin = (int) (96 * d);
+        lp.setMarginStart((int) (16 * d));
+        badge.setId(View.generateViewId());
+        parent.addView(badge, lp);
+        lapseBadge = badge;
     }
 
     private void refreshLabBadge() {
@@ -414,6 +439,12 @@ public class CameraFragment extends Fragment {
         boolean lab = PreferenceKeys.isVideoLab()
                 && PreferenceKeys.getCameraModeOrdinal() == CameraMode.VIDEO.ordinal();
         labBadge.setVisibility(lab ? View.VISIBLE : View.GONE);
+        if (lapseBadge != null) {
+            int pending = PreferenceKeys.isHyperlapse()
+                    ? com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(requireContext()) : 0;
+            lapseBadge.setText(pending + " to process");
+            lapseBadge.setVisibility(pending > 0 ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void installNightPresetChip() {
