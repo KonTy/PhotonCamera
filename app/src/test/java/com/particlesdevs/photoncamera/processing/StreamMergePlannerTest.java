@@ -71,4 +71,14 @@ public class StreamMergePlannerTest {
         assertTrue(StreamMergePlanner.flagEnabled(" ON\n"));
         assertEquals("mergeMode=batch overlapMs=0", StreamMergePlanner.log(false, 0));
     }
+
+    @Test public void shadowReportsMatchAndFallback() {
+        double[] ok = {15, 16, 15, 16, 15, 16};
+        boolean[] t = {true, true, true, true, true, true};
+        boolean[] f = new boolean[6];
+        assertTrue(StreamMergePlanner.shadow(ok, t, f, 3, 0.5, 3).contains("streamShadow=match"));
+        double[] late = {20, 21, 20, 21, 20, 40};
+        String r = StreamMergePlanner.shadow(late, t, f, 3, 0.5, 3);
+        assertTrue(r, r.contains("streamShadow=fallback") && r.contains("fallbackReason"));
+    }
 }

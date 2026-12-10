@@ -141,4 +141,17 @@ public final class StreamMergePlanner {
     public static String log(boolean streamed, long overlapMs) {
         return "mergeMode=" + (streamed ? "stream" : "batch") + " overlapMs=" + overlapMs;
     }
+
+    /**
+     * Shadow replay of a scored burst: what streaming would have decided, without merging.
+     * Returns a log fragment with the would-be mode and fallback reason.
+     */
+    public static String shadow(double[] scores, boolean[] eligible, boolean[] prot, int window,
+                                double dropRatio, int minKeep) {
+        StreamMergePlanner p = new StreamMergePlanner(window, dropRatio, minKeep, DEFAULT_FALLBACK_MARGIN);
+        for (int i = 0; i < scores.length; i++) p.add(scores[i], eligible[i], prot[i]);
+        boolean ok = p.finish();
+        return "streamShadow=" + (ok ? "match" : "fallback") + " streamRef=" + p.reference()
+                + (ok ? "" : " fallbackReason=\"" + p.fallbackReason() + "\"");
+    }
 }

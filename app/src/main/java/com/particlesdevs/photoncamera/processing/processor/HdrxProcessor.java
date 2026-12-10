@@ -46,6 +46,17 @@ import java.util.Comparator;
 import java.util.HashMap;
 
 public class HdrxProcessor extends ProcessorBase {
+    private static boolean streamMergeFlag() {
+        try {
+            java.io.File base = PhotonCamera.getSettingsManagerStatic().getContext().getExternalFilesDir(null);
+            java.io.File f = base == null ? null : new java.io.File(base, "stream_merge");
+            return f != null && f.isFile()
+                    && StreamMergePlanner.flagEnabled(new String(java.nio.file.Files.readAllBytes(f.toPath())));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static final String TAG = "HdrxProcessor";
     private ArrayList<ImageFrame> mImageFramesToProcess;
     private HashMap<Long, Double> exposures;
@@ -524,6 +535,16 @@ public class HdrxProcessor extends ProcessorBase {
                 for (int i = 0; i < prot.length; i++)
                     prot[i] = normals <= 1
                             && images.get(i).pair.curlayer == IsoExpoSelector.ExpoPair.exposureLayer.Normal;
+                if (nightPolicy == null && streamMergeFlag()) {
+                    float mpy = 1000.f;
+                    for (ImageFrame f : images) mpy = Math.min(mpy, f.pair.layerMpy);
+                    boolean[] el = new boolean[images.size()];
+                    for (int i = 0; i < el.length; i++) el[i] = FrameSharpness.exposureComparable(images.get(i).pair.layerMpy, mpy);
+                    Log.d(TAG, "Stage[merge-mode] mergeMode=batch overlapMs=0 requested=stream "
+                            + StreamMergePlanner.shadow(sharpScores, el, prot, Math.min(5, el.length),
+                            FrameSharpness.DROP_RATIO, FrameSharpness.MIN_KEEP)
+                            + " (ESD4D merge is not incremental; batch used)");
+                }
                 final boolean steadySharp = nightPolicy != null && NightHandheldPolicy.experimental()
                         && NightHandheldPolicy.captureGyroRms <= NightHandheldPolicy.STEADY_KEEP_DPS;
                 boolean[] drop = steadySharp
@@ -617,7 +638,7 @@ public class HdrxProcessor extends ProcessorBase {
         Log.d(TAG, "Packing");
         //WrapperAl.packImages();
         Log.d(TAG, "Packed");
-        Log.d(TAG, "Stage[merge-mode] " + StreamMergePlanner.log(false, 0) + " (stream flag not wired into ESD4D yet)");
+        Log.d(TAG, "Stage[merge-mode] " + StreamMergePlanner.log(false, 0));
         Log.d(TAG, "Stage[frame-select] elapsed:" + (System.currentTimeMillis() - frameSelectT) + " ms");
         ESD4D esd4d = null;
         PostPipeline pipeline = null;
