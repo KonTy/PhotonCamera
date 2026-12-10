@@ -1820,6 +1820,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean intervalRetiring;
     /** The preview stream is stopped between long-interval shots to save power. */
     private boolean intervalStreamIdle;
+    /** The camera device is closed between long-interval shots; the sequence itself stays alive. */
+    private boolean intervalDeviceClosed;
+    private boolean intervalKeepAcrossClose;
     private static final long INTERVAL_IDLE_MIN_DELAY_MS = 10_000L;
     private IntervalManualRecovery intervalManualRecovery;
     private boolean intervalPreviewRebind;
@@ -6188,7 +6191,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         simulatedBlackPreviewPending = false;
         if (mTextureView != null) mTextureView.setFirstPreviewFrameListener(null);
         abandonSafePreviewCapture(null);
-        retireIntervalCapture();
+        if (!intervalKeepAcrossClose) retireIntervalCapture();
         retireRawCapture();
         abortPendingNightCapture("Night camera resources replaced");
         synchronized (mVideoLock) {
@@ -9923,6 +9926,34 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (current != null && current != this) current.cameraEventsListener.onIntervalCaptureChanged();
     }
 
+    private boolean closeCameraForInterval() {
+        if (!isCameraResumed || mCameraDevice == null) return false;
+        boolean locked = false;
+        try {
+            locked = mCameraOpenCloseLock.tryAcquire(2500, TimeUnit.MILLISECONDS);
+            if (!locked) return false;
+            intervalKeepAcrossClose = true;
+            openToken.incrementAndGet();
+            mCameraOpening.set(false);
+            closeCameraResourcesLocked();
+            lastCameraCloseMs = SystemClock.elapsedRealtime();
+            intervalDeviceClosed = true;
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Interval device close failed", e);
+            return false;
+        } finally {
+            intervalKeepAcrossClose = false;
+            if (locked) mCameraOpenCloseLock.release();
+        }
+    }
+
+    private void reopenCameraForInterval() {
+        final int token = openToken.incrementAndGet();
+        final String cameraId = PhotonCamera.getSettings().mCameraID;
+        mMainHandler.post(() -> openCameraDevice(token, cameraId, false));
+    }
+
     private void advanceIntervalCapture() {
         synchronized (mVideoLock) {
             if (!intervalCapture.active() || intervalCapture.pending()) return;
@@ -9956,6 +9987,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             long now = SystemClock.elapsedRealtime();
+            if (intervalDeviceClosed) {
+                intervalDeviceClosed = false;
+                intervalStreamIdle = false;
+                intervalReadyDeadline = now + 15_000L;
+                Log.i(TAG, "Interval idle: reopening camera device");
+                reopenCameraForInterval();
+                scheduleIntervalCapture(200);
+                return;
+            }
             if (!captureConfigurationIdle() || mState != STATE_PREVIEW) {
                 if (now < intervalReadyDeadline) scheduleIntervalCapture(50);
                 else {
@@ -9974,6 +10014,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     scheduleIntervalCapture(Math.max(delay, 100));
                     return;
                 }
+            }
+            long closedMs = IdleClosePlanner.closedMs(PreferenceKeys.isLapseCloseDevice(),
+                    mIsRecordingVideo, delay);
+            if (closedMs > 0 && closeCameraForInterval()) {
+                Log.i(TAG, "Interval idle: camera device closed for " + closedMs + " ms");
+                scheduleIntervalCapture(closedMs);
+                return;
             }
             if (delay > 0) {
                 long sleep = delay >= INTERVAL_IDLE_MIN_DELAY_MS ? IdleShotPlanner.sleepMs(delay) : 0L;

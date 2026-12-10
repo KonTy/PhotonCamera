@@ -137,6 +137,13 @@
                 android:key="@string/pref_category_video_key"
                 android:title="@string/video_settings">
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_close_device"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Close camera between long interval shots"
+                    android:summary="For intervals of 60 seconds or more, closes the camera device between shots and reopens it before the next one. Saves more battery; each shot waits for the camera to reopen. Needs the screen on"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="pref_lapse_process_while_recording"
                     android:defaultValue="false"
                     android:layout="@layout/preference_with_margin"

@@ -1055,6 +1055,11 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_timelapse_encode_in_service", value);
     }
 
+    public static boolean isLapseCloseDevice() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, "pref_lapse_close_device", false);
+    }
+
     public static boolean isLapseProcessWhileRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, "pref_lapse_process_while_recording", false);

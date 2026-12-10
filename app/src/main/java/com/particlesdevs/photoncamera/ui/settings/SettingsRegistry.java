@@ -180,6 +180,7 @@ public final class SettingsRegistry {
         s("pref_video_color_range_key", Type.LIST, "limited", "movie_format", Mode.MOVIE, Proc.ANY, false, 70),
         s("pref_video_ois_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 10),
         s("pref_video_screen_off_indicator_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
+        s("pref_lapse_close_device", Type.SWITCH, "false", "shooting_mode", Mode.STILL, Proc.ANY, false, 90),
         s("pref_lapse_finish_later", Type.SWITCH, "false", "stabilization", Mode.MOVIE, Proc.ANY, false, 12),
         s("pref_lapse_process_while_recording", Type.SWITCH, "false", "stabilization", Mode.MOVIE, Proc.ANY, false, 12),
         s("pref_lapse_resolution", Type.LIST, "1920x1080", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
