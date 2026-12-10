@@ -33,6 +33,16 @@ public class HyperlapseRenderQueueTest {
         assertEquals(e, HyperlapseRenderQueue.read(side));
     }
 
+    @Test public void segmentFieldsRoundTrip() throws Exception {
+        Path dir = Files.createTempDirectory("lapse");
+        var e = new HyperlapseRenderQueue.Entry(dir.resolve("s.mp4"), 60, 10, 1920, 1080, 12_000_000, true,
+                List.of(), "sess-1", 3, false);
+        Path side = HyperlapseRenderQueue.write(dir, "s", e);
+        var read = HyperlapseRenderQueue.read(side);
+        assertEquals(e, read);
+        assertTrue(read.segmented());
+    }
+
     @Test public void failedEntryIsNotRetriedAndCompletedIsRemoved() throws Exception {
         Path dir = Files.createTempDirectory("lapse");
         Path a = HyperlapseRenderQueue.write(dir, "a", entry(dir.resolve("a.mp4")));

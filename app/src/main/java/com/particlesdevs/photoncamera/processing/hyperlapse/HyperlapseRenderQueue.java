@@ -21,9 +21,21 @@ public final class HyperlapseRenderQueue {
 
     public record Entry(Path source, int speed, int sourceFps, int width, int height,
                         int bitrateBps, boolean hevc,
-                        List<HyperlapseGyroPath.Sample> gyro) {
+                        List<HyperlapseGyroPath.Sample> gyro,
+                        String sessionId, int segment, boolean last) {
         public Entry {
             gyro = List.copyOf(gyro);
+            sessionId = sessionId == null ? "" : sessionId;
+        }
+
+        /** A whole, unsegmented recording. */
+        public Entry(Path source, int speed, int sourceFps, int width, int height,
+                     int bitrateBps, boolean hevc, List<HyperlapseGyroPath.Sample> gyro) {
+            this(source, speed, sourceFps, width, height, bitrateBps, hevc, gyro, "", 0, true);
+        }
+
+        public boolean segmented() {
+            return !sessionId.isEmpty();
         }
     }
 
@@ -38,6 +50,9 @@ public final class HyperlapseRenderQueue {
                 .append("height=").append(entry.height()).append('\n')
                 .append("bitrateBps=").append(entry.bitrateBps()).append('\n')
                 .append("hevc=").append(entry.hevc()).append('\n')
+                .append("session=").append(entry.sessionId()).append('\n')
+                .append("segment=").append(entry.segment()).append('\n')
+                .append("last=").append(entry.last()).append('\n')
                 .append("gyro\n");
         for (HyperlapseGyroPath.Sample sample : entry.gyro())
             text.append(sample.timestampUs()).append(',').append(sample.rollRadians())
@@ -64,7 +79,9 @@ public final class HyperlapseRenderQueue {
             throw new IOException("Unsupported lapse sidecar");
         Path source = null;
         int speed = 0, fps = 0, width = 0, height = 0, bitrate = 0;
-        boolean hevc = false;
+        boolean hevc = false, last = true;
+        String session = "";
+        int segment = 0;
         List<HyperlapseGyroPath.Sample> gyro = new ArrayList<>();
         boolean inGyro = false;
         for (int i = 1; i < lines.size(); i++) {
@@ -91,13 +108,16 @@ public final class HyperlapseRenderQueue {
                     case "height" -> height = Integer.parseInt(value);
                     case "bitrateBps" -> bitrate = Integer.parseInt(value);
                     case "hevc" -> hevc = Boolean.parseBoolean(value);
+                    case "session" -> session = value;
+                    case "segment" -> segment = Integer.parseInt(value);
+                    case "last" -> last = Boolean.parseBoolean(value);
                     default -> { }
                 }
             }
         }
         if (sourceOverride != null) source = sourceOverride;
         if (source == null || speed <= 0) throw new IOException("Incomplete lapse sidecar");
-        return new Entry(source, speed, fps, width, height, bitrate, hevc, gyro);
+        return new Entry(source, speed, fps, width, height, bitrate, hevc, gyro, session, segment, last);
     }
 
     /** Oldest first. Entries that failed are renamed aside and never listed again. */
