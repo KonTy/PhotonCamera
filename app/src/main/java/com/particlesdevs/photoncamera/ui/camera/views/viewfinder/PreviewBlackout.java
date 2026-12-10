@@ -29,6 +29,13 @@ public final class PreviewBlackout extends View {
 
     private final PreviewBlackoutState state = new PreviewBlackoutState();
     private final Runnable timeout = this::end;
+    private boolean copyShown;
+    private final Runnable copyTimeout = () -> {
+        if (state.isActive() && PreviewBlackoutState.copyOverdue(this.beganAt, SystemClock.uptimeMillis(), copyShown)) {
+            Log.d(TAG, "copy slow >" + PreviewBlackoutState.COPY_TIMEOUT_MS + "ms, opaque cover");
+            showCover();
+        }
+    };
     private long beganAt;
     private long deadline;
     private GLSurfaceView source;
@@ -77,11 +84,15 @@ public final class PreviewBlackout extends View {
 
     private void freezeLastFrame() {
         int token = ++copyToken;
+        copyShown = false;
+        removeCallbacks(copyTimeout);
         GLSurfaceView view = source;
         if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0 || !view.getHolder().getSurface().isValid()) {
-            setAlpha(1f);
+            Log.d(TAG, "copy skipped, opaque cover");
+            showCover();
             return;
         }
+        postDelayed(copyTimeout, PreviewBlackoutState.COPY_TIMEOUT_MS);
         float scale = FROZEN_LONG_EDGE / (float) Math.max(view.getWidth(), view.getHeight());
         Bitmap target = Bitmap.createBitmap(Math.max(1, Math.round(view.getWidth() * scale)),
                 Math.max(1, Math.round(view.getHeight() * scale)), Bitmap.Config.ARGB_8888);
@@ -91,18 +102,27 @@ public final class PreviewBlackout extends View {
                     target.recycle();
                     return;
                 }
+                Log.d(TAG, "copy result=" + result + " late=" + copyShown);
                 if (result == PixelCopy.SUCCESS) {
                     frozen = target;
                     invalidate();
                 } else {
                     target.recycle();
                 }
-                setAlpha(1f);
+                showCover();
             }, new Handler(Looper.getMainLooper()));
         } catch (RuntimeException e) {
+            Log.d(TAG, "copy failed " + e);
             target.recycle();
-            setAlpha(1f);
+            showCover();
         }
+    }
+
+    /** Makes the cover visible; without a frozen frame it is the opaque dark background. */
+    private void showCover() {
+        copyShown = true;
+        removeCallbacks(copyTimeout);
+        setAlpha(1f);
     }
 
     private void releaseFrozen() {
@@ -148,6 +168,7 @@ public final class PreviewBlackout extends View {
         state.end();
         copyToken++;
         removeCallbacks(timeout);
+        removeCallbacks(copyTimeout);
         animate().cancel();
         setVisibility(INVISIBLE);
         releaseFrozen();
