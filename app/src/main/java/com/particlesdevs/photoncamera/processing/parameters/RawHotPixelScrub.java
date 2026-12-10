@@ -23,6 +23,10 @@ public final class RawHotPixelScrub {
     interface Px {
         int get(int i);
         void put(int i, int v);
+        /** Bulk read of len consecutive samples starting at sample index start. */
+        default void getRow(int start, int[] out, int len) {
+            for (int k = 0; k < len; k++) out[k] = get(start + k);
+        }
     }
 
     static Px plain(ByteBuffer b) {
@@ -38,6 +42,27 @@ public final class RawHotPixelScrub {
         ByteBuffer d = b.duplicate();
         final int mask = (1 << bits) - 1;
         return new Px() {
+            public void getRow(int start, int[] out, int len) {
+                long bit0 = (long) start * bits;
+                int first = (int) (bit0 >> 3), sh0 = (int) (bit0 & 7);
+                int nb = (int) ((sh0 + (long) len * bits + 7) >> 3);
+                byte[] tmp = new byte[nb];
+                ByteBuffer dd = d.duplicate();
+                dd.position(first);
+                dd.get(tmp, 0, Math.min(nb, dd.remaining()));
+                long acc = (tmp[0] & 0xFF) >>> sh0;
+                int nbits = 8 - sh0, pos = 1;
+                for (int k = 0; k < len; k++) {
+                    while (nbits < bits) {
+                        acc |= (long) (pos < nb ? tmp[pos] & 0xFF : 0) << nbits;
+                        pos++;
+                        nbits += 8;
+                    }
+                    out[k] = (int) (acc & mask);
+                    acc >>>= bits;
+                    nbits -= bits;
+                }
+            }
             public int get(int i) {
                 long bit = (long) i * bits;
                 int byteI = (int) (bit >> 3), sh = (int) (bit & 7);
@@ -189,12 +214,22 @@ public final class RawHotPixelScrub {
         final long[][] rows = new long[h][];
         java.util.stream.IntStream.range(2, h - 2).parallel().forEach(y -> {
             int[] v = new int[n], sorted = new int[n], dev = new int[n];
+            int[][] row = new int[n][w];
+            for (int f = 0; f < n; f++) px[f].getRow(y * w, row[f], w);
             long[] out = new long[16];
             int c = 0;
+            final float lim = kappa * sigma;
             for (int x = 2; x < w - 2; x++) {
                 int i = y * w + x;
-                int mx = 0;
-                for (int f = 0; f < n; f++) { v[f] = px[f].get(i); if (v[f] > mx) mx = v[f]; }
+                int mx = 0, mn = Integer.MAX_VALUE;
+                for (int f = 0; f < n; f++) {
+                    int t = row[f][x];
+                    v[f] = t;
+                    if (t > mx) mx = t;
+                    if (t < mn) mn = t;
+                }
+                // median >= min, so mx-med <= mx-min: exact early reject before sorting
+                if (mx - mn <= lim) continue;
                 System.arraycopy(v, 0, sorted, 0, n);
                 java.util.Arrays.sort(sorted);
                 int med = (sorted[(n - 1) / 2] + sorted[n / 2]) >> 1;

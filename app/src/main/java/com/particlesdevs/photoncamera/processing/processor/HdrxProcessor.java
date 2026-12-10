@@ -352,6 +352,7 @@ public class HdrxProcessor extends ProcessorBase {
             }
             try {
                 float[] bl = processingParameters.blackLevel;
+                long mapT = System.currentTimeMillis();
                 int black = bl == null || bl.length == 0 ? 0 : Math.round(bl[0]);
                 hotPixelsReplaced = com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                         .scrub(plain, width, height, black, processingParameters.whiteLevel);
@@ -359,13 +360,15 @@ public class HdrxProcessor extends ProcessorBase {
                     hotPixelsReplaced += com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                             .scrub(packedFrames, packedBitsUsed, width, height, black, processingParameters.whiteLevel);
                 }
+                long spikeT = System.currentTimeMillis();
+                Log.d("NightStream", "hotMapMs=" + (spikeT - mapT));
                 int spikes = com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                         .scrubTemporalSpikes(plain, 0, width, height, 5f);
                 if (packedFrames.size() >= 5) {
                     spikes += com.particlesdevs.photoncamera.processing.parameters.RawHotPixelScrub
                             .scrubTemporalSpikes(packedFrames, packedBitsUsed, width, height, 5f);
                 }
-                Log.i("NightStream", "temporalSpikesReplaced=" + spikes);
+                Log.i("NightStream", "temporalSpikesReplaced=" + spikes + " spikeMs=" + (System.currentTimeMillis() - spikeT));
             } catch (RuntimeException e) {
                 Log.w("NightStream", "hot pixel scrub skipped: " + e);
             }
