@@ -2470,6 +2470,8 @@ public class CameraFragment extends Fragment {
         @Override
         public void onProcessingFinished(Object obj) {
             logD("onProcessingFinished: " + obj);
+            String timing = com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.finish("saved", android.os.SystemClock.elapsedRealtime());
+            if (timing != null) logD("ShutterTimeline " + timing);
             stopNotification();
             if (activity != null) activity.runOnUiThread(() -> {
                 updateBackIntercept();

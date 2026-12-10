@@ -10188,6 +10188,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private boolean takeSinglePicture() {
+        com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.begin(android.os.SystemClock.elapsedRealtime());
         if (activeNightSaver != null && activeNightSaver.hasPendingNightCapture()) {
             Log.w(TAG, "Night burst is still capturing/processing; shutter ignored");
             return false;
@@ -10342,6 +10343,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                @NonNull CaptureRequest request,
                                                @NonNull TotalCaptureResult result) {
 
+                    com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
                     int frameCount = (int) (result.getFrameNumber() - baseFrameNumber[0]);
                     Log.v("BurstCounter", "CaptureCompleted! FrameCount:" + frameCount);
                     long frametime = 100;
