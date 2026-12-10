@@ -127,6 +127,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                     if (stable >= 3) {
                         clicked = true;
                         verifyDeadline = SystemClock.uptimeMillis() + 8_000L;
+                        if (FOCUS.reapply()) Log.i(TAG, "nightsky focus re-applied before start");
                         shutter.performClick();
                     } else if (SystemClock.uptimeMillis() < deadline) {
                         shutter.postDelayed(this, 150);

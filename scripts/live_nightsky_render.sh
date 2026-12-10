@@ -50,7 +50,7 @@ $A shell svc power stayon usb
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
 PRIOR=$($A shell "cat $FILES/lapse_segment_seconds 2>/dev/null" | tr -d '\r')
 $A shell "mkdir -p $FILES; echo ${PRIOR:-20} > $FILES/lapse_segment_seconds"
-$A shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 12
+$A shell am start -n $PKG/.ui.SplashActivity >/dev/null 2>&1; sleep 12   # the camera launcher; monkey may pick the Gallery alias
 $A logcat -v time -T "$($A shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" >"$LOG" 2>/dev/null 9>&- & LC=$!
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
 $B --es mode nightsky --ei tlCount $COUNT --ei tlPeriod $PERIOD >/dev/null; sleep 8   # nightsky: session-only infinity focus, no UI taps

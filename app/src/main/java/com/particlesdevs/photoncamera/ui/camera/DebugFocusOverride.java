@@ -19,6 +19,13 @@ final class DebugFocusOverride {
         setter.accept(INFINITY_DIOPTERS);
     }
 
+    /** Mode switches reset manual focus to auto, so the override is re-applied right before the shutter click. */
+    synchronized boolean reapply() {
+        if (setter == null) return false;
+        setter.accept(INFINITY_DIOPTERS);
+        return true;
+    }
+
     synchronized boolean restore() {
         if (setter == null) return false;
         setter.accept(prior);
