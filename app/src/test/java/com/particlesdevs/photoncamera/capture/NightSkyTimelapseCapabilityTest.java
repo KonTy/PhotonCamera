@@ -45,6 +45,7 @@ public class NightSkyTimelapseCapabilityTest {
         app.when(() -> PhotonCamera.getInstance(any())).thenReturn(mock(PhotonCamera.class));
         app.when(PhotonCamera::getSettings).thenReturn(mock(Settings.class));
         preferences = mockStatic(PreferenceKeys.class);
+        preferences.when(PreferenceKeys::getVideoResolution).thenReturn("1920x1080");
         preferences.when(PreferenceKeys::getIntervalCaptureCount).thenReturn(4);
         preferences.when(PreferenceKeys::getIntervalCapturePeriodMillis)
                 .thenReturn(45_000L);
