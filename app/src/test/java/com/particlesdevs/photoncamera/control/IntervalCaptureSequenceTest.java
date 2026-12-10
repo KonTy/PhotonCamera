@@ -25,6 +25,16 @@ public class IntervalCaptureSequenceTest {
         assertThrows(IllegalArgumentException.class, () -> sequence.startOneShot(-1));
     }
 
+    @Test public void slightlyLateStartKeepsTheNextSlot() {
+        IntervalCaptureSequence sequence = new IntervalCaptureSequence();
+        sequence.start(3, 30_000, 0);
+        long first = sequence.begin(0);
+        sequence.finish(first, true, 3000);
+        long second = sequence.begin(30_900);
+        sequence.finish(second, true, 33_000);
+        assertEquals(27_000, sequence.delay(33_000));
+    }
+
     @Test public void finiteSequenceWaitsForRetirementAndTheNextSlot() {
         IntervalCaptureSequence sequence = new IntervalCaptureSequence();
         sequence.start(2, 1000, 100);

@@ -93,7 +93,8 @@ public final class IntervalCaptureSequence {
         if (now < lastStarted) throw new IllegalArgumentException("Interval capture clock moved backwards");
         long next = due;
         if (active && saved && completed + 1 < total) {
-            long elapsed = Math.max(now, Math.addExact(lastStarted, period)) - origin;
+            // A start that ran late by under the tolerance must not push the next shot a whole slot later.
+            long elapsed = Math.max(now, Math.addExact(lastStarted, period - Math.min(1500, period / 10))) - origin;
             long slot = elapsed / period + (elapsed % period == 0 ? 0 : 1);
             next = Math.addExact(origin, Math.multiplyExact(slot, period));
         }
