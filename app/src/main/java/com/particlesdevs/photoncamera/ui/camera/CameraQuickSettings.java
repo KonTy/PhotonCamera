@@ -570,13 +570,39 @@ final class CameraQuickSettings {
                 || field == Field.COLOR || field == Field.OUTPUT || field == Field.BITRATE)) {
             for (int i = 0; i < choices.size(); i++) {
                 Choice c = choices.get(i);
-                if (c.enabled || "olog2".equals(c.value)) continue;
+                boolean probeBlocked = c.enabled && probeBlockedChoice(field, c.value);
+                if ((c.enabled && !probeBlocked) || "olog2".equals(c.value)) continue;
                 Choice open = new Choice(c.value, c.label.replace(" (needs OS camera update)", ""), true);
                 open.conflict = true;
                 choices.set(i, open);
             }
         }
         return new Entry(field, value == null ? text(R.string.quick_unknown) : value, detail, choices);
+    }
+
+    /** The stored device probe says this exact combination does not work: keep it selectable, via the confirm dialog. */
+    private boolean probeBlockedChoice(Field field, String value) {
+        String resolution = PreferenceKeys.getVideoResolution();
+        int requestedFps = fps();
+        String codec = PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc";
+        boolean hdr = !"sdr8".equals(color()) && !"sdr10".equals(color());
+        try {
+            switch (field) {
+                case RESOLUTION: resolution = value; break;
+                case FPS:
+                    if (value.startsWith("slow")) return false;
+                    requestedFps = PreferenceKeys.isVideoLab() ? Integer.parseInt(value)
+                            : VideoModeSupport.fpsForMode(Integer.parseInt(value));
+                    if (requestedFps == 0) requestedFps = 30;
+                    break;
+                case COLOR: hdr = !"sdr8".equals(value) && !"sdr10".equals(value); break;
+                case OUTPUT: codec = value; break;
+                default: return false;
+            }
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return com.particlesdevs.photoncamera.probe.ProbeGate.blockedNow(context, resolution, requestedFps, codec, hdr);
     }
 
     private boolean knownFailedChoice(Field field, String value) {
@@ -1079,6 +1105,8 @@ final class CameraQuickSettings {
         boolean hevc = !"avc".equals(c.codec);
         if (!hevc && !"sdr8".equals(c.color)) return false;
         int bitrate = c.mbps * 1_000_000;
+        if (verified && com.particlesdevs.photoncamera.probe.ProbeGate.blockedNow(context, c.resolution, c.fps,
+                c.codec, !"sdr8".equals(c.color) && !"sdr10".equals(c.color))) return false;
         try {
             if (!verified) {
                 Size s = Size.parseSize(c.resolution);

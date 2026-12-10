@@ -231,7 +231,7 @@ public final class DeviceProbes {
             rig.open(m, id);
             rig.configure(Collections.singletonList(reader.getSurface()), 0, false);
             try {
-                boolean preview = format == ImageFormat.YUV_420_888;
+                boolean preview = format == ImageFormat.YUV_420_888 || format == ImageFormat.PRIVATE;
                 CaptureRequest.Builder b = rig.device.createCaptureRequest(
                         preview ? CameraDevice.TEMPLATE_PREVIEW : CameraDevice.TEMPLATE_STILL_CAPTURE);
                 b.addTarget(reader.getSurface());
@@ -252,11 +252,28 @@ public final class DeviceProbes {
                 throw new ProbeFailure("capture", e.toString());
             }
             if (err.get() != null) throw new ProbeFailure("capture", err.get());
-            return new Outcome(State.VERIFIED, (format == ImageFormat.RAW_SENSOR ? "RAW " : "preview YUV ")
+            return new Outcome(State.VERIFIED, (format == ImageFormat.RAW_SENSOR ? "RAW "
+                    : format == ImageFormat.JPEG ? "still JPEG "
+                    : format == ImageFormat.PRIVATE ? "preview PRIVATE " : "preview YUV ")
                     + size + " frame in " + (System.nanoTime() - t0) / 1_000_000 + " ms");
         } finally {
             reader.close();
         }
+    }
+
+    /** Smallest advertised size that still covers the target, else the largest below it. */
+    private static Size nearestTo(Size[] sizes, int w, int h) {
+        if (sizes == null || sizes.length == 0) return null;
+        Size best = null;
+        for (Size z : sizes) {
+            long px = (long) z.getWidth() * z.getHeight();
+            if (px < (long) w * h) continue;
+            if (best == null || px < (long) best.getWidth() * best.getHeight()) best = z;
+        }
+        if (best != null) return best;
+        for (Size z : sizes)
+            if (best == null || (long) z.getWidth() * z.getHeight() > (long) best.getWidth() * best.getHeight()) best = z;
+        return best;
     }
 
     private static final class LensProbe implements Probe {
@@ -275,17 +292,28 @@ public final class DeviceProbes {
             }
             return "Camera " + id + facing + focal;
         }
-        public long deadlineMs() { return 6000; }
+        public long deadlineMs() { return 14000; }
         public Outcome run(Token t) throws ProbeFailure {
             if (guarded(id)) return new Outcome(State.UNVERIFIED, "known stock-firmware provider crash; not opened");
             CameraCharacteristics c = chars(m, id);
             StreamConfigurationMap map = c == null ? null : c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.YUV_420_888);
-            if (sizes == null || sizes.length == 0) return new Outcome(State.UNVERIFIED, "no YUV output advertised");
-            Size smallest = sizes[0];
-            for (Size s : sizes)
-                if ((long) s.getWidth() * s.getHeight() < (long) smallest.getWidth() * smallest.getHeight()) smallest = s;
-            return captureOne(m, id, ImageFormat.YUV_420_888, smallest, t);
+            if (map == null) return new Outcome(State.UNVERIFIED, "no stream map advertised");
+            int[] formats = {ImageFormat.YUV_420_888, ImageFormat.JPEG, ImageFormat.PRIVATE};
+            ProbeFailure last = null;
+            boolean any = false;
+            for (int format : formats) {
+                Size size = nearestTo(map.getOutputSizes(format), 640, 480);
+                if (size == null) continue;
+                any = true;
+                try {
+                    return captureOne(m, id, format, size, t);
+                } catch (ProbeFailure f) {
+                    if ("cancelled".equals(f.phase)) throw f;
+                    last = f;
+                }
+            }
+            if (last != null) throw last;
+            return new Outcome(State.UNVERIFIED, any ? "no output opened" : "no YUV, JPEG or PRIVATE output advertised");
         }
     }
 
@@ -325,7 +353,7 @@ public final class DeviceProbes {
 
         public String id() { return id; }
         public String label() { return label; }
-        public long deadlineMs() { return 9000; }
+        public long deadlineMs() { return highSpeed ? 9000 : 20000; }
 
         public Outcome run(Token t) throws ProbeFailure {
             String apvName = VideoCodecOptions.APV.equals(mime) ? ApvRecorder.findEncoder() : null;
@@ -358,34 +386,34 @@ public final class DeviceProbes {
                 }
                 return encode(cam, size, hsRoute, hs, apvName, t);
             }
-            if (!highSpeed && !hdr && w >= 7680) return encoderOnly(apvName);
+            if (!highSpeed && !hdr) return labRoute(apvName, t);
             return new Outcome(State.UNVERIFIED, "not advertised by any unguarded back camera");
         }
 
-        /** 8K is composed by the app from a smaller camera stream, so only the encoder can be proven here. */
-        private Outcome encoderOnly(String apvName) throws ProbeFailure {
-            boolean apv = apvName != null;
-            MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
-            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            f.setInteger(MediaFormat.KEY_BIT_RATE, apv ? 800_000_000 : 150_000_000);
-            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, apv ? 0 : 1);
-            MediaCodec codec = null;
-            try {
-                codec = apv ? MediaCodec.createByCodecName(apvName) : MediaCodec.createEncoderByType(mime);
-                codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                codec.createInputSurface().release();
-                codec.start();
-                return new Outcome(State.OPENED, "encoder " + codec.getName() + " started at " + w + "x" + h
-                        + "@" + fps + "; camera stream is composed by the app, record a clip to verify");
-            } catch (Exception e) {
-                throw new ProbeFailure("encoder", e.toString());
-            } finally {
-                if (codec != null) {
-                    try { codec.stop(); } catch (RuntimeException ignored) { }
-                    codec.release();
+        /**
+         * The app admits 4K60 and 8K through an exact regular session that the camera does not
+         * advertise (Video Lab route), so the probe opens the same session on each unguarded back
+         * camera instead of trusting the advertisement.
+         */
+        private Outcome labRoute(String apvName, Token t) throws ProbeFailure {
+            ProbeFailure last = null;
+            int tried = 0;
+            for (String cam : ids) {
+                CameraCharacteristics c = chars(m, cam);
+                if (c == null || guarded(cam)) continue;
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                if (facing == null || facing != CameraCharacteristics.LENS_FACING_BACK) continue;
+                if (++tried > 3) break;
+                try {
+                    Outcome o = encode(cam, new Size(w, h), null, false, apvName, t);
+                    return new Outcome(o.state, o.detail + " (exact regular session, not advertised)");
+                } catch (ProbeFailure f) {
+                    if ("cancelled".equals(f.phase)) throw f;
+                    last = new ProbeFailure(f.phase, "cam " + cam + ": " + f.getMessage());
                 }
             }
+            if (last != null) throw last;
+            return new Outcome(State.UNVERIFIED, "no unguarded back camera");
         }
 
         private boolean advertisesHlg(CameraCharacteristics c) {
@@ -405,6 +433,11 @@ public final class DeviceProbes {
             f.setInteger(MediaFormat.KEY_BIT_RATE, (int) bps);
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, apv ? 0 : 1);
+            if (highSpeed) {
+                f.setInteger(MediaFormat.KEY_CAPTURE_RATE, fps);
+                f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps);
+                f.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            }
             if (apv) {
                 try { f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.APVProfile422_10); }
                 catch (RuntimeException ignored) { }
@@ -440,6 +473,13 @@ public final class DeviceProbes {
                         targets.add(preview);
                     }
                     rig.configure(targets, hdr ? DynamicRangeProfiles.HLG10 : 0, hs);
+                    java.util.concurrent.atomic.AtomicInteger results = new java.util.concurrent.atomic.AtomicInteger();
+                    CameraCaptureSession.CaptureCallback counter = new CameraCaptureSession.CaptureCallback() {
+                        @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s,
+                                @NonNull CaptureRequest r, @NonNull android.hardware.camera2.TotalCaptureResult res) {
+                            results.incrementAndGet();
+                        }
+                    };
                     try {
                         CaptureRequest.Builder b = rig.device.createCaptureRequest(
                                 CameraDevice.TEMPLATE_RECORD);
@@ -449,9 +489,9 @@ public final class DeviceProbes {
                         if (hs) {
                             List<CaptureRequest> burst = ((CameraConstrainedHighSpeedCaptureSession) rig.session)
                                     .createHighSpeedRequestList(b.build());
-                            rig.session.setRepeatingBurst(burst, null, rig.handler);
+                            rig.session.setRepeatingBurst(burst, counter, rig.handler);
                         } else {
-                            rig.session.setRepeatingRequest(b.build(), null, rig.handler);
+                            rig.session.setRepeatingRequest(b.build(), counter, rig.handler);
                         }
                     } catch (Exception e) {
                         throw new ProbeFailure("capture", e.toString());
@@ -477,7 +517,8 @@ public final class DeviceProbes {
                         }
                     }
                     if (frames < target)
-                        throw new ProbeFailure("encode", frames + " encoded frames in " + window + " ms, need " + target);
+                        throw new ProbeFailure("encode", frames + " encoded frames in " + window + " ms, need " + target
+                                + "; camera completed " + results.get() + " capture results");
                     double measured = lastUs > firstUs ? (frames - 1) * 1e6 / (lastUs - firstUs) : 0;
                     return new Outcome(State.VERIFIED, String.format(java.util.Locale.US,
                             "cam %s %s %d frames, %.1f fps measured%s", cam, size, frames, measured,

@@ -18,18 +18,11 @@ import java.util.Map;
 
 /** Extended-settings entry that runs the Quick capability suite and shows persisted evidence. */
 public final class CapabilityProbeDialog {
-    private static final String KEY = "probe_results_v1";
     private static volatile ProbeSuite running;
 
     private CapabilityProbeDialog() { }
 
-    private static ProbeSuite.Store store(Context c) {
-        SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(c.getApplicationContext());
-        return new ProbeSuite.Store(new ProbeSuite.Store.Backing() {
-            public String read() { return sp.getString(KEY, null); }
-            public void write(String v) { sp.edit().putString(KEY, v).apply(); }
-        });
-    }
+    private static ProbeSuite.Store store(Context c) { return com.particlesdevs.photoncamera.probe.ProbeGate.store(c); }
 
     public static void show(Activity a) {
         String fp = DeviceProbes.fingerprint(a);

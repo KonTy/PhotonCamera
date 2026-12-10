@@ -6,6 +6,12 @@
 - Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoCapabilityMatrix`. No: keep the previous selection.
 
 
+## Device capability probing (row 42)
+- `probe/ProbeSuite` state machine + `Store` (key `probe_results_v1`, per device+ROM+app fingerprint); `DeviceProbes` real Camera2 probes; UI in Settings > Setup > Device capability test.
+- Lens probe tries YUV, JPEG, PRIVATE. Video probes fall back to the exact regular Video Lab session when a mode is not advertised (4K60/8K). HFR sets capture/operating rate keys and reports the HAL capture-result count.
+- 8K/APV 8K probes drain the encoder and write no file (nothing to delete).
+- `ProbeGate`: FAILED/UNSTABLE/disabled results make the matching resolution/fps/codec/HDR choice a `conflict` (selectable, confirm dialog, switch to highest verified combo). Nothing is greyed out. "Disable mode" is the persisted flag read by the same gate.
+
 ## 27729 window orientation, ModeChipPolicy, test-phone notes
 
 - Window orientation: `CameraActivity` is always landscape. `WindowOrientationPolicy` (fed by `OrientationEventListener`, hysteresis 35/55 degrees) requests REVERSE_LANDSCAPE only for USB-left landscape (~90 degrees); portrait, upside down and USB-right request LANDSCAPE, flat readings keep the state. The old SENSOR_LANDSCAPE left the bottom controls at the top after the sequence landscape(USB left) -> portrait. Icons counter-rotate via `UiOrientation`; EXIF comes from `Gravity`. Real-hold sequence is still unverified on hardware.
