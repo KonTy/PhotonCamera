@@ -45,6 +45,17 @@ public final class AiDenoise {
     private AiDenoise() {
     }
 
+    /** Test override: Android/data/<package>/files/ai_denoise_off (adb can write it) disables AI denoise. */
+    private static boolean offByFile() {
+        try {
+            Context c = PhotonCamera.getSettingsManagerStatic().getContext();
+            java.io.File base = c.getExternalFilesDir(null);
+            return base != null && new java.io.File(base, "ai_denoise_off").isFile();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static SharedPreferences prefs() {
         try {
             Context c = PhotonCamera.getSettingsManagerStatic().getContext();
@@ -92,7 +103,7 @@ public final class AiDenoise {
     /** Loads and warms the model in the background (Night capture start) when memory allows. */
     public static void prewarm() {
         SharedPreferences p = prefs();
-        if (p == null || !p.getBoolean(PREF_ENABLED, true)) return;
+        if (p == null || !p.getBoolean(PREF_ENABLED, true) || offByFile()) return;
         try {
             Context c = PhotonCamera.getSettingsManagerStatic().getContext();
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
@@ -139,7 +150,7 @@ public final class AiDenoise {
     public static boolean denoise(int[] px, int w, int h) {
         lastLog = "aiDenoise=off";
         SharedPreferences p = prefs();
-        if (p == null || !p.getBoolean(PREF_ENABLED, true)) return false;
+        if (p == null || !p.getBoolean(PREF_ENABLED, true) || offByFile()) return false;
         float strength = 1.0f;
         int passes = 1;
         try {
