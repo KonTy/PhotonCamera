@@ -67,6 +67,7 @@ public class VideoCapabilityMatrixTest {
         assertTrue(VideoCapabilityMatrix.apvKeepsCodec(30, false));
         assertTrue(VideoCapabilityMatrix.apvKeepsCodec(30, true));
         assertFalse(VideoCapabilityMatrix.apvKeepsCodec(60, true));
-        assertFalse(VideoCapabilityMatrix.apvKeepsCodec(60, false));
+        assertTrue(VideoCapabilityMatrix.apvKeepsCodec(60, false));
+        assertFalse(VideoCapabilityMatrix.apvKeepsCodec(120, false));
     }
 }

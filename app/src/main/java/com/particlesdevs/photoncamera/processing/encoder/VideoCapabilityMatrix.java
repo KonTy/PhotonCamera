@@ -34,9 +34,12 @@ public final class VideoCapabilityMatrix {
         }
     }
 
-    /** An APV recording stays APV on a resolution change while its fps is within the measured limit (30). */
+    /** Below 8K the APV encoder (about 41 fps at 8K, so ~4x headroom at 4K) is allowed up to 60 fps; live 4K60 still to be recorded. */
+    public static final int BELOW_EIGHT_K_APV_MAX_FPS = 60;
+
+    /** An APV recording stays APV on a resolution change while its fps is within the limit for the new size. */
     public static boolean apvKeepsCodec(int fps, boolean eightK) {
-        return fps <= EIGHT_K_APV_MAX_FPS && supported(eightK, Codec.APV, fps);
+        return fps <= (eightK ? EIGHT_K_APV_MAX_FPS : BELOW_EIGHT_K_APV_MAX_FPS);
     }
 
     public static boolean supported(boolean eightK, Codec codec, int fps) {
