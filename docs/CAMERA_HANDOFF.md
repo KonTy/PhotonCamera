@@ -6375,3 +6375,7 @@ vendor `SensorModeTable`, layout `[count, 3, (w,h,fps)*count]`) with the vendor 
 It logs real fps from sensor timestamps for 5 s per attempt (tag `HfrProbe`). Arm it by writing the camera id (default 2) into
 `Android/data/com.particlesdevs.photoncamera/files/hfr_probe`, close Photon, then
 `am start -n com.particlesdevs.photoncamera/.capture.HfrProbeActivity`. The file is consumed on run; no flag, no action.
+
+Probe result (27738, lighthouse, camera 2, 4K, AE [120,120]): without ForceSensorMode 59.8 fps; with ForceSensorMode = index 28 or 38
+(the 3840x2160@120 entries found by the parser) 59.8 / 59.6 fps, 0 capture failures. The HAL clamps a normal session to 60 fps
+(the parameter is ignored or the index mapping is wrong). No normal-session slow-mo path; keep >60 fps hidden on this device.
