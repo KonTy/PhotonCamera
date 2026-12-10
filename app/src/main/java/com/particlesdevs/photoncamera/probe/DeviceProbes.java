@@ -424,6 +424,58 @@ public final class DeviceProbes {
             return new Outcome(State.UNVERIFIED, "no unguarded back camera");
         }
 
+        /** APV goes through the canonical ApvRecorder (encoder + muxer), exactly like a real clip. */
+        private Outcome encodeApv(String cam, Size size, String apvName, Token t) throws ProbeFailure {
+            long px = (long) size.getWidth() * size.getHeight();
+            int bps = (int) Math.min(1_000_000_000L, px * fps * 4 / 5);
+            ProbeClip clip = new ProbeClip(cacheDir, id);
+            com.particlesdevs.photoncamera.processing.encoder.ApvRecorder rec =
+                    new com.particlesdevs.photoncamera.processing.encoder.ApvRecorder(
+                            clip.file().getAbsolutePath(), size.getWidth(), size.getHeight(), fps, bps, 0, -1, 0, 0, false);
+            try {
+                Surface input;
+                try {
+                    input = rec.prepare();
+                    rec.start();
+                } catch (Exception e) {
+                    throw new ProbeFailure("encoder", e.toString());
+                }
+                long t0;
+                try (Rig rig = new Rig(t)) {
+                    rig.open(m, cam);
+                    List<Surface> targets = new ArrayList<>();
+                    targets.add(input);
+                    rig.configure(targets, 0, false);
+                    try {
+                        CaptureRequest.Builder b = rig.device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                        b.addTarget(input);
+                        b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(fps, fps));
+                        rig.session.setRepeatingRequest(b.build(), null, rig.handler);
+                    } catch (Exception e) {
+                        throw new ProbeFailure("capture", e.toString());
+                    }
+                    t0 = System.nanoTime();
+                    int need = Math.max(8, Math.min(30, fps / 4));
+                    while (System.nanoTime() - t0 < 1_500_000_000L && !t.isCancelled()) {
+                        if (rec.frameCount() >= Math.max(need, fps / 2)) break;
+                        try { Thread.sleep(50); } catch (InterruptedException e) { break; }
+                    }
+                    if (t.isCancelled()) throw new ProbeFailure("cancelled", "cancelled");
+                }
+                double secs = (System.nanoTime() - t0) / 1e9;
+                try { rec.stop(); } catch (RuntimeException e) { throw new ProbeFailure("mux", e.getMessage()); }
+                long frames = rec.frameCount();
+                String bad = ProbeClip.verify(frames, clip.size(), Math.max(8, Math.min(30, fps / 4)));
+                if (bad != null) throw new ProbeFailure("mux", bad);
+                return new Outcome(State.VERIFIED, String.format(java.util.Locale.US,
+                        "cam %s %s %d frames muxed by ApvRecorder, %.1f fps, %d KiB clip written and deleted",
+                        cam, size, frames, frames / Math.max(0.1, secs), clip.size() / 1024));
+            } finally {
+                rec.release();
+                clip.close();
+            }
+        }
+
         private boolean advertisesHlg(CameraCharacteristics c) {
             if (Build.VERSION.SDK_INT < 33) return false;
             DynamicRangeProfiles p = c.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES);
@@ -432,6 +484,7 @@ public final class DeviceProbes {
 
         private Outcome encode(String cam, Size size, Range<Integer> hsRoute, boolean hs, String apvName, Token t)
                 throws ProbeFailure {
+            if (apvName != null && cacheDir != null) return encodeApv(cam, size, apvName, t);
             long px = (long) size.getWidth() * size.getHeight();
             boolean apv = apvName != null;
             long bps = apv ? Math.min(1_000_000_000L, px * fps * 4 / 5)

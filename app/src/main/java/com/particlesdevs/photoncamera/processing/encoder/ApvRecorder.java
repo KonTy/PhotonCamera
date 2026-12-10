@@ -127,6 +127,11 @@ public final class ApvRecorder {
         audio.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
     }
 
+    /** Video frames written to the container so far. */
+    public long frameCount() {
+        synchronized (lock) { return frames; }
+    }
+
     public Surface getSurface() {
         return surface;
     }

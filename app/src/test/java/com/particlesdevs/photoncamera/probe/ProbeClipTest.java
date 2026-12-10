@@ -41,4 +41,10 @@ public class ProbeClipTest {
         c.close();
         assertTrue(c.deleted());
     }
+
+    @Test public void verifyJudgesMuxedClip() {
+        org.junit.Assert.assertNull(ProbeClip.verify(12, 4096, 8));
+        org.junit.Assert.assertNotNull(ProbeClip.verify(3, 4096, 8));
+        org.junit.Assert.assertNotNull(ProbeClip.verify(12, 0, 8));
+    }
 }

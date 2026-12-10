@@ -22,4 +22,11 @@ public final class ProbeClip implements AutoCloseable {
         if (file.exists()) deleted = file.delete();
         else deleted = true;
     }
+
+    /** Null when a muxed clip proves the lens and encoder delivered enough frames, else the reason. */
+    public static String verify(long frames, long fileBytes, int minFrames) {
+        if (frames < minFrames) return frames + " frames muxed, need " + minFrames;
+        if (fileBytes <= 0) return "clip file is empty";
+        return null;
+    }
 }
