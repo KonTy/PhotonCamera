@@ -11,6 +11,17 @@ public class LapsePowerHelpersTest {
         assertEquals(8_500L, IdleShotPlanner.sleepMs(10_000L));
     }
 
+    @Test public void telemetryDrainAndFormat() {
+        assertTrue(Double.isNaN(LapseTelemetry.drainPerHour(80, 79, 30_000L)));
+        assertEquals(2.0, LapseTelemetry.drainPerHour(80, 79, 1_800_000L), 1e-9);
+        assertEquals(42.5f, LapseTelemetry.zoneCelsius(42_500L), 0f);
+        assertEquals(-1f, LapseTelemetry.zoneCelsius(0L), 0f);
+        assertEquals("Lapse telemetry: shot=3 t=30s batt=79% drain=n/a%/h battTemp=31.5C cpuTemp=n/a charging=false",
+                LapseTelemetry.line(3, 30_000L, 80, 79, 315, -1f, false));
+        assertTrue(LapseTelemetry.line(4, 1_800_000L, 80, 79, 300, 40f, true)
+                .contains("drain=2.00%/h"));
+    }
+
     @Test public void gyroLatencyClampedToFifo() {
         assertEquals(0, HikeGyroBatching.maxLatencyUs(0, 20_000, 10_000_000));
         assertEquals(2_000_000, HikeGyroBatching.maxLatencyUs(100, 20_000, 10_000_000));

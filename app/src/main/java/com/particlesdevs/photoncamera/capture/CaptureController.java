@@ -9817,10 +9817,42 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private long telemetryStartMs;
+    private int telemetryStartPercent;
+
+    private void logLapseTelemetry(long shot) {
+        try {
+            long now = SystemClock.elapsedRealtime();
+            android.content.Intent i = activity.registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (i == null) return;
+            int level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int scale = Math.max(1, i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100));
+            int pct = level < 0 ? -1 : level * 100 / scale;
+            if (telemetryStartMs == 0L) {
+                telemetryStartMs = now;
+                telemetryStartPercent = pct;
+            }
+            long raw = 0L;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.FileReader("/sys/class/thermal/thermal_zone0/temp"))) {
+                raw = Long.parseLong(r.readLine().trim());
+            } catch (Exception ignored) {
+            }
+            Log.i(TAG, LapseTelemetry.line(shot, now - telemetryStartMs, telemetryStartPercent, pct,
+                    i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0),
+                    LapseTelemetry.zoneCelsius(raw),
+                    i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "lapse telemetry failed", e);
+        }
+    }
+
     public void stopIntervalCapture() {
         synchronized (mVideoLock) {
             if (!intervalCapture.busy()) return;
             intervalCapture.stop();
+            telemetryStartMs = 0L;
             if (intervalStreamIdle) {
                 intervalStreamIdle = false;
                 rebuildPreviewBuilder();
@@ -9981,6 +10013,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             StillCaptureCompletion completion = intervalCompletionObserver;
             TimelapseCaptureSession timelapse = timelapseCapture;
+            logLapseTelemetry(ticket);
             Log.i(TAG, "Interval finish: saved=" + saved + " timelapse=" + (timelapse != null)
                     + " active=" + intervalCapture.active() + " safePreviewWithoutRaw=" + safePreviewWithoutRaw);
             if (saved && timelapse != null) {
