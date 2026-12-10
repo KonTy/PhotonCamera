@@ -21,4 +21,16 @@ public class LapseResolutionTest {
         assertEquals(LapseResolution.HD, LapseResolution.highestSupported(r -> false));
         assertEquals(LapseResolution.UHD, LapseResolution.highestSupported(r -> true));
     }
+
+    @Test
+    public void everyOptionFormsAValidHevcOutput() {
+        for (String option : LapseResolution.OPTIONS) {
+            var out = new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline.Output(
+                    LapseResolution.width(option), LapseResolution.height(option),
+                    LapseResolution.OUTPUT_FPS, 8_000_000, true);
+            assertEquals(LapseResolution.width(option) + "x" + LapseResolution.height(option), option);
+            assertEquals(LapseResolution.OUTPUT_FPS, out.fps());
+            assertEquals(true, out.hevc());
+        }
+    }
 }
