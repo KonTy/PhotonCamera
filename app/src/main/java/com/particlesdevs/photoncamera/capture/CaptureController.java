@@ -10057,7 +10057,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 long now = SystemClock.elapsedRealtime();
                 long delay = intervalCapture.delay(now);
                 intervalReadyDeadline = now + delay + 10_000;
-                scheduleIntervalCapture(delay);
+                // Long waits go through advanceIntervalCapture so it can idle the stream.
+                scheduleIntervalCapture(delay >= INTERVAL_IDLE_MIN_DELAY_MS && !mIsRecordingVideo ? 100 : delay);
             } else if (timelapse != null && timelapse.beginRendering()) {
                 renderTimelapseMovie(timelapse);
             } else if (timelapse != null && timelapse.abandoned()) {
