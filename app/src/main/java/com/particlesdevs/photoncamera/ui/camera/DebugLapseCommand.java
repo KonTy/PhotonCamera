@@ -61,7 +61,12 @@ final class DebugLapseCommand {
         }
         Integer speed = null;
         String s = extras.get("speed");
-        if (s != null) speed = Integer.valueOf(s.trim());
+        if (s != null) {
+            speed = Integer.valueOf(s.trim());
+            if (!com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec.supportsSpeed(speed))
+                throw new IllegalArgumentException("invalid speed " + speed
+                        + " (valid: 2/4/8/16 and 30/60/120); nothing applied, no shutter click");
+        }
         Integer seg = null;
         String g = extras.get("segSeconds");
         if (g != null) {

@@ -66,4 +66,16 @@ public class DebugLapseCommandTest {
         assertNotNull(DebugLapseCommand.pathMismatch(t, "none"));
         assertNull(DebugLapseCommand.pathMismatch(null, "video"));
     }
+
+    @Test public void invalidSpeedIsRejectedExplicitly() {
+        for (String bad : new String[]{"10", "0", "3"}) {
+            try {
+                DebugLapseCommand.parse(k -> "speed".equals(k) ? bad : null);
+                org.junit.Assert.fail("accepted " + bad);
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("invalid speed"));
+            }
+        }
+        assertEquals(Integer.valueOf(30), DebugLapseCommand.parse(k -> "speed".equals(k) ? "30" : null).speed);
+    }
 }
