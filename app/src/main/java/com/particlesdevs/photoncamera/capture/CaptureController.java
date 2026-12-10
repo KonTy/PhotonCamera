@@ -13330,7 +13330,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 // No length cap: recording ends on stop, low storage or low battery.
                 if (PreferenceKeys.isLapseProcessWhileRecording() && !usesPrivateVideoOutput(input)) {
                     attempt.lapseSession = UUID.randomUUID().toString().substring(0, 8);
-                    mMediaRecorder.setMaxDuration((int) LapseSegments.SEGMENT_MS);
+                    mMediaRecorder.setMaxDuration((int) lapseSegmentMs());
                 }
             } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
@@ -13586,6 +13586,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 finishVideoLocked(attempt, true, "maximum duration reached");
             }
         }
+    }
+
+    /**
+     * Debug override for phone tests: write the number of seconds (10..300) into
+     * Android/data/<package>/files/lapse_segment_seconds (adb can write it). Absent means 5 minutes.
+     */
+    private long lapseSegmentMs() {
+        try {
+            File base = activity.getExternalFilesDir(null);
+            File flag = base == null ? null : new File(base, "lapse_segment_seconds");
+            if (flag != null && flag.isFile()) {
+                long seconds = Long.parseLong(new String(Files.readAllBytes(flag.toPath())).trim());
+                return Math.max(10L, Math.min(300L, seconds)) * 1000L;
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+        return LapseSegments.SEGMENT_MS;
     }
 
     /** Gives the recorder the file it switches to when the current segment reaches its length. */

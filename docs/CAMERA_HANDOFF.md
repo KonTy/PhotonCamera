@@ -6292,3 +6292,6 @@ finished are joined at the next launch (`resumeIfDue`).
 Needs phone (not live-verified): that `setNextOutputFile` rolls over on `MAX_DURATION_REACHED` on this
 device, that segments are gapless, concat A/V timing, 3-axis gyro sign/focal calibration, and the timelapse
 frame-gap run (`TimelapseEncodeFrameGaps` log line).
+
+Debug: write seconds (10-300) to `Android/data/<package>/files/lapse_segment_seconds` to shorten live lapse
+parts for tests. The phone procedure is `scripts/live_lapse_phone_test.sh`.
