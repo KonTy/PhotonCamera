@@ -42,7 +42,7 @@ $A shell input tap 2718 760; sleep 3                       # Timelapse tile
 shot mode                                                  # dialog here means lens was not 1x; inspect
 pass=0
 for i in $(seq $N); do
-  $A logcat -v time >"$OUT/run$i.log" 2>/dev/null & LC=$!
+  $A logcat -v time -T "$($A shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" >"$OUT/run$i.log" 2>/dev/null & LC=$!
   sleep 1; $A shell input tap 2800 810                     # shutter: start
   sleep $RUN; shot start$i
   $A shell input tap 2800 810; sleep 12                    # shutter: stop, let the in-flight shot settle
