@@ -104,6 +104,9 @@ final class CameraQuickSettings {
     boolean formatChipHidden() { return video(); }
     private boolean panorama() { return mode() == CameraMode.PANORAMA; }
     private boolean hyperlapse() { return video() && PreferenceKeys.isHyperlapse(); }
+    private boolean slowMotion() {
+        return video() && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoLabSlowMotion();
+    }
     private boolean superSteady() { return video() && PreferenceKeys.isSuperSteady(); }
     private String text(int id) { return context.getString(id); }
     private Choice choice(String value, String label) { return new Choice(value, label, true); }
@@ -133,36 +136,8 @@ final class CameraQuickSettings {
 
     List<Entry> entries() {
         List<Entry> result = new ArrayList<>();
-        Field[] fields = superSteady()
-                ? new Field[]{Field.PIPELINE, Field.SUPER_STEADY_PRESET, Field.BITRATE,
-                Field.FOCUS, Field.AF_AREA}
-                : hyperlapse()
-                ? new Field[]{Field.PIPELINE, Field.HYPERLAPSE_SPEED, Field.BITRATE,
-                Field.FOCUS, Field.AF_AREA}
-                : panorama()
-                ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.COLOR, Field.ASPECT,
-                Field.FOCUS, Field.AF_AREA, Field.METERING}
-                : CameraUIViewImpl.videoFamily(mode())
-                ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
-                Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.STABILIZATION, Field.BITRATE}
-                : mode() != CameraMode.UNLIMITED
-                ? new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
-                Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET}
-                : new Field[]{Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT, Field.COLOR, Field.FPS,
-                Field.ASPECT, Field.FOCUS, Field.AF_AREA, Field.METERING, Field.BRACKET};
-        for (Field field : fields) result.add(safeEntry(field));
-        if (mode() == CameraMode.VIDEO && !hyperlapse() && !superSteady())
-            result.add(safeEntry(Field.SCREEN_OFF));
-        if (mode() == CameraMode.PHOTO || mode() == CameraMode.VIDEO) {
-            result.add(safeEntry(Field.SUBJECT));
-            result.add(safeEntry(Field.RESPONSE));
-        }
-        if (mode() == CameraMode.PHOTO || mode() == CameraMode.NIGHT) {
-            result.add(safeEntry(Field.SEQUENCE));
-            result.add(safeEntry(Field.INTERVAL));
-            result.add(safeEntry(Field.TIMELAPSE));
-        }
-        if (mode() == CameraMode.NIGHT) result.add(safeEntry(Field.ASTRO));
+        for (Field field : ModeChipPolicy.visible(mode(), hyperlapse(), superSteady(), slowMotion()))
+            result.add(safeEntry(field));
         return result;
     }
 
