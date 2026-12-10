@@ -10280,6 +10280,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             ? NightSkyTimelapseManifest.write(session, output)
                             : TimelapseManifest.write(session, output);
                     manifestOwned = true;
+                    Log.i(TAG, "TimelapseOutput saved " + output + " manifest=" + manifest);
                     if (session.cancelled()) {
                         IOException cleanup = deleteTimelapseArtifacts(
                                 outputOwned ? output : null,

@@ -31,8 +31,12 @@ check_user_files(){ ok=0; for pfx in $USER_PATTERNS; do
     n=$($A shell "ls /sdcard/DCIM/Camera /sdcard/Movies 2>/dev/null | grep -c '^$pfx'" | tr -d '\r')
     echo "user files $pfx*: $n"; [ "${n:-0}" -ge 1 ] || ok=1; done; return $ok; }
 cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
-  $A shell rm -f "$FILES/lapse_segment_seconds"
-  for f in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -type f -newer /sdcard/$TAG.start \\( -name 'IMG_*' -o -name 'TIMELAPSE_*' -o -name 'NIGHTSKY_*' -o -name '*.dng' \\) 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
+  [ -n "${PRIOR:-}" ] || $A shell rm -f "$FILES/lapse_segment_seconds"
+  # delete only the exact paths the app logged as saved during this run; anything unmatched is kept and reported
+  for f in $(grep -o "TimelapseOutput saved [^ ]*\( manifest=[^ ]*\)\?" "$LOG" 2>/dev/null | sed 's/TimelapseOutput saved //; s/ manifest=/\n/' | grep -v '^null$' | sort -u); do
+    case "$f" in /storage/emulated/0/DCIM/*|/storage/emulated/0/Movies/*|/storage/emulated/0/Pictures/*|/sdcard/DCIM/*|/sdcard/Movies/*|/sdcard/Pictures/*)
+      case "$(basename "$f")" in *.mp4|*.json) $A shell rm -f "$f" && echo "deleted $f";; *) echo "KEPT (unexpected type) $f";; esac;;
+      *) echo "KEPT (unmatched path) $f";; esac; done
   check_user_files; UF=$?
   $A shell rm -f /sdcard/$TAG.start
   $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
@@ -43,7 +47,8 @@ trap cleanup EXIT INT TERM
 check_user_files || { echo 'FATAL: user files not found before start; aborting'; exit 2; }
 $A shell svc power stayon usb
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
-$A shell "mkdir -p $FILES; echo 20 > $FILES/lapse_segment_seconds"
+PRIOR=$($A shell "cat $FILES/lapse_segment_seconds 2>/dev/null" | tr -d '\r')
+$A shell "mkdir -p $FILES; echo ${PRIOR:-20} > $FILES/lapse_segment_seconds"
 $A shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 12
 $A logcat -v time -T "$($A shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" >"$LOG" 2>/dev/null 9>&- & LC=$!
 tap_text "More" && sleep 2
@@ -60,7 +65,7 @@ grep -E "NightSkyRender|PhotonLapseDebug|Timelapse|Night" "$LOG" | cut -c1-220 >
 MAXD=$(grep -o "onDisk=[0-9]*" "$LOG" | cut -d= -f2 | sort -n | tail -1); NFR=$(grep -c "NightSkyRender scratch" "$LOG")
 echo "scratch lines=$NFR max onDisk=${MAXD:-none}"
 [ "${MAXD:-9}" -le 1 ] && [ "$NFR" -ge 1 ] && echo "PASS: at most 1 scratch frame on disk" || echo "FAIL: scratch evidence"
-for f in $($A shell "find /sdcard/DCIM /sdcard/Movies -type f -newer /sdcard/$TAG.start -name '*.mp4' 2>/dev/null" | tr -d '\r'); do
-  $A pull "$f" "$OUT/" >/dev/null; b=$(basename "$f")
-  echo "== $b"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames:format=duration -of compact "$OUT/$b"; done
+for f in $(grep -o "TimelapseOutput saved [^ ]*" "$LOG" | sed 's/TimelapseOutput saved //' | sort -u); do
+  case "$f" in *.mp4) $A pull "$f" "$OUT/" >/dev/null; b=$(basename "$f")
+    echo "== $b"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames:format=duration -of compact "$OUT/$b";; esac; done
 echo "artifacts: $OUT (lines.txt, live.log)"
