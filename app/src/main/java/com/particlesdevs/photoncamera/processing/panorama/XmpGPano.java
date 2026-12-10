@@ -10,11 +10,20 @@ public final class XmpGPano {
 
     private XmpGPano() {}
 
-    /** Field of view actually covered by an output {@code outW} px wide cut from a canvas {@code canvasW} px wide. */
-    public static double croppedFieldOfView(double frameFov, double sweepDegrees, int outW, int canvasW) {
-        double nominal = Math.min(359.9d, Math.max(frameFov, frameFov + sweepDegrees));
-        double share = canvasW > 0 && outW > 0 ? Math.min(1d, (double) outW / canvasW) : 1d;
-        return Math.max(1d, nominal * share);
+    /** Packet from measured geometry; null when the placement is not self-consistent. No compass claim is made. */
+    public static String buildExactPacket(int outW, int outH, int fullW, int fullH, int left, int top) {
+        if (outW <= 0 || outH <= 0 || fullW < outW || fullH < outH
+                || left < 0 || top < 0 || left + outW > fullW || top + outH > fullH)
+            throw new IllegalArgumentException("inconsistent panorama geometry");
+        return String.format(Locale.US,
+            "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+            + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            + "<rdf:Description rdf:about=\"\" xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\""
+            + " GPano:UsePanoramaViewer=\"True\" GPano:ProjectionType=\"equirectangular\""
+            + " GPano:CroppedAreaImageWidthPixels=\"%d\" GPano:CroppedAreaImageHeightPixels=\"%d\""
+            + " GPano:FullPanoWidthPixels=\"%d\" GPano:FullPanoHeightPixels=\"%d\""
+            + " GPano:CroppedAreaLeftPixels=\"%d\" GPano:CroppedAreaTopPixels=\"%d\"/></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>",
+            outW, outH, fullW, fullH, left, top);
     }
 
     /**

@@ -78,7 +78,7 @@ public final class PanoramaStitcher {
                         / (1024L * 1024L) + " MiB limit; use a lower resolution or fewer frames");
             int[] nativeProgress = {0};
             int[] cancel = {0};
-            int[] dimensions = {0, 0, 0, 0};
+            int[] dimensions = new int[8];
             progress.accept(0);
             PanoramaCancelMonitor monitor = new PanoramaCancelMonitor(
                     cancelled, progress, nativeProgress, cancel);
@@ -102,7 +102,7 @@ public final class PanoramaStitcher {
                     || !Files.isRegularFile(temporary) || Files.size(temporary) == 0L)
                 throw new IOException("Panorama stitch produced no usable image");
             addPanoramaMetadata(session, frames, temporary, dimensions[0], dimensions[1],
-                    dimensions[2], dimensions[3] == 1);
+                    dimensions[3] == 1, dimensions[4], dimensions[5], dimensions[6], dimensions[7]);
             progress.accept(100);
             SharedMediaOutput.publish(temporary, output);
             return new Result(output, dimensions[0], dimensions[1], frames.size());
@@ -117,7 +117,8 @@ public final class PanoramaStitcher {
     private static void addPanoramaMetadata(PanoramaCaptureSession session,
                                             List<PanoramaCaptureSession.Frame> frames,
                                             Path output, int width, int height,
-                                            int canvasWidth, boolean reprojected)
+                                            boolean exactGeometry, int fullWidth, int fullHeight,
+                                            int cropLeft, int cropTop)
             throws IOException {
         ExifInterface source = new ExifInterface(frames.get(0).source().toFile());
         ExifInterface target = new ExifInterface(output.toFile());
@@ -149,18 +150,15 @@ public final class PanoramaStitcher {
                 Integer.toString(ExifInterface.ORIENTATION_NORMAL));
         target.saveAttributes();
 
-        // The sensor-guided fallback is a cylinder, not an equirectangular projection.
-        if (!reprojected) return;
-        double horizontalField = XmpGPano.croppedFieldOfView(
-                session.spec().fieldOfViewDegrees(), session.sweepDegrees(), width, canvasWidth);
-        double heading = frames.get(frames.size() / 2).yawDegrees() % 360d;
-        if (heading < 0d) heading += 360d;
-        double pitch = 0d;
-        for (PanoramaCaptureSession.Frame frame : frames)
-            pitch += frame.pitchDegrees();
-        pitch /= frames.size();
-        String packet = XmpGPano.buildPacket(
-                width, height, horizontalField, heading, pitch);
+        // GPano is written only when the native stitch reproduced its exact placement in the
+        // full sphere; the sensor-guided cylinder and unplaceable results carry no panorama tag.
+        if (!exactGeometry) return;
+        String packet;
+        try {
+            packet = XmpGPano.buildExactPacket(width, height, fullWidth, fullHeight, cropLeft, cropTop);
+        } catch (IllegalArgumentException inconsistent) {
+            return;
+        }
         byte[] tagged = XmpGPano.insert(Files.readAllBytes(output), packet);
         Files.write(output, tagged, StandardOpenOption.TRUNCATE_EXISTING,
                 StandardOpenOption.WRITE);

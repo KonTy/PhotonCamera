@@ -35,10 +35,16 @@ public class XmpGPanoTest {
         assertEquals(jpeg[jpeg.length - 1], tagged[tagged.length - 1]);
     }
 
-    @Test public void croppedFieldShrinksWithTheCropAndNeverExceedsTheSweep() {
-        assertEquals(90d, XmpGPano.croppedFieldOfView(60d, 30d, 4000, 4000), 1e-9);
-        assertEquals(72d, XmpGPano.croppedFieldOfView(60d, 30d, 3200, 4000), 1e-9);
-        assertEquals(90d, XmpGPano.croppedFieldOfView(60d, 30d, 5000, 4000), 1e-9);
-        assertEquals(90d, XmpGPano.croppedFieldOfView(60d, 30d, 4000, 0), 1e-9);
+    @Test public void exactPacketCarriesMeasuredOffsetsAndNoCompassClaim() {
+        String packet = XmpGPano.buildExactPacket(3000, 900, 8000, 4000, 1200, 1500);
+        assertTrue(packet.contains("CroppedAreaLeftPixels=\"1200\""));
+        assertTrue(packet.contains("CroppedAreaTopPixels=\"1500\""));
+        assertTrue(packet.contains("FullPanoWidthPixels=\"8000\""));
+        assertFalse(packet.contains("PoseHeadingDegrees"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void placementOutsideTheSphereIsRefused() {
+        XmpGPano.buildExactPacket(3000, 900, 8000, 4000, 5500, 1500);
     }
 }

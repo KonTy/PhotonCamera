@@ -31,22 +31,50 @@ public class PanoramaFrameQualityTest {
         double blurScore = PanoramaFrameQuality.sharpness(boxBlur(sharp, 64), 64, 64);
         assertTrue(blurScore < sharpScore * 0.45);
         PanoramaFrameQuality quality = new PanoramaFrameQuality();
-        assertNull(quality.check(sharpScore, 0d));
+        assertNull(quality.hint(sharpScore));
         quality.accepted(sharpScore);
         quality.accepted(sharpScore * 0.9);
-        assertEquals("blurred", quality.check(blurScore, 0d));
-        assertNull(quality.check(sharpScore * 0.8, 0.5d));
+        assertEquals("blurred", quality.hint(blurScore));
     }
 
     @Test public void lowTextureSweepIsNotRejectedWhenAllFramesAreSimilar() {
         PanoramaFrameQuality quality = new PanoramaFrameQuality();
         quality.accepted(30d);
         quality.accepted(28d);
-        assertNull(quality.check(26d, 0d));
+        assertNull(quality.hint(26d));
     }
 
-    @Test public void yawDriftDuringExposureIsRejected() {
-        assertEquals("moved_during_capture", new PanoramaFrameQuality().check(500d, 3d));
-        assertEquals("moved_during_capture", new PanoramaFrameQuality().check(500d, -3d));
+    @Test public void undecodableFramesNeverPoisonTheMedianOrTriggerHints() {
+        PanoramaFrameQuality quality = new PanoramaFrameQuality();
+        quality.accepted(100d);
+        quality.accepted(110d);
+        quality.accepted(Double.NaN);
+        quality.accepted(Double.MAX_VALUE * 2);
+        assertNull(quality.hint(Double.NaN));
+        assertEquals("blurred", quality.hint(10d));
+        assertNull(quality.hint(90d));
+    }
+
+    @Test public void blurHintNeverBlocksAdmissionAndLateMotionDoesNotMatter() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(PanoramaCaptureSpec.phoneSweep(70d));
+        java.nio.file.Path a = java.nio.file.Files.createTempFile("pano", ".jpg");
+        java.nio.file.Path b = java.nio.file.Files.createTempFile("pano", ".jpg");
+        try {
+            PanoramaFrameQuality quality = new PanoramaFrameQuality();
+            quality.accepted(100d);
+            quality.accepted(100d);
+            assertTrue(session.accept(a, new PanoramaMotion(1_000, 0d, 0d, 0d, 1d)));
+            // Shutter-time pose is what is admitted; the phone has since panned 40 degrees while the
+            // frame was saved, which is normal sweep motion and must not retry the frame.
+            PanoramaMotion shutterPose = new PanoramaMotion(2_000, 45d, 0d, 0d, 1d);
+            assertEquals("blurred", quality.hint(5d));
+            assertTrue(session.accept(b, shutterPose));
+            // Distinct retry path: guidance (not save-time motion) refuses a frame that is too close.
+            assertFalse(session.accept(a, new PanoramaMotion(3_000, 46d, 0d, 0d, 1d)));
+            assertEquals(2, session.frames().size());
+        } finally {
+            java.nio.file.Files.deleteIfExists(a);
+            java.nio.file.Files.deleteIfExists(b);
+        }
     }
 }

@@ -10228,11 +10228,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         android.graphics.BitmapFactory.decodeFile(still.toString(), bounds);
-        if (bounds.outWidth <= 0) return Double.MAX_VALUE;
+        if (bounds.outWidth <= 0) return Double.NaN;
         android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
         options.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(1, bounds.outWidth / 800)));
         android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(still.toString(), options);
-        if (bitmap == null) return Double.MAX_VALUE;
+        if (bitmap == null) return Double.NaN;
         try {
             int w = bitmap.getWidth(), h = bitmap.getHeight();
             int[] pixels = new int[w * h];
@@ -10248,9 +10248,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
-    private static String panoramaQualityHint(String reason) {
-        return "blurred".equals(reason) ? "Panorama: frame blurred, retrying. Pan slower"
-                : "Panorama: moving too fast, retrying. Slow down and keep the phone level";
+    private static String panoramaQualityHint() {
+        return "Panorama: frame looks soft. Pan slower";
     }
 
     private void completePanoramaIntervalFrame(PanoramaCaptureSession session, PanoramaMotion motion,
@@ -10264,13 +10263,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Path still = saved && completion != null ? completion.savedStillOutput() : null;
             if (still == null) rejected = "frame not saved (saved=" + saved + ")";
             else {
+                // Blur is a guide-only hint: the frame is admitted by the gyro guidance alone.
                 double sharpness = panoramaFrameSharpness(still);
-                String quality = panoramaQuality.check(sharpness, PanoramaMotion.wrappedDeltaDegrees(
-                        motion.yawDegrees(), currentPanoramaMotion().yawDegrees()));
-                if (quality != null) {
-                    rejected = "frame " + quality + " (sharpness=" + Math.round(sharpness) + ")";
-                    showToast(panoramaQualityHint(quality));
-                } else if (!session.accept(still, motion))
+                if (panoramaQuality.hint(sharpness) != null) {
+                    panoramaLog("frame soft (sharpness=" + Math.round(sharpness) + ")");
+                    showToast(panoramaQualityHint());
+                }
+                if (!session.accept(still, motion))
                     rejected = "frame did not meet guidance: " + session.consider(motion).reason();
                 else panoramaQuality.accepted(sharpness);
             }

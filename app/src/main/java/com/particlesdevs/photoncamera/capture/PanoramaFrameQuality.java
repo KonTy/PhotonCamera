@@ -4,12 +4,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Per-frame blur and motion-during-exposure gate for sweep frames. */
+/**
+ * Guide-only blur signal for sweep frames. It never rejects a frame: post-save motion and
+ * sharpness compared across different scene content are not trustworthy evidence of blur.
+ */
 public final class PanoramaFrameQuality {
     /** A frame sharper than this share of the sweep's median sharpness is kept. */
     static final double MIN_RELATIVE_SHARPNESS = 0.45d;
-    /** Yaw drift between guidance sampling and shutter completion that smears the frame. */
-    static final double MAX_YAW_DRIFT_DEGREES = 2.0d;
 
     private final List<Double> accepted = new ArrayList<>();
 
@@ -32,16 +33,20 @@ public final class PanoramaFrameQuality {
         return sumSquares / count - mean * mean;
     }
 
-    /** Returns null when the frame is usable, otherwise the rejection reason. */
-    public synchronized String check(double sharpness, double yawDriftDegrees) {
-        if (Math.abs(yawDriftDegrees) > MAX_YAW_DRIFT_DEGREES) return "moved_during_capture";
-        if (accepted.size() >= 2 && sharpness < MIN_RELATIVE_SHARPNESS * median())
-            return "blurred";
+    /** Returns "blurred" as a slow-down hint, otherwise null; unknown (NaN) sharpness gives no hint. */
+    public synchronized String hint(double sharpness) {
+        if (!valid(sharpness)) return null;
+        if (accepted.size() >= 2 && sharpness < MIN_RELATIVE_SHARPNESS * median()) return "blurred";
         return null;
     }
 
+    /** Records an admitted frame; undecodable (NaN/infinite) scores never enter the median. */
     public synchronized void accepted(double sharpness) {
-        accepted.add(sharpness);
+        if (valid(sharpness)) accepted.add(sharpness);
+    }
+
+    private static boolean valid(double sharpness) {
+        return !Double.isNaN(sharpness) && !Double.isInfinite(sharpness) && sharpness >= 0d;
     }
 
     private double median() {

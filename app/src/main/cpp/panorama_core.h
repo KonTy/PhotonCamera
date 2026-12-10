@@ -10,6 +10,17 @@ struct PanoramaGeometry {
     bool reprojected = false; // true only for the spherical (equirectangular-like) stitch
     bool cropped = false;
     int framesUsed = 0;
+    int cropX = 0;            // crop offset inside the pre-crop canvas
+    int cropY = 0;
+    int canvasX = 0;          // pre-crop canvas origin in the full sphere (spherical path only)
+    int canvasY = 0;
+    // Exact placement of the output inside the full equirectangular sphere; only valid when the
+    // spherical stitch could reproduce its canvas from the estimated cameras.
+    bool gpanoValid = false;
+    int fullWidth = 0;
+    int fullHeight = 0;
+    int cropLeft = 0;
+    int cropTop = 0;
 };
 
 // Stitches JPEG files into one panorama JPEG. Returns an empty string on success,
