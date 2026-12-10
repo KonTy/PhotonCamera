@@ -53,4 +53,11 @@ public class LapsePowerHelpersTest {
         assertEquals(1.0, g[2], 0); assertEquals(1.0, g[3], 0);
         for (double v : g) assertTrue(v >= 0.8 && v <= 1.25);
     }
+
+    @Test public void stopWhileDeviceClosedReopensOnlyWhenTheCameraIsStillShowing() {
+        assertTrue(IdleClosePlanner.reopenOnStop(true, true, false));
+        assertFalse(IdleClosePlanner.reopenOnStop(false, true, false));
+        assertFalse(IdleClosePlanner.reopenOnStop(true, false, false));
+        assertFalse(IdleClosePlanner.reopenOnStop(true, true, true));
+    }
 }

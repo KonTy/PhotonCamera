@@ -14,4 +14,9 @@ public final class IdleClosePlanner {
         if (!enabled || recordingVideo || delayUntilShotMs < MIN_GAP_MS) return 0L;
         return delayUntilShotMs - REOPEN_LEAD_MS;
     }
+
+    /** A stop while the device is closed between shots must reopen it so the camera stays usable. */
+    public static boolean reopenOnStop(boolean deviceClosed, boolean cameraResumed, boolean closing) {
+        return deviceClosed && cameraResumed && !closing;
+    }
 }

@@ -9861,6 +9861,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 rebuildPreviewBuilder();
             }
             if (mBackgroundHandler != null) mBackgroundHandler.removeCallbacks(intervalNext);
+            boolean closed = intervalDeviceClosed;
+            intervalDeviceClosed = false;
+            if (IdleClosePlanner.reopenOnStop(closed, isCameraResumed, mSubjectClosing))
+                reopenCameraForInterval();
             notifyIntervalCaptureChanged();
         }
     }
