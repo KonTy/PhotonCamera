@@ -267,7 +267,9 @@ public final class AiDenoiseTiler {
                 mo += v;
                 absDiff += Math.abs(v - u);
             }
-            if (Math.abs(mo - mi) / plane > 0.05) return "meanShift";
+            if (Math.abs(mo - mi) / plane > 0.05) {
+                return String.format(java.util.Locale.US, "meanShift c%d in=%.3f out=%.3f", c, mi / plane, mo / plane);
+            }
         }
         if (outside > 0.005 * 3 * plane) return "range";
         if (absDiff / (3.0 * plane) > 0.15) return "residual";

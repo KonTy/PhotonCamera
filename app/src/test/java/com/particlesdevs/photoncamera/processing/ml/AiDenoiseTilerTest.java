@@ -30,7 +30,7 @@ public class AiDenoiseTilerTest {
                 }, 0);
         assertTrue(r.bailed);
         assertEquals(AiDenoiseTiler.BAIL_TILES, r.tiles);
-        assertEquals("meanShift", r.firstReject);
+        assertTrue(r.firstReject.startsWith("meanShift c0 in="));
         assertTrue(r.error.startsWith("aiBail=4/"));
         assertEquals(2 * AiDenoiseTiler.BAIL_TILES, calls[0]);
         assertArrayEquals(orig, px);
