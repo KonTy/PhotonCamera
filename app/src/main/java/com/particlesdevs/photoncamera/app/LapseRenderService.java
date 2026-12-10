@@ -50,7 +50,23 @@ public final class LapseRenderService extends Service {
         return base.toPath().resolve("lapse-queue");
     }
 
+    /** Moves old private-storage sidecars (and failed markers) into the visible folder; sources already live in DCIM. */
+    private static void migrateLegacy(Context context) {
+        Path legacy = legacyQueueDir(context);
+        if (!Files.isDirectory(legacy)) return;
+        try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(legacy, "*.lapse*")) {
+            Files.createDirectories(queueDir());
+            for (Path old : stream) {
+                Path target = queueDir().resolve(old.getFileName());
+                if (!Files.exists(target)) Files.move(old, target);
+            }
+        } catch (java.io.IOException | RuntimeException error) {
+            Log.e(TAG, "Legacy lapse queue migration failed; entries stay readable in place", error);
+        }
+    }
+
     private static List<Path> pendingSidecars(Context context) {
+        migrateLegacy(context);
         return HyperlapseRenderQueue.pendingAll(queueDir(), legacyQueueDir(context));
     }
 
