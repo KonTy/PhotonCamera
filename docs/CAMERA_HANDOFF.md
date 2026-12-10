@@ -6346,3 +6346,8 @@ Staging that keeps output equal to batch:
 4. `finish()` disagreeing with the planner (a later frame beats the reference by the margin) -> discard the accumulation and rerun batch.
 
 Acceptance: flag off is byte-identical to today; flag on gives the same DNG/JPEG bytes as batch on a still scene (compare files before deleting, tracked on the phone A/B list); `mergeMode=stream overlapMs=` logs the overlap; any fallback logs its reason. Host tests: planner decisions on synthetic score/exposure sequences, the stage-2 gate (`max(K, blendFrames)`), no frame used twice or dropped silently.
+
+### Fixed-input merge harness (`BurstReplay`, hidden flags, default off)
+- `files/burst_dump` ("1"): `HdrxProcessor` writes the selected burst (per-frame timestamp, size, packedBits, iso, exposure, layerMpy, raw bytes) to `files/burst.bin` just before the merge. Pull it with `adb pull`.
+- `files/merge_digest` ("1"): logs `Stage[merge-digest] mergeDigest=<fnv64> bytes=` of the merged raw (`BurstReplay.digest`). Two merges of the same input must give the same digest; that is the byte-identity oracle for batch vs a future stream path.
+- `BurstReplay.read/write` round-trips the file (host tested). Still missing: a replay entry that feeds `burst.bin` plus saved `ProcessingParameters` back into `ESD4D` without a capture. Until then, compare digests only for the same dumped burst re-merged in-app, or accept that live shots are never byte-comparable.

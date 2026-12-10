@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing.processor;
 
+import com.particlesdevs.photoncamera.processing.BurstReplay;
 import com.particlesdevs.photoncamera.processing.StreamMergePlanner;
 import android.graphics.Bitmap;
 import android.graphics.Point;
@@ -54,6 +55,44 @@ public class HdrxProcessor extends ProcessorBase {
                     && StreamMergePlanner.flagEnabled(new String(java.nio.file.Files.readAllBytes(f.toPath())));
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    private static java.io.File filesDir() {
+        try {
+            return PhotonCamera.getSettingsManagerStatic().getContext().getExternalFilesDir(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Hidden flag files/merge_digest: log a hash of the merged raw so batch and stream can be compared. */
+    private static void logMergeDigest(ByteBuffer merged) {
+        if (merged == null || !BurstReplay.flag(filesDir(), "merge_digest")) return;
+        Log.d("HdrxProcessor", "Stage[merge-digest] mergeDigest=" + Long.toHexString(BurstReplay.digest(merged))
+                + " bytes=" + merged.remaining());
+    }
+
+    /** Hidden flag files/burst_dump: write the selected burst to files/burst.bin as the fixed replay input. */
+    private static void dumpBurstIfRequested(ArrayList<ImageFrame> frames) {
+        java.io.File dir = filesDir();
+        if (!BurstReplay.flag(dir, "burst_dump")) return;
+        try (java.io.OutputStream out = new java.io.BufferedOutputStream(
+                new java.io.FileOutputStream(new java.io.File(dir, "burst.bin")))) {
+            java.util.List<BurstReplay.Frame> list = new ArrayList<>();
+            for (ImageFrame f : frames) {
+                ByteBuffer src = f.buffer.duplicate();
+                src.position(0);
+                byte[] raw = new byte[src.remaining()];
+                src.get(raw);
+                list.add(new BurstReplay.Frame(f.timestamp, f.width, f.height, f.packedBits,
+                        f.pair == null ? 0 : f.pair.iso, f.pair == null ? 0 : f.pair.exposure,
+                        f.pair == null ? 1f : f.pair.layerMpy, raw));
+            }
+            BurstReplay.write(out, list);
+            Log.d("HdrxProcessor", "Stage[burst-dump] frames=" + list.size());
+        } catch (Throwable t) {
+            Log.e("HdrxProcessor", "burst dump failed", t);
         }
     }
 
@@ -659,6 +698,7 @@ public class HdrxProcessor extends ProcessorBase {
         try {
         if(images.size() > 1) {
             long esdT = System.currentTimeMillis();
+            dumpBurstIfRequested(images);
             esd4d = new ESD4D(new Point(width, height), images);
             Log.d(TAG, "Stage[esd4d-init] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             esdT = System.currentTimeMillis();
@@ -674,6 +714,7 @@ public class HdrxProcessor extends ProcessorBase {
             esdT = System.currentTimeMillis();
             Log.d(TAG, "Stage[esd4d.close] elapsed:" + (System.currentTimeMillis() - esdT) + " ms");
             output = esd4d.Output;
+            logMergeDigest(output);
             long postMergeT = System.currentTimeMillis();
             for (int i = 0; i < images.size(); i++) {
                 images.get(i).close();
