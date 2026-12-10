@@ -3014,6 +3014,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         public void onCaptureCompleted(@NonNull CameraCaptureSession session,
                                        @NonNull CaptureRequest request,
                                        @NonNull TotalCaptureResult result) {
+            Long gapTs = result.get(CaptureResult.SENSOR_TIMESTAMP);
+            if (gapTs != null) timelapseEncodeFrameGaps.onFrame(gapTs);
             DiagnosticWriteScope.submit(Runnable::run, () -> processCompleted(session, request, result));
         }
 
@@ -9975,6 +9977,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private final FrameGapLog timelapseEncodeFrameGaps = new FrameGapLog(150_000_000L);
+
     private void renderTimelapseMovie(TimelapseCaptureSession session) {
         try {
             processExecutor.submit(() -> {
@@ -10004,8 +10008,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                     output = ImagePath.newTimelapseFilePath();
                     cameraEventsListener.onProcessingStarted("Rendering timelapse");
-                    TimelapseMovieEncoder.encode(
-                            session.spec(), session.frames(), output, renderCancelled);
+                    timelapseEncodeFrameGaps.begin();
+                    try {
+                        TimelapseMovieEncoder.encode(
+                                session.spec(), session.frames(), output, renderCancelled);
+                    } finally {
+                        Log.i(TAG, "TimelapseEncodeFrameGaps " + timelapseEncodeFrameGaps.end());
+                    }
                     outputOwned = true;
                     if (session.cancelled() || nightSkyStop.get() != null) {
                         IOException cleanup = deleteTimelapseArtifacts(
