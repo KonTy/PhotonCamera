@@ -9952,6 +9952,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 scheduleIntervalCapture(delay);
             } else if (timelapse != null && timelapse.beginRendering()) {
                 renderTimelapseMovie(timelapse);
+            } else if (timelapse != null && timelapse.abandoned()) {
+                // A failed shot (e.g. RAW-less provider path) must not leave the timelapse active.
+                timelapse.cancel();
+                timelapse.finish();
+                reportNightSkyPrivateCleanup(
+                        timelapse, "Failed Night-sky capture cleanup failed");
+                if (timelapseCapture == timelapse) timelapseCapture = null;
+                notifyIntervalCaptureChanged();
+                cameraEventsListener.onIntervalCaptureFailed();
             }
         }
     }

@@ -55,4 +55,20 @@ public class TimelapseCaptureSessionTest {
 
         assertFalse(Files.exists(workspace));
     }
+
+    @Test public void incompleteIdleSessionIsAbandonedAndOnlyCompleteOnesRender() {
+        TimelapseCaptureSpec spec = TimelapseCaptureSpec.normal(
+                2, 1_000, 1920, 1080, 30, 8_000_000, true);
+        TimelapseCaptureSession failed = new TimelapseCaptureSession(spec);
+        assertTrue(failed.abandoned());
+        failed.cancel();
+        failed.finish();
+        assertFalse(failed.abandoned());
+        TimelapseCaptureSession done = new TimelapseCaptureSession(spec);
+        done.accept(Paths.get("a.jpg"));
+        done.accept(Paths.get("b.jpg"));
+        assertFalse(done.abandoned());
+        assertTrue(done.beginRendering());
+        assertFalse(done.abandoned());
+    }
 }

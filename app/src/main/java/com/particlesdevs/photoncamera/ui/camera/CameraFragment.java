@@ -2537,6 +2537,18 @@ public class CameraFragment extends Fragment {
         }
 
         @Override
+        public void onIntervalCaptureFailed() {
+            activity.runOnUiThread(() -> ConflictConfirm.ask(
+                    "Interval and timelapse capture are only supported with RAW output on a RAW-capable"
+                            + " back camera.\nSwitch the output format to RAW + JPEG?"
+                            + " (Pick the main back camera if it still fails.)",
+                    () -> {
+                        PreferenceKeys.setSaveRaw(1);
+                        PhotonCamera.showToast("Adjusted: output format set to RAW + JPEG");
+                    }));
+        }
+
+        @Override
         public void onProcessingError(Object obj) {
             if (obj instanceof String)
                 showToast((String) obj);

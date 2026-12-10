@@ -76,6 +76,11 @@ public final class TimelapseCaptureSession {
         rendering = false;
     }
 
+    /** Capture ended (success or failure) but the frames never completed and no render is running. */
+    synchronized boolean abandoned() {
+        return !finished && !rendering && !collector.complete();
+    }
+
     synchronized boolean cancelled() {
         return cancelled;
     }
