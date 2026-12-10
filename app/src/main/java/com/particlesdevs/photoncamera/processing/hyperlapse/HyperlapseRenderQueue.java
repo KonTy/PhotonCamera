@@ -99,6 +99,33 @@ public final class HyperlapseRenderQueue {
         return out;
     }
 
+    /** Pending sidecars from every directory, oldest name first; an unreadable directory is skipped. */
+    public static List<Path> pendingAll(Path... dirs) {
+        List<Path> out = new ArrayList<>();
+        for (Path dir : dirs) {
+            try {
+                out.addAll(pending(dir));
+            } catch (IOException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Moves a recorded source into the visible lapse folder under a readable name, never overwriting.
+     * Returns the final path; the sidecar is written next to it with the same base name.
+     */
+    public static Path moveSource(Path source, Path dir, String baseName) throws IOException {
+        Files.createDirectories(dir);
+        Path target = dir.resolve(baseName + ".mp4");
+        for (int n = 2; Files.exists(target); n++) target = dir.resolve(baseName + "_" + n + ".mp4");
+        try {
+            return Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException error) {
+            return Files.move(source, target);
+        }
+    }
+
     public static void complete(Path sidecar) throws IOException {
         Files.deleteIfExists(sidecar);
     }

@@ -45,4 +45,17 @@ public class HyperlapseRenderQueueTest {
         } catch (java.io.IOException expected) {
         }
     }
+
+    @Test
+    public void movedSourcesKeepReadableUniqueNames() throws Exception {
+        Path root = Files.createTempDirectory("lapse");
+        Path dir = root.resolve("Lapse sources");
+        Path a = Files.write(root.resolve("a.mp4"), new byte[]{1});
+        Path b = Files.write(root.resolve("b.mp4"), new byte[]{2});
+        Path first = HyperlapseRenderQueue.moveSource(a, dir, "HYPERLAPSE_SOURCE_x_60x");
+        Path second = HyperlapseRenderQueue.moveSource(b, dir, "HYPERLAPSE_SOURCE_x_60x");
+        assertEquals("HYPERLAPSE_SOURCE_x_60x.mp4", first.getFileName().toString());
+        assertEquals("HYPERLAPSE_SOURCE_x_60x_2.mp4", second.getFileName().toString());
+        assertFalse(Files.exists(a));
+    }
 }

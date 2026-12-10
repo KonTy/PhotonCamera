@@ -9453,19 +9453,26 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
                                       List<HyperlapseGyroPath.Sample> gyro) {
         if (activity == null || source == null || spec == null) return false;
+        Path dir;
+        Path moved;
         try {
+            dir = com.particlesdevs.photoncamera.app.LapseRenderService.queueDir();
+            moved = com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.moveSource(
+                    source, dir, ImagePath.lapseSourceName(spec.speed()));
+            String base = moved.getFileName().toString().replaceFirst("\\.mp4$", "");
             com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(
-                    com.particlesdevs.photoncamera.app.LapseRenderService.queueDir(activity),
-                    java.util.UUID.randomUUID().toString(),
+                    dir, base,
                     new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.Entry(
-                            source, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
+                            moved, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
                             spec.bitrateBps(), spec.hevc(), gyro));
         } catch (IOException | RuntimeException error) {
             Log.e(TAG, "Hyperlapse sidecar could not be written", error);
             return false;
         }
+        cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(source.toFile()));
+        cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(moved.toFile()));
         if (PreferenceKeys.isLapseFinishLater()) {
-            PhotonCamera.showToast("Hyperlapse saved to finish later");
+            PhotonCamera.showToast("Saved in DCIM/Camera/Lapse sources to finish later");
         } else {
             com.particlesdevs.photoncamera.app.LapseRenderService.start(activity);
         }
@@ -9481,7 +9488,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (scratch == null)
             throw new IllegalStateException("Hyperlapse scratch cache is unavailable");
         HyperlapseRenderJob job = new HyperlapseRenderJob(
-                source, ImagePath.newHyperlapseFilePath(), scratch, spec, gyro);
+                source, ImagePath.newHyperlapseFilePath(spec.speed()), scratch, spec, gyro);
         synchronized (mVideoLock) {
             if (hyperlapseRender != null)
                 throw new IllegalStateException("Another hyperlapse render owns the processing slot");

@@ -113,7 +113,7 @@ public class VideoRecordingOwnershipTest {
         set(attempt, "output", original);
         when(activity.getCacheDir()).thenReturn(original.getParentFile());
         try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class)) {
-            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+            paths.when(() -> ImagePath.newHyperlapseFilePath(org.mockito.ArgumentMatchers.anyInt())).thenReturn(rendered);
 
             controller.VideoEnd();
 
@@ -146,7 +146,7 @@ public class VideoRecordingOwnershipTest {
         try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class);
              MockedStatic<HyperlapseMoviePipeline> pipeline =
                      mockStatic(HyperlapseMoviePipeline.class)) {
-            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+            paths.when(() -> ImagePath.newHyperlapseFilePath(org.mockito.ArgumentMatchers.anyInt())).thenReturn(rendered);
             pipeline.when(() -> HyperlapseMoviePipeline.encode(
                             eq(source), eq(rendered), any(), any(), any(), any(),
                             anyList(), any()))
@@ -187,7 +187,7 @@ public class VideoRecordingOwnershipTest {
         try (MockedStatic<ImagePath> paths = mockStatic(ImagePath.class);
              MockedStatic<HyperlapseMoviePipeline> pipeline =
                      mockStatic(HyperlapseMoviePipeline.class)) {
-            paths.when(ImagePath::newHyperlapseFilePath).thenReturn(rendered);
+            paths.when(() -> ImagePath.newHyperlapseFilePath(org.mockito.ArgumentMatchers.anyInt())).thenReturn(rendered);
             pipeline.when(() -> HyperlapseMoviePipeline.encode(
                             eq(source), eq(rendered), any(), any(), any(), any(),
                             anyList(), any()))

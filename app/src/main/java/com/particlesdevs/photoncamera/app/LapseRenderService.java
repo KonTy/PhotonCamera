@@ -38,18 +38,24 @@ public final class LapseRenderService extends Service {
     private static final long MIN_FREE_BYTES = 512L << 20;
     private static volatile boolean running;
 
-    public static Path queueDir(Context context) {
+    /** Visible DCIM/Camera/Lapse sources folder: sources and sidecars live together where the user can find them. */
+    public static Path queueDir() {
+        return ImagePath.lapseSourceDir();
+    }
+
+    /** Pre-27709 builds kept sidecars in app-private storage; they are still drained from there. */
+    private static Path legacyQueueDir(Context context) {
         java.io.File external = context.getExternalFilesDir(null);
         java.io.File base = external != null ? external : context.getFilesDir();
         return base.toPath().resolve("lapse-queue");
     }
 
+    private static List<Path> pendingSidecars(Context context) {
+        return HyperlapseRenderQueue.pendingAll(queueDir(), legacyQueueDir(context));
+    }
+
     public static int pendingCount(Context context) {
-        try {
-            return HyperlapseRenderQueue.pending(queueDir(context)).size();
-        } catch (java.io.IOException error) {
-            return 0;
-        }
+        return pendingSidecars(context).size();
     }
 
     public static void start(Context context) {
@@ -105,15 +111,8 @@ public final class LapseRenderService extends Service {
     }
 
     private void drain() {
-        Path dir = queueDir(this);
         Path scratch = getCacheDir().toPath().resolve("hyperlapse");
-        List<Path> pending;
-        try {
-            pending = HyperlapseRenderQueue.pending(dir);
-        } catch (java.io.IOException error) {
-            Log.e(TAG, "Lapse queue unreadable", error);
-            return;
-        }
+        List<Path> pending = pendingSidecars(this);
         int total = pending.size();
         for (int index = 0; index < total; index++) {
             Path sidecar = pending.get(index);
@@ -137,7 +136,7 @@ public final class LapseRenderService extends Service {
             HyperlapseRenderQueue.complete(sidecar);
             return;
         }
-        Path output = ImagePath.newHyperlapseFilePath();
+        Path output = ImagePath.newHyperlapseFilePath(entry.speed());
         if (output.getParent().toFile().getUsableSpace() < MIN_FREE_BYTES)
             throw new IllegalStateException("Not enough free storage to render");
         HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(entry.speed(), entry.sourceFps(),

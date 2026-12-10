@@ -57,11 +57,23 @@ public class ImagePath {
         return Paths.get(dir.getAbsolutePath(), generateNewFileName("TIMELAPSE") + ".mp4");
     }
 
-    public static Path newHyperlapseFilePath() {
+    /** Short readable name, e.g. HYPERLAPSE_20261209_203122_60x.mp4; a numeric suffix avoids collisions. */
+    public static Path newHyperlapseFilePath(int speed) {
         File dir = FileManager.sDCIM_CAMERA;
-        return Paths.get(dir.getAbsolutePath(),
-                generateNewFileName("HYPERLAPSE") + "_"
-                        + java.util.UUID.randomUUID() + ".mp4");
+        String base = generateNewFileName("HYPERLAPSE") + "_" + speed + "x";
+        Path path = Paths.get(dir.getAbsolutePath(), base + ".mp4");
+        for (int n = 2; path.toFile().exists(); n++)
+            path = Paths.get(dir.getAbsolutePath(), base + "_" + n + ".mp4");
+        return path;
+    }
+
+    /** Visible folder holding unrendered hyperlapse sources and their .lapse sidecars. */
+    public static Path lapseSourceDir() {
+        return Paths.get(FileManager.sDCIM_CAMERA.getAbsolutePath(), "Lapse sources");
+    }
+
+    public static String lapseSourceName(int speed) {
+        return generateNewFileName("HYPERLAPSE_SOURCE") + "_" + speed + "x";
     }
 
     public static Path newSuperSteadyFilePath() {
