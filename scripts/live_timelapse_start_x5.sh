@@ -13,17 +13,22 @@ restore_ui(){ # Video mode, 1x lens, JPEG as before the run; confirmed with uiau
   $A shell input tap 3081 650; sleep 3; $A shell input tap 2539 737; sleep 3
   X=$(ui_text); echo "$X" >"$OUT/final-ui.xml"
   echo "ui: timelapse-visible=$(echo "$X" | grep -ci timelapse) video-selected=$(echo "$X" | grep -ci 'selected="true"')"; }
+USER_PATTERNS="VID_20261209_203438_ HYPERLAPSE_20261209_195032_ HYPERLAPSE_20261209_204950_"
+check_user_files(){ ok=0; for pfx in $USER_PATTERNS; do
+    n=$($A shell "ls /sdcard/DCIM/Camera /sdcard/Movies 2>/dev/null | grep -c '^$pfx'" | tr -d '\r')
+    echo "user files $pfx*: $n"; [ "${n:-0}" -ge 1 ] || ok=1; done; return $ok; }
 cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
   $A shell "rm -f /sdcard/$TAG*.png"
-  # remove only files created after this script started (user files are older than the marker)
-  for f in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -newer /sdcard/$TAG.start \\( -name 'IMG_*' -o -name 'TIMELAPSE_*' -o -name '*.dng' -o -name '*.mp4' -o -name '*.json' \\) -type f 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
-  for d in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -mindepth 1 -type d -newer /sdcard/$TAG.start 2>/dev/null" | tr -d '\r'); do $A shell rm -rf "$d"; done
+  # delete only regular files newer than the marker matching the exact output patterns; never directories
+  for f in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -type f -newer /sdcard/$TAG.start \\( -name 'IMG_*' -o -name 'TIMELAPSE_*' -o -name 'HYPERLAPSE_*' -o -name '*.dng' \\) 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
+  check_user_files || echo "FATAL: user files missing after cleanup"
   restore_ui
   $A shell rm -f /sdcard/$TAG.start
   $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
   $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP; sleep 2
   echo "final: $($A shell dumpsys power | grep -m1 mWakefulness=)"; }
 trap cleanup EXIT INT TERM
+check_user_files || { echo 'FATAL: user files not found before start; aborting'; exit 2; }
 $A shell touch /sdcard/$TAG.start
 $A shell svc power stayon usb
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
