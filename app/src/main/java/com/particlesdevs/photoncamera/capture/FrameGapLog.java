@@ -2,7 +2,7 @@ package com.particlesdevs.photoncamera.capture;
 
 /**
  * Measures gaps between repeating-request frame timestamps while a background job (for example the
- * timelapse encode) runs, so one device run shows whether that job starves the camera thread.
+ * timelapse encode) runs; "previewFrames" counts camera preview results seen in that window, not movie frames, so one device run shows whether that job starves the camera thread.
  */
 public final class FrameGapLog {
     private final long stallNs;
@@ -38,7 +38,7 @@ public final class FrameGapLog {
     /** Stops measuring and returns a one-line summary. */
     public synchronized String end() {
         active = false;
-        return "frames=" + frames + " maxGapMs=" + maxGapNs / 1_000_000L
+        return "previewFrames=" + frames + " maxGapMs=" + maxGapNs / 1_000_000L
                 + " stalls(>" + stallNs / 1_000_000L + "ms)=" + stalls;
     }
 }
