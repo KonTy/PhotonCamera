@@ -413,6 +413,11 @@ final class CameraUIController implements CameraUIEventsListener,
         cameraFragment.captureController.takePicture();
     }
 
+    /** Lapse movies cap the encoder bitrate; a higher video bitrate (e.g. Auto 300 Mbit/s) is clamped, not rejected. */
+    static int lapseBitrateBps(int bitrateMbps) {
+        return Math.min(Math.multiplyExact(bitrateMbps, 1_000_000), TimelapseCaptureSpec.MAX_BITRATE_BPS);
+    }
+
     static TimelapseCaptureSpec timelapseSpec(CameraMode mode) {
         if (mode != CameraMode.PHOTO && mode != CameraMode.NIGHT)
             throw new IllegalStateException("Timelapse requires Photo or Night");
@@ -424,7 +429,7 @@ final class CameraUIController implements CameraUIEventsListener,
         int bitrateMbps = PreferenceKeys.isVideoLab()
                 ? Integer.parseInt(PreferenceKeys.getVideoLabBitrate())
                 : PreferenceKeys.getVideoBitrateMbps();
-        int bitrate = Math.multiplyExact(bitrateMbps, 1_000_000);
+        int bitrate = lapseBitrateBps(bitrateMbps);
         int count = PreferenceKeys.getIntervalCaptureCount();
         long interval = PreferenceKeys.getIntervalCapturePeriodMillis();
         return mode == CameraMode.NIGHT
