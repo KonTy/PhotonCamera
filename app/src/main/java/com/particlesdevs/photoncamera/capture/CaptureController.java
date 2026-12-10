@@ -9933,7 +9933,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             locked = mCameraOpenCloseLock.tryAcquire(2500, TimeUnit.MILLISECONDS);
             if (!locked) return false;
             intervalKeepAcrossClose = true;
-            openToken.incrementAndGet();
+            intervalOpenToken = openToken.incrementAndGet();
             mCameraOpening.set(false);
             closeCameraResourcesLocked();
             lastCameraCloseMs = SystemClock.elapsedRealtime();
@@ -9950,6 +9950,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void reopenCameraForInterval() {
         final int token = openToken.incrementAndGet();
+        intervalOpenToken = token;
         final String cameraId = PhotonCamera.getSettings().mCameraID;
         mMainHandler.post(() -> openCameraDevice(token, cameraId, false));
     }
