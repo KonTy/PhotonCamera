@@ -51,7 +51,7 @@ PRIOR=$($A shell "cat $FILES/lapse_segment_seconds 2>/dev/null" | tr -d '\r')
 $A shell "mkdir -p $FILES; echo ${PRIOR:-20} > $FILES/lapse_segment_seconds"
 $A shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 12
 $A logcat -v time -T "$($A shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" >"$LOG" 2>/dev/null 9>&- & LC=$!
-tap_text "More" && sleep 2
+$A shell input tap 3097 337; sleep 5   # "More modes" in the mode bar (the text "More" also matches a control tile)
 tap_text "Timelapse" || { echo "FAIL: Timelapse tile not found (see $OUT/ui.xml)"; exit 4; }
 sleep 3; tap_text "Night" ; sleep 2
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
