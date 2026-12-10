@@ -34,6 +34,11 @@ public final class VideoCapabilityMatrix {
         }
     }
 
+    /** An APV recording stays APV on a resolution change while its fps is within the measured limit (30). */
+    public static boolean apvKeepsCodec(int fps, boolean eightK) {
+        return fps <= EIGHT_K_APV_MAX_FPS && supported(eightK, Codec.APV, fps);
+    }
+
     public static boolean supported(boolean eightK, Codec codec, int fps) {
         return fps <= maxFps(eightK, codec);
     }

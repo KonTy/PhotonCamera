@@ -996,6 +996,20 @@ final class CameraQuickSettings {
                 "sdr8".equals(color()) && PreferenceKeys.isVideoApv() ? "sdr10" : color(),
                 PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc",
                 bitrate() / 1_000_000);
+        if (field == Field.RESOLUTION && "apv".equals(now.codec)
+                && VideoCapabilityMatrix.apvKeepsCodec(now.fps, VideoCodecSupport.isEightKOutput(value))) {
+            // APV is valid at every resolution up to its 30 fps limit; a resolution pick keeps it.
+            Map<Key, String> keep = new LinkedHashMap<>();
+            keep.put(Key.KEY_VIDEO_RESOLUTION, value);
+            SharedPreferences.Editor e = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
+            for (Map.Entry<Key, String> kv : keep.entrySet()) e.putString(kv.getKey().mValue, kv.getValue());
+            e.apply();
+            PhotonCamera.getSettings().loadCache();
+            camera.beginPreviewModeChange();
+            camera.restartCamera();
+            owner.refreshCaptureSettings();
+            return true;
+        }
         VideoPickResolver.Dimension dimension;
         Object picked;
         switch (field) {

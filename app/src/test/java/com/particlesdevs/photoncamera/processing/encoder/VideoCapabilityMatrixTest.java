@@ -62,4 +62,11 @@ public class VideoCapabilityMatrixTest {
         assertEquals("3840x2160", VideoCapabilityMatrix.resolutionForFps(90, TABLE));
         assertEquals("1920x1080", VideoCapabilityMatrix.resolutionForFps(240, TABLE));
     }
+
+    @Test public void apvStaysApvOnResolutionChangeUpTo30Fps() {
+        assertTrue(VideoCapabilityMatrix.apvKeepsCodec(30, false));
+        assertTrue(VideoCapabilityMatrix.apvKeepsCodec(30, true));
+        assertFalse(VideoCapabilityMatrix.apvKeepsCodec(60, true));
+        assertFalse(VideoCapabilityMatrix.apvKeepsCodec(60, false));
+    }
 }
