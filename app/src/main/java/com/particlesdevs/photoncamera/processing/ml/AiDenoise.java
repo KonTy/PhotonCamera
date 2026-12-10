@@ -169,19 +169,22 @@ public final class AiDenoise {
             int tiles = 0;
             int tileFallbacks = 0;
             long aiMs = 0;
+            String reject = null;
             for (int i = 0; i < passes; i++) {
                 AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, w, h, TILE, OVERLAP, strength, net,
                         BUDGET_MS, tileObserver, yieldMs);
                 tiles += r.tiles;
                 tileFallbacks += r.tileFallbacks;
                 aiMs += r.ms;
+                if (reject == null) reject = r.firstReject;
                 if (!r.ok) {
+                    System.arraycopy(original, 0, px, 0, px.length);
                     return fail(model, r.error + (i > 0 ? " (pass " + (i + 1) + ")" : ""), tiles, aiMs, backend);
                 }
             }
             if (tileFallbacks * 2 > tiles) {
                 System.arraycopy(original, 0, px, 0, px.length);
-                return fail(model, "unreliable on this input aiTileFallback=" + tileFallbacks + "/" + tiles,
+                return fail(model, "unreliable on this input aiTileFallback=" + tileFallbacks + "/" + tiles + " reject=" + reject,
                         tiles, aiMs, backend);
             }
             lastLog = String.format(Locale.US,

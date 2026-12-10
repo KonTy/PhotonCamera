@@ -18,6 +18,33 @@ public class AiDenoiseTilerTest {
     }
 
     @Test
+    public void bailsAfterFirstTilesWhenModelIsRejectedEverywhere() {
+        int[] px = image(400, 200, 7);
+        int[] orig = px.clone();
+        int[] calls = {0};
+        AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, 400, 200, 64, 16, 1f,
+                (in, out, t) -> {
+                    calls[0]++;
+                    for (int i = 0; i < 3 * t * t; i++) out.put(i, 5000f);
+                    return true;
+                }, 0);
+        assertTrue(r.bailed);
+        assertEquals(AiDenoiseTiler.BAIL_TILES, r.tiles);
+        assertEquals("meanShift", r.firstReject);
+        assertTrue(r.error.startsWith("aiBail=4/"));
+        assertEquals(2 * AiDenoiseTiler.BAIL_TILES, calls[0]);
+        assertArrayEquals(orig, px);
+    }
+
+    @Test
+    public void bailRuleNeedsAllFirstTilesRejectedAndMoreTilesLeft() {
+        assertTrue(AiDenoiseTiler.shouldBail(4, 4, 30));
+        assertFalse(AiDenoiseTiler.shouldBail(4, 3, 30));
+        assertFalse(AiDenoiseTiler.shouldBail(4, 4, 4));
+        assertFalse(AiDenoiseTiler.shouldBail(5, 5, 30));
+    }
+
+    @Test
     public void axisStartsCoverAndClamp() {
         assertArrayEquals(new int[]{0}, AiDenoiseTiler.axisStarts(100, 384, 32));
         assertArrayEquals(new int[]{0}, AiDenoiseTiler.axisStarts(384, 384, 32));

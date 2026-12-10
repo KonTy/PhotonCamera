@@ -6379,3 +6379,8 @@ It logs real fps from sensor timestamps for 5 s per attempt (tag `HfrProbe`). Ar
 Probe result (27738, lighthouse, camera 2, 4K, AE [120,120]): without ForceSensorMode 59.8 fps; with ForceSensorMode = index 28 or 38
 (the 3840x2160@120 entries found by the parser) 59.8 / 59.6 fps, 0 capture failures. The HAL clamps a normal session to 60 fps
 (the parameter is ignored or the index mapping is wrong). No normal-session slow-mo path; keep >60 fps hidden on this device.
+
+## AI denoise early bail
+27740 Night HEIC on lighthouse logged `aiTileFallback=30/30` with aiMs ~19 s (each rejected tile also runs a second, blurred pass), then discarded the result.
+`AiDenoiseTiler` now abandons the run once the first 4 tiles are all rejected (`aiBail=4/N reject=<reason>` in the fallback log; pixels restored) and records the
+first failing `sane()` check (`nonfinite|meanShift|range|residual|roughness|roughBlock`) as `reject=`. The reason is the root-cause lead: read it on the next device run.

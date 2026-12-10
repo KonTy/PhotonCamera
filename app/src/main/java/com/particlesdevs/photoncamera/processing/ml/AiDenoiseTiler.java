@@ -28,6 +28,18 @@ public final class AiDenoiseTiler {
         public int tileFallbacks;
         public long ms;
         public String error;
+        /** Set when the first {@link #BAIL_TILES} tiles all failed the sanity check and the run was abandoned. */
+        public boolean bailed;
+        /** Reason of the first rejected tile (see {@link #rejectReason}), null if none. */
+        public String firstReject;
+    }
+
+    /** Tiles inspected before a run where every one is rejected is abandoned. */
+    public static final int BAIL_TILES = 4;
+
+    /** True when the first {@code k} tiles were all rejected, i.e. the model is unusable on this input. */
+    public static boolean shouldBail(int tilesDone, int tileFallbacks, int total) {
+        return tilesDone == BAIL_TILES && total > BAIL_TILES && tileFallbacks >= BAIL_TILES;
     }
 
     private AiDenoiseTiler() {
@@ -172,8 +184,10 @@ public final class AiDenoiseTiler {
                     r.ms = (System.nanoTime() - t0) / 1_000_000;
                     return r;
                 }
-                if (!sane(in, out, tile)) {
+                String reject = rejectReason(in, out, tile);
+                if (reject != null) {
                     r.tileFallbacks++;
+                    if (r.firstReject == null) r.firstReject = reject;
                     boxBlur3(in, tile);
                     boolean ok2;
                     try {
@@ -196,6 +210,12 @@ public final class AiDenoiseTiler {
                     }
                 }
                 r.tiles++;
+                if (shouldBail(r.tiles, r.tileFallbacks, r.totalTiles)) {
+                    r.bailed = true;
+                    r.error = "aiBail=" + r.tileFallbacks + "/" + r.totalTiles + " reject=" + r.firstReject;
+                    r.ms = (System.nanoTime() - t0) / 1_000_000;
+                    return r;
+                }
                 if (observer != null) observer.onTile(r.tiles, r.totalTiles);
                 long elapsed = (System.nanoTime() - t0) / 1_000_000;
                 if (budgetMs > 0 && r.tiles >= 2 && elapsed * r.totalTiles / r.tiles > budgetMs) {
@@ -226,6 +246,11 @@ public final class AiDenoiseTiler {
      * a large residual and added high-frequency energy.
      */
     public static boolean sane(FloatBuffer in, FloatBuffer out, int tile) {
+        return rejectReason(in, out, tile) == null;
+    }
+
+    /** @return null if the tile is sane, else a short name of the first failed check */
+    public static String rejectReason(FloatBuffer in, FloatBuffer out, int tile) {
         int plane = tile * tile;
         int outside = 0;
         double absDiff = 0;
@@ -235,17 +260,17 @@ public final class AiDenoiseTiler {
             double mi = 0, mo = 0;
             for (int i = 0; i < plane; i++) {
                 float v = out.get(b + i);
-                if (!(v > -1e4f && v < 1e4f)) return false;
+                if (!(v > -1e4f && v < 1e4f)) return "nonfinite";
                 if (v < -0.1f || v > 1.1f) outside++;
                 float u = in.get(b + i);
                 mi += u;
                 mo += v;
                 absDiff += Math.abs(v - u);
             }
-            if (Math.abs(mo - mi) / plane > 0.05) return false;
+            if (Math.abs(mo - mi) / plane > 0.05) return "meanShift";
         }
-        if (outside > 0.005 * 3 * plane) return false;
-        if (absDiff / (3.0 * plane) > 0.15) return false;
+        if (outside > 0.005 * 3 * plane) return "range";
+        if (absDiff / (3.0 * plane) > 0.15) return "residual";
         int b = plane;
         for (int y = 0; y + 1 < tile; y++) {
             for (int x = 0; x + 1 < tile; x++) {
@@ -255,8 +280,8 @@ public final class AiDenoiseTiler {
             }
         }
         double n = 2.0 * plane;
-        if (roughOut / n > roughIn / n + 0.02) return false;
-        return !hasRoughBlock(in, out, tile);
+        if (roughOut / n > roughIn / n + 0.02) return "roughness";
+        return hasRoughBlock(in, out, tile) ? "roughBlock" : null;
     }
 
     /** A localised checkerboard in one block must not hide behind a smooth rest of the tile. */
