@@ -100,7 +100,27 @@ final class CameraControlBindings {
                 @Override public boolean select(String v) { return on().select(v); }
             });
             map.put(BindingKey.FORMAT, new Quick(quick, CameraQuickSettings.Field.OUTPUT, null));
-            map.put(BindingKey.RESOLUTION, new Quick(quick, CameraQuickSettings.Field.RESOLUTION, null));
+            ControlBinding quickRes = new Quick(quick, CameraQuickSettings.Field.RESOLUTION, null);
+            map.put(BindingKey.RESOLUTION, new ControlBinding() {
+                private ControlBinding on() { return quickRes; }
+                @Override public void apply(float v) { on().apply(v); }
+                @Override public void setAuto() { on().setAuto(); }
+                @Override public float current() { return on().current(); }
+                @Override public boolean isAuto() { return on().isAuto(); }
+                // Hyperlapse always renders 1080p30; the chip states the real output, never the video setting.
+                @Override public String label() {
+                    return PreferenceKeys.isHyperlapse() ? "1080p30" : on().label();
+                }
+                @Override public boolean available() { return on().available(); }
+                @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }
+                @Override public void activate() { if (!PreferenceKeys.isHyperlapse()) on().activate(); }
+                @Override public java.util.List<ControlOption> options() {
+                    return PreferenceKeys.isHyperlapse() ? new java.util.ArrayList<>() : on().options();
+                }
+                @Override public boolean select(String v) {
+                    return !PreferenceKeys.isHyperlapse() && on().select(v);
+                }
+            });
             map.put(BindingKey.ASPECT, new Quick(quick, CameraQuickSettings.Field.ASPECT, null));
             map.put(BindingKey.FOCUS_AREA, new Quick(quick, CameraQuickSettings.Field.AF_AREA, null));
             map.put(BindingKey.STABILIZATION, new Quick(quick, CameraQuickSettings.Field.STABILIZATION, null));
