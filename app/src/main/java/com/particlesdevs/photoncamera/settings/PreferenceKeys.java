@@ -141,7 +141,9 @@ public class PreferenceKeys {
         Object labOn = labPrefs.getAll().get(Key.KEY_VIDEO_LAB.mValue);
         if (legacyLab instanceof String) {
             android.content.SharedPreferences.Editor fold = labPrefs.edit().remove(Key.KEY_VIDEO_LAB_BITRATE.mValue);
-            if (Boolean.TRUE.equals(labOn) || "1".equals(labOn)) fold.putString(Key.KEY_VIDEO_BITRATE.mValue, (String) legacyLab);
+            Object cur = labPrefs.getAll().get(Key.KEY_VIDEO_BITRATE.mValue);
+            boolean curAuto = cur instanceof String && ((String) cur).trim().matches("-?0*");
+            if (!curAuto && (Boolean.TRUE.equals(labOn) || "1".equals(labOn))) fold.putString(Key.KEY_VIDEO_BITRATE.mValue, (String) legacyLab);
             fold.apply();
         }
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_FPS, "30");

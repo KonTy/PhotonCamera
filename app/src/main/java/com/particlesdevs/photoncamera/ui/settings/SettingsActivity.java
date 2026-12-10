@@ -683,6 +683,8 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 androidx.preference.EditTextPreference labBitrate =
                         findPreference(mContext.getString(R.string.pref_video_lab_bitrate_key));
                 if (labBitrate != null) {
+                    // Display only: persisting the resolved Mbps would overwrite an Auto bitrate.
+                    labBitrate.setPersistent(false);
                     labBitrate.setText(PreferenceKeys.getVideoLabBitrate());
                     labBitrate.setOnBindEditTextListener(edit -> edit.setInputType(
                             android.text.InputType.TYPE_CLASS_NUMBER));
