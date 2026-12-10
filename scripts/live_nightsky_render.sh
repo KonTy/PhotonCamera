@@ -7,7 +7,7 @@
 set -u
 S=3B164H00N0900000; PKG=com.particlesdevs.photoncamera
 A="adb -s $S"; OUT=${OUT:-/tmp/nightsky-live}; mkdir -p "$OUT"
-COUNT=${COUNT:-3}; PERIOD=${PERIOD:-8}; WAIT=${WAIT_RENDER:-420}
+COUNT=${COUNT:-3}; PERIOD=${PERIOD:-45}; WAIT=${WAIT_RENDER:-420}
 exec 9>/tmp/oppo-device.lock; flock 9
 TAG=pcns$$; FILES=/sdcard/Android/data/$PKG/files
 $A shell touch /sdcard/$TAG.start

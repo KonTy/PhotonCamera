@@ -16,7 +16,7 @@ check_user_files(){ ok=0; for pfx in $USER_PATTERNS; do
 cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
   [ -n "${PRIOR:-}" ] || $A shell rm -f "$FILES/lapse_segment_seconds"
   # delete only exact paths the app logged as saved; unmatched paths are kept and reported
-  for f in $(grep -o "stitch begin frames=[0-9]* -> [^ ]*" "$LOG" 2>/dev/null | awk '{print $NF}' | sort -u); do
+  for f in $(cat "$OUT"/*.begin 2>/dev/null | sort -u); do
     case "$f" in /storage/emulated/0/DCIM/*|/sdcard/DCIM/*)
       case "$(basename "$f")" in PANORAMA*) $A shell rm -f "$f" "$f.json" && echo "deleted $f (+manifest)";; *) echo "KEPT (unexpected) $f";; esac;;
       *) echo "KEPT (unmatched path) $f";; esac; done
@@ -40,23 +40,29 @@ pid(){ $A shell pidof $PKG | tr -d '\r'; }
 run(){ # name, extra args, action(optional: home|back|pause)
   name=$1; shift; act=${1:-}; shift; extra="$*"; P0=$(pid); : >"$OUT/$name.mark"; M=$(wc -l <"$LOG")
   $B --es pano stitch --ei panoFrames $FRAMES --ei panoW $W --ei panoH $H $extra >/dev/null
-  wait_for "PanoDebug.*stitch start" || true
+  wait_for "PanoDebug.*run=[0-9a-f-]* \(stitch start\|rejected\)" || { echo "$name: FAIL no run started"; RC=1; return; }
+  RID=$(tail -n +$M "$LOG" | grep -m1 -o "PanoDebug.*run=[0-9a-f-]* \(stitch start\|rejected\)" | grep -o "run=[0-9a-f-]*" | head -1)
+  [ -n "$RID" ] || { echo "$name: FAIL no run id"; RC=1; return; }
+  echo "$name: $RID"
+  tail -n +$M "$LOG" | grep -q "PanoDebug.*$RID rejected" && { echo "$name: FAIL run rejected"; RC=1; return; }
   case "$act" in
     home) sleep 2; $A shell input keyevent KEYCODE_HOME;;
     back) sleep 2; $A shell input keyevent KEYCODE_BACK;;
     pause) sleep 2; $A shell input keyevent KEYCODE_HOME; sleep 1; $A shell am start -n $PKG/.ui.SplashActivity >/dev/null 2>&1;;
   esac
-  wait_for "PanoDebug.*leftover" || { echo "$name: FAIL no leftover line (timeout/crash)"; RC=1; return; }
+  wait_for "PanoDebug.*$RID leftover" || { echo "$name: FAIL no leftover line (timeout/crash)"; RC=1; return; }
   tail -n +$M "$LOG" >"$OUT/$name.log"
+  grep -o "stitch begin frames=[0-9]* -> [^ ]*" "$OUT/$name.log" | awk '{print $NF}' >"$OUT/$name.begin"
+  grep -q "PanoDebug.*$RID rejected" "$OUT/$name.log" && { echo "$name: FAIL run rejected"; RC=1; }
   P1=$(pid); [ "$P0" = "$P1" ] || { echo "$name: FAIL process restarted ($P0 -> $P1)"; RC=1; }
   grep -q "FATAL EXCEPTION" "$OUT/$name.log" && { echo "$name: FAIL crash"; RC=1; }
-  grep "PanoDebug.*\(stitch end\|leftover\)" "$OUT/$name.log" | sed "s/^/$name: /"
-  grep -q "leftover cacheEntries=\[\] workspaceExists=false" "$OUT/$name.log" || { echo "$name: FAIL leftover temp files"; RC=1; }
+  grep "PanoDebug.*$RID \(stitch end\|leftover\)" "$OUT/$name.log" | sed "s/^/$name: /"
+  grep -q "PanoDebug.*$RID leftover .*workspaceExists=false" "$OUT/$name.log" || { echo "$name: FAIL leftover temp files"; RC=1; }
   $A shell "ls /sdcard/DCIM/Camera | grep -c '\.tmp\.jpg'" | grep -qx 0 || { echo "$name: FAIL tmp.jpg left in DCIM"; RC=1; }
 }
 run full ""
 run cancel "" --el panoCancelMs 1500
-c0=$(grep -m1 "PanoDebug.*cancel requested" "$OUT/cancel.log" | awk '{print $1}')
+c0=$(grep -m1 "PanoDebug.*run=[0-9a-f-]* cancel requested" "$OUT/cancel.log" | awk '{print $1}')
 c1=$(grep -m1 "Panorama: stitch stopped" "$OUT/cancel.log" | awk '{print $1}')
 if [ -n "$c0" ] && [ -n "$c1" ]; then echo "cancel latency ms: $(python3 -c "print(round(($c1-$c0)*1000))")"
 else echo "cancel: FAIL missing cancel/stopped log lines"; RC=1; fi
