@@ -82,6 +82,7 @@ public final class BurstReplayRunner {
             img.number = i;
             img.pair = new IsoExpoSelector.ExpoPair(f.exposure, f.exposure, f.exposure, f.iso, f.iso, f.iso, f.iso);
             img.pair.layerMpy = f.layerMpy;
+            img.pair.curlayer = IsoExpoSelector.ExpoPair.exposureLayer.Normal;
             images.add(img);
         }
         ESD4D esd = new ESD4D(new Point(mp.rawW, mp.rawH), images);
