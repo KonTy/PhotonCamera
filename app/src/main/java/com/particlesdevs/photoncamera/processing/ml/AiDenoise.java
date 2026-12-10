@@ -152,6 +152,12 @@ public final class AiDenoise {
             lastLog = "aiDenoise=on model=" + model + " strength=0 skipped";
             return false;
         }
+        float darkMean = darkMean(px);
+        if (darkMean < DARK_MEAN) {
+            lastLog = String.format(Locale.US, "aiDenoise=on model=%s aiSkip=dark mean=%.4f", model, darkMean);
+            Log.i("NightStream", lastLog);
+            return false;
+        }
         sigmaHint = measureSigma(px, w, h);
         passes = adaptivePasses(passes, sigmaHint);
         long t0 = System.currentTimeMillis();
@@ -197,6 +203,21 @@ public final class AiDenoise {
         } finally {
             if (net != null) net.close();
         }
+    }
+
+    /** Inputs this dark on every channel are out of the model's range (it adds a large offset): skip inference. */
+    static final float DARK_MEAN = 0.005f;
+
+    /** Largest per-channel mean of the ARGB pixels in [0,1] (so the result is below the cutoff only if all are). */
+    static float darkMean(int[] px) {
+        if (px.length == 0) return 1f;
+        long r = 0, g = 0, b = 0;
+        for (int p : px) {
+            r += (p >> 16) & 255;
+            g += (p >> 8) & 255;
+            b += p & 255;
+        }
+        return Math.max(r, Math.max(g, b)) / (255f * px.length);
     }
 
     /** Noise sigma (8-bit levels) of the actual AI input: MAD of a 3x3 Laplacian-style high-pass on luma. */

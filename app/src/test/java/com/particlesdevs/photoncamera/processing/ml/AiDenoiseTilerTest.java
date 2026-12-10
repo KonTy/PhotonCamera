@@ -45,6 +45,22 @@ public class AiDenoiseTilerTest {
     }
 
     @Test
+    public void darkCutoffIsPerChannelMaximum() {
+        int n = 1000; // 0.005 * 255 * 1000 = 1275 summed level
+        int[] below = new int[n];
+        int[] above = new int[n];
+        for (int i = 0; i < n; i++) {
+            below[i] = 0xFF000000 | (i < 1270 / 255 ? 255 : 0);
+            above[i] = 0xFF000000 | (i < 1300 / 255 + 1 ? 255 << 8 : 0);
+        }
+        assertTrue(AiDenoise.darkMean(below) < AiDenoise.DARK_MEAN);
+        assertTrue(AiDenoise.darkMean(above) >= AiDenoise.DARK_MEAN);
+        int[] oneBright = new int[n];
+        java.util.Arrays.fill(oneBright, 0xFF000010);
+        assertTrue(AiDenoise.darkMean(oneBright) >= AiDenoise.DARK_MEAN);
+    }
+
+    @Test
     public void axisStartsCoverAndClamp() {
         assertArrayEquals(new int[]{0}, AiDenoiseTiler.axisStarts(100, 384, 32));
         assertArrayEquals(new int[]{0}, AiDenoiseTiler.axisStarts(384, 384, 32));

@@ -6384,3 +6384,4 @@ Probe result (27738, lighthouse, camera 2, 4K, AE [120,120]): without ForceSenso
 27740 Night HEIC on lighthouse logged `aiTileFallback=30/30` with aiMs ~19 s (each rejected tile also runs a second, blurred pass), then discarded the result.
 `AiDenoiseTiler` now abandons the run once the first 4 tiles are all rejected (`aiBail=4/N reject=<reason>` in the fallback log; pixels restored) and records the
 first failing `sane()` check (`nonfinite|meanShift|range|residual|roughness|roughBlock`) as `reject=`. The reason is the root-cause lead: read it on the next device run.
+AI denoise dark skip: 27742 showed the rejection on a black scene is correct (`meanShift c0 in=0.001 out=-0.254`; the model adds an offset on near-black input), so the 0.05 threshold stays. `AiDenoise.denoise` now skips inference when the largest per-channel mean is below 0.005 (`aiSkip=dark mean=...`).
