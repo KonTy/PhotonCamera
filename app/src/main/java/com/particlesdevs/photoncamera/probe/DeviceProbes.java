@@ -231,14 +231,18 @@ public final class DeviceProbes {
             rig.open(m, id);
             rig.configure(Collections.singletonList(reader.getSurface()), 0, false);
             try {
-                CaptureRequest.Builder b = rig.device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                boolean preview = format == ImageFormat.YUV_420_888;
+                CaptureRequest.Builder b = rig.device.createCaptureRequest(
+                        preview ? CameraDevice.TEMPLATE_PREVIEW : CameraDevice.TEMPLATE_STILL_CAPTURE);
                 b.addTarget(reader.getSurface());
-                rig.session.capture(b.build(), new CameraCaptureSession.CaptureCallback() {
+                CameraCaptureSession.CaptureCallback cb = new CameraCaptureSession.CaptureCallback() {
                     @Override public void onCaptureFailed(@NonNull CameraCaptureSession s,
                                                           @NonNull CaptureRequest r, @NonNull CaptureFailure f) {
                         err.set("capture failed reason " + f.getReason()); got.countDown();
                     }
-                }, rig.handler);
+                };
+                if (preview) rig.session.setRepeatingRequest(b.build(), cb, rig.handler);
+                else rig.session.capture(b.build(), cb, rig.handler);
                 if (!got.await(4000, TimeUnit.MILLISECONDS)) throw new ProbeFailure("capture", "no frame in 4 s");
             } catch (InterruptedException e) {
                 throw new ProbeFailure("cancelled", "interrupted");
@@ -248,7 +252,7 @@ public final class DeviceProbes {
                 throw new ProbeFailure("capture", e.toString());
             }
             if (err.get() != null) throw new ProbeFailure("capture", err.get());
-            return new Outcome(State.VERIFIED, (format == ImageFormat.JPEG ? "JPEG " : "RAW ")
+            return new Outcome(State.VERIFIED, (format == ImageFormat.RAW_SENSOR ? "RAW " : "preview YUV ")
                     + size + " frame in " + (System.nanoTime() - t0) / 1_000_000 + " ms");
         } finally {
             reader.close();
@@ -276,12 +280,12 @@ public final class DeviceProbes {
             if (guarded(id)) return new Outcome(State.UNVERIFIED, "known stock-firmware provider crash; not opened");
             CameraCharacteristics c = chars(m, id);
             StreamConfigurationMap map = c == null ? null : c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.JPEG);
-            if (sizes == null || sizes.length == 0) return new Outcome(State.UNVERIFIED, "no JPEG output advertised");
+            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.YUV_420_888);
+            if (sizes == null || sizes.length == 0) return new Outcome(State.UNVERIFIED, "no YUV output advertised");
             Size smallest = sizes[0];
             for (Size s : sizes)
                 if ((long) s.getWidth() * s.getHeight() < (long) smallest.getWidth() * smallest.getHeight()) smallest = s;
-            return captureOne(m, id, ImageFormat.JPEG, smallest, t);
+            return captureOne(m, id, ImageFormat.YUV_420_888, smallest, t);
         }
     }
 
@@ -354,7 +358,34 @@ public final class DeviceProbes {
                 }
                 return encode(cam, size, hsRoute, hs, apvName, t);
             }
+            if (!highSpeed && !hdr && w >= 7680) return encoderOnly(apvName);
             return new Outcome(State.UNVERIFIED, "not advertised by any unguarded back camera");
+        }
+
+        /** 8K is composed by the app from a smaller camera stream, so only the encoder can be proven here. */
+        private Outcome encoderOnly(String apvName) throws ProbeFailure {
+            boolean apv = apvName != null;
+            MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
+            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            f.setInteger(MediaFormat.KEY_BIT_RATE, apv ? 800_000_000 : 150_000_000);
+            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, apv ? 0 : 1);
+            MediaCodec codec = null;
+            try {
+                codec = apv ? MediaCodec.createByCodecName(apvName) : MediaCodec.createEncoderByType(mime);
+                codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                codec.createInputSurface().release();
+                codec.start();
+                return new Outcome(State.OPENED, "encoder " + codec.getName() + " started at " + w + "x" + h
+                        + "@" + fps + "; camera stream is composed by the app, record a clip to verify");
+            } catch (Exception e) {
+                throw new ProbeFailure("encoder", e.toString());
+            } finally {
+                if (codec != null) {
+                    try { codec.stop(); } catch (RuntimeException ignored) { }
+                    codec.release();
+                }
+            }
         }
 
         private boolean advertisesHlg(CameraCharacteristics c) {
@@ -385,6 +416,8 @@ public final class DeviceProbes {
             }
             MediaCodec codec = null;
             Surface input = null;
+            android.graphics.SurfaceTexture tex = null;
+            Surface preview = null;
             try {
                 try {
                     codec = apv ? MediaCodec.createByCodecName(apvName) : MediaCodec.createEncoderByType(mime);
@@ -398,11 +431,19 @@ public final class DeviceProbes {
                 int target = Math.max(8, Math.min(30, fps / 4));
                 try (Rig rig = new Rig(t)) {
                     rig.open(m, cam);
-                    rig.configure(Collections.singletonList(input), hdr ? DynamicRangeProfiles.HLG10 : 0, hs);
+                    List<Surface> targets = new ArrayList<>();
+                    targets.add(input);
+                    if (highSpeed) {
+                        tex = new android.graphics.SurfaceTexture(0);
+                        tex.setDefaultBufferSize(size.getWidth(), size.getHeight());
+                        preview = new Surface(tex);
+                        targets.add(preview);
+                    }
+                    rig.configure(targets, hdr ? DynamicRangeProfiles.HLG10 : 0, hs);
                     try {
                         CaptureRequest.Builder b = rig.device.createCaptureRequest(
                                 CameraDevice.TEMPLATE_RECORD);
-                        b.addTarget(input);
+                        for (Surface tgt : targets) b.addTarget(tgt);
                         b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
                                 hsRoute != null ? hsRoute : new Range<>(fps, fps));
                         if (hs) {
@@ -448,6 +489,8 @@ public final class DeviceProbes {
                     codec.release();
                 }
                 if (input != null) input.release();
+                if (preview != null) preview.release();
+                if (tex != null) tex.release();
             }
         }
     }
