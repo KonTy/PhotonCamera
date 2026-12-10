@@ -6124,6 +6124,18 @@ Evidence (27734 on lighthouse, 2026-12-10): 4K/120 (50 Mbit/s) and 1080p/240 con
 Bitrate is not the cause. `CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES` tops out at [60,60], so a normal session cannot run 120.
 The HAL advertises high-speed sizes 4K and 1080p at 120 and 1080p/720p at 240 (`dumpsys media.camera`) but cannot start them.
 
+Vendor-tag survey (`dumpsys media.camera`, 27737 phone, read-only, nothing set yet):
+- Static: `org.quic.camera2.customhfrfps.info.CustomHFRFpsTable` (0x800d0000) and `CustomHFRConfigurations` (0x800d0001) list
+  4K and 1080p at 120 and 1080p/720p at 240 (the same sizes Camera2 reports); `org.quic.camera2.sensormode.info.SensorModeTable`
+  (0x80090000) lists the sensor modes. `com.oplus.available.stream.fps.ranges` (0x81190024) and `custom.video.60fps.zoom.range` are OPLUS tags.
+- Session-parameter keys advertised in `availableSessionKeys`: `org.codeaurora.qcamera3.sessionParameters.ForceSensorMode` (0x8020003e),
+  `SensorModesInConfig` (0x80200044), `dynamicFPSConfig` (0x80200008), plus `com.qti.chi.superslowmotionfrc` (CaptureStart/InterpolationFactor, an
+  interpolated super-slow-mo path), `org.codeaurora.qcamera3.sensor_meta_data.targetFPS`/`dynamicSensorModeSwitch`.
+- Untested idea: a plain (non-constrained) session with ForceSensorMode set to the HFR sensor mode index from SensorModeTable, or `dynamicFPSConfig`
+  / `targetFPS`, via `SessionConfiguration.setSessionParameters` (vendor keys are readable through `CameraCharacteristics.getAvailableSessionKeys`).
+  The stock camera app's exact choice is not known; needs a probe build that logs the keys' values on the stock app, or a trial in a debug build.
+
+
 ## R4 (27560)
 
 R4 order: ⋯ (MORE), EV, ISO, SHUTTER, APERTURE, FOCUS, AUTO. ⋯ swaps R4 for `ControlLayoutConfig.overflow()` (currently
