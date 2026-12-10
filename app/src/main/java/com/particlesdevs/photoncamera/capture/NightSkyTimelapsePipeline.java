@@ -56,15 +56,15 @@ public final class NightSkyTimelapsePipeline {
 
         Path manifest = null;
         try (NightSkyTimelapseSource.Materialized materialized =
-                     NightSkyTimelapseSource.materialize(source, scratchRoot, 92)) {
+                     NightSkyTimelapseSource.stream(source, scratchRoot, 92)) {
             if (cancelled.getAsBoolean())
                 throw new IllegalStateException("Night-sky rendering cancelled");
             TimelapseCaptureSession session = new TimelapseCaptureSession(spec);
-            for (int index = 0; index < materialized.frames().size(); index++) {
+            for (int index = 0; index < source.frames().size(); index++) {
                 NightSkyTimelapseSource.Frame frame = source.frames().get(index);
                 List<Long> timestamps = frame.stack().shifts().stream()
                         .map(NightSkyTimelapseStacker.Shift::captureMidUs).toList();
-                session.accept(materialized.frames().get(index),
+                session.accept(materialized.path(index),
                         new NightStackResult(true, frame.stack().contributors(), timestamps));
             }
             if (!session.beginRendering())

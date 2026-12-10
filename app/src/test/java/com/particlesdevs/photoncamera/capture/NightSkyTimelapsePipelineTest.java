@@ -30,7 +30,7 @@ public class NightSkyTimelapsePipelineTest {
                 source, output, root, spec(),
                 () -> false, (specification, frames, target, cancelled) -> {
                     encodedSpec.set(specification);
-                    encodedFrames.set(frames);
+                    encodedFrames.set(new java.util.ArrayList<>(frames));
                     for (Path frame : frames) assertTrue(Files.isRegularFile(frame));
                     Files.createFile(target);
                     return target;
@@ -69,6 +69,36 @@ public class NightSkyTimelapsePipelineTest {
 
         assertFalse(Files.exists(output));
         assertFalse(Files.exists(NightSkyTimelapseManifest.pathForMovie(output)));
+        try (var entries = Files.list(root)) {
+            assertEquals(0, entries.count());
+        }
+        Files.delete(root);
+    }
+
+    @Test public void streamedFramesAreIdenticalToMaterializedAndKeepOneOnDisk()
+            throws Exception {
+        NightSkyTimelapseSource.Source source = source();
+        Path root = Files.createTempDirectory("night-sky-stream-");
+        java.security.MessageDigest eager = java.security.MessageDigest.getInstance("SHA-256");
+        java.security.MessageDigest lazy = java.security.MessageDigest.getInstance("SHA-256");
+        try (NightSkyTimelapseSource.Materialized all =
+                     NightSkyTimelapseSource.materialize(source, root, 92)) {
+            for (Path frame : all.frames()) eager.update(Files.readAllBytes(frame));
+        }
+        try (NightSkyTimelapseSource.Materialized streamed =
+                     NightSkyTimelapseSource.stream(source, root, 92)) {
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) lazy.reset();
+                for (int index = 0; index < streamed.frames().size(); index++) {
+                    Path frame = streamed.frames().get(index);
+                    lazy.update(Files.readAllBytes(frame));
+                    long onDisk;
+                    try (var entries = Files.list(frame.getParent())) { onDisk = entries.count(); }
+                    assertEquals(1, onDisk);
+                }
+            }
+        }
+        assertArrayEquals(eager.digest(), lazy.digest());
         try (var entries = Files.list(root)) {
             assertEquals(0, entries.count());
         }

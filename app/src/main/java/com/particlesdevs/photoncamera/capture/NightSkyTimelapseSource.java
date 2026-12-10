@@ -45,19 +45,36 @@ public final class NightSkyTimelapseSource {
     public static final class Materialized implements AutoCloseable {
         private final Path directory;
         private final List<Path> frames;
+        private final List<Path> paths;
+        private final boolean lazy;
 
         Materialized(Path directory, List<Path> frames) {
             this.directory = directory;
             this.frames = List.copyOf(frames);
+            this.paths = this.frames;
+            this.lazy = false;
         }
 
+        Materialized(Path directory, List<Path> paths, List<Path> lazyFrames) {
+            this.directory = directory;
+            this.frames = lazyFrames;
+            this.paths = List.copyOf(paths);
+            this.lazy = true;
+        }
+
+        /** Frame files; a streamed set renders each one on first read and deletes its predecessor. */
         public List<Path> frames() {
             return frames;
         }
 
+        /** Frame identity without rendering it. */
+        public Path path(int index) {
+            return paths.get(index);
+        }
+
         @Override public void close() throws IOException {
             IOException failure = null;
-            for (Path frame : frames) {
+            for (Path frame : paths) {
                 try {
                     Files.deleteIfExists(frame);
                 } catch (IOException error) {
@@ -162,6 +179,44 @@ public final class NightSkyTimelapseSource {
             if (cleanup != null) error.addSuppressed(cleanup);
             throw error;
         }
+    }
+
+    public static Materialized stream(Source source, Path scratchRoot, int quality)
+            throws IOException {
+        return stream(source, scratchRoot, quality, NightSkyTimelapseSource::writeBitmap);
+    }
+
+    /** Disk use stays at one frame: each stack is written when first read in order. */
+    static Materialized stream(Source source, Path scratchRoot, int quality, Writer writer)
+            throws IOException {
+        if (source == null || scratchRoot == null || writer == null
+                || quality < 1 || quality > 100)
+            throw new IllegalArgumentException("Invalid Night-sky materialization request");
+        Files.createDirectories(scratchRoot);
+        Path directory = Files.createTempDirectory(scratchRoot, "night-sky-");
+        List<Frame> sourceFrames = source.frames();
+        List<Path> paths = new ArrayList<>(sourceFrames.size());
+        for (Frame frame : sourceFrames)
+            paths.add(directory.resolve(String.format(
+                    java.util.Locale.ROOT, "group-%03d.jpg", frame.group())));
+        List<Path> lazy = new java.util.AbstractList<>() {
+            private int lastIndex = -1;
+            @Override public int size() { return paths.size(); }
+            @Override public Path get(int index) {
+                try {
+                    if (index != lastIndex) {
+                        if (lastIndex >= 0) Files.deleteIfExists(paths.get(lastIndex));
+                        writer.write(paths.get(index), sourceFrames.get(index).stack(),
+                                source.width(), source.height(), quality);
+                        lastIndex = index;
+                    }
+                    return paths.get(index);
+                } catch (IOException error) {
+                    throw new java.io.UncheckedIOException(error);
+                }
+            }
+        };
+        return new Materialized(directory, paths, lazy);
     }
 
     private static int[] decodeBitmap(Path path, int width, int height) throws IOException {
