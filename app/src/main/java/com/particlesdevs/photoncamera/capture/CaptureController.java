@@ -1195,17 +1195,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             System.arraycopy(t, 0, mFaceView, best * 4, 4);
         }
         boolean eyeLock = false;
+        boolean fallbackFace = false;
+        if (n == 0 && vw > 0) {
+            float[] ff = mFrameFace;
+            if (ff != null && now - mFrameFaceAt < 800) {
+                System.arraycopy(ff, 0, mFaceView, 0, 4);
+                mFaceEyeBox[0] = ff[4]; mFaceEyeBox[1] = ff[5]; mFaceEyeBox[2] = ff[6];
+                n = 1; best = 0; fallbackFace = true;
+            }
+            scheduleFrameFace(view);
+        }
         if (n > 0) {
             mFaceSeenAt = now;
             android.hardware.camera2.params.Face primary = null;
             int idx = 0;
+            if (fallbackFace) eyeLock = true;
             for (int i = 0, k = 0; faces != null && i < faces.length && k < n; i++) {
                 if (faces[i].getScore() < 30) continue;
                 if (k == best) { primary = faces[i]; }
                 k++;
             }
             float fw = mFaceView[2] - mFaceView[0];
-            mFaceEyeBox[2] = Math.max(10f, fw * 0.11f);
+            if (!fallbackFace) mFaceEyeBox[2] = Math.max(10f, fw * 0.11f);
             Point le = primary == null ? null : primary.getLeftEyePosition();
             Point re = primary == null ? null : primary.getRightEyePosition();
             float cxv = vw / 2f, bestDist = Float.MAX_VALUE;
@@ -1218,7 +1229,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 float dist = Math.abs(mFaceTmp[0] - cxv);
                 if (dist < bestDist) { bestDist = dist; mFaceEyeBox[0] = mFaceTmp[0]; mFaceEyeBox[1] = mFaceTmp[1]; lockedEye = pt; }
             }
-            eyeLock = lockedEye != null;
+            eyeLock = fallbackFace || lockedEye != null;
             if (!eyeLock && primary != null && n > 0) {
                 // SIMPLE detection reports no landmarks: estimate the eye inside the face box.
                 float[] fr = new float[]{mFaceView[0], mFaceView[1], mFaceView[2], mFaceView[3]};
@@ -1245,6 +1256,63 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         fb.post(() -> fb.update(count, rects, eyeBox));
     }
     private boolean mFaceShown;
+
+    // Framework FaceDetector on a downscaled preview frame; only runs for Person AF while Camera2 reports no face.
+    private volatile float[] mFrameFace;
+    private volatile long mFrameFaceAt;
+    private boolean mFrameFaceBusy;
+    private long mFrameFaceNextAt;
+    private android.graphics.Bitmap mFrameFaceBmp, mFrameFace565;
+    private android.media.FaceDetector mFrameDetector;
+    private final android.media.FaceDetector.Face[] mFrameFaces = new android.media.FaceDetector.Face[1];
+    private final float[] mFrameFaceFace = new float[4], mFrameFaceEye = new float[3];
+
+    private void scheduleFrameFace(final GLPreview view) {
+        long now = SystemClock.elapsedRealtime();
+        final Handler handler = mBackgroundHandler;
+        synchronized (this) {
+            if (mFrameFaceBusy || now < mFrameFaceNextAt || handler == null || !view.getHolder().getSurface().isValid()) return;
+            mFrameFaceBusy = true;
+            mFrameFaceNextAt = now + 400;
+        }
+        final int w = Math.max(2, view.getWidth() / 8 & ~1), h = Math.max(2, view.getHeight() / 8 & ~1);
+        if (mFrameFaceBmp == null || mFrameFaceBmp.getWidth() != w || mFrameFaceBmp.getHeight() != h) {
+            mFrameFaceBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            mFrameFace565 = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565);
+            mFrameDetector = new android.media.FaceDetector(w, h, 1);
+        }
+        final android.graphics.Bitmap bmp = mFrameFaceBmp, b565 = mFrameFace565;
+        final android.media.FaceDetector det = mFrameDetector;
+        try {
+            android.view.PixelCopy.request(view, bmp, result -> {
+                float[] out = null;
+                try {
+                    if (result == android.view.PixelCopy.SUCCESS && PreferenceKeys.isPersonAf()) {
+                        new android.graphics.Canvas(b565).drawBitmap(bmp, 0, 0, null);
+                        mFrameFaces[0] = null;
+                        if (det.findFaces(b565, mFrameFaces) > 0 && mFrameFaces[0] != null) {
+                            android.media.FaceDetector.Face f = mFrameFaces[0];
+                            android.graphics.PointF mid = new android.graphics.PointF();
+                            f.getMidPoint(mid);
+                            if (f.confidence() > 0.4f && com.particlesdevs.photoncamera.control.EyeFaceBoxes.derive(
+                                    mid.x, mid.y, f.eyesDistance(), w, h, mFrameFaceFace, mFrameFaceEye)) {
+                                float sx = view.getWidth() / (float) w, sy = view.getHeight() / (float) h;
+                                out = new float[]{mFrameFaceFace[0] * sx, mFrameFaceFace[1] * sy, mFrameFaceFace[2] * sx,
+                                        mFrameFaceFace[3] * sy, mFrameFaceEye[0] * sx, mFrameFaceEye[1] * sy, mFrameFaceEye[2] * sx};
+                            }
+                        }
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "frame face detect skipped", e);
+                }
+                mFrameFace = out;
+                if (out != null) mFrameFaceAt = SystemClock.elapsedRealtime();
+                synchronized (CaptureController.this) { mFrameFaceBusy = false; }
+            }, handler);
+        } catch (RuntimeException e) {
+            synchronized (this) { mFrameFaceBusy = false; }
+        }
+    }
 
     private void driveFaceAf(android.hardware.camera2.params.Face face, Point eye, Rect crop, long now) {
         CaptureRequest.Builder builder = mPreviewRequestBuilder;

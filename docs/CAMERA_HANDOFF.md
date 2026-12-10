@@ -6251,7 +6251,7 @@ APV now takes precedence over Video Lab in `CaptureController.VideoInput` (Lab w
 ## 27604: tracking fails open, visible AF area
 - Subject tracking unavailable on a route (logical-opened/aux lens) no longer throws a red "could not apply" error; it falls back to app-side tracking and ordinary focus. The unsupported/mapping notices are neutral info banners.
 - TrackBoxView is fully opaque (held target turns amber instead of fading). Fixed AF policies (center/auto/spot/wide) draw a white AF-area box (`CaptureController.fixedAfAreaFraction`).
-- Not done: eye/face/body-specific boxes (need HAL-independent face source), per-frame allocation cleanup in objectTick.
+- Eye/face boxes without the HAL: see "HAL-independent face source" below. Not done: body boxes, per-frame allocation cleanup in objectTick.
 
 ## 27605: face/eye overlay
 
@@ -6391,3 +6391,8 @@ AI denoise dark skip: 27742 showed the rejection on a black scene is correct (`m
 ## Night save-time stages (27745-27747, dark room, tripod, 20 frames)
 Capture ~14.1 s (20 x 658 ms exposure, not optimizable); params+pack (RAW scrub) 2286 -> 617 ms after `getRow` bulk unpack, spike min/max early reject and a row-based hot-pixel candidate scan (host-tested exact: `TemporalSpikeScrubTest`; the replay dump is taken after the scrub so mergeDigest cannot cover it); frame-select ~0.15 s; esd4d.Run ~1.8-2.1 s (merge loop ~1.4 s = ~30 ms mergeAlign + ~40 ms combine per frame, ~3 ms gaps, so GPU-bound; no digest-safe change found); post+encode ~1.6 s. Saved 20.5 -> 18.2 s.
 Logcat's main ring buffer is only 256 KiB: a Night shot's early lines (scrub) are evicted within ~a minute. A "missing scrub log" on the first shot after install is eviction, not a skipped scrub (the scrub runs whenever a night policy and >=3 frames exist).
+
+
+## HAL-independent face source (offline, unverified live)
+
+With AF AREA = Person and no Camera2 face in the result, `CaptureController.scheduleFrameFace` copies the preview (PixelCopy, 1/8 size, every 400 ms, only while Person AF is on and Camera2 reports no face) into an RGB_565 bitmap and runs `android.media.FaceDetector` (framework, no ML Kit). `EyeFaceBoxes.derive` (host-tested) turns its eye midpoint and eye distance into the face box and a left-eye box; results older than 800 ms are dropped. The fallback face draws brackets and the eye square but does not drive AF. Live check pending: face in view, no face, and CPU cost.
