@@ -524,7 +524,10 @@ final class CameraQuickSettings {
                 if (!video()) choices.add(new Choice("n/a", text(R.string.quick_raw_color), false));
                 break;
             case BITRATE:
-                value = video() ? Integer.toString(bitrate() / 1_000_000) : "raw";
+                value = !video() ? "raw" : PreferenceKeys.isVideoBitrateAuto() && !PreferenceKeys.isVideoLab()
+                        ? "0" : Integer.toString(bitrate() / 1_000_000);
+                if (video() && !PreferenceKeys.isVideoLab())
+                    choices.add(new Choice("0", "Auto (" + PreferenceKeys.getVideoBitrateMbps() + " Mbit/s)", true));
                 if (video()) for (int mbps : new int[]{15, 30, 50, 100, 150, 200})
                     choices.add(new Choice(Integer.toString(mbps), mbps + " Mbit/s",
                             advertisedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
@@ -605,6 +608,14 @@ final class CameraQuickSettings {
             return false;
         }
         synchronized (camera.getPreviewRequestLock()) {
+            if (field == Field.BITRATE && "0".equals(value) && video() && !PreferenceKeys.isVideoLab()) {
+                PreferenceKeys.setVideoBitrateMbps(0);
+                PhotonCamera.getSettings().loadCache();
+                camera.beginPreviewModeChange();
+                camera.restartCamera();
+                owner.refreshCaptureSettings();
+                return true;
+            }
             return selectOwned(camera, field, value);
         }
     }
