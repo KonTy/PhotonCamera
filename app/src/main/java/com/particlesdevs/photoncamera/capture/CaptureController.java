@@ -2257,8 +2257,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             boolean apvChosen = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoApv()
                     && com.particlesdevs.photoncamera.processing.encoder.ApvRecorder.isAvailable();
             lab = !qualification && !hyperlapse && !superSteady && !apvChosen && PreferenceKeys.isVideoLab();
-            resolution = qualification || hyperlapse
+            resolution = qualification
                     ? "1920x1080"
+                    : hyperlapse
+                    ? PreferenceKeys.getLapseResolution()
                     : superSteady
                     ? new SuperSteadyCaptureSpec(
                             PreferenceKeys.getSuperSteadyPreset(),
@@ -2403,10 +2405,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (!PreferenceKeys.isEisPhotoOn())
                     throw new IllegalArgumentException(
                             "Hyperlapse requires electronic video stabilization");
-                Size requiredSize = new Size(1920, 1080);
+                Size requiredSize = new Size(LapseResolution.width(resolution),
+                        LapseResolution.height(resolution));
                 if (!requiredSize.equals(size))
-                    throw new IllegalArgumentException(
-                            "Hyperlapse requires the exact 1920x1080 camera output");
+                    throw new IllegalArgumentException("Hyperlapse " + LapseResolution.label(resolution)
+                            + " is not offered by this camera; pick a lower Lapse resolution in Settings");
                 int[] stabilization = owner.mCameraCharacteristics.get(
                         CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
                 if (!hyperlapseStabilizationAvailable(stabilization)) {
@@ -6753,7 +6756,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     /** Modes such as Super steady and Hyperlapse override the resolution without touching the user's pref. */
     static String effectiveVideoResolution() {
-        if (PreferenceKeys.isHyperlapse()) return "1920x1080";
+        if (PreferenceKeys.isHyperlapse()) return PreferenceKeys.getLapseResolution();
         if (PreferenceKeys.isSuperSteady()) return new SuperSteadyCaptureSpec(
                 PreferenceKeys.getSuperSteadyPreset(), SuperSteadyCaptureSpec.DEFAULT_BITRATE_BPS).sourceResolution();
         return PreferenceKeys.getVideoResolution();

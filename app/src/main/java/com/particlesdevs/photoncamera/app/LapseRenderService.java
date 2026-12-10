@@ -65,7 +65,7 @@ public final class LapseRenderService extends Service {
         }
     }
 
-    private static List<Path> pendingSidecars(Context context) {
+    public static List<Path> pendingSidecars(Context context) {
         migrateLegacy(context);
         return HyperlapseRenderQueue.pendingAll(queueDir(), legacyQueueDir(context));
     }
@@ -98,7 +98,11 @@ public final class LapseRenderService extends Service {
             manager.notify(NOTIFICATION_ID + 1, new NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_camera)
                     .setContentTitle("Hyperlapse saved for later")
-                    .setContentText(waiting + " waiting in DCIM/Camera/Lapse sources")
+                    .setContentText(waiting + " waiting in DCIM/Camera. Tap to see them")
+                    .setContentIntent(android.app.PendingIntent.getActivity(context, 1,
+                            new Intent(context, com.particlesdevs.photoncamera.ui.settings.SettingsActivity.class)
+                                    .putExtra("open_lapse_list", true),
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE))
                     .addAction(0, "Process now", process)
                     .setAutoCancel(true)
                     .setSilent(true)

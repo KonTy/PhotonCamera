@@ -107,9 +107,11 @@ final class CameraControlBindings {
                 @Override public void setAuto() { on().setAuto(); }
                 @Override public float current() { return on().current(); }
                 @Override public boolean isAuto() { return on().isAuto(); }
-                // Hyperlapse always renders 1080p30; the chip states the real output, never the video setting.
+                // Hyperlapse renders the Lapse resolution setting; the chip states the real output, never the video setting.
                 @Override public String label() {
-                    return PreferenceKeys.isHyperlapse() ? "1080p30" : on().label();
+                    return PreferenceKeys.isHyperlapse()
+                            ? com.particlesdevs.photoncamera.capture.LapseResolution.label(PreferenceKeys.getLapseResolution())
+                            : on().label();
                 }
                 @Override public boolean available() { return on().available(); }
                 @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }

@@ -263,11 +263,26 @@
                     android:title="Lapse processing: finish later"
                     android:summary="Off: a hyperlapse is assembled in the background right after Stop. On: it is saved with its stabilization data and assembled later, when the phone is charging or when this is switched off. The camera is free either way"
                     android:icon="@drawable/ic_ois"/>
+            <ListPreference
+                    android:key="pref_lapse_resolution"
+                    android:defaultValue="1920x1080"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse resolution"
+                    app:useSimpleSummaryProvider="true"
+                    android:entries="@array/lapse_resolution_entries"
+                    android:entryValues="@array/lapse_resolution_values"
+                    android:icon="@drawable/ic_ois"/>
+            <Preference
+                    android:layout="@layout/preference_with_margin"
+                    android:key="pref_lapse_list"
+                    android:title="Lapse processing list"
+                    android:summary="Waiting sources and finished hyperlapses and timelapses, with Process, Open, Share and Delete"
+                    android:icon="@drawable/ic_ois"/>
             <Preference
                     android:layout="@layout/preference_with_margin"
                     android:key="pref_lapse_process_now"
                     android:title="Process saved lapses now"
-                    android:summary="Assembles every hyperlapse saved for later. Sources are in DCIM/Camera/Lapse sources and are kept until the result is verified"
+                    android:summary="Assembles every hyperlapse saved for later. Sources are in DCIM/Camera, named HYPERLAPSE_SOURCE_*, and are kept until the result is verified"
                     android:icon="@drawable/ic_ois"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="@string/pref_video_use_logical_id_key"

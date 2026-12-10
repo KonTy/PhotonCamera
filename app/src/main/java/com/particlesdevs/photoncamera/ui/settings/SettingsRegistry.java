@@ -181,6 +181,8 @@ public final class SettingsRegistry {
         s("pref_video_ois_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 10),
         s("pref_video_screen_off_indicator_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
         s("pref_lapse_finish_later", Type.SWITCH, "false", "stabilization", Mode.MOVIE, Proc.ANY, false, 12),
+        s("pref_lapse_resolution", Type.LIST, "1920x1080", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
+        s("pref_lapse_list", Type.ACTION, null, "stabilization", Mode.MOVIE, Proc.ANY, false, 14),
         s("pref_lapse_process_now", Type.ACTION, null, "stabilization", Mode.MOVIE, Proc.ANY, false, 13),
         s("pref_video_use_logical_id_key", Type.SWITCH, "false", "debug", Mode.MOVIE, Proc.ANY, true, 10),
         s("pref_video_logical_id_key", Type.TEXT, "0", "debug", Mode.MOVIE, Proc.ANY, true, 20),

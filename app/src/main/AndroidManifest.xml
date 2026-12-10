@@ -47,6 +47,18 @@
         android:theme="@style/Theme.Photon.BaseApp"
         tools:targetApi="q">
         <activity
+            android:name="com.particlesdevs.photoncamera.ui.settings.LapseShareActivity"
+            android:label="Photon: Make hyperlapse"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name="com.particlesdevs.photoncamera.ui.settings.SettingsActivity"
             android:theme="@style/Theme.Photon.SettingsActivity" />
         <service

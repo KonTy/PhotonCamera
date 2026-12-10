@@ -298,6 +298,42 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             setVersionDetails();
             setHdrxTitle();
             viewfinderBackgroundBefore = PreferenceKeys.getViewfinderBackground();
+            androidx.preference.ListPreference lapseRes = findPreference("pref_lapse_resolution");
+            if (lapseRes != null) {
+                lapseRes.setOnPreferenceChangeListener((preference, value) -> {
+                    String wanted = com.particlesdevs.photoncamera.capture.LapseResolution.normalize((String) value);
+                    java.util.function.Predicate<String> encoderOk = r ->
+                            com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport
+                                    .advertisesQuickVideoFormat(
+                                            com.particlesdevs.photoncamera.capture.LapseResolution.width(r),
+                                            com.particlesdevs.photoncamera.capture.LapseResolution.height(r),
+                                            com.particlesdevs.photoncamera.capture.LapseResolution.OUTPUT_FPS,
+                                            24_000_000, PreferenceKeys.isVideoHevc(), false, true);
+                    if (encoderOk.test(wanted)) return true;
+                    String best = com.particlesdevs.photoncamera.capture.LapseResolution.highestSupported(encoderOk);
+                    String bestLabel = com.particlesdevs.photoncamera.capture.LapseResolution.label(best);
+                    new androidx.appcompat.app.AlertDialog.Builder(requireActivity())
+                            .setTitle(com.particlesdevs.photoncamera.capture.LapseResolution.label(wanted) + " lapse not supported")
+                            .setMessage("This phone's video encoder cannot produce "
+                                    + com.particlesdevs.photoncamera.capture.LapseResolution.label(wanted)
+                                    + " here. Switch Lapse resolution to " + bestLabel + "?")
+                            .setPositiveButton("Yes", (d, w) -> lapseRes.setValue(best))
+                            .setNegativeButton("No", null)
+                            .show();
+                    return false;
+                });
+            }
+            Preference lapseList = findPreference("pref_lapse_list");
+            if (lapseList != null) {
+                lapseList.setOnPreferenceClickListener(preference -> {
+                    LapseProcessingDialog.show(requireActivity());
+                    return true;
+                });
+                if (requireActivity().getIntent().getBooleanExtra("open_lapse_list", false)) {
+                    requireActivity().getIntent().removeExtra("open_lapse_list");
+                    LapseProcessingDialog.show(requireActivity());
+                }
+            }
             Preference processNow = findPreference("pref_lapse_process_now");
             if (processNow != null) {
                 int waiting = com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(mContext);
@@ -306,7 +342,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 processNow.setOnPreferenceClickListener(preference -> {
                     int count = com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(mContext);
                     android.widget.Toast.makeText(mContext, count == 0
-                            ? "No saved lapses. Sources appear in DCIM/Camera/Lapse sources"
+                            ? "No saved lapses. Sources appear in DCIM/Camera as HYPERLAPSE_SOURCE_*"
                             : "Processing " + count + " saved lapse(s) in the background",
                             android.widget.Toast.LENGTH_LONG).show();
                     if (count > 0) com.particlesdevs.photoncamera.app.LapseRenderService.start(mContext);

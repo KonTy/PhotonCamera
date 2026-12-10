@@ -1021,6 +1021,12 @@ public class PreferenceKeys {
     }
 
     /** Lapse processing: true saves a sidecar and waits, false renders in the background right after stop. */
+    public static String getLapseResolution() {
+        return com.particlesdevs.photoncamera.capture.LapseResolution.normalize(
+                preferenceKeys == null ? null : preferenceKeys.settingsManager.getString(
+                        SCOPE_GLOBAL, "pref_lapse_resolution", "1920x1080"));
+    }
+
     public static boolean isLapseFinishLater() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, "pref_lapse_finish_later", false);
