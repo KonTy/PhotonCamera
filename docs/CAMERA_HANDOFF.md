@@ -12,6 +12,14 @@
 - 8K/APV 8K probes drain the encoder and write no file (nothing to delete).
 - `ProbeGate`: FAILED/UNSTABLE/disabled results make the matching resolution/fps/codec/HDR choice a `conflict` (selectable, confirm dialog, switch to highest verified combo). Nothing is greyed out. "Disable mode" is the persisted flag read by the same gate.
 
+- 27775 (not live-verified): lens probe is tolerant of `onCaptureFailed` when a later frame completes and iterates `DeviceProbes.candidates` (YUV/JPEG/PRIVATE/RAW, ~640x480 and ~1280x720, max 5). HFR probe tries the record surface alone, then adds `DrainedPreview` (EGL pbuffer + `updateTexImage`), because an undrained SurfaceTexture stalled the camera (0 frames). Lens 1/lens 6/HFR still need a live rerun.
+
+## Preview provider CPU (27775, not live-verified)
+- Baseline on 27774: `vendor.qti.camera.provider` ~125-130% in Photo and in Video 8K60, 0% with Photon closed; Photon ~25%.
+- Cause found: `getSelectedFpsRange()` returned the global fps (60 from the video setting) for the Photo/Night/Panorama preview. `PreviewFpsPolicy.useAutoRange` now selects the auto range (max <=30) for those modes when not recording; Video is unchanged.
+- The repeating preview request enabled `STATISTICS_LENS_SHADING_MAP_MODE_ON`; it is now set only when not recording and not in video mode.
+- Preview YUV/RAW ImageReaders are only capture targets (repeating target only in ZSL) and were left alone; face detect is already OFF in the repeating request. Re-measure on the phone; if still high, next suspects are the 4080x3064 RAW16 stream and the Video preview fps.
+
 ## 27729 window orientation, ModeChipPolicy, test-phone notes
 
 - Window orientation: `CameraActivity` is always landscape. `WindowOrientationPolicy` (fed by `OrientationEventListener`, hysteresis 35/55 degrees) requests REVERSE_LANDSCAPE only for USB-left landscape (~90 degrees); portrait, upside down and USB-right request LANDSCAPE, flat readings keep the state. The old SENSOR_LANDSCAPE left the bottom controls at the top after the sequence landscape(USB left) -> portrait. Icons counter-rotate via `UiOrientation`; EXIF comes from `Gravity`. Real-hold sequence is still unverified on hardware.
