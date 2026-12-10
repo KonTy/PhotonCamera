@@ -452,7 +452,11 @@ final class CameraControlsController {
         r4.post(() -> {
             if (destroyed) return;
             r4.bind(r4Items(), bindings);
-            overlay.bind(ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), bindings);
+            overlay.bind(com.particlesdevs.photoncamera.ui.camera.controls.TopBarChipPolicy.filter(
+                    ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), mode,
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse(),
+                    com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()
+                            && com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLabSlowMotion()), bindings);
             pinned.bind(ControlLayoutConfig.resolve(Slot.PINNED, mode, orientation), bindings);
         });
         // Cold start restores the saved mode before every chip's source is ready; render once more so no chip shows a stale value.
