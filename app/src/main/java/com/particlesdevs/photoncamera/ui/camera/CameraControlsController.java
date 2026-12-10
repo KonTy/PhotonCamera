@@ -167,7 +167,11 @@ final class CameraControlsController {
 
     void setMode(CameraMode m) {
         Mode next = toMode(m);
-        if (next == mode) return;
+        if (next == mode) {
+            // Hyperlapse is a flag on VIDEO: chips must follow it even though the mode did not change.
+            refresh();
+            return;
+        }
         mode = next;
         if (popup != null) popup.dismiss();
         closeSlider();
