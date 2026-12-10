@@ -2,8 +2,8 @@ package com.particlesdevs.photoncamera.capture;
 
 /** Decides whether a long interval gap should close the camera device instead of only stopping the stream. */
 public final class IdleClosePlanner {
-    /** Shortest gap worth a full close/reopen. */
-    public static final long MIN_GAP_MS = 60_000L;
+    /** Shortest remaining wait worth a full close/reopen; a 60 s interval leaves about 55 s after the shot. */
+    public static final long MIN_GAP_MS = 50_000L;
     /** Reopen lead: device open, session configure and AE/AF convergence. */
     public static final long REOPEN_LEAD_MS = 4_000L;
 

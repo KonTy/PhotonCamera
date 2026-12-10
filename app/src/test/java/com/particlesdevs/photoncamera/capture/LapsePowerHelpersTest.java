@@ -25,8 +25,8 @@ public class LapsePowerHelpersTest {
     @Test public void deviceCloseOnlyWhenEnabledAndGapIsLong() {
         assertEquals(0L, IdleClosePlanner.closedMs(false, false, 120_000L));
         assertEquals(0L, IdleClosePlanner.closedMs(true, true, 120_000L));
-        assertEquals(0L, IdleClosePlanner.closedMs(true, false, 59_999L));
-        assertEquals(56_000L, IdleClosePlanner.closedMs(true, false, 60_000L));
+        assertEquals(0L, IdleClosePlanner.closedMs(true, false, 49_999L));
+        assertEquals(46_000L, IdleClosePlanner.closedMs(true, false, 50_000L));
     }
 
     @Test public void gyroLatencyClampedToFifo() {
