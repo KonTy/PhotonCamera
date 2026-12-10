@@ -22,6 +22,13 @@ public class LapsePowerHelpersTest {
                 .contains("drain=2.00%/h"));
     }
 
+    @Test public void deviceCloseOnlyWhenEnabledAndGapIsLong() {
+        assertEquals(0L, IdleClosePlanner.closedMs(false, false, 120_000L));
+        assertEquals(0L, IdleClosePlanner.closedMs(true, true, 120_000L));
+        assertEquals(0L, IdleClosePlanner.closedMs(true, false, 59_999L));
+        assertEquals(56_000L, IdleClosePlanner.closedMs(true, false, 60_000L));
+    }
+
     @Test public void gyroLatencyClampedToFifo() {
         assertEquals(0, HikeGyroBatching.maxLatencyUs(0, 20_000, 10_000_000));
         assertEquals(2_000_000, HikeGyroBatching.maxLatencyUs(100, 20_000, 10_000_000));
