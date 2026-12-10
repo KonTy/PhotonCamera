@@ -6308,8 +6308,8 @@ verifies it, scans it and deletes the temporary parts. Sources are kept. Gyro sl
 boundary angles (`LapseSegments.slice`), so the path is continuous across a join. After a crash the parts that
 finished are joined at the next launch (`resumeIfDue`).
 
-Needs phone (not live-verified): that `setNextOutputFile` rolls over on `MAX_DURATION_REACHED` on this
-device, that segments are gapless, concat A/V timing, 3-axis gyro sign/focal calibration, and the timelapse
+Live-verified: `setNextOutputFile` rolls over only on the max file size (not duration), so parts are size-based; three
+parts joined into one monotonic 4K HEVC file. Needs phone (not live-verified): A/V timing, concat A/V timing, 3-axis gyro sign/focal calibration, and the timelapse
 frame-gap run (`TimelapseEncodeFrameGaps` log line).
 
 Debug: write seconds (10-300) to `Android/data/<package>/files/lapse_segment_seconds` to shorten live lapse
@@ -6327,3 +6327,9 @@ It uses the same setters and mode/shutter paths as the UI and logs state under t
 committed, and logs `start recordPath=hyperlapse|video|timelapse`; a path that contradicts the requested mode stops the
 recording. The real shutter reads the committed prefs synchronously in `VideoStart`, so a quick mode switch followed by
 a tap cannot pick a different path; it is only rejected ("not ready") while the session reconfigures.
+
+Timelapse failure handling: interval capture requires the RAW provider path (a RAW-capable back camera with RAW or
+RAW + JPEG output). If a shot fails (for example camera id 2 on the RAW-less provider path), the timelapse session is
+cancelled and cleared (`TimelapseCaptureSession.abandoned()`), so `timelapseActive` resets, and the user gets the
+conflict dialog offering to switch the output format to RAW + JPEG (No changes nothing). The camera is not switched
+automatically. The frame-gap run (`TimelapseEncodeFrameGaps`) must use a RAW format on a RAW-capable back camera.
