@@ -70,6 +70,8 @@ public final class HyperlapseCaptureSpec {
     public int sourceFps() { return sourceFps; }
     public int width() { return width; }
     public int height() { return height; }
+    public int bitrateBps() { return bitrateBps; }
+    public boolean hevc() { return hevc; }
 
     public long samplingIntervalUs() {
         // Speed is always relative to the fixed 30 fps output, whatever the capture fps.

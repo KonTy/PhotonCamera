@@ -4231,8 +4231,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (renderHyperlapse) {
             try {
-                startHyperlapseRender(attempt.output.toPath(), attempt.input.hyperlapseSpec,
-                        renderGyro);
+                if (!enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec,
+                        renderGyro)) {
+                    startHyperlapseRender(attempt.output.toPath(), attempt.input.hyperlapseSpec,
+                            renderGyro);
+                } else {
+                    renderHyperlapse = false;
+                }
             } catch (RuntimeException error) {
                 Log.e(TAG, "Hyperlapse render admission failed", error);
                 renderHyperlapse = false;
@@ -9439,6 +9444,32 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void scanSuperSteadyFallback(Path source) {
         if (source != null && Files.isRegularFile(source))
             cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(source.toFile()));
+    }
+
+    /**
+     * Hands the render to LapseRenderService through a persisted sidecar so the camera is free at once.
+     * Returns false when the sidecar cannot be written, in which case the caller renders in-process.
+     */
+    private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
+                                      List<HyperlapseGyroPath.Sample> gyro) {
+        if (activity == null || source == null || spec == null) return false;
+        try {
+            com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(
+                    com.particlesdevs.photoncamera.app.LapseRenderService.queueDir(activity),
+                    java.util.UUID.randomUUID().toString(),
+                    new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.Entry(
+                            source, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
+                            spec.bitrateBps(), spec.hevc(), gyro));
+        } catch (IOException | RuntimeException error) {
+            Log.e(TAG, "Hyperlapse sidecar could not be written", error);
+            return false;
+        }
+        if (PreferenceKeys.isLapseFinishLater()) {
+            PhotonCamera.showToast("Hyperlapse saved to finish later");
+        } else {
+            com.particlesdevs.photoncamera.app.LapseRenderService.start(activity);
+        }
+        return true;
     }
 
     private void startHyperlapseRender(Path source, HyperlapseCaptureSpec spec,

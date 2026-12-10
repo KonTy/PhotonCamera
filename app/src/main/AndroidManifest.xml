@@ -63,6 +63,15 @@
                 android:exported="false"
                 android:foregroundServiceType="camera|microphone"
                 android:stopWithTask="false" />
+        <service
+                android:name="com.particlesdevs.photoncamera.app.LapseRenderService"
+                android:exported="false"
+                android:foregroundServiceType="specialUse"
+                android:stopWithTask="false">
+            <property
+                    android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                    android:value="User-requested offline rendering of a recorded hyperlapse, with a visible progress notification; no camera or microphone access." />
+        </service>
         <activity
             android:name="com.particlesdevs.photoncamera.ui.SplashActivity"
             android:theme="@style/Theme.Photon.Splash"

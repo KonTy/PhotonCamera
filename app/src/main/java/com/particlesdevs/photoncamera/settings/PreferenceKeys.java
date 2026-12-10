@@ -1020,6 +1020,12 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, "pref_dial_haptics", true);
     }
 
+    /** Lapse processing: true saves a sidecar and waits, false renders in the background right after stop. */
+    public static boolean isLapseFinishLater() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, "pref_lapse_finish_later", false);
+    }
+
     public static boolean isVideoScreenOffRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);

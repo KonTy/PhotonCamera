@@ -257,6 +257,13 @@
                     android:summary="The SOR (screen off recording) chip shows a black screen with a blinking red dot. Off leaves the screen to the Power button; recording continues either way"
                     android:icon="@drawable/ic_ois"/>
             <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_finish_later"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse processing: finish later"
+                    android:summary="Off: a hyperlapse is assembled in the background right after Stop. On: it is saved with its stabilization data and assembled later, when the phone is charging or when this is switched off. The camera is free either way"
+                    android:icon="@drawable/ic_ois"/>
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
                     android:key="@string/pref_video_use_logical_id_key"
                     android:defaultValue="false"
                     android:layout="@layout/preference_with_margin"

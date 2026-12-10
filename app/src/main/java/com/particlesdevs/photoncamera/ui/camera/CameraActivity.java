@@ -172,6 +172,9 @@ public class CameraActivity extends BaseActivity {
         hideSystemUI();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         setContentView(R.layout.activity_camera);
+        getWindow().getDecorView().postDelayed(() -> {
+            if (!isFinishing()) com.particlesdevs.photoncamera.app.LapseRenderService.resumeIfDue(this);
+        }, 5000);
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.MAIN_ACTIVITY_LAYOUT_READY);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
