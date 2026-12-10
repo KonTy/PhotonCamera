@@ -46,6 +46,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Photon.BaseApp"
         tools:targetApi="q">
+        <receiver
+            android:name="com.particlesdevs.photoncamera.ui.camera.DebugLapseReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.particlesdevs.photoncamera.DEBUG_LAPSE" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name="com.particlesdevs.photoncamera.ui.settings.LapseShareActivity"
             android:label="Photon: Make hyperlapse"

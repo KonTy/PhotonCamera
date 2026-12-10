@@ -1032,6 +1032,14 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, "pref_lapse_finish_later", false);
     }
 
+    public static void setLapseFinishLater(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_lapse_finish_later", value);
+    }
+
+    public static void setLapseProcessWhileRecording(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_lapse_process_while_recording", value);
+    }
+
     public static boolean isLapseProcessWhileRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, "pref_lapse_process_while_recording", false);

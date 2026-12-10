@@ -6295,3 +6295,11 @@ frame-gap run (`TimelapseEncodeFrameGaps` log line).
 
 Debug: write seconds (10-300) to `Android/data/<package>/files/lapse_segment_seconds` to shorten live lapse
 parts for tests. The phone procedure is `scripts/live_lapse_phone_test.sh`.
+
+## Debug lapse control (phone tests)
+
+`DebugLapseReceiver` (action `com.particlesdevs.photoncamera.DEBUG_LAPSE`) is exported but needs the DUMP permission
+(adb shell only) and is ignored unless `files/lapse_segment_seconds` exists. Extras: `mode` (hyperlapse|timelapse),
+`speed`, `pwr`, `finishLater`, `segSeconds` (10..300, rewrites the override file), `cmd` (start|stop|status).
+It uses the same setters and mode/shutter paths as the UI and logs state under tag `PhotonLapseDebug`.
+`scripts/live_lapse_phone_test.sh` drives it unattended; the pan calibration stays a guided manual step.

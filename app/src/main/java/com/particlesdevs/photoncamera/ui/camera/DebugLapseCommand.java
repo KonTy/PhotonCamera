@@ -1,0 +1,84 @@
+package com.particlesdevs.photoncamera.ui.camera;
+
+import java.io.File;
+import java.util.Locale;
+
+/** Parsed extras of the debug lapse broadcast; pure Java so it is host-testable. */
+final class DebugLapseCommand {
+    static final String ACTION = "com.particlesdevs.photoncamera.DEBUG_LAPSE";
+    static final String GATE_FILE = "lapse_segment_seconds";
+
+    interface Extras {
+        /** String form of the extra, or null when absent. */
+        String get(String key);
+    }
+
+    enum Mode { HYPERLAPSE, TIMELAPSE }
+
+    enum Cmd { START, STOP, STATUS }
+
+    final Mode mode;
+    final Integer speed;
+    final Boolean processWhileRecording;
+    final Boolean finishLater;
+    final Integer segSeconds;
+    final Cmd cmd;
+
+    private DebugLapseCommand(Mode mode, Integer speed, Boolean pwr, Boolean finishLater,
+                              Integer segSeconds, Cmd cmd) {
+        this.mode = mode;
+        this.speed = speed;
+        this.processWhileRecording = pwr;
+        this.finishLater = finishLater;
+        this.segSeconds = segSeconds;
+        this.cmd = cmd;
+    }
+
+    /** The receiver only acts while the segment-length override file exists in the app's files dir. */
+    static boolean gateOpen(File filesDir) {
+        return filesDir != null && new File(filesDir, GATE_FILE).isFile();
+    }
+
+    static DebugLapseCommand parse(Extras extras) {
+        Mode mode = null;
+        String m = lower(extras.get("mode"));
+        if (m != null) {
+            if (m.equals("hyperlapse")) mode = Mode.HYPERLAPSE;
+            else if (m.equals("timelapse")) mode = Mode.TIMELAPSE;
+            else throw new IllegalArgumentException("mode must be hyperlapse or timelapse: " + m);
+        }
+        Cmd cmd = null;
+        String c = lower(extras.get("cmd"));
+        if (c != null) {
+            switch (c) {
+                case "start": cmd = Cmd.START; break;
+                case "stop": cmd = Cmd.STOP; break;
+                case "status": cmd = Cmd.STATUS; break;
+                default: throw new IllegalArgumentException("cmd must be start, stop or status: " + c);
+            }
+        }
+        Integer speed = null;
+        String s = extras.get("speed");
+        if (s != null) speed = Integer.valueOf(s.trim());
+        Integer seg = null;
+        String g = extras.get("segSeconds");
+        if (g != null) {
+            seg = Integer.valueOf(g.trim());
+            if (seg < 10 || seg > 300) throw new IllegalArgumentException("segSeconds must be 10..300");
+        }
+        return new DebugLapseCommand(mode, speed, bool(extras.get("pwr")),
+                bool(extras.get("finishLater")), seg, cmd);
+    }
+
+    private static String lower(String v) {
+        return v == null ? null : v.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static Boolean bool(String v) {
+        String s = lower(v);
+        if (s == null) return null;
+        if (s.equals("true") || s.equals("1") || s.equals("on")) return Boolean.TRUE;
+        if (s.equals("false") || s.equals("0") || s.equals("off")) return Boolean.FALSE;
+        throw new IllegalArgumentException("not a boolean: " + v);
+    }
+}

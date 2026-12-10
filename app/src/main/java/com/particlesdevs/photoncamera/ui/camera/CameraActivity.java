@@ -731,6 +731,18 @@ public class CameraActivity extends BaseActivity {
     private static java.lang.ref.WeakReference<CameraActivity> screenOffHost;
     private ScreenOffOverlayView screenOffOverlay;
 
+    static CameraActivity debugHost() {
+        CameraActivity activity = screenOffHost != null ? screenOffHost.get() : null;
+        return activity == null || activity.isFinishing() ? null : activity;
+    }
+
+    CameraUIViewImpl debugUi() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (fragment instanceof CameraFragment f && f.getCameraUIView() instanceof CameraUIViewImpl ui)
+            return ui;
+        return null;
+    }
+
     /** Enters the screen-off cover over the live viewfinder; recording keeps running underneath. */
     static boolean enterScreenOff() {
         CameraActivity activity = screenOffHost != null ? screenOffHost.get() : null;

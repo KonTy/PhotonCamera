@@ -1,0 +1,49 @@
+package com.particlesdevs.photoncamera.ui.camera;
+
+import static org.junit.Assert.*;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.Test;
+
+public class DebugLapseCommandTest {
+    private static DebugLapseCommand parse(String... kv) {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return DebugLapseCommand.parse(m::get);
+    }
+
+    @Test public void parsesAllExtras() {
+        DebugLapseCommand c = parse("mode", "Hyperlapse", "speed", "120", "pwr", "true",
+                "finishLater", "0", "segSeconds", "20", "cmd", "START");
+        assertEquals(DebugLapseCommand.Mode.HYPERLAPSE, c.mode);
+        assertEquals(Integer.valueOf(120), c.speed);
+        assertEquals(Boolean.TRUE, c.processWhileRecording);
+        assertEquals(Boolean.FALSE, c.finishLater);
+        assertEquals(Integer.valueOf(20), c.segSeconds);
+        assertEquals(DebugLapseCommand.Cmd.START, c.cmd);
+    }
+
+    @Test public void absentExtrasStayNull() {
+        DebugLapseCommand c = parse();
+        assertNull(c.mode); assertNull(c.speed); assertNull(c.processWhileRecording);
+        assertNull(c.finishLater); assertNull(c.segSeconds); assertNull(c.cmd);
+    }
+
+    @Test public void rejectsBadValues() {
+        for (String[] bad : new String[][]{{"mode", "video"}, {"cmd", "go"}, {"pwr", "maybe"},
+                {"segSeconds", "5"}, {"segSeconds", "301"}, {"speed", "fast"}}) {
+            try { parse(bad); fail(bad[0]); } catch (IllegalArgumentException expected) { }
+        }
+    }
+
+    @Test public void gateNeedsOverrideFile() throws Exception {
+        File dir = Files.createTempDirectory("dbg").toFile();
+        assertFalse(DebugLapseCommand.gateOpen(dir));
+        assertFalse(DebugLapseCommand.gateOpen(null));
+        Files.write(new File(dir, DebugLapseCommand.GATE_FILE).toPath(), "20".getBytes());
+        assertTrue(DebugLapseCommand.gateOpen(dir));
+    }
+}
