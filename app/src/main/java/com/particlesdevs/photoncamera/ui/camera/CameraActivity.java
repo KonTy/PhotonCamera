@@ -672,7 +672,17 @@ public class CameraActivity extends BaseActivity {
                 .getString("pref_force_ui_orientation", "auto");
         setRequestedOrientation("landscape".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 : "portrait".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : windowReverse ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+    }
+
+    private boolean windowReverse;
+
+    /** Called by the camera fragment when the phone is held landscape with USB left/right. */
+    void setWindowReverse(boolean reverse) {
+        if (windowReverse == reverse) return;
+        windowReverse = reverse;
+        applyForcedOrientation();
     }
 
     @Override

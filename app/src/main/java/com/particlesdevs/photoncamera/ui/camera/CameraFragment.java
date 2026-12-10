@@ -251,6 +251,7 @@ public class CameraFragment extends Fragment {
     }
 
     private final UiOrientation uiOrientation = new UiOrientation();
+    private final WindowOrientationPolicy windowOrientation = new WindowOrientationPolicy();
     private ContentRotator contentRotator;
     private int uiDisplayRotation = -1;
     private android.view.OrientationEventListener uiOrientationListener;
@@ -283,6 +284,9 @@ public class CameraFragment extends Fragment {
                 @Override
                 public void onOrientationChanged(int degrees) {
                     if (activity == null || uiOrientationOverride) return;
+                    if (windowOrientation.update(degrees) && activity instanceof CameraActivity) {
+                        ((CameraActivity) activity).setWindowReverse(windowOrientation.isReverse());
+                    }
                     if (uiOrientation.update(degrees, currentDisplayRotation())) applyUiRotation(true);
                 }
             };
