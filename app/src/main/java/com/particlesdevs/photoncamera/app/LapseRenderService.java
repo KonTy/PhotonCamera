@@ -83,6 +83,31 @@ public final class LapseRenderService extends Service {
         }
     }
 
+    /** Persistent "saved for later" notification whose Process now action starts the render service. */
+    public static void notifySavedForLater(Context context) {
+        try {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager == null) return;
+            if (manager.getNotificationChannel(CHANNEL) == null)
+                manager.createNotificationChannel(new NotificationChannel(CHANNEL,
+                        "Hyperlapse processing", NotificationManager.IMPORTANCE_LOW));
+            int waiting = pendingCount(context);
+            android.app.PendingIntent process = android.app.PendingIntent.getForegroundService(
+                    context, 0, new Intent(context, LapseRenderService.class),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(NOTIFICATION_ID + 1, new NotificationCompat.Builder(context, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_menu_camera)
+                    .setContentTitle("Hyperlapse saved for later")
+                    .setContentText(waiting + " waiting in DCIM/Camera/Lapse sources")
+                    .addAction(0, "Process now", process)
+                    .setAutoCancel(true)
+                    .setSilent(true)
+                    .build());
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Saved-for-later notification failed", error);
+        }
+    }
+
     /** Resumes leftovers at launch: always when processing right after stop, else only while charging. */
     public static void resumeIfDue(Context context) {
         if (pendingCount(context) == 0) return;
@@ -99,6 +124,8 @@ public final class LapseRenderService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (running) return START_NOT_STICKY;
         running = true;
+        NotificationManager saved = getSystemService(NotificationManager.class);
+        if (saved != null) saved.cancel(NOTIFICATION_ID + 1);
         try {
             Notification notification = notification("Preparing hyperlapse", 0, 0);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

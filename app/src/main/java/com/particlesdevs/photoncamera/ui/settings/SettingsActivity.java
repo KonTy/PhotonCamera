@@ -298,6 +298,21 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             setVersionDetails();
             setHdrxTitle();
             viewfinderBackgroundBefore = PreferenceKeys.getViewfinderBackground();
+            Preference processNow = findPreference("pref_lapse_process_now");
+            if (processNow != null) {
+                int waiting = com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(mContext);
+                processNow.setTitle(waiting == 0 ? "Process saved lapses now"
+                        : "Process saved lapses now (" + waiting + " waiting)");
+                processNow.setOnPreferenceClickListener(preference -> {
+                    int count = com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(mContext);
+                    android.widget.Toast.makeText(mContext, count == 0
+                            ? "No saved lapses. Sources appear in DCIM/Camera/Lapse sources"
+                            : "Processing " + count + " saved lapse(s) in the background",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    if (count > 0) com.particlesdevs.photoncamera.app.LapseRenderService.start(mContext);
+                    return true;
+                });
+            }
             androidx.preference.SwitchPreferenceCompat ready = findPreference(CameraReadyMode.KEY);
             if (ready != null) {
                 ready.setChecked(CameraReadyMode.selected(mContext));
