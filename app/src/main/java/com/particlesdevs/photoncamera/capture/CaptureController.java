@@ -5009,8 +5009,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return LowFpsRange.choose(advertised, HyperlapseCaptureSpec.HIKE_SOURCE_FPS,
                     HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
         }
-        if (IdleDebug.fps30() && !mIsRecordingVideo
-                && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) return new Range<>(30, 30);
+        if (IdleDebug.idleCapFps(PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO,
+                mIsRecordingVideo, PhotonCamera.getSettings().fpsMode) == 30) return new Range<>(30, 30);
         if (PreviewFpsPolicy.useAutoRange(PhotonCamera.getSettings().selectedMode, mIsRecordingVideo)
                 && FpsRangeAuto != null) return FpsRangeAuto;
         int fpsMode = mIsRecordingVideo && attempt != null
