@@ -148,7 +148,7 @@ public class SaverImplementation {
     }
 
     protected Path stillJpegOutputPath() {
-        if (externalStillBasePath == null) return ImagePath.newImageFilePath();
+        if (externalStillBasePath == null) return ImagePath.getNewImageFilePath("jpg");
         return Paths.get(externalStillBasePath.toAbsolutePath() + ".jpg");
     }
 

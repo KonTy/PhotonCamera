@@ -42,7 +42,8 @@ public class JPEGSaver extends DefaultSaver {
 
                 IMAGE_BUFFER.clear();
             }
-        } catch (IOException | NullPointerException e) {
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.e(TAG, "JPEG save failed", e);
             image.close();
             processingEventsListener.onProcessingError("JPEG save failed");
             processingEventsListener.notifyImageSavedStatus(false, null);
