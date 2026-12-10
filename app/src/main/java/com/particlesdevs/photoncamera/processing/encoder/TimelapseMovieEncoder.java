@@ -90,10 +90,12 @@ public final class TimelapseMovieEncoder {
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             MuxState state = new MuxState(muxer, spec);
 
+            LiveFrameGauge gauge = new LiveFrameGauge();
             for (int index = 0; index < frames.size(); index++) {
                 if (cancelled.getAsBoolean())
                     throw new IllegalStateException("Timelapse rendering cancelled");
                 Bitmap frame = decodeFrame(frames.get(index), spec.outputWidth(), spec.outputHeight());
+                gauge.acquire();
                 try {
                     ByteBuffer rgba = ByteBuffer.allocateDirect(
                             spec.outputWidth() * spec.outputHeight() * 4);
@@ -113,7 +115,10 @@ public final class TimelapseMovieEncoder {
                     }
                 } finally {
                     frame.recycle();
+                    gauge.release();
                 }
+                android.util.Log.i("TimelapseRender", "frame=" + (index + 1) + "/" + frames.size()
+                        + " liveBitmaps=" + gauge.live() + " peakBitmaps=" + gauge.peak());
                 drain(codec, state, false);
             }
 

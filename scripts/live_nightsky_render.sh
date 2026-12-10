@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Night-sky timelapse streaming-render check. Run only after the phone is handed over, in a dark room.
 # One UI step (select the mode by uiautomator text, not fixed coordinates); everything else goes through
-# the gated DEBUG_LAPSE broadcast and logcat. Checks: the render logs "NightSkyRender scratch ... onDisk=1"
-# for every frame (never more than 1 scratch frame), and the published clip passes ffprobe.
+# the gated DEBUG_LAPSE broadcast and logcat. Checks: the render logs "TimelapseRender ... peakBitmaps=1"
+# for every frame (never more than 1 decoded frame alive), and the published clip passes ffprobe.
 # Holds /tmp/oppo-device.lock. Never uninstalls, wipes or clears logcat. Deletes only files it created.
 set -u
 S=3B164H00N0900000; PKG=com.particlesdevs.photoncamera
@@ -57,16 +57,14 @@ $B --es mode nightsky --ei tlCount $COUNT --ei tlPeriod $PERIOD >/dev/null; slee
 $B --es cmd start >/dev/null
 echo "started; waiting up to ${WAIT}s for the render"
 for i in $(seq $((WAIT/5))); do sleep 5
-  grep -qE "Night-?sky.*(published|finished|saved)|Timelapse movie|NightSkyRender scratch frame=$((COUNT-1))" "$LOG" && break; done
+  grep -qE "Night-?sky.*(published|finished|saved)|Timelapse movie|TimelapseRender frame=$COUNT/$COUNT" "$LOG" && break; done
 sleep 20
-grep -E "NightSkyRender|PhotonLapseDebug|Timelapse|Night" "$LOG" | cut -c1-220 >"$OUT/lines.txt"
-MAXD=$(grep -o "onDisk=[0-9]*" "$LOG" | cut -d= -f2 | sort -n | tail -1); NFR=$(grep -c "NightSkyRender scratch" "$LOG")
-echo "scratch lines=$NFR max onDisk=${MAXD:-none}"
-# The app renders straight from the session's own per-frame stills; NightSkyTimelapsePipeline (the only caller of the scratch
-# materializer) is not on the production path, so scratch lines are informational, not a pass condition.
+grep -E "TimelapseRender|PhotonLapseDebug|Timelapse|Night" "$LOG" | cut -c1-220 >"$OUT/lines.txt"
+PEAK=$(grep -o "peakBitmaps=[0-9]*" "$LOG" | cut -d= -f2 | sort -n | tail -1); NFR=$(grep -c "TimelapseRender frame=" "$LOG")
+echo "render frame lines=$NFR peakBitmaps=${PEAK:-none}"
 NSHOT=$(grep -c "Interval finish: saved=true timelapse=true" "$LOG")
 grep -q "mode NIGHTSKY selected=true" "$LOG" && grep -q "start recordPath=timelapse" "$LOG" && [ "$NSHOT" -ge "$COUNT" ] \
-  && echo "PASS: night-sky started, $NSHOT/$COUNT stacked shots saved (verify the clip below)" || echo "FAIL: night-sky start/shots ($NSHOT/$COUNT)"
+  && [ "${PEAK:-0}" = 1 ] && [ "$NFR" -ge "$COUNT" ] && echo "PASS: night-sky started, $NSHOT/$COUNT stacked shots saved, render peakBitmaps=1 (verify the clip below)" || echo "FAIL: night-sky start/shots/render bound ($NSHOT/$COUNT, peak=${PEAK:-none})"
 for f in $(grep -o "TimelapseOutput saved [^ ]*" "$LOG" | sed 's/TimelapseOutput saved //' | sort -u); do
   case "$f" in *.mp4) $A pull "$f" "$OUT/" >/dev/null; b=$(basename "$f")
     echo "== $b"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames:format=duration -of compact "$OUT/$b";; esac; done

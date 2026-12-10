@@ -27,6 +27,7 @@ import java.nio.file.Files;
 public final class DebugLapseReceiver extends BroadcastReceiver {
     static final String TAG = "PhotonLapseDebug";
     private static final DebugFocusOverride FOCUS = new DebugFocusOverride();
+    private static final DebugSessionOverrides OVERRIDES = new DebugSessionOverrides();
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -49,13 +50,14 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
     }
 
     private static void apply(File dir, DebugLapseCommand cmd) throws IOException {
-        if (cmd.finishLater != null) PreferenceKeys.setLapseFinishLater(cmd.finishLater);
-        if (cmd.processWhileRecording != null)
-            PreferenceKeys.setLapseProcessWhileRecording(cmd.processWhileRecording);
-        if (cmd.timelapseInService != null)
-            PreferenceKeys.setTimelapseEncodeInService(cmd.timelapseInService);
-        if (cmd.speed != null) PreferenceKeys.setHyperlapseSpeed(cmd.speed);
-        PreferenceKeys.setIntervalCapture(cmd.tlCount, cmd.tlPeriod);
+        // Priors are captured before the mode switch so its own baseline journal never sees the overrides.
+        OVERRIDES.remember("finishLater", PreferenceKeys::isLapseFinishLater, PreferenceKeys::setLapseFinishLater);
+        OVERRIDES.remember("pwr", PreferenceKeys::isLapseProcessWhileRecording, PreferenceKeys::setLapseProcessWhileRecording);
+        OVERRIDES.remember("tlService", PreferenceKeys::isTimelapseEncodeInService, PreferenceKeys::setTimelapseEncodeInService);
+        OVERRIDES.remember("speed", PreferenceKeys::getHyperlapseSpeed, PreferenceKeys::setHyperlapseSpeed);
+        OVERRIDES.remember("tlCount", PreferenceKeys::getIntervalCaptureCount, v -> PreferenceKeys.setIntervalCapture(v, null));
+        OVERRIDES.remember("tlPeriod", () -> (int) (PreferenceKeys.getIntervalCapturePeriodMillis() / 1000),
+                v -> PreferenceKeys.setIntervalCapture(null, v));
         if (cmd.segSeconds != null) {
             Files.write(new File(dir, DebugLapseCommand.GATE_FILE).toPath(),
                     Integer.toString(cmd.segSeconds).getBytes());
@@ -77,6 +79,13 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
             });
             Log.i(TAG, "mode " + cmd.mode + " selected=" + ok);
         }
+        if (cmd.finishLater != null) PreferenceKeys.setLapseFinishLater(cmd.finishLater);
+        if (cmd.processWhileRecording != null)
+            PreferenceKeys.setLapseProcessWhileRecording(cmd.processWhileRecording);
+        if (cmd.timelapseInService != null)
+            PreferenceKeys.setTimelapseEncodeInService(cmd.timelapseInService);
+        if (cmd.speed != null) PreferenceKeys.setHyperlapseSpeed(cmd.speed);
+        PreferenceKeys.setIntervalCapture(cmd.tlCount, cmd.tlPeriod);
         if (cmd.cmd == DebugLapseCommand.Cmd.START) {
             startWhenReady(host, cc, cmd.mode);
         } else if (cmd.cmd == DebugLapseCommand.Cmd.STOP) {
@@ -86,6 +95,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
             if (shutter != null && recording) shutter.post(shutter::performClick);
             Log.i(TAG, "cmd STOP clicked=" + (shutter != null && recording));
             if (FOCUS.restore()) Log.i(TAG, "nightsky focus restored");
+            Log.i(TAG, "session overrides restored=" + OVERRIDES.restoreAll());
         }
         Log.i(TAG, "state hyperlapse=" + PreferenceKeys.isHyperlapse()
                 + " timelapse=" + PreferenceKeys.isTimelapseMovie()
