@@ -136,6 +136,13 @@
                 android:layout="@layout/preference_category_layout"
                 android:key="@string/pref_category_video_key"
                 android:title="@string/video_settings">
+            <com.particlesdevs.photoncamera.ui.settings.custompreferences.ManagedSwitchPreference
+                    android:key="pref_lapse_process_while_recording"
+                    android:defaultValue="false"
+                    android:layout="@layout/preference_with_margin"
+                    android:title="Lapse processing: process while recording"
+                    android:summary="Records hyperlapse in 5 minute parts and assembles each part in the background while you keep recording; the parts are joined into one video at Stop. Uses more battery while recording"
+                    android:icon="@drawable/ic_ois"/>
             <ListPreference
                     android:layout="@layout/preference_with_margin"
                     android:key="@string/pref_video_resolution_key"

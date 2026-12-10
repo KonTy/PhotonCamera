@@ -112,6 +112,7 @@ import com.particlesdevs.photoncamera.processing.SharedMediaOutput;
 import com.particlesdevs.photoncamera.processing.StillCaptureCompletion;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseGyroPath;
+import com.particlesdevs.photoncamera.processing.hyperlapse.LapseSegments;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyFrameTiming;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyGuardrails;
 import com.particlesdevs.photoncamera.processing.supersteady.SuperSteadyMotion;
@@ -2538,6 +2539,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final MediaRecorder recorder;
         final VideoCaptureCadence cadence = new VideoCaptureCadence();
         final List<HyperlapseGyroPath.Sample> hyperlapseGyro = new ArrayList<>();
+        /** Set while "process while recording" rolls the recording over into 5 minute segments. */
+        String lapseSession;
+        int lapseSegment;
+        long lapseSegmentStartUs;
+        File lapseNextFile;
         final List<SuperSteadyFrameTiming> superSteadyFrames = new ArrayList<>();
         final SuperSteadyGuardrails superSteadyGuardrails =
                 SuperSteadyGuardrails.runningDefaults();
@@ -4234,10 +4240,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             List<HyperlapseGyroPath.Sample> batched = hikeGyro.stop();
             if (batched.size() > 1) renderGyro = batched;
         }
+        if (attempt.lapseSession != null) {
+            com.particlesdevs.photoncamera.app.LapseRenderService.recordingSession = null;
+            File unused = attempt.lapseNextFile;
+            attempt.lapseNextFile = null;
+            if (unused != null) unused.delete();
+            if (!renderGyro.isEmpty()) {
+                long endUs = renderGyro.isEmpty() ? 0 : renderGyro.get(renderGyro.size() - 1).timestampUs();
+                renderGyro = LapseSegments.slice(renderGyro, attempt.lapseSegmentStartUs,
+                        Math.max(endUs, attempt.lapseSegmentStartUs + 1));
+            }
+        }
         if (renderHyperlapse) {
             try {
-                if (!enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec,
-                        renderGyro)) {
+                boolean enqueued = attempt.lapseSession != null
+                        ? enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro,
+                                attempt.lapseSession, attempt.lapseSegment, true)
+                        : enqueueHyperlapse(attempt.output.toPath(), attempt.input.hyperlapseSpec, renderGyro);
+                if (!enqueued) {
                     startHyperlapseRender(attempt.output.toPath(), attempt.input.hyperlapseSpec,
                             renderGyro);
                 } else {
@@ -9458,17 +9478,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      */
     private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
                                       List<HyperlapseGyroPath.Sample> gyro) {
+        return enqueueHyperlapse(source, spec, gyro, "", 0, true);
+    }
+
+    private boolean enqueueHyperlapse(Path source, HyperlapseCaptureSpec spec,
+                                      List<HyperlapseGyroPath.Sample> gyro,
+                                      String session, int segment, boolean last) {
+        boolean live = !session.isEmpty();
         if (activity == null || source == null || spec == null) return false;
         Path dir;
         Path moved;
         try {
             dir = com.particlesdevs.photoncamera.app.LapseRenderService.sidecarDir(activity);
             moved = com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.moveSource(
-                    source, com.particlesdevs.photoncamera.app.LapseRenderService.sourceDir(), ImagePath.lapseSourceName(spec.speed()));
+                    source, com.particlesdevs.photoncamera.app.LapseRenderService.sourceDir(),
+                    ImagePath.lapseSourceName(spec.speed()) + (live ? "_part" + (segment + 1) : ""));
             String base = moved.getFileName().toString().replaceFirst("\\.mp4$", "");
             var entry = new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.Entry(
                     moved, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
-                    spec.bitrateBps(), spec.hevc(), gyro);
+                    spec.bitrateBps(), spec.hevc(), gyro, session, segment, last);
             com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.embed(moved, entry);
             com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(dir, base, entry);
         } catch (IOException | RuntimeException error) {
@@ -9478,7 +9506,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(source.toFile()));
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(moved.toFile()));
         com.particlesdevs.photoncamera.app.LapseRenderService.queueChanged();
-        if (PreferenceKeys.isLapseFinishLater()) {
+        if (!live && PreferenceKeys.isLapseFinishLater()) {
             PhotonCamera.showToast("Saved in DCIM/Camera to finish later");
             com.particlesdevs.photoncamera.app.LapseRenderService.notifySavedForLater(activity);
         } else {
@@ -13300,6 +13328,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } else {
             if (input.hyperlapse && input.hyperlapseSpec != null) {
                 // No length cap: recording ends on stop, low storage or low battery.
+                if (PreferenceKeys.isLapseProcessWhileRecording() && !usesPrivateVideoOutput(input)) {
+                    attempt.lapseSession = UUID.randomUUID().toString().substring(0, 8);
+                    mMediaRecorder.setMaxDuration((int) LapseSegments.SEGMENT_MS);
+                }
             } else if (input.superSteady && input.superSteadySpec != null)
                 mMediaRecorder.setMaxDuration(
                         SuperSteadyCaptureSpec.MAX_SOURCE_DURATION_MS);
@@ -13488,6 +13520,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 else attempt.recorder.start();
                 attempt.started = true;
                 requireEightKRecorderMetrics(attempt);
+                if (attempt.lapseSession != null) {
+                    com.particlesdevs.photoncamera.app.LapseRenderService.recordingSession = attempt.lapseSession;
+                    armNextLapseSegment(attempt);
+                }
                 if (!attempt.input.qualification) {
                     startVideoRecTicker();
                 } else {
@@ -13541,11 +13577,55 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public void onInfo(MediaRecorder mr, int what, int extra) {
         synchronized (mVideoLock) {
             VideoAttempt attempt = mVideoAttempt;
-            if (attempt != null && mr == attempt.recorder
-                    && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+            if (attempt != null && mr == attempt.recorder && attempt.lapseSession != null
+                    && what == MediaRecorder.MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED) {
+                rolloverLapseSegment(attempt);
+            } else if (attempt != null && mr == attempt.recorder
+                    && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
+                    && !(attempt.lapseSession != null && attempt.lapseNextFile != null)) {
                 finishVideoLocked(attempt, true, "maximum duration reached");
             }
         }
+    }
+
+    /** Gives the recorder the file it switches to when the current segment reaches its length. */
+    private void armNextLapseSegment(VideoAttempt attempt) {
+        attempt.lapseNextFile = null;
+        try {
+            File dir = new File(Environment.getExternalStorageDirectory() + "//DCIM//Camera//");
+            File next = File.createTempFile("VID_" + System.currentTimeMillis() + "_", ".mp4", dir);
+            attempt.recorder.setNextOutputFile(next);
+            attempt.lapseNextFile = next;
+        } catch (IOException | RuntimeException error) {
+            Log.e(TAG, "Live lapse could not queue the next segment; recording ends at the segment length", error);
+        }
+    }
+
+    private List<HyperlapseGyroPath.Sample> lapseGyroNow(VideoAttempt attempt) {
+        HikeGyroLogger hike = mHikeGyro;
+        if (hike != null) return hike.snapshot();
+        try {
+            return new ArrayList<>(attempt.hyperlapseGyro);
+        } catch (RuntimeException error) {
+            return new ArrayList<>();
+        }
+    }
+
+    /** The recorder has moved on to the next file: hand the finished one to the render service. */
+    private void rolloverLapseSegment(VideoAttempt attempt) {
+        File finished = attempt.output;
+        File next = attempt.lapseNextFile;
+        if (finished == null || next == null) return;
+        long nowUs = Math.max(0L, (SystemClock.elapsedRealtime() - mVideoRecordStartMs) * 1000L);
+        List<HyperlapseGyroPath.Sample> slice = LapseSegments.slice(
+                lapseGyroNow(attempt), attempt.lapseSegmentStartUs, nowUs);
+        int segment = attempt.lapseSegment++;
+        attempt.lapseSegmentStartUs = nowUs;
+        attempt.output = next;
+        armNextLapseSegment(attempt);
+        HyperlapseCaptureSpec spec = attempt.input.hyperlapseSpec;
+        String session = attempt.lapseSession;
+        processExecutor.submit(() -> enqueueHyperlapse(finished.toPath(), spec, slice, session, segment, false));
     }
 
     /**

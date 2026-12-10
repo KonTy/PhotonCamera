@@ -1032,6 +1032,11 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, "pref_lapse_finish_later", false);
     }
 
+    public static boolean isLapseProcessWhileRecording() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, "pref_lapse_process_while_recording", false);
+    }
+
     public static boolean isVideoScreenOffRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);

@@ -19,6 +19,8 @@ import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
 import com.particlesdevs.photoncamera.processing.ImagePath;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseMoviePipeline;
 import com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue;
+import com.particlesdevs.photoncamera.processing.hyperlapse.LapseConcat;
+import com.particlesdevs.photoncamera.processing.hyperlapse.LapseSegments;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.util.Log;
 
@@ -52,6 +54,14 @@ public final class LapseRenderService extends Service {
     public static List<Path> pendingSidecars(Context context) {
         HyperlapseRenderQueue.rebuildIndex(sourceDir(), sidecarDir(context), "HYPERLAPSE_SOURCE_");
         return HyperlapseRenderQueue.pendingAll(sidecarDir(context));
+    }
+
+    /** Session id whose segments are still being recorded; its parts are never joined meanwhile. */
+    public static volatile String recordingSession;
+
+    /** App-private home of rendered segments until they are joined; deleted after the join. */
+    static Path partsDir(Context context) {
+        return sidecarDir(context).resolve("parts");
     }
 
     /** Set by the camera screen so its "N to process" badge follows the queue. */
@@ -106,8 +116,9 @@ public final class LapseRenderService extends Service {
 
     /** Resumes leftovers at launch: always when processing right after stop, else only while charging. */
     public static void resumeIfDue(Context context) {
-        if (pendingCount(context) == 0) return;
-        if (!PreferenceKeys.isLapseFinishLater() || charging(context)) start(context);
+        boolean orphanParts = recordingSession == null && Files.isDirectory(partsDir(context));
+        if (pendingCount(context) == 0 && !orphanParts) return;
+        if (!PreferenceKeys.isLapseFinishLater() || charging(context) || orphanParts) start(context);
     }
 
     private static boolean charging(Context context) {
@@ -151,21 +162,92 @@ public final class LapseRenderService extends Service {
 
     private void drain() {
         Path scratch = getCacheDir().toPath().resolve("hyperlapse");
-        List<Path> pending = pendingSidecars(this);
-        int total = pending.size();
-        for (int index = 0; index < total; index++) {
-            Path sidecar = pending.get(index);
-            notify(notification("Finishing hyperlapse " + (index + 1) + " of " + total, index, total));
-            try {
-                renderOne(sidecar, scratch);
-            } catch (Exception error) {
-                Log.e(TAG, "Lapse render failed; original video kept", error);
+        // Segments of a live recording keep arriving, so look again until the queue is empty.
+        while (true) {
+            List<Path> pending = pendingSidecars(this);
+            int total = pending.size();
+            if (total == 0) break;
+            for (int index = 0; index < total; index++) {
+                Path sidecar = pending.get(index);
+                notify(notification("Finishing hyperlapse " + (index + 1) + " of " + total, index, total));
                 try {
-                    HyperlapseRenderQueue.markFailed(sidecar);
-                    queueChanged();
+                    renderOne(sidecar, scratch);
+                } catch (Exception error) {
+                    Log.e(TAG, "Lapse render failed; original video kept", error);
+                    try {
+                        HyperlapseRenderQueue.markFailed(sidecar);
+                        queueChanged();
+                    } catch (java.io.IOException ignored) {
+                    }
+                    notify(notification("Hyperlapse failed; original video kept", 0, 0));
+                }
+            }
+        }
+        joinFinishedSessions();
+    }
+
+    /** Joins every finished live-recording session whose segments are all rendered. */
+    private void joinFinishedSessions() {
+        Path parts = partsDir(this);
+        if (!Files.isDirectory(parts)) return;
+        java.util.Map<String, java.util.Set<Integer>> pendingBySession = new java.util.HashMap<>();
+        for (Path sidecar : pendingSidecars(this)) {
+            try {
+                HyperlapseRenderQueue.Entry entry = HyperlapseRenderQueue.read(sidecar);
+                if (entry.segmented())
+                    pendingBySession.computeIfAbsent(entry.sessionId(), k -> new java.util.HashSet<>())
+                            .add(entry.segment());
+            } catch (java.io.IOException | RuntimeException ignored) {
+            }
+        }
+        try (java.nio.file.DirectoryStream<Path> sessions = Files.newDirectoryStream(parts)) {
+            for (Path dir : sessions) joinSession(dir, pendingBySession);
+        } catch (java.io.IOException error) {
+            Log.e(TAG, "Lapse parts could not be listed", error);
+        }
+    }
+
+    private void joinSession(Path dir, java.util.Map<String, java.util.Set<Integer>> pendingBySession) {
+        String session = dir.getFileName().toString();
+        List<LapseSegments.Part> parts = new java.util.ArrayList<>();
+        int speed = 0;
+        try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(dir, "part_*.mp4")) {
+            for (Path file : files) {
+                String[] f = file.getFileName().toString().replaceAll("\\.mp4$", "").split("_");
+                parts.add(new LapseSegments.Part(Integer.parseInt(f[1]), file));
+                speed = Integer.parseInt(f[2].replace("x", ""));
+            }
+        } catch (java.io.IOException | RuntimeException error) {
+            Log.e(TAG, "Lapse parts unreadable for " + session, error);
+            return;
+        }
+        if (parts.isEmpty()) {
+            try {
+                Files.deleteIfExists(dir);
+            } catch (java.io.IOException ignored) {
+            }
+            return;
+        }
+        if (!LapseSegments.readyToConcat(session.equals(recordingSession),
+                pendingBySession.getOrDefault(session, java.util.Set.of()), parts.size())) return;
+        Path output = ImagePath.newHyperlapseFilePath(speed);
+        boolean published = false;
+        try {
+            LapseConcat.join(LapseSegments.concatOrder(parts), output);
+            if (!verified(output)) throw new IllegalStateException("Joined hyperlapse failed verification");
+            published = true;
+            MediaScannerConnection.scanFile(this, new String[]{output.toString()}, null, null);
+            for (LapseSegments.Part part : parts) Files.deleteIfExists(part.rendered());
+            Files.deleteIfExists(dir);
+            queueChanged();
+        } catch (Exception error) {
+            Log.e(TAG, "Lapse segments could not be joined; parts kept", error);
+        } finally {
+            if (!published) {
+                try {
+                    Files.deleteIfExists(output);
                 } catch (java.io.IOException ignored) {
                 }
-                notify(notification("Hyperlapse failed; original video kept", 0, 0));
             }
         }
     }
@@ -177,7 +259,12 @@ public final class LapseRenderService extends Service {
             queueChanged();
             return;
         }
-        Path output = ImagePath.newHyperlapseFilePath(entry.speed());
+        Path output = entry.segmented()
+                ? partsDir(this).resolve(entry.sessionId()).resolve(
+                        "part_" + entry.segment() + "_" + entry.speed() + "x.mp4")
+                : ImagePath.newHyperlapseFilePath(entry.speed());
+        if (entry.segmented()) Files.createDirectories(output.getParent());
+        Files.deleteIfExists(output);
         if (output.getParent().toFile().getUsableSpace() < MIN_FREE_BYTES)
             throw new IllegalStateException("Not enough free storage to render");
         HyperlapseCaptureSpec spec = new HyperlapseCaptureSpec(entry.speed(), entry.sourceFps(),
@@ -189,7 +276,8 @@ public final class LapseRenderService extends Service {
             if (encoded == null || !verified(encoded))
                 throw new IllegalStateException("Hyperlapse output failed verification");
             published = true;
-            MediaScannerConnection.scanFile(this, new String[]{encoded.toString()}, null, null);
+            if (!entry.segmented())
+                MediaScannerConnection.scanFile(this, new String[]{encoded.toString()}, null, null);
             MediaScannerConnection.scanFile(this, new String[]{entry.source().toString()}, null, null);
             HyperlapseRenderQueue.complete(sidecar);
             queueChanged();

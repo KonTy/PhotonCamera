@@ -48,6 +48,11 @@ final class HikeGyroLogger implements SensorEventListener {
         return integrator.samples();
     }
 
+    /** Samples integrated so far, while the logger keeps running. */
+    synchronized List<HyperlapseGyroPath.Sample> snapshot() {
+        return new java.util.ArrayList<>(integrator.samples());
+    }
+
     @Override
     public synchronized void onSensorChanged(SensorEvent event) {
         if (running) integrator.onGyro(event.timestamp, event.values[0], event.values[1], event.values[2]);

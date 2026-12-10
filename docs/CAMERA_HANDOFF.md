@@ -6276,3 +6276,19 @@ RESOLUTION/FPS/COLOR/OUTPUT/BITRATE choices in video mode are never `enabled=fal
 - Settings > Video "Lapse processing" (`LapseProcessingDialog`), the render notification tap, and the share (ACTION_SEND) and open (ACTION_VIEW) target "Photon: Make hyperlapse" (`LapseShareActivity`, only matches pending HYPERLAPSE_SOURCE_* files) start `LapseRenderService`. The lapse metadata (speed, settings) is embedded in the source, so no speed prompt is needed.
 - Timelapse is NOT incremental: stills are saved, then `TimelapseMovieEncoder` encodes after stop. Its size/fps follow the top-bar video resolution (chip is truthful) and it is not tied to Lapse resolution. Night-sky timelapse is hardcoded 1080p.
 - Open: cold-start RES chip showed the video resolution on 27710 (27711/27712 add refreshes; root cause unknown), "N to process" badge, charge-auto-process, speed prompt / ACTION_VIEW in share-to, bitrate/codec chips still show the video setting in Hyperlapse, live ffprobe of 1080p/4K outputs.
+
+### Lapse: process while recording (live segments)
+
+Opt-in setting `pref_lapse_process_while_recording` (default off). Hyperlapse records in 5 minute parts
+(`LapseSegments.SEGMENT_MS`); `MediaRecorder.setMaxDuration` plus `setNextOutputFile` rolls over, and on
+`MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED` the finished part is queued as `HYPERLAPSE_SOURCE_*_partN`
+with an embedded `lpse` box that carries `session`, `segment` and `last`. `LapseRenderService` renders each
+part into app-private `lapse-queue/parts/<session>/` while recording continues; once nothing is recording the
+session and no part is pending, `LapseConcat` re-muxes the parts (no re-encode) into one `HYPERLAPSE_*`,
+verifies it, scans it and deletes the temporary parts. Sources are kept. Gyro slices share interpolated
+boundary angles (`LapseSegments.slice`), so the path is continuous across a join. After a crash the parts that
+finished are joined at the next launch (`resumeIfDue`).
+
+Needs phone (not live-verified): that `setNextOutputFile` rolls over on `MAX_DURATION_REACHED` on this
+device, that segments are gapless, concat A/V timing, 3-axis gyro sign/focal calibration, and the timelapse
+frame-gap run (`TimelapseEncodeFrameGaps` log line).
