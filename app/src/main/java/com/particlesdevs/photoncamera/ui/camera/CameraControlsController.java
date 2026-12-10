@@ -330,9 +330,15 @@ final class CameraControlsController {
                 });
             }
         }
-        pw[0] = new android.widget.PopupWindow(col, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        android.widget.ScrollView sv = new android.widget.ScrollView(c);
+        sv.addView(col);
+        col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int maxH = Math.round(c.getResources().getDisplayMetrics().heightPixels * 0.85f);
+        pw[0] = new android.widget.PopupWindow(sv, col.getMeasuredWidth(), Math.min(col.getMeasuredHeight(), maxH), true);
         pw[0].setElevation(16f);
-        pw[0].showAsDropDown(anchor, -Math.round(160 * dp), -Math.round(200 * dp));
+        pw[0].showAtLocation(anchor.getRootView(), android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL,
+                Math.round(140 * dp), 0);
     }
 
     private void addMoreRow(android.widget.LinearLayout col, String text, Runnable run) {
