@@ -72,7 +72,7 @@ public final class ControlStripView extends FrameLayout {
         removeAllViews();
         row = new LinearLayout(getContext());
         row.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+        row.setGravity(chips && !vertical ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
         if (vertical) {
             ScrollView scroll = new ScrollView(getContext());
             scroll.setVerticalScrollBarEnabled(false);
@@ -81,7 +81,7 @@ public final class ControlStripView extends FrameLayout {
         } else {
             HorizontalScrollView scroll = new HorizontalScrollView(getContext());
             scroll.setHorizontalScrollBarEnabled(false);
-            scroll.setFillViewport(true);
+            scroll.setFillViewport(!chips);
             scroll.setHorizontalFadingEdgeEnabled(true);
             scroll.setFadingEdgeLength((int) (24 * getResources().getDisplayMetrics().density));
             scroll.addView(row, new ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -216,7 +216,7 @@ public final class ControlStripView extends FrameLayout {
         cell.setContentDescription(label + " " + value + state);
         cell.setOnClickListener(click);
         LinearLayout.LayoutParams lp = chips
-                ? new LinearLayout.LayoutParams(0, dp(48), 1f)
+                ? new LinearLayout.LayoutParams(dp(iconOnly ? 56 : 64), dp(48))
                 : new LinearLayout.LayoutParams(dp(64), cellHeight);
         lp.setMargins(dp(chips ? 0 : 3), dp(2), dp(chips ? 0 : 3), dp(2));
         cell.setMinimumWidth(dp(chips ? 48 : 64));

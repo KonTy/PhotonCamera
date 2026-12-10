@@ -70,9 +70,8 @@ public final class HyperlapseCaptureSpec {
     public int height() { return height; }
 
     public long samplingIntervalUs() {
-        // Hike speeds are relative to the 30 fps output, independent of the low source rate.
-        long perOutputFrame = isHikeSpeed(speed) ? OUTPUT_FPS : sourceFps;
-        return Math.max(1L, (1_000_000L * speed) / perOutputFrame);
+        // Speed is always relative to the fixed 30 fps output, whatever the capture fps.
+        return Math.max(1L, (1_000_000L * speed) / OUTPUT_FPS);
     }
 
     public HyperlapseMoviePipeline.Sampling sampling() {

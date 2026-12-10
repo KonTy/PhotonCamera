@@ -278,9 +278,9 @@ final class CameraControlsController {
         more.setTextColor(0xFFFFFFFF);
         more.setTextSize(20);
         more.setGravity(android.view.Gravity.CENTER);
-        more.setContentDescription("Zoom pull");
+        more.setContentDescription("More: zoom pull, flash, grid");
         int px = Math.round(44 * root.getResources().getDisplayMetrics().density);
-        more.setOnClickListener(v -> showPull(zoomTarget(), v));
+        more.setOnClickListener(this::showMoreMenu);
         bar.addView(more, new android.widget.LinearLayout.LayoutParams(px, px));
 
         r4Arrow = new android.widget.TextView(root.getContext());
@@ -304,6 +304,48 @@ final class CameraControlsController {
             }
         });
         updateR4Arrow();
+    }
+
+    /** Zoom pull plus the rarely used flash and grid toggles; the toggles cycle in place. */
+    private void showMoreMenu(View anchor) {
+        if (popup != null) popup.dismiss();
+        android.content.Context c = anchor.getContext();
+        float dp = c.getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout col = new android.widget.LinearLayout(c);
+        col.setOrientation(android.widget.LinearLayout.VERTICAL);
+        col.setBackgroundColor(0xFF202124);
+        col.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp));
+        android.widget.PopupWindow[] pw = new android.widget.PopupWindow[1];
+        addMoreRow(col, "Zoom pull", () -> { pw[0].dismiss(); showPull(zoomTarget(), anchor); });
+        for (String id : new String[]{"flash", "grid"}) {
+            ControlDescriptor d = CameraControlRegistry.get(id);
+            ControlBinding b = d == null ? null : bindings.get(d.binding);
+            if (b == null) continue;
+            java.util.List<ControlOption> opts = b.options();
+            if (opts == null) continue;
+            for (ControlOption o : opts) {
+                addMoreRow(col, (o.current ? "\u2713 " : "") + d.label + ": " + o.label, () -> {
+                    b.select(o.value);
+                    pw[0].dismiss();
+                });
+            }
+        }
+        pw[0] = new android.widget.PopupWindow(col, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw[0].setElevation(16f);
+        pw[0].showAsDropDown(anchor, -Math.round(160 * dp), -Math.round(200 * dp));
+    }
+
+    private void addMoreRow(android.widget.LinearLayout col, String text, Runnable run) {
+        android.widget.TextView t = new android.widget.TextView(col.getContext());
+        t.setText(text);
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(16);
+        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        float dp = col.getResources().getDisplayMetrics().density;
+        t.setPadding(Math.round(12 * dp), 0, Math.round(12 * dp), 0);
+        t.setMinimumHeight(Math.round(48 * dp));
+        t.setOnClickListener(v -> run.run());
+        col.addView(t);
     }
 
     private boolean r4Collapsed, r4Manual, r4Animating;

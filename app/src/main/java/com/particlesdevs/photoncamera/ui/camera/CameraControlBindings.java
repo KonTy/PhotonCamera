@@ -93,7 +93,7 @@ final class CameraControlBindings {
                 @Override public float current() { return on().current(); }
                 @Override public boolean isAuto() { return on().isAuto(); }
                 @Override public String label() { return on().label(); }
-                @Override public boolean available() { return on().available(); }
+                @Override public boolean available() { return !PreferenceKeys.isHyperlapse() && on().available(); }
                 @Override public android.graphics.drawable.Drawable icon() { return on().icon(); }
                 @Override public void activate() { on().activate(); }
                 @Override public java.util.List<ControlOption> options() { return on().options(); }

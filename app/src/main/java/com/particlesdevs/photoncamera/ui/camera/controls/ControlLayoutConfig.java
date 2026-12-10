@@ -16,9 +16,9 @@ public final class ControlLayoutConfig {
     /** Less-used controls behind the R4 overflow cell. */
     private static final List<String> OVERFLOW = Arrays.asList("wb");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
-            "night_preset", "speed", "stealth", "timer", "grid", "flash", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
+            "night_preset", "speed", "stealth", "timer", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(
-            "night_preset", "speed", "stealth", "flash", "timer", "grid", "fps", "quad", "format", "resolution", "aspect",
+            "night_preset", "speed", "stealth", "timer", "fps", "quad", "format", "resolution", "aspect",
             "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
 
     /** Always visible at the overlay end; never scrolls. */
