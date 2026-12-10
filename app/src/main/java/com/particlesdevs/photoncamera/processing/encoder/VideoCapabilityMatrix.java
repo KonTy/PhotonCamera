@@ -38,6 +38,29 @@ public final class VideoCapabilityMatrix {
         return fps <= maxFps(eightK, codec);
     }
 
+    /** Highest bitrate (Mbit/s) for a constrained high-speed session; larger rates were not delivered by the encoder. */
+    public static final int HIGH_SPEED_MAX_MBPS = 50;
+
+    /**
+     * Largest advertised size whose fixed constrained-high-speed range is exactly {@code fps}.
+     * {@code table} rows are {width, height, lowerFps, upperFps}. Returns "WxH", or null if none.
+     */
+    public static String highSpeedResolution(int fps, java.util.List<int[]> table) {
+        String best = null;
+        long area = 0;
+        for (int[] r : table) {
+            long a = (long) r[0] * r[1];
+            if (r[2] == fps && r[3] == fps && a > area) { area = a; best = r[0] + "x" + r[1]; }
+        }
+        return best;
+    }
+
+    /** Resolution an fps above the 8K limit moves to: its high-speed size, else the largest non-8K size (4K). */
+    public static String resolutionForFps(int fps, java.util.List<int[]> table) {
+        String hs = highSpeedResolution(fps, table);
+        return hs != null ? hs : "3840x2160";
+    }
+
     /** fpsMode 0 is Auto (left alone); the user's latest choice ({@code changed}) wins over the others. */
     public static Result resolve(boolean eightK, Codec codec, int fpsMode, Changed changed) {
         List<String> notes = new ArrayList<>();

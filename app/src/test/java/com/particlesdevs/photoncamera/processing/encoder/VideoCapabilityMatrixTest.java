@@ -46,4 +46,20 @@ public class VideoCapabilityMatrixTest {
         assertEquals("3840x2160", VideoCodecSupport.clampVideoResolution("3840x2160"));
         assertEquals("7680x4320-forced-50", VideoCodecSupport.clampVideoResolution("7680x4320-forced-50"));
     }
+
+    private static final java.util.List<int[]> TABLE = java.util.Arrays.asList(
+            new int[]{3840, 2160, 30, 120}, new int[]{3840, 2160, 120, 120},
+            new int[]{1920, 1080, 120, 120}, new int[]{1920, 1080, 240, 240},
+            new int[]{1280, 720, 240, 240});
+
+    @Test public void highFpsKeepsFpsAndPicksLargestAdvertisedSize() {
+        assertEquals("3840x2160", VideoCapabilityMatrix.highSpeedResolution(120, TABLE));
+        assertEquals("1920x1080", VideoCapabilityMatrix.highSpeedResolution(240, TABLE));
+        assertNull(VideoCapabilityMatrix.highSpeedResolution(90, TABLE));
+    }
+
+    @Test public void fpsWithoutHighSpeedRouteFallsBackToFourK() {
+        assertEquals("3840x2160", VideoCapabilityMatrix.resolutionForFps(90, TABLE));
+        assertEquals("1920x1080", VideoCapabilityMatrix.resolutionForFps(240, TABLE));
+    }
 }

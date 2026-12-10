@@ -30,6 +30,7 @@ public final class VideoModeSupport {
     }
 
     private static volatile boolean slowMotion240Failed;
+    private static volatile boolean sTableLogged;
 
     /** After the HAL faults at 240 fps, later slow-motion attempts use the advertised 120 fps route. */
     public static void markSlowMotion240Failed() {
@@ -232,6 +233,10 @@ public final class VideoModeSupport {
                 .thenComparingInt(HighSpeedRange::upperFps)
                 .thenComparingInt(HighSpeedRange::lowerFps));
         Collections.reverse(result);
+        if (!result.isEmpty() && !sTableLogged) {
+            sTableLogged = true;
+            android.util.Log.i("VideoModeSupport", "high-speed table: " + result);
+        }
         return Collections.unmodifiableList(result);
     }
 

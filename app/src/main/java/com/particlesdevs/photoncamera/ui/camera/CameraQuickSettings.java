@@ -770,7 +770,28 @@ final class CameraQuickSettings {
                     int n = Integer.parseInt(value);
                     pickedMode = PreferenceKeys.isVideoLab() && n >= 10 ? VideoModeSupport.modeForFps(n) : n;
                 } catch (IllegalArgumentException ignored) { }
-                if (video() && !rawVideo() && pickedMode > 0
+                int pickedFps = pickedMode > 0 ? VideoModeSupport.fpsForMode(pickedMode) : 0;
+                boolean fpsMovesRes = video() && !rawVideo() && !PreferenceKeys.isVideoLab() && pickedFps > 60;
+                if (fpsMovesRes) {
+                    java.util.List<int[]> hs = new java.util.ArrayList<>();
+                    for (VideoModeSupport.HighSpeedRange hr : VideoModeSupport.constrainedHighSpeedRanges(characteristics()))
+                        hs.add(new int[]{hr.size().getWidth(), hr.size().getHeight(), hr.lowerFps(), hr.upperFps()});
+                    String want = VideoCapabilityMatrix.highSpeedResolution(pickedFps, hs);
+                    String cur = PreferenceKeys.getVideoResolution();
+                    if (want == null && VideoCodecSupport.isEightKOutput(cur)) want = VideoCapabilityMatrix.resolutionForFps(pickedFps, hs);
+                    if (want != null && !want.equals(cur)) {
+                        changes.put(Key.KEY_VIDEO_RESOLUTION, want);
+                        infoNotices.add(pickedFps + " fps is only supported up to " + want + ". Resolution set to " + want + ".");
+                    }
+                    int mbps = bitrate() / 1_000_000;
+                    if (want != null && VideoCapabilityMatrix.highSpeedResolution(pickedFps, hs) != null
+                            && mbps > VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS) {
+                        changes.put(Key.KEY_VIDEO_BITRATE, Integer.toString(VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS));
+                        infoNotices.add(pickedFps + " fps high-speed recording caps bitrate at "
+                                + VideoCapabilityMatrix.HIGH_SPEED_MAX_MBPS + " Mbit/s.");
+                    }
+                }
+                if (video() && !rawVideo() && pickedMode > 0 && !fpsMovesRes
                         && (!PreferenceKeys.isVideoLab() || PreferenceKeys.isVideoApv())
                         && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())) {
                     VideoCapabilityMatrix.Codec was = PreferenceKeys.isVideoApv() ? VideoCapabilityMatrix.Codec.APV
@@ -851,7 +872,8 @@ final class CameraQuickSettings {
             boolean hevc = "1".equals(changes.getOrDefault(Key.KEY_VIDEO_HEVC,
                     PreferenceKeys.isVideoHevc() ? "1" : "0"));
             int requestedBitrate = field == Field.BITRATE
-                    ? Math.multiplyExact(Integer.parseInt(value), 1_000_000) : bitrate();
+                    ? Math.multiplyExact(Integer.parseInt(value), 1_000_000) : changes.containsKey(Key.KEY_VIDEO_BITRATE)
+                    ? Math.multiplyExact(Integer.parseInt(changes.get(Key.KEY_VIDEO_BITRATE)), 1_000_000) : bitrate();
             if (verifiedVideo(resolution, requestedFps, requestedColor, hevc,
                     PreferenceKeys.isVideoLabRecordOnlyHdr(), requestedBitrate)
                     && !advertisedVideoOnly(resolution, requestedFps, requestedColor, hevc,
