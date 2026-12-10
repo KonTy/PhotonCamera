@@ -162,11 +162,14 @@ public class UniversalSeekBarPreference extends Preference {
         float clamped = clamp(raw);
         seekBarProgress = valueToProgress(clamped);
         updateSeekbar(seekBarProgress);
-        if (clamped != raw) {
+        // A stored 0 is the "Auto" sentinel (e.g. video bitrate); show the minimum but keep Auto.
+        if (clamped != raw && raw > 0f) {
             String fixed = formatExactValue(clamped);
             updateLabel(fixed);
             persistString(fixed);
             log("showStoredValue (clamped) : " + fixed);
+        } else if (clamped != raw) {
+            updateLabel("Auto");
         } else {
             // Show exactly what is stored, so a precise off-grid value stays visible.
             updateLabel(stored);
