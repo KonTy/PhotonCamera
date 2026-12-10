@@ -50,7 +50,8 @@ public final class LapseRenderService extends Service {
     }
 
     public static List<Path> pendingSidecars(Context context) {
-        return HyperlapseRenderQueue.pendingAll(sidecarDir(context), sourceDir());
+        HyperlapseRenderQueue.rebuildIndex(sourceDir(), sidecarDir(context), "HYPERLAPSE_SOURCE_");
+        return HyperlapseRenderQueue.pendingAll(sidecarDir(context));
     }
 
     public static int pendingCount(Context context) {

@@ -29,8 +29,7 @@ public final class HyperlapseRenderQueue {
 
     private HyperlapseRenderQueue() {}
 
-    public static Path write(Path dir, String id, Entry entry) throws IOException {
-        Files.createDirectories(dir);
+    private static String encode(Entry entry) {
         StringBuilder text = new StringBuilder(MAGIC).append('\n')
                 .append("source=").append(entry.source()).append('\n')
                 .append("speed=").append(entry.speed()).append('\n')
@@ -42,15 +41,24 @@ public final class HyperlapseRenderQueue {
                 .append("gyro\n");
         for (HyperlapseGyroPath.Sample sample : entry.gyro())
             text.append(sample.timestampUs()).append(',').append(sample.rollRadians()).append('\n');
+        return text.toString();
+    }
+
+    public static Path write(Path dir, String id, Entry entry) throws IOException {
+        Files.createDirectories(dir);
+        String text = encode(entry);
         Path target = dir.resolve(id + SUFFIX);
         Path temp = dir.resolve(id + ".tmp");
-        Files.write(temp, text.toString().getBytes(StandardCharsets.UTF_8));
+        Files.write(temp, text.getBytes(StandardCharsets.UTF_8));
         Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         return target;
     }
 
     public static Entry read(Path file) throws IOException {
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        return parse(Files.readAllLines(file, StandardCharsets.UTF_8), null);
+    }
+
+    private static Entry parse(List<String> lines, Path sourceOverride) throws IOException {
         if (lines.isEmpty() || !MAGIC.equals(lines.get(0)))
             throw new IOException("Unsupported lapse sidecar");
         Path source = null;
@@ -84,6 +92,7 @@ public final class HyperlapseRenderQueue {
                 }
             }
         }
+        if (sourceOverride != null) source = sourceOverride;
         if (source == null || speed <= 0) throw new IOException("Incomplete lapse sidecar");
         return new Entry(source, speed, fps, width, height, bitrate, hevc, gyro);
     }
@@ -126,8 +135,74 @@ public final class HyperlapseRenderQueue {
         }
     }
 
+    private static final byte[] BOX_TYPE = {'l', 'p', 's', 'e'};
+    private static final String DONE = ".done";
+
+    /** Appends the lapse metadata as a trailing top-level MP4 box; players skip unknown boxes. */
+    public static void embed(Path mp4, Entry entry) throws IOException {
+        byte[] payload = encode(entry).getBytes(StandardCharsets.UTF_8);
+        java.nio.ByteBuffer box = java.nio.ByteBuffer.allocate(8 + payload.length);
+        box.putInt(8 + payload.length).put(BOX_TYPE).put(payload);
+        Files.write(mp4, box.array(), java.nio.file.StandardOpenOption.APPEND);
+    }
+
+    /** Reads metadata embedded by {@link #embed}; the source is always the file itself, so moves never orphan it. */
+    public static Entry readEmbedded(Path mp4) throws IOException {
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(mp4.toFile(), "r")) {
+            long length = file.length(), pos = 0;
+            byte[] header = new byte[8];
+            while (pos + 8 <= length) {
+                file.seek(pos);
+                file.readFully(header);
+                long size = java.nio.ByteBuffer.wrap(header, 0, 4).getInt() & 0xFFFFFFFFL;
+                int headerSize = 8;
+                if (size == 1) {
+                    size = file.readLong();
+                    headerSize = 16;
+                } else if (size == 0) {
+                    size = length - pos;
+                }
+                if (size < headerSize || pos + size > length) break;
+                if (header[4] == BOX_TYPE[0] && header[5] == BOX_TYPE[1]
+                        && header[6] == BOX_TYPE[2] && header[7] == BOX_TYPE[3]) {
+                    byte[] payload = new byte[(int) (size - headerSize)];
+                    file.seek(pos + headerSize);
+                    file.readFully(payload);
+                    return parse(java.util.Arrays.asList(
+                            new String(payload, StandardCharsets.UTF_8).split("\n")), mp4);
+                }
+                pos += size;
+            }
+        }
+        throw new IOException("No embedded lapse metadata");
+    }
+
+    /**
+     * Rebuilds missing sidecars by scanning source files, so the app-private queue is only an index.
+     * Sources already rendered ({@code .done}) or failed are not listed again.
+     */
+    public static void rebuildIndex(Path sourceDir, Path sidecarDir, String prefix) {
+        if (!Files.isDirectory(sourceDir)) return;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(sourceDir, prefix + "*.mp4")) {
+            for (Path mp4 : stream) {
+                String id = mp4.getFileName().toString().replaceFirst("\\.mp4$", "");
+                if (Files.exists(sidecarDir.resolve(id + SUFFIX))
+                        || Files.exists(sidecarDir.resolve(id + SUFFIX + FAILED))
+                        || Files.exists(sidecarDir.resolve(id + DONE))) continue;
+                try {
+                    write(sidecarDir, id, readEmbedded(mp4));
+                } catch (IOException | RuntimeException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
     public static void complete(Path sidecar) throws IOException {
         Files.deleteIfExists(sidecar);
+        String name = sidecar.getFileName().toString();
+        if (name.endsWith(SUFFIX))
+            Files.write(sidecar.resolveSibling(name.substring(0, name.length() - SUFFIX.length()) + DONE), new byte[0]);
     }
 
     public static void markFailed(Path sidecar) throws IOException {

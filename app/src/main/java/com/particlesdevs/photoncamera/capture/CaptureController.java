@@ -9464,11 +9464,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             moved = com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.moveSource(
                     source, com.particlesdevs.photoncamera.app.LapseRenderService.sourceDir(), ImagePath.lapseSourceName(spec.speed()));
             String base = moved.getFileName().toString().replaceFirst("\\.mp4$", "");
-            com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(
-                    dir, base,
-                    new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.Entry(
-                            moved, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
-                            spec.bitrateBps(), spec.hevc(), gyro));
+            var entry = new com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.Entry(
+                    moved, spec.speed(), spec.sourceFps(), spec.width(), spec.height(),
+                    spec.bitrateBps(), spec.hevc(), gyro);
+            com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.embed(moved, entry);
+            com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(dir, base, entry);
         } catch (IOException | RuntimeException error) {
             Log.e(TAG, "Hyperlapse sidecar could not be written", error);
             return false;

@@ -58,4 +58,36 @@ public class HyperlapseRenderQueueTest {
         assertEquals("HYPERLAPSE_SOURCE_x_60x_2.mp4", second.getFileName().toString());
         assertFalse(Files.exists(a));
     }
+
+    private static Path fakeMp4(Path dir, String name) throws Exception {
+        byte[] ftyp = {0, 0, 0, 16, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0, 0, 0, 0};
+        byte[] mdat = {0, 0, 0, 12, 'm', 'd', 'a', 't', 1, 2, 3, 4};
+        Path mp4 = dir.resolve(name);
+        Files.write(mp4, ftyp);
+        Files.write(mp4, mdat, java.nio.file.StandardOpenOption.APPEND);
+        return mp4;
+    }
+
+    @Test public void embeddedMetadataSurvivesMoveAndRebuildsIndex() throws Exception {
+        Path media = Files.createTempDirectory("media");
+        Path index = Files.createTempDirectory("index");
+        Path mp4 = fakeMp4(media, "HYPERLAPSE_SOURCE_a_60x.mp4");
+        HyperlapseRenderQueue.embed(mp4, entry(mp4));
+        Path moved = Files.move(mp4, media.resolve("HYPERLAPSE_SOURCE_b_60x.mp4"));
+        assertEquals(entry(moved), HyperlapseRenderQueue.readEmbedded(moved));
+
+        HyperlapseRenderQueue.rebuildIndex(media, index, "HYPERLAPSE_SOURCE_");
+        List<Path> pending = HyperlapseRenderQueue.pending(index);
+        assertEquals(1, pending.size());
+        assertEquals(moved, HyperlapseRenderQueue.read(pending.get(0)).source());
+
+        HyperlapseRenderQueue.complete(pending.get(0));
+        HyperlapseRenderQueue.rebuildIndex(media, index, "HYPERLAPSE_SOURCE_");
+        assertTrue(HyperlapseRenderQueue.pending(index).isEmpty());
+    }
+
+    @Test public void plainVideoHasNoEmbeddedMetadata() throws Exception {
+        Path mp4 = fakeMp4(Files.createTempDirectory("media"), "VID.mp4");
+        assertThrows(java.io.IOException.class, () -> HyperlapseRenderQueue.readEmbedded(mp4));
+    }
 }
