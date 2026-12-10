@@ -47,7 +47,7 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
         JNIEnv* env, jclass,
         jobjectArray sourcePaths, jlongArray timestampsNs,
         jdoubleArray yawDegrees, jdoubleArray pitchDegrees, jdoubleArray rollDegrees,
-        jdouble fieldOfViewDegrees, jstring outputPath,
+        jdouble fieldOfViewDegrees, jint sweepAxis, jstring outputPath,
         jintArray progress, jintArray cancel, jintArray dimensions) {
     const jsize frameCount = env->GetArrayLength(sourcePaths);
     if (frameCount < 2 || frameCount > 16)
@@ -60,6 +60,9 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
     if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
             || fieldOfViewDegrees > 120.0)
         return fail(env, "Panorama field of view is invalid");
+
+    if (sweepAxis != 0 && sweepAxis != 1)
+        return fail(env, "Panorama sweep axis is invalid");
 
     std::vector<std::string> sources;
     sources.reserve(static_cast<size_t>(frameCount));
@@ -76,7 +79,7 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
     const std::string error = panoramaStitch(sources, yaw, fieldOfViewDegrees,
             jstringValue(env, outputPath),
             [&](int value) { reportProgress(env, progress, value); },
-            [&]() { return cancelled(env, cancel); }, width, height, note, geometry);
+            [&]() { return cancelled(env, cancel); }, width, height, note, geometry, sweepAxis);
     if (!note.empty()) __android_log_print(ANDROID_LOG_WARN, "Panorama", "%s", note.c_str());
     if (!error.empty()) {
         __android_log_print(ANDROID_LOG_ERROR, "Panorama", "%s", error.c_str());

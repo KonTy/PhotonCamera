@@ -53,7 +53,7 @@ public class PanoramaGuideStateTest {
         assertEquals(PanoramaGuideState.Warning.TILT, tilted.warning());
         assertEquals(16d, tilted.tiltDegrees(), 1e-9);
         PanoramaGuideState high = session.guideState(session.consider(
-                new PanoramaMotion(4_000, 20d, 17d, 2d, 1d)));
+                new PanoramaMotion(4_000, 60d, 17d, 2d, 1d)));
         assertEquals(PanoramaGuideState.Warning.HEIGHT, high.warning());
         assertEquals(16d, high.heightDegrees(), 1e-9);
     }

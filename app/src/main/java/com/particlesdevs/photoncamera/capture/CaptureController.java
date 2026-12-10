@@ -9015,7 +9015,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (reason != 0)
                 throw new IllegalStateException(PhotonCamera.getStringStatic(reason));
             PanoramaCaptureSession session = new PanoramaCaptureSession(
-                    PanoramaCaptureSpec.phoneSweep(panoramaFieldOfViewDegrees()));
+                    PanoramaCaptureSpec.phoneSweep(panoramaFieldOfViewDegrees(),
+                            panoramaVerticalFieldOfViewDegrees()));
             createPanoramaWorkspace(session);
             if (!lockPanoramaExposure(true)) {
                 cleanupPanoramaWorkspace(session);
@@ -9143,19 +9144,33 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Field of view across the sensor dimension that ends up horizontal in the upright JPEG. */
     private double panoramaFieldOfViewDegrees() {
+        return panoramaFieldOfView(true);
+    }
+
+    private double panoramaVerticalFieldOfViewDegrees() {
+        return panoramaFieldOfView(false);
+    }
+
+    private double panoramaFieldOfView(boolean horizontal) {
+        double fallback = horizontal ? 70d : PanoramaCaptureSpec.fourThirdsVerticalFieldOfView(70d);
         CameraCharacteristics characteristics = mCameraCharacteristics;
-        if (characteristics == null) return 70d;
+        if (characteristics == null) return fallback;
         float[] focal = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
         android.util.SizeF physical = characteristics.get(
                 CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
         if (focal == null || focal.length == 0 || physical == null || physical.getWidth() <= 0f)
-            return 70d;
-        double sensorDimension = mSensorOrientation % 180 == 0
-                ? physical.getWidth() : physical.getHeight();
+            return fallback;
+        boolean portrait = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation) % 180 == 90;
+        // The sensor is landscape-native; the JPEG is rotated upright, so a portrait capture
+        // swaps which sensor side is horizontal.
+        boolean useWidth = horizontal != portrait;
+        double sensorDimension = useWidth ? physical.getWidth() : physical.getHeight();
         double degrees = Math.toDegrees(
                 2d * Math.atan(sensorDimension / (2d * focal[0])));
-        return Double.isFinite(degrees) && degrees >= 20d && degrees <= 120d ? degrees : 70d;
+        return Double.isFinite(degrees) && degrees >= (horizontal ? 20d : 10d) && degrees <= 120d
+                ? degrees : fallback;
     }
 
     private PanoramaMotion currentPanoramaMotion() {

@@ -9,6 +9,7 @@ import android.view.View;
 
 import androidx.annotation.Nullable;
 
+import com.particlesdevs.photoncamera.capture.PanoramaAxis;
 import com.particlesdevs.photoncamera.capture.PanoramaGuideState;
 
 /**
@@ -46,17 +47,25 @@ public class PanoramaGuideView extends View {
         float cx = width / 2f;
         float cy = height / 2f;
         float span = Math.min(width * 0.32f, 220f * density);
+        boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
         boolean levelWarn = current.warning() == PanoramaGuideState.Warning.TILT
-                || current.warning() == PanoramaGuideState.Warning.HEIGHT;
+                || current.warning() == PanoramaGuideState.Warning.HEIGHT
+                || current.warning() == PanoramaGuideState.Warning.SIDEWAYS;
         int levelColor = levelWarn ? WARN : OK;
 
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f * density);
         paint.setColor(levelColor);
         canvas.save();
-        canvas.translate(0f, (float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE);
-        canvas.rotate((float) -current.tiltDegrees(), cx, cy);
-        canvas.drawLine(cx - span, cy, cx + span, cy, paint);
+        if (vertical) {
+            canvas.translate(-(float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE, 0f);
+            canvas.rotate((float) -current.tiltDegrees(), cx, cy);
+            canvas.drawLine(cx, cy - span, cx, cy + span, paint);
+        } else {
+            canvas.translate(0f, (float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE);
+            canvas.rotate((float) -current.tiltDegrees(), cx, cy);
+            canvas.drawLine(cx - span, cy, cx + span, cy, paint);
+        }
         canvas.restore();
 
         float ring = 18f * density;
@@ -65,30 +74,51 @@ public class PanoramaGuideView extends View {
         canvas.drawCircle(cx, cy, ring, paint);
 
         if (current.direction() != 0 || current.targetOffset() != 0d) {
-            float dotX = cx + (float) current.dotPosition() * span;
+            float travel = (float) current.dotPosition() * span;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(current.aligned() ? OK : NEUTRAL);
-            canvas.drawCircle(dotX, cy, 7f * density, paint);
+            if (vertical) canvas.drawCircle(cx, cy - travel, 7f * density, paint);
+            else canvas.drawCircle(cx + travel, cy, 7f * density, paint);
         }
 
-        drawChevrons(canvas, cx, cy, span, density, current.direction());
+        drawChevrons(canvas, cx, cy, span, density, current.direction(), current.axis());
         drawProgress(canvas, cx, density, (float) current.progress());
     }
 
     private void drawChevrons(Canvas canvas, float cx, float cy, float span, float density,
-                              int direction) {
+                              int direction, PanoramaAxis axis) {
         float size = 9f * density;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(3f * density);
         paint.setColor(NEUTRAL);
-        for (int side : direction == 0 ? new int[]{-1, 1} : new int[]{direction}) {
-            float tip = cx + side * (span + 4f * size);
-            chevron.rewind();
+        // Undecided sweeps show chevrons on all four sides until the first movement latches.
+        if (axis == null) {
+            for (int side : new int[]{-1, 1}) {
+                drawChevron(canvas, cx, cy, span, size, side, false);
+                drawChevron(canvas, cx, cy, span, size, side, true);
+            }
+            return;
+        }
+        drawChevron(canvas, cx, cy, span, size, direction, axis == PanoramaAxis.VERTICAL);
+    }
+
+    private void drawChevron(Canvas canvas, float cx, float cy, float span, float size,
+                             int side, boolean vertical) {
+        float offset = span + 4f * size;
+        chevron.rewind();
+        if (vertical) {
+            // Positive side is up, which is negative screen y.
+            float tip = cy - side * offset;
+            chevron.moveTo(cx - size, tip + side * size);
+            chevron.lineTo(cx, tip);
+            chevron.lineTo(cx + size, tip + side * size);
+        } else {
+            float tip = cx + side * offset;
             chevron.moveTo(tip - side * size, cy - size);
             chevron.lineTo(tip, cy);
             chevron.lineTo(tip - side * size, cy + size);
-            canvas.drawPath(chevron, paint);
         }
+        canvas.drawPath(chevron, paint);
     }
 
     private void drawProgress(Canvas canvas, float cx, float density, float progress) {

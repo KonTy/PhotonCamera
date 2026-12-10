@@ -365,7 +365,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            const std::function<void(int)>& progress,
                            const std::function<bool()>& isCancelled,
                            int& width, int& height, std::string& note,
-                           PanoramaGeometry& geometry) {
+                           PanoramaGeometry& geometry, int sweepAxis) {
+    if (sweepAxis != 0 && sweepAxis != 1) return "Panorama sweep axis is invalid";
+    geometry.sweepAxis = sweepAxis;
     if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
             || fieldOfViewDegrees > 120.0)
         return "Panorama field of view is invalid";
@@ -386,6 +388,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             cv::Mat image = cv::imread(source, cv::IMREAD_COLOR);
             if (image.empty())
                 return std::string("Panorama JPEG could not be decoded");
+            // A vertical sweep is stitched as a horizontal one: rotating clockwise maps
+            // upward camera motion to rightward motion; the result is rotated back below.
+            if (sweepAxis == 1) cv::rotate(image, image, cv::ROTATE_90_CLOCKWISE);
             const size_t frameBytes = image.total() * image.elemSize();
             if (frameBytes > kMaximumInputBytes - inputBytes)
                 return std::string("Panorama source memory budget exceeded");
@@ -457,6 +462,12 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             } else note += "gpano canvas not reproducible; ";
         }
         geometry.framesUsed = static_cast<int>(images.size());
+        if (sweepAxis == 1) {
+            // The rotated canvas is not an upright equirectangular projection: no GPano.
+            cv::rotate(panorama, panorama, cv::ROTATE_90_COUNTERCLOCKWISE);
+            geometry.gpanoValid = false;
+            note += "vertical sweep; no gpano; ";
+        }
         if (isCancelled()) return std::string("Panorama stitching cancelled");
         progress(90);
 

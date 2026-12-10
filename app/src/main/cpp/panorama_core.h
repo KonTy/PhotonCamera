@@ -17,6 +17,7 @@ struct PanoramaGeometry {
     // Exact placement of the output inside the full equirectangular sphere; only valid when the
     // spherical stitch could reproduce its canvas from the estimated cameras.
     bool gpanoValid = false;
+    int sweepAxis = 0;        // 0 horizontal, 1 vertical (stitched rotated, output rotated back)
     int fullWidth = 0;
     int fullHeight = 0;
     int cropLeft = 0;
@@ -30,4 +31,4 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            const std::function<void(int)>& progress,
                            const std::function<bool()>& isCancelled,
                            int& width, int& height, std::string& note,
-                           PanoramaGeometry& geometry);
+                           PanoramaGeometry& geometry, int sweepAxis = 0);

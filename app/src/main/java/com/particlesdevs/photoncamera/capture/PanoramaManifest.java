@@ -38,8 +38,10 @@ public final class PanoramaManifest {
         root.addProperty("frame_count", frames.size());
         root.addProperty("width", result.width());
         root.addProperty("height", result.height());
-        root.addProperty("field_of_view_degrees", session.spec().fieldOfViewDegrees());
+        root.addProperty("field_of_view_degrees", session.spec().fieldOfViewDegrees(session.sweepAxis()));
         root.addProperty("overlap_percent", session.spec().overlapPercent());
+        root.addProperty("sweep_axis", session.sweepAxis().name().toLowerCase(java.util.Locale.ROOT));
+        root.addProperty("sweep_direction", session.sweepDirection());
         JsonArray sources = new JsonArray();
         for (PanoramaCaptureSession.Frame frame : frames) {
             JsonObject entry = new JsonObject();

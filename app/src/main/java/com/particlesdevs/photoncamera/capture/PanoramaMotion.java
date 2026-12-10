@@ -11,6 +11,19 @@ public record PanoramaMotion(long timestampNs, double yawDegrees, double pitchDe
             throw new IllegalArgumentException("Panorama motion must be finite");
     }
 
+    /**
+     * Camera elevation in degrees, positive when the lens looks up. The rotation-vector pitch is
+     * positive when the top of the phone tilts away from the user (lens down), hence the sign.
+     */
+    public double elevationDegrees() {
+        return -pitchDegrees;
+    }
+
+    /** Angle of the optical axis along a sweep axis: heading for horizontal, elevation for vertical. */
+    public double axisDegrees(PanoramaAxis axis) {
+        return axis == PanoramaAxis.VERTICAL ? elevationDegrees() : yawDegrees;
+    }
+
     public static double wrappedDeltaDegrees(double from, double to) {
         double delta = (to - from) % 360d;
         if (delta > 180d) delta -= 360d;

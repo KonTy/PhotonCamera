@@ -2506,6 +2506,9 @@ public class CameraFragment extends Fragment {
                     case "roll_drift" -> R.string.panorama_guide_roll;
                     case "overlap_exceeded" -> R.string.panorama_guide_overlap;
                     case "wrong_direction" -> R.string.panorama_guide_direction;
+                    case "yaw_drift" -> R.string.panorama_guide_sideways;
+                    case "detecting_direction" -> R.string.panorama_guide_detect;
+                    case "ambiguous_diagonal" -> R.string.panorama_guide_diagonal;
                     default -> R.string.panorama_guide_move;
                 };
                 String text = getString(R.string.panorama_guide_status,

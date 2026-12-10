@@ -11,18 +11,36 @@ public final class PanoramaCaptureSpec {
     public static final double MIN_STITCH_OVERLAP = 0.10d;
 
     private final double fieldOfViewDegrees;
+    private final double verticalFieldOfViewDegrees;
     private final int overlapPercent;
     private final int frameLimit;
     private final double maxPitchDriftDegrees;
     private final double maxRollDriftDegrees;
     private final double maxAngularSpeedDps;
 
+    /** Vertical field of view of a 4:3 frame whose horizontal field of view is given. */
+    public static double fourThirdsVerticalFieldOfView(double horizontalDegrees) {
+        return Math.toDegrees(2d * Math.atan(Math.tan(Math.toRadians(horizontalDegrees) / 2d) * 0.75d));
+    }
+
     public PanoramaCaptureSpec(double fieldOfViewDegrees, int overlapPercent, int frameLimit,
+                               double maxPitchDriftDegrees, double maxRollDriftDegrees,
+                               double maxAngularSpeedDps) {
+        this(fieldOfViewDegrees, fourThirdsVerticalFieldOfView(fieldOfViewDegrees), overlapPercent,
+                frameLimit, maxPitchDriftDegrees, maxRollDriftDegrees, maxAngularSpeedDps);
+    }
+
+    /** Fields of view are those of the upright captured image: horizontal and vertical. */
+    public PanoramaCaptureSpec(double fieldOfViewDegrees, double verticalFieldOfViewDegrees,
+                               int overlapPercent, int frameLimit,
                                double maxPitchDriftDegrees, double maxRollDriftDegrees,
                                double maxAngularSpeedDps) {
         if (!Double.isFinite(fieldOfViewDegrees)
                 || fieldOfViewDegrees < 20d || fieldOfViewDegrees > 120d)
             throw new IllegalArgumentException("Panorama field of view must be 20-120 degrees");
+        if (!Double.isFinite(verticalFieldOfViewDegrees)
+                || verticalFieldOfViewDegrees < 10d || verticalFieldOfViewDegrees > 120d)
+            throw new IllegalArgumentException("Panorama vertical field of view must be 10-120 degrees");
         if (overlapPercent < MIN_OVERLAP_PERCENT || overlapPercent > MAX_OVERLAP_PERCENT)
             throw new IllegalArgumentException("Panorama overlap must be 15-60 percent");
         if (frameLimit < MIN_FRAMES || frameLimit > MAX_FRAMES)
@@ -32,6 +50,7 @@ public final class PanoramaCaptureSpec {
                 || !Double.isFinite(maxAngularSpeedDps) || maxAngularSpeedDps <= 0d)
             throw new IllegalArgumentException("Panorama motion limits must be positive and finite");
         this.fieldOfViewDegrees = fieldOfViewDegrees;
+        this.verticalFieldOfViewDegrees = verticalFieldOfViewDegrees;
         this.overlapPercent = overlapPercent;
         this.frameLimit = frameLimit;
         this.maxPitchDriftDegrees = maxPitchDriftDegrees;
@@ -43,7 +62,17 @@ public final class PanoramaCaptureSpec {
         return new PanoramaCaptureSpec(fieldOfViewDegrees, 45, MAX_FRAMES, 15d, 15d, 25d);
     }
 
+    public static PanoramaCaptureSpec phoneSweep(double horizontalDegrees, double verticalDegrees) {
+        return new PanoramaCaptureSpec(horizontalDegrees, verticalDegrees, 45, MAX_FRAMES, 15d, 15d, 25d);
+    }
+
     public double fieldOfViewDegrees() { return fieldOfViewDegrees; }
+    public double verticalFieldOfViewDegrees() { return verticalFieldOfViewDegrees; }
+
+    /** Field of view of the upright image along the given sweep axis. */
+    public double fieldOfViewDegrees(PanoramaAxis axis) {
+        return axis == PanoramaAxis.VERTICAL ? verticalFieldOfViewDegrees : fieldOfViewDegrees;
+    }
     public int overlapPercent() { return overlapPercent; }
     public int frameLimit() { return frameLimit; }
     public double maxPitchDriftDegrees() { return maxPitchDriftDegrees; }
@@ -51,17 +80,29 @@ public final class PanoramaCaptureSpec {
     public double maxAngularSpeedDps() { return maxAngularSpeedDps; }
 
     public double requiredAngularStepDegrees() {
+        return requiredAngularStepDegrees(PanoramaAxis.HORIZONTAL);
+    }
+
+    public double requiredAngularStepDegrees(PanoramaAxis axis) {
         return Math.toDegrees(PanoramaGuidance.yawForOverlap(
-                Math.toRadians(fieldOfViewDegrees), overlapPercent / 100d));
+                Math.toRadians(fieldOfViewDegrees(axis)), overlapPercent / 100d));
     }
 
     public double minimumAngularStepDegrees() {
-        return requiredAngularStepDegrees();
+        return minimumAngularStepDegrees(PanoramaAxis.HORIZONTAL);
+    }
+
+    public double minimumAngularStepDegrees(PanoramaAxis axis) {
+        return requiredAngularStepDegrees(axis);
     }
 
     public double maximumAngularStepDegrees() {
-        return Math.max(minimumAngularStepDegrees(),
+        return maximumAngularStepDegrees(PanoramaAxis.HORIZONTAL);
+    }
+
+    public double maximumAngularStepDegrees(PanoramaAxis axis) {
+        return Math.max(minimumAngularStepDegrees(axis),
                 Math.toDegrees(PanoramaGuidance.yawForOverlap(
-                        Math.toRadians(fieldOfViewDegrees), MIN_STITCH_OVERLAP)));
+                        Math.toRadians(fieldOfViewDegrees(axis)), MIN_STITCH_OVERLAP)));
     }
 }

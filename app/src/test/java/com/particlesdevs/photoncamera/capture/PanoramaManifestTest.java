@@ -38,6 +38,8 @@ public class PanoramaManifestTest {
         assertEquals(1, json.get("schema").getAsInt());
         assertEquals("panorama", json.get("mode").getAsString());
         assertEquals(2, json.get("frame_count").getAsInt());
+        assertEquals("horizontal", json.get("sweep_axis").getAsString());
+        assertEquals(1, json.get("sweep_direction").getAsInt());
         assertEquals(4096, json.get("width").getAsInt());
         assertEquals(1024, json.get("height").getAsInt());
         assertEquals("frame-00.jpg",

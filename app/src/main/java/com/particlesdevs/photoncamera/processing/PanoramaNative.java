@@ -9,6 +9,6 @@ final class PanoramaNative {
 
     static native String stitch(String[] sources, long[] captureTimestampsNs,
                                 double[] yawDegrees, double[] pitchDegrees, double[] rollDegrees,
-                                double fieldOfViewDegrees, String output,
+                                double fieldOfViewDegrees, int sweepAxis, String output,
                                 int[] progress, int[] cancel, int[] dimensions);
 }

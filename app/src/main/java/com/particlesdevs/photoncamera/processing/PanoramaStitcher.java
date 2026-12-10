@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing;
 
+import com.particlesdevs.photoncamera.capture.PanoramaAxis;
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSession;
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSpec;
 import com.particlesdevs.photoncamera.processing.panorama.PanoramaCancelMonitor;
@@ -60,7 +61,6 @@ public final class PanoramaStitcher {
                     throw new IOException("Panorama source frame is missing: " + frame.source());
                 sources[index] = frame.source().toString();
                 timestamps[index] = frame.captureTimestampNs();
-                yaw[index] = frame.yawDegrees();
                 pitch[index] = frame.pitchDegrees();
                 roll[index] = frame.rollDegrees();
             }
@@ -76,6 +76,10 @@ public final class PanoramaStitcher {
                         bounds.outHeight, spec.overlapPercent()) / (1024L * 1024L)
                         + " MiB, over the " + PanoramaMemoryBudget.DEFAULT_LIMIT_BYTES
                         / (1024L * 1024L) + " MiB limit; use a lower resolution or fewer frames");
+            // Sweep-axis angles: heading for horizontal sweeps, elevation for vertical ones.
+            double[] sweep = session.sweepAngles();
+            System.arraycopy(sweep, 0, yaw, 0, yaw.length);
+            PanoramaAxis axis = session.sweepAxis();
             int[] nativeProgress = {0};
             int[] cancel = {0};
             int[] dimensions = new int[8];
@@ -86,7 +90,7 @@ public final class PanoramaStitcher {
             String error;
             try {
                 error = PanoramaNative.stitch(
-                        sources, timestamps, yaw, pitch, roll, spec.fieldOfViewDegrees(),
+                        sources, timestamps, yaw, pitch, roll, spec.fieldOfViewDegrees(axis), axis.nativeCode(),
                         temporary.toString(), nativeProgress, cancel, dimensions);
             } finally {
                 monitor.stop();
@@ -102,7 +106,7 @@ public final class PanoramaStitcher {
                     || !Files.isRegularFile(temporary) || Files.size(temporary) == 0L)
                 throw new IOException("Panorama stitch produced no usable image");
             addPanoramaMetadata(session, frames, temporary, dimensions[0], dimensions[1],
-                    dimensions[3] == 1, dimensions[4], dimensions[5], dimensions[6], dimensions[7]);
+                    dimensions[3] == 1 && axis == PanoramaAxis.HORIZONTAL, dimensions[4], dimensions[5], dimensions[6], dimensions[7]);
             progress.accept(100);
             SharedMediaOutput.publish(temporary, output);
             return new Result(output, dimensions[0], dimensions[1], frames.size());

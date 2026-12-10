@@ -123,6 +123,50 @@ int main() {
     out = cv::imread("/tmp/pano_host_out.jpg");
     double hiMax; cv::minMaxLoc(cv::Mat(out.reshape(1)), nullptr, &hiMax);
     CHECK(e.empty() && hiMax <= 255, "highlight sweep succeeds");
+
+    // Vertical sweeps (camera tilting up): same scene turned 90 degrees, later frames higher up.
+    {
+        cv::Mat tall; cv::rotate(scene(false), tall, cv::ROTATE_90_COUNTERCLOCKWISE);
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 5; i++) {
+            cv::Mat f = tall(cv::Rect(0, tall.rows - 1400 - i * 700, 1200, 1400)).clone();
+            std::string p = "/tmp/pano_host_v" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, f); s.push_back(p); yaw.push_back(i * 700 * 0.04);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g, 1);
+        CHECK(e.empty() && g.sweepAxis == 1, "vertical sweep stitches through the canonical path");
+        out = cv::imread("/tmp/pano_host_out.jpg");
+        CHECK(!out.empty() && out.cols == w && out.rows == h, "vertical output size is reported upright");
+        CHECK(h > w * 1.5, "vertical panorama is taller than wide");
+        CHECK(!g.gpanoValid, "vertical result carries no GPano claim");
+        CHECK(edgeMin(out) > 40, "vertical auto-crop leaves no empty border");
+        CHECK(h >= 1400 * 2, "vertical result covers the whole sweep");
+        // Content orientation: the tall scene's own rotation must be preserved (not mirrored).
+        cv::Mat ref = tall(cv::Rect(0, tall.rows - 1400, 1200, 1400));
+        cv::Mat bottom = out(cv::Rect(0, h - 1400, std::min(w, 1200), 1400)), a, b;
+        cv::resize(bottom, a, {128, 128}); cv::resize(ref(cv::Rect(0, 0, std::min(w, 1200), 1400)), b, {128, 128});
+        cv::Mat ga, gb; cv::cvtColor(a, ga, cv::COLOR_BGR2GRAY); cv::cvtColor(b, gb, cv::COLOR_BGR2GRAY);
+        cv::Mat flip; cv::flip(gb, flip, 0);
+        CHECK(cv::norm(ga, gb, cv::NORM_L1) < cv::norm(ga, flip, cv::NORM_L1),
+              "vertical output is not vertically mirrored");
+    }
+    {
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 4; i++) {
+            cv::Mat f(1400, 1200, CV_8UC3, cv::Scalar(60, 100, 120));
+            f.convertTo(f, -1, 1.0 + 0.1 * i);
+            std::string p = "/tmp/pano_host_vstep" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, f); s.push_back(p); yaw.push_back(i * 28.0);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g, 1);
+        CHECK(e.empty() && note.find("sensor-guided") != std::string::npos
+              && note.find("vertical sweep") != std::string::npos, "vertical sensor fallback is used");
+        CHECK(!g.reprojected && !g.gpanoValid && h > w, "vertical fallback is portrait with no projection claim");
+    }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
 }
