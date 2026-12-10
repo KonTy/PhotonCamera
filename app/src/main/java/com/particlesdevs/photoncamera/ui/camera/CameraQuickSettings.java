@@ -1000,13 +1000,16 @@ final class CameraQuickSettings {
             // APV stays APV on a resolution or fps pick while the combination is within its fps limit.
             boolean res = field == Field.RESOLUTION;
             int n = res ? 0 : Integer.parseInt(value);
-            int nextFps = res ? now.fps : PreferenceKeys.isVideoLab() ? n : n == 0 ? 30 : VideoModeSupport.fpsForMode(n);
+            int nextFps = res ? now.fps : n >= 10 ? n : n == 0 ? 30 : VideoModeSupport.fpsForMode(n);
             if (VideoCapabilityMatrix.apvKeepsCodec(nextFps,
                     VideoCodecSupport.isEightKOutput(res ? value : now.resolution))) {
                 SharedPreferences.Editor e = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
                 if (res) e.putString(Key.KEY_VIDEO_RESOLUTION.mValue, value);
-                else e.putString((PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW).mValue,
-                        PreferenceKeys.isVideoLab() ? Integer.toString(nextFps) : value);
+                else {
+                    // The APV recorder reads the fps mode; lab fps keeps the chip in step.
+                    e.putString(Key.KEY_FPS_PREVIEW.mValue, Integer.toString(VideoModeSupport.modeForFps(nextFps)));
+                    e.putString(Key.KEY_VIDEO_LAB_FPS.mValue, Integer.toString(nextFps));
+                }
                 e.apply();
                 PhotonCamera.getSettings().loadCache();
                 camera.beginPreviewModeChange();
