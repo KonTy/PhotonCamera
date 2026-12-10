@@ -105,11 +105,14 @@ public final class RawHotPixelScrub {
         int n = 0;
         final float scale = Math.max(1f, white / 1023f);
         final float sigma = noiseSigma(s, w, h);
+        int[] up = new int[w], mid = new int[w], dn = new int[w];
         for (int y = 2; y < h - 2; y++) {
+            s.getRow(y * w, mid, w);
+            s.getRow((y - 2) * w, up, w);
+            s.getRow((y + 2) * w, dn, w);
             for (int x = 2; x < w - 2; x++) {
-                int i = y * w + x, v = at(s, i);
-                int a = at(s, i - 2), b = at(s, i + 2), c = at(s, i - 2 * w), d = at(s, i + 2 * w);
-                int max = Math.max(Math.max(a, b), Math.max(c, d));
+                int i = y * w + x, v = mid[x];
+                int max = Math.max(Math.max(mid[x - 2], mid[x + 2]), Math.max(up[x], dn[x]));
                 if (v <= max) continue;
                 float margin = Math.min((48f + 0.25f * Math.max(0, max - black)) * scale,
                         3.5f * sigma + 0.05f * Math.max(0, max - black) + 4f * scale);

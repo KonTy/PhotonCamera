@@ -51,6 +51,9 @@ public class TemporalSpikeScrubTest {
                 px.getRow(y * W, row, W);
                 for (int x = 0; x < W; x++) assertEquals(px.get(y * W + x), row[x]);
             }
+            int[] mp = RawHotPixelScrub.buildMap(plain, 0, W, H, 64, 1023);
+            assertTrue(java.util.Arrays.binarySearch(mp, 20 * W + 50) >= 0);
+            assertTrue(java.util.Arrays.equals(mp, RawHotPixelScrub.buildMap(packed, bits, W, H, 64, 1023)));
             int a = RawHotPixelScrub.scrubTemporalSpikes(plain, 0, W, H, 5f);
             int b = RawHotPixelScrub.scrubTemporalSpikes(packed, bits, W, H, 5f);
             assertEquals(a, b);
