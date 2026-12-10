@@ -7,10 +7,18 @@ A="adb -s $S"; N=${N:-5}; RUN=${RUN_SECONDS:-35}
 exec 9>/tmp/oppo-device.lock; flock 9
 OUT=${OUT:-/tmp/tl-x5}; mkdir -p "$OUT"
 TAG=pcx5$$
+ui_text(){ $A shell uiautomator dump /sdcard/$TAG.xml >/dev/null 2>&1; $A shell cat /sdcard/$TAG.xml 2>/dev/null; $A shell rm -f /sdcard/$TAG.xml; }
+restore_ui(){ # Video mode, 1x lens, JPEG as before the run; confirmed with uiautomator
+  $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
+  $A shell input tap 3081 650; sleep 3; $A shell input tap 2539 737; sleep 3
+  X=$(ui_text); echo "$X" >"$OUT/final-ui.xml"
+  echo "ui: timelapse-visible=$(echo "$X" | grep -ci timelapse) video-selected=$(echo "$X" | grep -ci 'selected="true"')"; }
 cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
   $A shell "rm -f /sdcard/$TAG*.png"
-  # remove only stills created after this script started
-  for f in $($A shell "find /sdcard/DCIM/Camera -name 'IMG_*' -newer /sdcard/$TAG.start 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
+  # remove only files created after this script started (user files are older than the marker)
+  for f in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -newer /sdcard/$TAG.start \\( -name 'IMG_*' -o -name 'TIMELAPSE_*' -o -name '*.dng' -o -name '*.mp4' -o -name '*.json' \\) -type f 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
+  for d in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -mindepth 1 -type d -newer /sdcard/$TAG.start 2>/dev/null" | tr -d '\r'); do $A shell rm -rf "$d"; done
+  restore_ui
   $A shell rm -f /sdcard/$TAG.start
   $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
   $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP; sleep 2
