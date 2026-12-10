@@ -83,7 +83,8 @@ public class Rotate extends Node {
             Log.d(Name,"Failed to load noise texture:" + Log.getStackTraceString(e));
         }
 
-        glProg.setTexture("InputBuffer", previousNode.WorkingTexture);
+        // Fused tile shots bind before upstream WorkingTextures exist; the tile path binds per tile.
+        if (previousNode.WorkingTexture != null) glProg.setTexture("InputBuffer", previousNode.WorkingTexture);
         int rot = -1;
         Log.d(Name,"Rotation:"+rotate);
         switch (rotate){

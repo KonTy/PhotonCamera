@@ -185,8 +185,8 @@ public final class AiDenoise {
                         tiles, aiMs, backend);
             }
             lastLog = String.format(Locale.US,
-                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f aiTileFallback=%d loadMs=%d prewarmed=%b yieldMs=%d",
-                    model, tiles, aiMs, backend, strength, passes, sigmaHint, tileFallbacks, loadMs, prewarmed, AiDenoiseTiler.clampYieldMs(yieldMs));
+                    "aiDenoise=on size=%dx%d model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f aiTileFallback=%d loadMs=%d prewarmed=%b yieldMs=%d",
+                    w, h, model, tiles, aiMs, backend, strength, passes, sigmaHint, tileFallbacks, loadMs, prewarmed, AiDenoiseTiler.clampYieldMs(yieldMs));
             Log.i("NightStream", lastLog);
             return true;
         } catch (Throwable t) {
