@@ -6,6 +6,25 @@
 - Picking a conflicting option (240 fps slow-mo, 8K60, 8K 4:2:2, ...) shows a confirmation dialog listing the exact changes. Yes: apply it and set every conflicting setting to the highest compatible value per `VideoCapabilityMatrix`. No: keep the previous selection.
 
 
+## 27729 window orientation, ModeChipPolicy, test-phone notes
+
+- Window orientation: `CameraActivity` is always landscape. `WindowOrientationPolicy` (fed by `OrientationEventListener`, hysteresis 35/55 degrees) requests REVERSE_LANDSCAPE only for USB-left landscape (~90 degrees); portrait, upside down and USB-right request LANDSCAPE, flat readings keep the state. The old SENSOR_LANDSCAPE left the bottom controls at the top after the sequence landscape(USB left) -> portrait. Icons counter-rotate via `UiOrientation`; EXIF comes from `Gravity`. Real-hold sequence is still unverified on hardware.
+- `ModeChipPolicy` is the one table of quick chips per mode (hiding irrelevant chips, never greying; hidden chips keep saved values). Settings-bar entries (flash/timer/raw/quad/eis/grid/...) are still toggled per mode in `CameraUIViewImpl` `*ModeState`.
+
+| Mode | Visible chips (bar order) |
+|---|---|
+| Photo | PIPELINE, RESOLUTION, OUTPUT, COLOR, FPS, FOCUS, AF_AREA, METERING, BRACKET, SUBJECT, RESPONSE, SEQUENCE, INTERVAL, TIMELAPSE |
+| Night | as Photo without SUBJECT/RESPONSE, plus ASTRO |
+| Unlimited | PIPELINE, RESOLUTION, OUTPUT, COLOR, FPS, ASPECT, FOCUS, AF_AREA, METERING, BRACKET |
+| Raw video | PIPELINE, RESOLUTION, OUTPUT, COLOR, FPS, ASPECT, FOCUS, AF_AREA, STABILIZATION, BITRATE |
+| Video | Raw video chips + SCREEN_OFF, SUBJECT, RESPONSE |
+| Slow-mo (Video Lab) | PIPELINE, RESOLUTION, FPS, ASPECT, FOCUS, AF_AREA, BITRATE, SCREEN_OFF (fixed AVC SDR8, silent, no tracking) |
+| Hyperlapse | PIPELINE, HYPERLAPSE_SPEED, BITRATE, FOCUS, AF_AREA |
+| Super steady | PIPELINE, SUPER_STEADY_PRESET, BITRATE, FOCUS, AF_AREA |
+| Panorama | PIPELINE, RESOLUTION, COLOR, ASPECT, FOCUS, AF_AREA, METERING |
+
+- Phone scripts: after a run the screen is off with stayon false; `dumpsys power` reports `mWakefulness=Dozing` on this device, which is accepted (not Asleep).
+
 ## 27617 capability matrix + confirm-and-switch (8K)
 
 - `VideoCapabilityMatrix` (processing/encoder) is the single source for 8K codec/fps limits: HEVC max 60, APV max 30 (APV 4:2:2 only; P010 input is converted internally, output always profile 1; harness ceiling ~1.85 Gpix/s so ~41 fps at 8K, 29.66 on the sensor), AVC unsupported. Normal-path 8K bitrate window is 30-200 Mbit/s.
