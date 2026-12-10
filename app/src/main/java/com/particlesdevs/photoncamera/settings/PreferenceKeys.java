@@ -1014,6 +1014,12 @@ public class PreferenceKeys {
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF_INDICATOR, true);
     }
 
+    /** Managed switch stored through SettingsManager (string-backed), never via raw SharedPreferences.getBoolean. */
+    public static boolean isDialHaptics() {
+        return preferenceKeys == null || preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, "pref_dial_haptics", true);
+    }
+
     public static boolean isVideoScreenOffRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, Key.KEY_VIDEO_SCREEN_OFF, false);

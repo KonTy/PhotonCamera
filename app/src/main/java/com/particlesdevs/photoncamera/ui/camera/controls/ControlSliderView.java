@@ -118,8 +118,7 @@ public final class ControlSliderView extends LinearLayout {
         boolean smooth = "focus".equals(descriptor.id);
         scale = DialScale.of(min, max, smooth ? (max - min) / SMOOTH_STOPS : descriptor.step);
         dial.setScale(scale);
-        dial.setHapticsEnabled(!smooth && androidx.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
-                .getBoolean(PREF_DIAL_HAPTICS, true));
+        dial.setHapticsEnabled(!smooth && com.particlesdevs.photoncamera.settings.PreferenceKeys.isDialHaptics());
         pull.setVisibility(smooth && onPull != null ? VISIBLE : GONE);
         auto.setVisibility(descriptor.autoCapable ? VISIBLE : GONE);
         refresh();
