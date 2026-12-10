@@ -21,12 +21,13 @@ cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
   $A shell "rm -f /sdcard/$TAG*.png"
   # delete only regular files newer than the marker matching the exact output patterns; never directories
   for f in $($A shell "find /sdcard/DCIM /sdcard/Movies /sdcard/Pictures -type f -newer /sdcard/$TAG.start \\( -name 'IMG_*' -o -name 'TIMELAPSE_*' -o -name 'HYPERLAPSE_*' -o -name '*.dng' \\) 2>/dev/null" | tr -d '\r'); do $A shell rm -f "$f"; done
-  check_user_files || echo "FATAL: user files missing after cleanup"
+  check_user_files; UF=$?
   restore_ui
   $A shell rm -f /sdcard/$TAG.start
   $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
   $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP; sleep 2
-  echo "final: $($A shell dumpsys power | grep -m1 mWakefulness=)"; }
+  echo "final: $($A shell dumpsys power | grep -m1 mWakefulness=)"
+  [ "$UF" -eq 0 ] || { echo "FATAL: user files missing after cleanup"; exit 3; }; }
 trap cleanup EXIT INT TERM
 check_user_files || { echo 'FATAL: user files not found before start; aborting'; exit 2; }
 $A shell touch /sdcard/$TAG.start
