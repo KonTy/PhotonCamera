@@ -8900,8 +8900,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             int frameCount = Math.max(
                     TimelapseCaptureSpec.MIN_FRAMES,
                     PreferenceKeys.getIntervalCaptureCount());
-            long intervalMillis = Math.max(
-                    45_000L, PreferenceKeys.getIntervalCapturePeriodMillis());
+            long intervalMillis = TimelapseCaptureSpec.nightSkyAdmissionInterval(
+                    PreferenceKeys.getIntervalCapturePeriodMillis());
             Size nightOutput = Size.parseSize(PreferenceKeys.getVideoResolution());
             TimelapseCaptureSpec spec = TimelapseCaptureSpec.nightSky(
                     frameCount, intervalMillis, nightOutput.getWidth(), nightOutput.getHeight(), 30,
@@ -9349,6 +9349,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (panoramaCapture != null || panoramaRendering != null || !session.beginStitching())
                 return false;
             panoramaWorkspaces.put(session, workspace);
+            // Same ownership the production sweep has while stitching, so Back/pause reach cancelPanoramaCapture.
+            panoramaCapture = session;
             panoramaRendering = session;
         }
         renderPanorama(session);

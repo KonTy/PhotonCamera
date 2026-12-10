@@ -26,8 +26,9 @@ import java.nio.file.Files;
  */
 public final class DebugLapseReceiver extends BroadcastReceiver {
     static final String TAG = "PhotonLapseDebug";
-    private static final DebugFocusOverride FOCUS = new DebugFocusOverride();
-    private static final DebugSessionOverrides OVERRIDES = new DebugSessionOverrides();
+    private static final DebugSession SESSION = new DebugSession();
+    private static final DebugFocusOverride FOCUS = SESSION.focus;
+    private static final DebugSessionOverrides OVERRIDES = SESSION.overrides;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -85,6 +86,10 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                 default -> CaptureModeIds.TIMELAPSE;
             });
             Log.i(TAG, "mode " + cmd.mode + " selected=" + ok);
+            if (!ok) {
+                Log.e(TAG, "start rejected: mode switch refused; session overrides released=" + SESSION.release());
+                return;
+            }
         }
         if (cmd.finishLater != null) PreferenceKeys.setLapseFinishLater(cmd.finishLater);
         if (cmd.processWhileRecording != null)
@@ -124,13 +129,13 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
     private static void startWhenReady(CameraActivity host, CaptureController cc, DebugLapseCommand.Mode mode) {
         View shutter = host == null ? null : host.findViewById(R.id.shutter_button);
         if (shutter == null || cc == null) {
-            Log.e(TAG, "start rejected: camera not available");
+            Log.e(TAG, "start rejected: camera not available; session overrides released=" + SESSION.release());
             return;
         }
         String rejection = DebugLapseCommand.startRejection(mode,
                 PreferenceKeys.isHyperlapse(), PreferenceKeys.isTimelapseMovie());
         if (rejection != null) {
-            Log.e(TAG, "start rejected: " + rejection);
+            Log.e(TAG, "start rejected: " + rejection + "; session overrides released=" + SESSION.release());
             return;
         }
         final long deadline = SystemClock.uptimeMillis() + START_WAIT_MS;
@@ -149,7 +154,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                     } else if (SystemClock.uptimeMillis() < deadline) {
                         shutter.postDelayed(this, 150);
                     } else {
-                        Log.e(TAG, "start rejected: camera never became ready");
+                        Log.e(TAG, "start rejected: camera never became ready; session overrides released=" + SESSION.release());
                         return;
                     }
                     if (!clicked) return;
@@ -165,7 +170,9 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                 } else if (SystemClock.uptimeMillis() < verifyDeadline) {
                     shutter.postDelayed(this, 150);
                 } else {
-                    Log.e(TAG, "start rejected: recording did not begin");
+                    Log.e(TAG, "start rejected: recording did not begin"
+                            + (mode == DebugLapseCommand.Mode.NIGHTSKY ? " (interval start may have been refused: see CaptureController 'Interval capture could not start')" : "")
+                            + "; session overrides released=" + SESSION.release());
                 }
             }
         });

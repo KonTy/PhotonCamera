@@ -433,7 +433,8 @@ final class CameraUIController implements CameraUIEventsListener,
         int count = PreferenceKeys.getIntervalCaptureCount();
         long interval = PreferenceKeys.getIntervalCapturePeriodMillis();
         return mode == CameraMode.NIGHT
-                ? TimelapseCaptureSpec.nightSky(count, interval, output.getWidth(),
+                ? TimelapseCaptureSpec.nightSky(count,
+                TimelapseCaptureSpec.nightSkyAdmissionInterval(interval), output.getWidth(),
                 output.getHeight(), fps, bitrate, PreferenceKeys.isVideoHevc())
                 : TimelapseCaptureSpec.normal(count, interval, output.getWidth(),
                 output.getHeight(), fps, bitrate, PreferenceKeys.isVideoHevc());

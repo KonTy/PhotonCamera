@@ -13,6 +13,12 @@ public final class TimelapseCaptureSpec {
     public static final int MIN_FRAMES = 2;
     public static final int MAX_FRAMES = 600;
     public static final long MIN_INTERVAL_MS = 1_000L;
+    /** Night-sky needs a trail-safe exposure plus settle time, so shorter saved periods are raised for that run only. */
+    public static final long NIGHT_SKY_MIN_INTERVAL_MS = 45_000L;
+
+    public static long nightSkyAdmissionInterval(long savedIntervalMillis) {
+        return Math.max(NIGHT_SKY_MIN_INTERVAL_MS, savedIntervalMillis);
+    }
     public static final long MAX_INTERVAL_MS = 300_000L;
     public static final int MAX_BITRATE_BPS = 200_000_000;
 

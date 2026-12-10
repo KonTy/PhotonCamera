@@ -71,7 +71,8 @@ public final class NightSkyTimelapsePlan {
         long intervalNs = Math.multiplyExact(spec.intervalMillis(), 1_000_000L);
         if (exposure >= intervalNs)
             throw new IllegalStateException(
-                    "Night-sky interval must be longer than the selected exposure");
+                    "Night-sky interval must be longer than the selected exposure: interval "
+                            + spec.intervalMillis() + " ms, exposure " + exposure / 1_000_000L + " ms");
         List<Slot> result = new ArrayList<>(spec.frameCount());
         ExposureCommand command = new ExposureCommand(exposure, iso);
         for (int index = 0; index < spec.frameCount(); index++) {

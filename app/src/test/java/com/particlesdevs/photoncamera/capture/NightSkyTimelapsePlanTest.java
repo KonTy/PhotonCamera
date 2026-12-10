@@ -28,6 +28,22 @@ public class NightSkyTimelapsePlanTest {
                         100, 3200, 0.0, 2_000_000_000L, 400, 24.0));
     }
 
+    @Test public void shortSavedPeriodIsRaisedAndConflictReportsIntervalAndExposure() {
+        assertEquals(45_000L, TimelapseCaptureSpec.nightSkyAdmissionInterval(8_000L));
+        assertEquals(120_000L, TimelapseCaptureSpec.nightSkyAdmissionInterval(120_000L));
+        TimelapseCaptureSpec raised = TimelapseCaptureSpec.nightSky(
+                2, TimelapseCaptureSpec.nightSkyAdmissionInterval(8_000L),
+                1920, 1080, 30, 10_000_000, true);
+        assertEquals(45_000L, raised.intervalMillis());
+        TimelapseCaptureSpec conflict = TimelapseCaptureSpec.nightSky(
+                2, 8_000, 1920, 1080, 30, 10_000_000, true);
+        IllegalStateException e = assertThrows(IllegalStateException.class, () ->
+                plan(conflict, 1_000_000_000L, 30_000_000_000L,
+                        100, 3200, 0.0, 20_000_000_000L, 400, 24.0));
+        assertTrue(e.getMessage(), e.getMessage().contains("interval 8000 ms")
+                && e.getMessage().contains("exposure 20000 ms"));
+    }
+
     @Test public void autoFocusCannotOwnANightSkyPlan() {
         TimelapseCaptureSpec spec = TimelapseCaptureSpec.nightSky(
                 2, 45_000, 1920, 1080, 30, 10_000_000, true);
