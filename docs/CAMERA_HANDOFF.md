@@ -6369,8 +6369,8 @@ Acceptance: flag off is byte-identical to today; flag on gives the same DNG/JPEG
 - `files/merge_digest` ("1"): logs `Stage[merge-digest] mergeDigest=<fnv64> bytes=` of the merged raw (`BurstReplay.digest`). Two merges of the same input must give the same digest; that is the byte-identity oracle for batch vs a future stream path.
 - `BurstReplay.read/write` round-trips the file (host tested). Still missing: a replay entry that feeds `burst.bin` plus saved `ProcessingParameters` back into `ESD4D` without a capture. Until then, compare digests only for the same dumped burst re-merged in-app, or accept that live shots are never byte-comparable.
 
-## HFR probe (hidden, adb-armed)
-`HfrProbeActivity` runs a normal session at 4K with AE [120,120], once without and once per HFR sensor mode (found in the
+## HFR probe (REMOVED after use: it was an exported activity)
+The 27738 probe `HfrProbeActivity` (deleted from the tree; see git history, commit 9728015b) ran a normal session at 4K with AE [120,120], once without and once per HFR sensor mode (found in the
 vendor `SensorModeTable`, layout `[count, 3, (w,h,fps)*count]`) with the vendor session parameter `ForceSensorMode` set to that index.
 It logs real fps from sensor timestamps for 5 s per attempt (tag `HfrProbe`). Arm it by writing the camera id (default 2) into
 `Android/data/com.particlesdevs.photoncamera/files/hfr_probe`, close Photon, then
