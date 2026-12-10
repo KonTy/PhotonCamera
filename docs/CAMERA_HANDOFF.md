@@ -32,6 +32,12 @@
 - No option is ever disabled. A conflicting pick (FPS 60 while APV; codec APV while 60 fps) goes through `ConflictConfirm` (AlertDialog registered by `CameraFragment`): Yes applies it plus the compatible settings (HEVC, SDR 8-bit, bitrate clamped to 200 max), No changes nothing. Without a handler (tests) it applies directly.
 - Not yet covered by the dialog: 240 fps slow-mo and other non-8K modes.
 
+## APV live results (27753-27757)
+
+- 4K30 APV clip: apv 3840x2160, ~30 fps, ~350 Mbit/s (AUTO <=398M), 241 frames/8 s. 8K30 APV recorded earlier.
+- APV keeps its codec on a resolution or fps pick while fps <= 30 (`VideoCapabilityMatrix.apvKeepsCodec`). 4K60 APV is NOT possible: the camera throws "does not advertise 3840x2160 at 60 fps with SDR input" at record start, so the cap below 8K is 30 and an FPS 60 pick converts to HEVC through the confirm dialog.
+- Lab-mode FPS pick now also writes the fps mode, which the APV recorder reads (lab fps alone gave 30 fps).
+
 ## 27597 APV 10-bit 4:2:2 video codec
 
 - Codec picker gains "APV 10-bit 4:2:2" (pref `pref_video_apv_key`, boolean, default false; existing HEVC/HDR prefs untouched). Shown only when `ApvRecorder.isAvailable()` (Android 16+, hardware `video/apv` encoder, prefers `c2.qti`).
