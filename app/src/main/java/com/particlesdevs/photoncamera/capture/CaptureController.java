@@ -9732,6 +9732,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                             "Night-sky private workspace is unavailable", error);
                 }
             }
+            long runBytes = LapseDiskBudget.estimateRunBytes(
+                    LapseDiskBudget.estimateFrameBytes(spec.outputWidth(), spec.outputHeight()),
+                    spec.frameCount(), spec.bitrateBps(), spec.outputFps());
+            long freeBytes = lapseFreeBytes();
+            Log.i(TAG, "Lapse disk budget: need~" + (runBytes >> 20) + " MiB free=" + (freeBytes >> 20) + " MiB");
+            if (LapseDiskBudget.shouldWarn(freeBytes, runBytes))
+                showToast("Low storage: this timelapse may need about " + (runBytes >> 20)
+                        + " MiB; capture will stop cleanly if space runs short.");
             TimelapseCaptureSession session = new TimelapseCaptureSession(
                     spec, privateWorkspace, nightPlan);
             timelapseCapture = session;
@@ -10065,6 +10073,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private static long lapseFreeBytes() {
+        try {
+            return android.os.Environment.getExternalStorageDirectory().getUsableSpace();
+        } catch (RuntimeException unknown) {
+            return -1;
+        }
+    }
+
     private void finishIntervalShot(long ticket, boolean saved) {
         synchronized (mVideoLock) {
             if (intervalShot != ticket || !intervalCapture.pending()) {
@@ -10082,13 +10098,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Path still = completion == null ? null : completion.savedStillOutput();
                     if (still == null)
                         throw new IllegalStateException("Timelapse frame has no rendered still");
+                    long lastBytes = java.nio.file.Files.size(still);
+                    if (LapseDiskBudget.mustStop(lapseFreeBytes(), lastBytes)) {
+                        showToast("Storage is almost full: timelapse stopped.");
+                        throw new IllegalStateException("Timelapse stopped: free storage below floor");
+                    }
                     if (timelapse.spec().nightSky()
                             && (completion == null || !completion.hasAlignedNightStack(2)))
                         throw new IllegalStateException(
                                 "Night-sky timelapse frame lacks an aligned multi-exposure stack");
                     timelapse.accept(still, timelapse.spec().nightSky()
                             ? completion.nightStackResult() : null);
-                } catch (RuntimeException error) {
+                } catch (RuntimeException | IOException error) {
                     Log.e(TAG, "Timelapse frame could not be admitted", error);
                     timelapse.cancel();
                     saved = false;
