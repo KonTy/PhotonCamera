@@ -418,6 +418,13 @@ final class CameraQuickSettings {
                                 ? com.particlesdevs.photoncamera.processing.encoder.EightKResolver.capFpsMode(
                                         PreferenceKeys.getVideoResolution(), PreferenceKeys.getFpsMode(), PreferenceKeys.isVideoApv())
                                 : PreferenceKeys.getFpsMode());
+                if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()
+                        && PreferenceKeys.isVideoApv()) {
+                    // The APV recorder runs at the capped fps; the chip shows what is recorded.
+                    int labFps = Integer.parseInt(value);
+                    if (!VideoCapabilityMatrix.apvKeepsCodec(labFps, VideoCodecSupport.isEightKOutput(
+                            PreferenceKeys.getVideoResolution()))) value = "30";
+                }
                 if (video() && PreferenceKeys.isVideoLab() && !PreferenceKeys.isVideoLabSlowMotion()) {
                     for (String fps : new String[]{"24", "25", "30", "50", "60", "90", "100", "120", "240"})
                         choices.add(new Choice(fps, fps + " fps", advertisedVideo(

@@ -36,6 +36,7 @@
 
 - 4K30 APV clip: apv 3840x2160, ~30 fps, ~350 Mbit/s (AUTO <=398M), 241 frames/8 s. 8K30 APV recorded earlier.
 - APV keeps its codec on a resolution or fps pick while fps <= 30 (`VideoCapabilityMatrix.apvKeepsCodec`). 4K60 APV is NOT possible: the camera throws "does not advertise 3840x2160 at 60 fps with SDR input" at record start, so the cap below 8K is 30 and an FPS 60 pick converts to HEVC through the confirm dialog.
+- Lab + APV: the FPS chip shows the capped (30) fps instead of the stale lab value, since the recorder ignores lab fps above the APV limit (8K APV live clip: 7680x4320, ~29.7 fps, 971 Mbit/s, clean).
 - Lab-mode FPS pick now also writes the fps mode, which the APV recorder reads (lab fps alone gave 30 fps).
 
 ## 27597 APV 10-bit 4:2:2 video codec
