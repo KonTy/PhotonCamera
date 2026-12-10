@@ -33,6 +33,22 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
                     + com.particlesdevs.photoncamera.capture.IdleDebug.set(idle));
             return;
         }
+        String mode = intent.getStringExtra("mode");
+        if (mode != null) {
+            try {
+                String modeId = DebugProbeCommand.modeId(mode);
+                CameraActivity host = CameraActivity.debugHost();
+                CameraUIViewImpl ui = host == null ? null : host.debugUi();
+                long t0 = android.os.SystemClock.uptimeMillis();
+                Log.i(TAG, "mode " + mode + " begin");
+                boolean ok = ui != null && ui.selectCaptureMode(modeId);
+                Log.i(TAG, "mode " + mode + " selected=" + ok + " call_ms="
+                        + (android.os.SystemClock.uptimeMillis() - t0));
+            } catch (IllegalArgumentException e) {
+                Log.e(TAG, "rejected: " + e.getMessage());
+            }
+            return;
+        }
         final String id;
         try {
             id = DebugProbeCommand.probeId(intent.getStringExtra("probe"));

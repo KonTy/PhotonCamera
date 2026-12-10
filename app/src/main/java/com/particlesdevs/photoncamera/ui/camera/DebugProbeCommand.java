@@ -13,6 +13,16 @@ final class DebugProbeCommand {
         return filesDir != null && new File(filesDir, GATE_FILE).isFile();
     }
 
+    /** Maps the mode extra (photo|video) to a built-in capture mode id, or throws. */
+    static String modeId(String extra) {
+        if (extra == null) throw new IllegalArgumentException("mode extra required");
+        switch (extra.trim().toLowerCase(Locale.ROOT)) {
+            case "photo": return com.particlesdevs.photoncamera.api.CaptureModeIds.PHOTO;
+            case "video": return com.particlesdevs.photoncamera.api.CaptureModeIds.VIDEO;
+            default: throw new IllegalArgumentException("unknown mode: " + extra);
+        }
+    }
+
     /** Maps lens1, lens6, hfr120, hfr240, raw, 4k60, ... to the probe id, or throws. */
     static String probeId(String extra) {
         if (extra == null) throw new IllegalArgumentException("probe extra required");

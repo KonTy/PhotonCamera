@@ -22,6 +22,15 @@ public class DebugProbeCommandTest {
         assertEquals("hfr-240", DebugProbeCommand.probeId("HFR-240"));
     }
 
+    @Test public void mapsModes() {
+        assertEquals("built-in:photo", DebugProbeCommand.modeId(" Photo "));
+        assertEquals("built-in:video", DebugProbeCommand.modeId("VIDEO"));
+        for (String bad : new String[]{null, "night", ""}) {
+            try { DebugProbeCommand.modeId(bad); fail(String.valueOf(bad)); }
+            catch (IllegalArgumentException expected) { }
+        }
+    }
+
     @Test public void rejectsUnknownOrMissing() {
         for (String bad : new String[]{null, "", "lens", "rm -rf", "lens123"}) {
             try { DebugProbeCommand.probeId(bad); fail(String.valueOf(bad)); }
