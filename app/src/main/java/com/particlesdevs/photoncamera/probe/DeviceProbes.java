@@ -394,6 +394,7 @@ public final class DeviceProbes {
         public long deadlineMs() { return highSpeed ? 16000 : 20000; }
         /** High-speed probes first try the record surface alone, then add a drained preview. */
         private boolean withPreview;
+        private boolean codecRateHints = true;
 
         public Outcome run(Token t) throws ProbeFailure {
             String apvName = VideoCodecOptions.APV.equals(mime) ? ApvRecorder.findEncoder() : null;
@@ -425,14 +426,18 @@ public final class DeviceProbes {
                     continue;
                 }
                 if (!highSpeed) return encode(cam, size, hsRoute, hs, apvName, t);
-                withPreview = false;
-                try {
-                    return encode(cam, size, hsRoute, hs, apvName, t);
-                } catch (ProbeFailure f) {
-                    if ("cancelled".equals(f.phase)) throw f;
-                    withPreview = true;
-                    return encode(cam, size, hsRoute, hs, apvName, t);
+                ProbeFailure last = null;
+                for (HfrAttempt a : HfrAttempt.plan()) {
+                    withPreview = a.withPreview;
+                    codecRateHints = a.rateHints;
+                    try {
+                        return encode(cam, size, hsRoute, hs, apvName, t);
+                    } catch (ProbeFailure f) {
+                        if ("cancelled".equals(f.phase)) throw f;
+                        last = f;
+                    }
                 }
+                throw last;
             }
             if (!highSpeed && !hdr) return labRoute(apvName, t);
             return new Outcome(State.UNVERIFIED, "not advertised by any unguarded back camera");
@@ -534,7 +539,7 @@ public final class DeviceProbes {
             f.setInteger(MediaFormat.KEY_BIT_RATE, (int) bps);
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, apv ? 0 : 1);
-            if (highSpeed) {
+            if (highSpeed && codecRateHints) {
                 f.setInteger(MediaFormat.KEY_CAPTURE_RATE, fps);
                 f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps);
                 f.setInteger(MediaFormat.KEY_PRIORITY, 0);
@@ -578,10 +583,19 @@ public final class DeviceProbes {
                     }
                     rig.configure(targets, hdr ? DynamicRangeProfiles.HLG10 : 0, hs);
                     java.util.concurrent.atomic.AtomicInteger results = new java.util.concurrent.atomic.AtomicInteger();
+                    java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger();
                     CameraCaptureSession.CaptureCallback counter = new CameraCaptureSession.CaptureCallback() {
                         @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s,
                                 @NonNull CaptureRequest r, @NonNull android.hardware.camera2.TotalCaptureResult res) {
                             results.incrementAndGet();
+                        }
+                        @Override public void onCaptureFailed(@NonNull CameraCaptureSession s,
+                                @NonNull CaptureRequest r, @NonNull CaptureFailure fl) {
+                            failures.incrementAndGet();
+                        }
+                        @Override public void onCaptureBufferLost(@NonNull CameraCaptureSession s,
+                                @NonNull CaptureRequest r, @NonNull Surface target, long frame) {
+                            failures.incrementAndGet();
                         }
                     };
                     try {
@@ -638,7 +652,9 @@ public final class DeviceProbes {
                     }
                     if (frames < target)
                         throw new ProbeFailure("encode", frames + " encoded frames in " + window + " ms, need " + target
-                                + "; camera completed " + results.get() + " capture results");
+                                + "; camera completed " + results.get() + " capture results, " + failures.get()
+                                + " failed/lost" + (highSpeed ? " (preview " + withPreview + ", rate hints "
+                                + codecRateHints + ")" : ""));
                     double measured = lastUs > firstUs ? (frames - 1) * 1e6 / (lastUs - firstUs) : 0;
                     String file = "";
                     if (clip != null) {
