@@ -6386,3 +6386,7 @@ Probe result (27738, lighthouse, camera 2, 4K, AE [120,120]): without ForceSenso
 `AiDenoiseTiler` now abandons the run once the first 4 tiles are all rejected (`aiBail=4/N reject=<reason>` in the fallback log; pixels restored) and records the
 first failing `sane()` check (`nonfinite|meanShift|range|residual|roughness|roughBlock`) as `reject=`. The reason is the root-cause lead: read it on the next device run.
 AI denoise dark skip: 27742 showed the rejection on a black scene is correct (`meanShift c0 in=0.001 out=-0.254`; the model adds an offset on near-black input), so the 0.05 threshold stays. `AiDenoise.denoise` now skips inference when the largest per-channel mean is below 0.005 (`aiSkip=dark mean=...`).
+
+## Night save-time stages (27745-27747, dark room, tripod, 20 frames)
+Capture ~14.1 s (20 x 658 ms exposure, not optimizable); params+pack (RAW scrub) 2286 -> 617 ms after `getRow` bulk unpack, spike min/max early reject and a row-based hot-pixel candidate scan (host-tested exact: `TemporalSpikeScrubTest`; the replay dump is taken after the scrub so mergeDigest cannot cover it); frame-select ~0.15 s; esd4d.Run ~1.8-2.1 s (merge loop ~1.4 s = ~30 ms mergeAlign + ~40 ms combine per frame, ~3 ms gaps, so GPU-bound; no digest-safe change found); post+encode ~1.6 s. Saved 20.5 -> 18.2 s.
+Logcat's main ring buffer is only 256 KiB: a Night shot's early lines (scrub) are evicted within ~a minute. A "missing scrub log" on the first shot after install is eviction, not a skipped scrub (the scrub runs whenever a night policy and >=3 frames exist).
