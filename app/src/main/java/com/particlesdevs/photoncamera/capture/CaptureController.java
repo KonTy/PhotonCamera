@@ -11207,6 +11207,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
                     if (shotRawOwner != null && !ownsRawCapture(session, request)) return;
                     if (intervalTicket != 0 && (!ownsIntervalCapture(session) || !shotRequests.contains(request))) return;
+                    com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
                     if (intervalTicket != 0) lastIntervalResult = result;
                     if (handheldNight) {
                         if (!ownsNightCapture(session) || !shotRequests.contains(request)) return;
@@ -12067,6 +12068,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                                                @NonNull CaptureRequest request,
                                                @NonNull TotalCaptureResult result) {
                     Log.d(TAG, "HIRES_CAPTURE completed " + shotReader.getWidth() + "x" + shotReader.getHeight());
+                    com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
                     burst = false;
                     cameraEventsListener.onCaptureSequenceCompleted(null);
                 }
