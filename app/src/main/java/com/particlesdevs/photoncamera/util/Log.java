@@ -66,6 +66,13 @@ public class Log {
      */
     public static void setLogFolder(Context context) {
         if (context != null) {
+            java.io.File dir = new java.io.File(com.particlesdevs.photoncamera.util.FileManager.sPHOTON_DIR, "Logs");
+            if (dir.isDirectory() || dir.mkdirs()) {
+                logDir = dir;
+                logContext = null;
+                logHandler.post(() -> cleanupOldLogs());
+                return;
+            }
             logContext = context.getApplicationContext();
             logDir = null;
             logHandler.post(() -> cleanupOldLogs());

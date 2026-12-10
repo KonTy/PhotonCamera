@@ -689,7 +689,7 @@ public final class StillHeicEncoder {
     /** Night stills under the experimental tuning: bitrate mode with a much larger budget (CQ was starving shadows). */
     static final double HIGH_QUALITY_RATIO = 0.6;
 
-    /** Debug-only (pref_night_debug_dump): encodes the same frame via the 8-bit path into DCIM/PhotonDebug. */
+    /** Debug-only (pref_night_debug_dump): encodes the same frame via the 8-bit path into app-private files/Debug. */
     private static void dumpAb8(Path dest, Bitmap sdr, int width, int height) {
         try {
             android.content.Context c = com.particlesdevs.photoncamera.app.PhotonCamera
@@ -698,7 +698,7 @@ public final class StillHeicEncoder {
                     com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup.PREF_DEBUG_DUMP, false)) {
                 return;
             }
-            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            java.io.File dir = new java.io.File(com.particlesdevs.photoncamera.util.FileManager.sPHOTON_DIR, "Debug");
             dir.mkdirs();
             String n = dest.getFileName().toString().replaceAll("\\.[^.]*$", "");
             Bitmap s8 = sdr.copy(Bitmap.Config.ARGB_8888, false);

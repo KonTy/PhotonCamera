@@ -30,9 +30,6 @@ public class ImagePath {
 
     static Path getImageFilePath(String name, String extension) {
         File dir = FileManager.sDCIM_CAMERA;
-        if (extension.equalsIgnoreCase("dng")) {
-            dir = FileManager.sPHOTON_RAW_DIR;
-        }
         return getImageFilePath(dir.toPath(), name, extension);
     }
 
@@ -43,12 +40,12 @@ public class ImagePath {
     }
 
     public static Path getNewImageFolderPath() {
-        File dir = FileManager.sPHOTON_RAW_DIR;
+        File dir = FileManager.sDCIM_CAMERA;
         return Paths.get(dir.getAbsolutePath(), generateNewFileName("IMG"));
     }
 
     public static Path getNewVideoFolderPath() {
-        File dir = FileManager.sPHOTON_RAW_DIR;
+        File dir = FileManager.sDCIM_CAMERA;
         return Paths.get(dir.getAbsolutePath(), generateNewFileName("VID"));
     }
 
@@ -67,9 +64,9 @@ public class ImagePath {
         return path;
     }
 
-    /** Visible folder holding unrendered hyperlapse sources and their .lapse sidecars. */
+    /** Unrendered hyperlapse sources and .lapse sidecars live directly in the one media folder. */
     public static Path lapseSourceDir() {
-        return Paths.get(FileManager.sDCIM_CAMERA.getAbsolutePath(), "Lapse sources");
+        return FileManager.sDCIM_CAMERA.toPath();
     }
 
     public static String lapseSourceName(int speed) {

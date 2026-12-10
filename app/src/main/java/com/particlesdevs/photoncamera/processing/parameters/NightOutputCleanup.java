@@ -469,10 +469,10 @@ public final class NightOutputCleanup {
         return pendingTag;
     }
 
-    /** Writes an ARGB bitmap as night_<tag>_<stage>.png into DCIM/PhotonDebug. */
+    /** Writes an ARGB bitmap as night_<tag>_<stage>.png into app-private files/Debug. */
     public static void writeStagePng(String tag, String stage, int[] px, int w, int h) {
         try {
-            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            java.io.File dir = new java.io.File(com.particlesdevs.photoncamera.util.FileManager.sPHOTON_DIR, "Debug");
             dir.mkdirs();
             android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
             try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, "night_" + tag + "_" + stage + ".png"))) {
@@ -483,7 +483,7 @@ public final class NightOutputCleanup {
         }
     }
 
-    /** Debug (default off): writes 8-bit PNGs of the pipeline stages to /sdcard/DCIM/PhotonDebug/. */
+    /** Debug (default off): writes 8-bit PNGs of the pipeline stages to app-private files/Debug/. */
     static void dump(int[] px, int w, int h, String stage, boolean first) {
         try {
             if (first && pendingTag != null) {
@@ -498,7 +498,7 @@ public final class NightOutputCleanup {
             }
             String tag = dumpTag;
             if (tag == null) return;
-            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/PhotonDebug");
+            java.io.File dir = new java.io.File(com.particlesdevs.photoncamera.util.FileManager.sPHOTON_DIR, "Debug");
             dir.mkdirs();
             android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
             try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, "night_" + tag + "_" + stage + ".png"))) {

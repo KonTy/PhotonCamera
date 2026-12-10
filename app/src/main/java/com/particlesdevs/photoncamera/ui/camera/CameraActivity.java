@@ -604,6 +604,7 @@ public class CameraActivity extends BaseActivity {
         if (SDK_INT >= Build.VERSION_CODES.R) {
             SimpleStorageHelper.updateFileManagerPaths(this);
         }
+        FileManager.useAppStorage(getApplicationContext());
         FileManager.CreateFolders();
         Log.setLogFolder(getApplicationContext());
         com.particlesdevs.photoncamera.util.CameraBootTiming.markMain(

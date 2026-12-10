@@ -9054,7 +9054,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     ? null : PhotonCamera.getSettingsManagerStatic().getContext();
             if (context == null) return;
             log = panoramaDiagnostics = new PanoramaDiagnostics(
-                    new java.io.File(new java.io.File(Environment.getExternalStorageDirectory(), "DCIM/PhotonCamera"), "panorama.log"));
+                    new java.io.File(com.particlesdevs.photoncamera.util.FileManager.sPHOTON_DIR, "panorama.log"));
         }
         log.log(event);
     }

@@ -120,7 +120,7 @@ public class BackupRestoreUtil {
                      OutputStreamWriter writer = new OutputStreamWriter(os, StandardCharsets.UTF_8)) {
                     GSON.toJson(exportData, writer);
                 }
-                return "Saved: DCIM/PhotonCamera/" + nameWithExt;
+                return "Saved: DCIM/Camera/" + nameWithExt;
             } else {
                 File toSave = new File(FileManager.sPHOTON_DIR, nameWithExt);
                 try (FileWriter writer = new FileWriter(toSave)) {

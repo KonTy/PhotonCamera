@@ -46,7 +46,7 @@ public final class SimpleStorageHelper {
     public static final String DCIM_BASE_PATH = "DCIM";
 
     /** Relative path for settings backup/restore. */
-    public static final String PHOTON_CAMERA_RELATIVE_PATH = "DCIM/PhotonCamera";
+    public static final String PHOTON_CAMERA_RELATIVE_PATH = "DCIM/Camera";
 
     /** True if the app has SAF access to DCIM/PhotonCamera on primary storage. */
     public static boolean hasStorageAccess(Context context) {
@@ -137,9 +137,7 @@ public final class SimpleStorageHelper {
                 String dcimPath = base.contains("DCIM") ? base : base + "DCIM/";
                 if (!dcimPath.endsWith("/")) dcimPath += "/";
                 FileManager.sDCIM_CAMERA    = new File(dcimPath + "Camera");
-                FileManager.sPHOTON_DIR     = new File(dcimPath + "PhotonCamera");
-                FileManager.sPHOTON_RAW_DIR = new File(dcimPath + "PhotonCamera/Raw");
-                FileManager.sPHOTON_TUNING_DIR = new File(dcimPath + "PhotonCamera/Tuning");
+                FileManager.sPHOTON_RAW_DIR = FileManager.sDCIM_CAMERA;
                 Log.d(TAG, "Updated paths from SAF: DCIM_CAMERA=" + FileManager.sDCIM_CAMERA);
                 return;
             }

@@ -22,17 +22,32 @@ public class FileManager {
     };
     public static File sEXTERNAL_DIR = Environment.getExternalStorageDirectory();
     public static File sCACHE_DIR;
-    public static File sPHOTON_DIR = new File(sEXTERNAL_DIR + "//DCIM//PhotonCamera//");
-    public static File sPHOTON_RAW_DIR = new File(sEXTERNAL_DIR + "//DCIM//PhotonCamera//Raw//");
-    public static File sPHOTON_TUNING_DIR = new File(sEXTERNAL_DIR + "//DCIM//PhotonCamera//Tuning//");
+    /** Non-picture files (logs, tuning, debug dumps) live app-private; all media lives in DCIM/Camera. */
+    public static File sPHOTON_DIR = new File(sEXTERNAL_DIR + "//Android//data//com.particlesdevs.photoncamera//files");
     public static File sDCIM_CAMERA = new File(sEXTERNAL_DIR + "//DCIM//Camera//");
+    public static File sPHOTON_RAW_DIR = sDCIM_CAMERA;
+    public static File sPHOTON_TUNING_DIR = new File(sPHOTON_DIR, "Tuning");
+
+    /** Points the non-picture folders at app-private storage and moves any old extra folders in place. */
+    public static void useAppStorage(android.content.Context context) {
+        File app = context.getExternalFilesDir(null);
+        if (app == null) app = context.getFilesDir();
+        sPHOTON_DIR = app;
+        sPHOTON_TUNING_DIR = new File(app, "Tuning");
+        sPHOTON_RAW_DIR = sDCIM_CAMERA;
+        java.util.List<java.nio.file.Path> moved = LegacyFolderMigration.migrate(
+                sDCIM_CAMERA.getParentFile().toPath(), sDCIM_CAMERA.toPath(), app.toPath());
+        if (!moved.isEmpty()) {
+            String[] paths = new String[moved.size()];
+            for (int i = 0; i < paths.length; i++) paths[i] = moved.get(i).toString();
+            android.media.MediaScannerConnection.scanFile(context, paths, null, null);
+        }
+    }
     public static List<File> tempImageFiles;
 
 
     public static void CreateFolders() {
         Log.d(TAG, "CreatedFolder : " + sDCIM_CAMERA + '=' + sDCIM_CAMERA.mkdirs());
-        Log.d(TAG, "CreatedFolder : " + sPHOTON_RAW_DIR + '=' + sPHOTON_RAW_DIR.mkdirs());
-        Log.d(TAG, "CreatedFolder : " + sPHOTON_TUNING_DIR + '=' + sPHOTON_TUNING_DIR.mkdirs());
     }
 
     public static void ScanRemovedFile(File f){
