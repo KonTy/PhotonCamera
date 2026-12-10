@@ -5009,6 +5009,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return LowFpsRange.choose(advertised, HyperlapseCaptureSpec.HIKE_SOURCE_FPS,
                     HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
         }
+        if (IdleDebug.fps30() && !mIsRecordingVideo
+                && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO) return new Range<>(30, 30);
         if (PreviewFpsPolicy.useAutoRange(PhotonCamera.getSettings().selectedMode, mIsRecordingVideo)
                 && FpsRangeAuto != null) return FpsRangeAuto;
         int fpsMode = mIsRecordingVideo && attempt != null
@@ -8303,8 +8305,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             throw new IllegalStateException("Preview/RAW ImageReader not ready (preview="
                     + mImageReaderPreview + ", raw=" + mImageReaderRaw + ")");
         }
-        if (mBuildingIdleDual) return Arrays.asList(
-                mIdlePhotoSurface, mIdleVideoSurface, mImageReaderRaw.getSurface());
+        if (mBuildingIdleDual) return IdleDebug.noRaw()
+                ? Arrays.asList(mIdlePhotoSurface, mIdleVideoSurface)
+                : Arrays.asList(mIdlePhotoSurface, mIdleVideoSurface, mImageReaderRaw.getSurface());
         if (safePreviewWithoutRaw && !mIsRecordingVideo) {
             return isBurstSession
                     ? Arrays.asList(surface, mImageReaderPreview.getSurface())
@@ -12964,7 +12967,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return false;
             }
             try {
-                VideoInput input = new VideoInput(this, qualification != null);
+                VideoInput input;
+                try {
+                    input = new VideoInput(this, qualification != null);
+                } catch (IllegalArgumentException | IllegalStateException unsupported) {
+                    // A saved 120/240 fps or slow-mo choice cannot run here: clamp it and retry once.
+                    if (!PreferenceKeys.clampSavedHighSpeed()) throw unsupported;
+                    PhotonCamera.getSettings().loadCache();
+                    showToast("High-speed video is unsupported on this firmware: set to 60 fps");
+                    input = new VideoInput(this, qualification != null);
+                }
                 if (input.screenOffRecordOnly
                         && !ScreenOffRecordingLease.hasVisibleConsent(
                                 activity, input.hasAudio())) {

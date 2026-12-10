@@ -604,6 +604,21 @@ public class PreferenceKeys {
         return mode;
     }
 
+    /** Saved 120/240 fps or slow motion cannot run where high-speed sessions crash: fall back to 60 fps. Returns true if changed. */
+    public static boolean clampSavedHighSpeed() {
+        boolean blocked = com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.blocked();
+        boolean changed = false;
+        if (com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.clearsSlowMotion(blocked, isVideoLabSlowMotion())) {
+            preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_VIDEO_LAB_SLOW_MOTION, false);
+            changed = true;
+        }
+        int mode = preferenceKeys.settingsManager.getInteger(SCOPE_GLOBAL, Key.KEY_FPS_PREVIEW);
+        int fps = mode > 0 ? com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.fpsForMode(mode) : 0;
+        int clamped = com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard.clampedFpsMode(blocked, fps);
+        if (clamped >= 0) { setFpsMode(clamped); changed = true; }
+        return changed;
+    }
+
     public static void setFpsMode(int value) {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.KEY_FPS_PREVIEW, value);
     }

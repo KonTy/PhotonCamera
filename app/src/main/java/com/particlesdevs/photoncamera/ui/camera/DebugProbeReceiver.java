@@ -27,6 +27,12 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
             Log.w(TAG, "ignored: override file absent");
             return;
         }
+        String idle = intent.getStringExtra("idle");
+        if (idle != null) {
+            Log.i(TAG, "idle variant " + idle + " -> "
+                    + com.particlesdevs.photoncamera.capture.IdleDebug.set(idle));
+            return;
+        }
         final String id;
         try {
             id = DebugProbeCommand.probeId(intent.getStringExtra("probe"));

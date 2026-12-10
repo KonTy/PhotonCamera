@@ -32,4 +32,14 @@ public final class HighSpeedGuard {
     public static void setDebugOverride(boolean allow) {
         debugOverride = allow;
     }
+
+    /** FPS mode (3 = 60 fps) a saved selection falls back to, or -1 when it needs no clamp. */
+    public static int clampedFpsMode(boolean blocked, int savedFps) {
+        return blocked && savedFps > 60 ? 3 : -1;
+    }
+
+    /** True when a saved slow-motion selection must be switched off. */
+    public static boolean clearsSlowMotion(boolean blocked, boolean savedSlowMotion) {
+        return blocked && savedSlowMotion;
+    }
 }
