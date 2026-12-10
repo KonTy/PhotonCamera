@@ -7,6 +7,10 @@ import static org.junit.Assert.assertTrue;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.ui.camera.CameraQuickSettings.Field;
 
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor.Mode;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlLayoutConfig;
+
 import org.junit.Test;
 
 import java.util.HashSet;
@@ -48,5 +52,35 @@ public class ModeChipPolicyTest {
         assertTrue(v(CameraMode.NIGHT, false, false, false).contains(Field.ASTRO));
         assertFalse(v(CameraMode.PHOTO, false, false, false).contains(Field.ASTRO));
         assertTrue(v(CameraMode.VIDEO, false, false, false).contains(Field.STABILIZATION));
+    }
+
+    private static List<ControlDescriptor> items(Mode m) {
+        return ControlLayoutConfig.resolve(ControlDescriptor.Slot.OVERLAY, m,
+                ControlLayoutConfig.Orientation.LANDSCAPE);
+    }
+
+    private static boolean has(List<ControlDescriptor> l, String id) {
+        return l.stream().anyMatch(d -> d.id.equals(id));
+    }
+
+    @Test public void overlayUntouchedOutsideLapseAndSlowMo() {
+        for (Mode m : new Mode[]{Mode.PHOTO, Mode.NIGHT}) {
+            assertEquals(items(m), ModeChipPolicy.filterOverlay(items(m), m, true, true));
+        }
+        assertEquals(items(Mode.VIDEO), ModeChipPolicy.filterOverlay(items(Mode.VIDEO), Mode.VIDEO, false, false));
+    }
+
+    @Test public void overlayHyperlapseKeepsSpeedResolutionBitrate() {
+        List<ControlDescriptor> f = ModeChipPolicy.filterOverlay(items(Mode.VIDEO), Mode.VIDEO, true, false);
+        for (String keep : new String[]{"speed", "resolution", "bitrate", "focus_area"}) assertTrue(keep, has(f, keep));
+        for (String gone : new String[]{"fps", "codec", "format", "quad", "stabilization", "bit_depth"}) assertFalse(gone, has(f, gone));
+    }
+
+    @Test public void overlaySlowMoKeepsFpsAndResolution() {
+        List<ControlDescriptor> f = ModeChipPolicy.filterOverlay(items(Mode.VIDEO), Mode.VIDEO, false, true);
+        assertTrue(has(f, "fps"));
+        assertTrue(has(f, "resolution"));
+        assertFalse(has(f, "stabilization"));
+        assertFalse(has(f, "codec"));
     }
 }

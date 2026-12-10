@@ -452,7 +452,7 @@ final class CameraControlsController {
         r4.post(() -> {
             if (destroyed) return;
             r4.bind(r4Items(), bindings);
-            overlay.bind(com.particlesdevs.photoncamera.ui.camera.controls.TopBarChipPolicy.filter(
+            overlay.bind(ModeChipPolicy.filterOverlay(
                     ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), mode,
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.isHyperlapse(),
                     com.particlesdevs.photoncamera.settings.PreferenceKeys.isVideoLab()

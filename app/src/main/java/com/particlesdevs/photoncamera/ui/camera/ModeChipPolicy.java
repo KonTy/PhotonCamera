@@ -2,10 +2,13 @@ package com.particlesdevs.photoncamera.ui.camera;
 
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.ui.camera.CameraQuickSettings.Field;
+import com.particlesdevs.photoncamera.ui.camera.controls.ControlDescriptor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Canonical table of which quick-settings chips a capture mode shows, in bar order.
@@ -62,5 +65,30 @@ final class ModeChipPolicy {
             if (mode == CameraMode.NIGHT) fields.add(Field.ASTRO);
         }
         return new ArrayList<>(fields);
+    }
+
+    /** Top-bar overlay chip id -> the quick-settings field that governs it. Unlisted ids are never hidden. */
+    private static final Map<String, Field> OVERLAY_FIELD = new HashMap<>();
+    static {
+        OVERLAY_FIELD.put("fps", Field.FPS);
+        OVERLAY_FIELD.put("quad", Field.OUTPUT);
+        OVERLAY_FIELD.put("format", Field.OUTPUT);
+        OVERLAY_FIELD.put("codec", Field.OUTPUT);
+        OVERLAY_FIELD.put("bit_depth", Field.COLOR);
+        OVERLAY_FIELD.put("stabilization", Field.STABILIZATION);
+    }
+
+    /** Overlay chips that the same table as {@link #visible} hides; only the lapse and slow-mo video sub-modes narrow it. */
+    static List<ControlDescriptor> filterOverlay(List<ControlDescriptor> items,
+                                                 ControlDescriptor.Mode mode,
+                                                 boolean hyperlapse, boolean slowMotion) {
+        if (mode != ControlDescriptor.Mode.VIDEO || !(hyperlapse || slowMotion)) return items;
+        List<Field> shown = visible(CameraMode.VIDEO, hyperlapse, false, slowMotion);
+        List<ControlDescriptor> out = new ArrayList<>();
+        for (ControlDescriptor d : items) {
+            Field f = OVERLAY_FIELD.get(d.id);
+            if (f == null || shown.contains(f)) out.add(d);
+        }
+        return out;
     }
 }

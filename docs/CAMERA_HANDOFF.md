@@ -23,7 +23,7 @@
 | Super steady | PIPELINE, SUPER_STEADY_PRESET, BITRATE, FOCUS, AF_AREA |
 | Panorama | PIPELINE, RESOLUTION, COLOR, ASPECT, FOCUS, AF_AREA, METERING |
 
-- The visible top bar is the registry overlay strip (`ControlLayoutConfig` + binding `available()`), filtered by `controls/TopBarChipPolicy`: Hyperlapse hides fps, quad, format, stabilization, codec, bit depth (fixed 30 fps HEVC SDR8, silent); Slow-mo (Video Lab) hides quad, format, stabilization, codec, bit depth (fixed AVC SDR8). Photo, Night and plain Video are unchanged. `ModeChipPolicy` above drives the quick-settings panel. Super steady and timelapse/lapse-video rows are not yet narrowed (owned with the lapse session).
+- `ModeChipPolicy` is the single canonical chip table. It drives the quick-settings panel directly (`visible`) and the visible top bar, the registry overlay strip (`ControlLayoutConfig` + binding `available()`), through `filterOverlay`, which maps overlay ids to the same fields (fps->FPS; quad/format/codec->OUTPUT; bit_depth->COLOR; stabilization->STABILIZATION). Hyperlapse therefore hides fps, quad, format, stabilization, codec, bit depth (fixed 30 fps HEVC SDR8, silent); Slow-mo (Video Lab) hides quad, format, stabilization, codec, bit depth (fixed AVC SDR8). Photo, Night and plain Video overlays are unchanged. Super steady and timelapse/lapse-video rows are not yet narrowed (owned with the lapse session). Hyperlapse BITRATE stays (CaptureController caps the pref).
 - Phone scripts: after a run the screen is off with stayon false; `dumpsys power` reports `mWakefulness=Dozing` on this device, which is accepted (not Asleep).
 
 ## 27617 capability matrix + confirm-and-switch (8K)
