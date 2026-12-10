@@ -102,6 +102,13 @@ public final class DeviceProbes {
     }
 
     public static List<Probe> quick(Context c) {
+        List<Probe> list = quickProbes(c);
+        for (Probe p : list) if (p instanceof VideoProbe && !((VideoProbe) p).highSpeed)
+            ((VideoProbe) p).cacheDir = c.getCacheDir();
+        return list;
+    }
+
+    private static List<Probe> quickProbes(Context c) {
         CameraManager m = (CameraManager) c.getSystemService(Context.CAMERA_SERVICE);
         List<Probe> out = new ArrayList<>();
         String[] ids;
@@ -344,6 +351,7 @@ public final class DeviceProbes {
     private static final class VideoProbe implements Probe {
         final CameraManager m; final String[] ids; final String id, label, mime;
         final int w, h, fps; final boolean hdr, highSpeed;
+        java.io.File cacheDir;
 
         VideoProbe(CameraManager m, String[] ids, String id, String label, String mime, int w, int h,
                    int fps, boolean hdr, boolean highSpeed) {
@@ -448,6 +456,10 @@ public final class DeviceProbes {
                 f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG);
             }
             MediaCodec codec = null;
+            android.media.MediaMuxer muxer = null;
+            int track = -1;
+            boolean muxing = false;
+            ProbeClip clip = cacheDir == null ? null : new ProbeClip(cacheDir, id);
             Surface input = null;
             android.graphics.SurfaceTexture tex = null;
             Surface preview = null;
@@ -500,16 +512,32 @@ public final class DeviceProbes {
                     long deadline = System.nanoTime() + window * 1_000_000L;
                     int frames = 0;
                     long firstUs = -1, lastUs = -1;
-                    while (frames < target + fps / 2 && System.nanoTime() < deadline && !t.isCancelled()) {
+                    int want = clip != null ? Math.max(target + fps / 2, fps) : target + fps / 2;
+                    while (frames < want && System.nanoTime() < deadline && !t.isCancelled()) {
                         int idx;
                         try {
                             idx = codec.dequeueOutputBuffer(info, 20_000);
                         } catch (RuntimeException e) {
                             throw new ProbeFailure("encode", e.toString());
                         }
+                        if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && clip != null && muxer == null) {
+                            try {
+                                muxer = new android.media.MediaMuxer(clip.file().getAbsolutePath(),
+                                        android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                                track = muxer.addTrack(codec.getOutputFormat());
+                                muxer.start();
+                                muxing = true;
+                            } catch (Exception e) {
+                                muxing = false;
+                            }
+                        }
                         if (idx >= 0) {
                             if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
                                 frames++;
+                                if (muxing) {
+                                    try { muxer.writeSampleData(track, codec.getOutputBuffer(idx), info); }
+                                    catch (RuntimeException e) { muxing = false; }
+                                }
                                 if (firstUs < 0) firstUs = info.presentationTimeUs;
                                 lastUs = info.presentationTimeUs;
                             }
@@ -520,11 +548,25 @@ public final class DeviceProbes {
                         throw new ProbeFailure("encode", frames + " encoded frames in " + window + " ms, need " + target
                                 + "; camera completed " + results.get() + " capture results");
                     double measured = lastUs > firstUs ? (frames - 1) * 1e6 / (lastUs - firstUs) : 0;
+                    String file = "";
+                    if (clip != null) {
+                        if (muxer != null) {
+                            try { muxer.stop(); } catch (RuntimeException ignored) { muxing = false; }
+                            muxer.release();
+                            muxer = null;
+                        }
+                        file = muxing && clip.size() > 0 ? ", clip " + clip.size() / 1024 + " KiB written and deleted"
+                                : ", clip not muxed (encoder frames counted)";
+                    }
                     return new Outcome(State.VERIFIED, String.format(java.util.Locale.US,
-                            "cam %s %s %d frames, %.1f fps measured%s", cam, size, frames, measured,
-                            hs ? " (constrained high speed)" : ""));
+                            "cam %s %s %d frames, %.1f fps measured%s%s", cam, size, frames, measured,
+                            hs ? " (constrained high speed)" : "", file));
                 }
             } finally {
+                if (muxer != null) {
+                    try { muxer.release(); } catch (RuntimeException ignored) { }
+                }
+                if (clip != null) clip.close();
                 if (codec != null) {
                     try { codec.stop(); } catch (RuntimeException ignored) { }
                     codec.release();
