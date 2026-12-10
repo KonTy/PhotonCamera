@@ -41,7 +41,20 @@ public class CameraFragmentViewModel extends AndroidViewModel {
 
     public void onPause() {
     }
+    private final QuickThumbGate quickGate = new QuickThumbGate();
+
+    /** Preview-derived stand-in shown right after the shutter; ignored once the saved image's thumb is requested. */
+    public void showQuickThumb(Bitmap preview) {
+        if (preview != null && quickGate.allowed()) cameraFragmentModel.setBitmap(preview);
+    }
+
+    /** Marks a new shot: the next quick thumb is valid until its final thumb is requested. */
+    public void beginShot() {
+        quickGate.begin();
+    }
+
     public void updateGalleryThumb(@Nullable Uri uri) {
+        quickGate.finalRequested();
         Uri lastImageUri = uri;
         if (lastImageUri == null) {
             ImageFile lastImage = GalleryFileOperations.fetchLatestImage(getApplication().getContentResolver());

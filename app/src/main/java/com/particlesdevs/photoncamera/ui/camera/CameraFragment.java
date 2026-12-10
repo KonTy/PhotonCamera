@@ -2228,6 +2228,27 @@ public class CameraFragment extends Fragment {
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
     }
 
+    /** Shows a small preview copy on the gallery button right after the shutter; the saved image replaces it. */
+    private void grabQuickThumb() {
+        CameraMode mode = PhotonCamera.getSettings().selectedMode;
+        if (mode == CameraMode.VIDEO || mode == CameraMode.RAWVIDEO || captureController == null) return;
+        if (activity instanceof CameraActivity && ((CameraActivity) activity).isExternalImageCaptureRequest()) return;
+        android.view.View v = captureController.previewSurface();
+        if (!(v instanceof android.opengl.GLSurfaceView) || v.getWidth() <= 0 || v.getHeight() <= 0
+                || !((android.opengl.GLSurfaceView) v).getHolder().getSurface().isValid()) return;
+        float scale = 200f / Math.max(v.getWidth(), v.getHeight());
+        final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                Math.max(1, Math.round(v.getWidth() * scale)), Math.max(1, Math.round(v.getHeight() * scale)),
+                android.graphics.Bitmap.Config.ARGB_8888);
+        cameraFragmentViewModel.beginShot();
+        try {
+            android.view.PixelCopy.request((android.opengl.GLSurfaceView) v, bmp, result -> {
+                if (result == android.view.PixelCopy.SUCCESS) cameraFragmentViewModel.showQuickThumb(bmp);
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private void updateNotification(com.particlesdevs.photoncamera.processing.ProcessingStage st) {
         if (activity == null || notificationManager == null) return;
         notificationManager.notify(NOTIFICATION_ID,
@@ -2536,6 +2557,7 @@ public class CameraFragment extends Fragment {
             if (PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
                 mCameraUIView.setCaptureProgressBarOpacity(1.0f);
                 mCameraUIView.lockUIForBurst(true);
+                grabQuickThumb();
             }
             //textureView.post(() -> textureView.setAlpha(0.8f));
         }
