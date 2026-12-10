@@ -22,8 +22,15 @@ wake() {
 cleanup() {
   for f in "$@"; do case "$f" in HYPERLAPSE_20261209_195032*|HYPERLAPSE_20261209_204950*|VID_20261209_203438*) ;; *) $A shell rm -f "$D/$f";; esac; done
 }
-finish() { $A shell svc power stayon false; $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP; }
-trap finish EXIT
+finish() {
+  $A shell svc power stayon false
+  $A shell settings put global stay_on_while_plugged_in 0
+  $A shell input keyevent KEYCODE_HOME
+  $A shell input keyevent KEYCODE_SLEEP
+  sleep 2
+  echo "final: $($A shell dumpsys power | grep -m1 mWakefulness=)"
+}
+trap finish EXIT INT TERM
 errs() { $A logcat -d -v time | grep -E " (E|F)/|FATAL|ANR in" | grep -i "photon" | tail -30 > "$OUT/$1_errors.txt"; echo "photon E/F/ANR lines: $(wc -l < "$OUT/$1_errors.txt") ($OUT/$1_errors.txt)"; }
 since() { $A logcat -d -v time | awk -v t="$1" '$0 >= t'; }
 
