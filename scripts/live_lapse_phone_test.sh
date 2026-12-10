@@ -13,17 +13,23 @@ $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
 $A shell "mkdir -p /sdcard/Android/data/$PKG/files; echo 20 > /sdcard/Android/data/$PKG/files/lapse_segment_seconds"
 $A shell am start -n $PKG/.ui.SplashActivity; sleep 5
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
+# start recording and wait for the receiver to confirm the record path; fails the run step on mismatch
+startrec(){ want=$1; $B --es cmd start >/dev/null
+  for i in $(seq 40); do sleep 1; l=$($A logcat -d -s PhotonLapseDebug:I PhotonLapseDebug:E | tail -3)
+    echo "$l" | grep -q "start recordPath=$want" && { echo "recordPath=$want OK"; return 0; }
+    echo "$l" | grep -q "start \(rejected\|mismatch\)" && break; done
+  echo "FAIL: record path $want not confirmed"; echo "$l"; return 1; }
 dbg(){ $B "$@" >/dev/null; sleep 2; $A logcat -d -s PhotonLapseDebug:I | tail -1; }
 dbg --es cmd status
 before=$($A shell ls $D | sort)
 # 1. rollover/gapless: ~70 s with 20 s parts, process while recording, then join
-dbg --es mode hyperlapse --ei speed 10 --ez pwr true --ez finishLater false --ei segSeconds 20
-sleep 3; dbg --es cmd start; sleep 70; dbg --es cmd stop
+dbg --es mode hyperlapse --ei speed 8 --ez pwr true --ez finishLater false --ei segSeconds 20
+startrec hyperlapse && { sleep 70; dbg --es cmd stop; }
 sleep 120
 after=$($A shell ls $D | sort)
 new=$(comm -13 <(echo "$before") <(echo "$after")); echo "$new" > "$OUT/new_files.txt"
 for f in $new; do $A pull "$D/$f" "$OUT/" >/dev/null; done
-for f in "$OUT"/HYPERLAPSE_SOURCE_*_part*.mp4; do
+for f in "$OUT"/VID_*.mp4 "$OUT"/HYPERLAPSE_SOURCE_*.mp4; do
   echo "== $f"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,start_time,duration:format=duration -of compact "$f"
 done
 J=$(ls "$OUT"/HYPERLAPSE_2*.mp4 2>/dev/null | tail -1)
@@ -35,7 +41,7 @@ ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 "$J
 ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$J" | grep -c audio | xargs echo "audio streams:"
 # 2. Timelapse frame gaps (phone may lie still)
 dbg --es mode timelapse --ez pwr false
-sleep 3; dbg --es cmd start; sleep 20; dbg --es cmd stop; sleep 40
+startrec timelapse && { sleep 25; dbg --es cmd stop; sleep 60; }
 $A logcat -d | grep "TimelapseEncodeFrameGaps" | tail -5 | tee "$OUT/frame_gaps.txt"
 echo "stalls>0 during encode => processExecutor blocks the camera => move encode into LapseRenderService."
 # 3. GUIDED PAN (user): record hyperlapse; hold 10 s, yaw left/right 10 s each, pitch up/down 10 s each.

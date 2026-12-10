@@ -47,4 +47,23 @@ public class DebugLapseCommandTest {
         Files.write(new File(dir, DebugLapseCommand.GATE_FILE).toPath(), "20".getBytes());
         assertTrue(DebugLapseCommand.gateOpen(dir));
     }
+
+    @Test public void startRequiresTheRequestedModeToBeCommitted() {
+        DebugLapseCommand.Mode h = DebugLapseCommand.Mode.HYPERLAPSE, t = DebugLapseCommand.Mode.TIMELAPSE;
+        assertNull(DebugLapseCommand.startRejection(h, true, false));
+        assertNotNull(DebugLapseCommand.startRejection(h, false, false));
+        assertNull(DebugLapseCommand.startRejection(t, false, true));
+        assertNotNull(DebugLapseCommand.startRejection(t, false, false));
+        assertNotNull(DebugLapseCommand.startRejection(t, true, true));
+        assertNull(DebugLapseCommand.startRejection(null, false, false));
+    }
+
+    @Test public void recordPathMustMatchRequestedMode() {
+        DebugLapseCommand.Mode h = DebugLapseCommand.Mode.HYPERLAPSE, t = DebugLapseCommand.Mode.TIMELAPSE;
+        assertNull(DebugLapseCommand.pathMismatch(h, "hyperlapse"));
+        assertNotNull(DebugLapseCommand.pathMismatch(h, "video"));
+        assertNull(DebugLapseCommand.pathMismatch(t, "timelapse"));
+        assertNotNull(DebugLapseCommand.pathMismatch(t, "none"));
+        assertNull(DebugLapseCommand.pathMismatch(null, "video"));
+    }
 }

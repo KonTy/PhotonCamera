@@ -72,6 +72,22 @@ final class DebugLapseCommand {
                 bool(extras.get("finishLater")), seg, bool(extras.get("tlService")), cmd);
     }
 
+    /** Why a start must not proceed given the committed mode prefs, or null when it may. */
+    static String startRejection(Mode requested, boolean hyperlapsePref, boolean timelapsePref) {
+        if (requested == null) return null;
+        if (requested == Mode.HYPERLAPSE && !hyperlapsePref) return "hyperlapse mode is not committed";
+        if (requested == Mode.TIMELAPSE && (!timelapsePref || hyperlapsePref))
+            return "timelapse mode is not committed";
+        return null;
+    }
+
+    /** Why the record path actually chosen contradicts the requested mode, or null when it matches. */
+    static String pathMismatch(Mode requested, String recordPath) {
+        if (requested == null) return null;
+        String expected = requested == Mode.HYPERLAPSE ? "hyperlapse" : "timelapse";
+        return expected.equals(recordPath) ? null : "recordPath=" + recordPath + " but requested " + expected;
+    }
+
     private static String lower(String v) {
         return v == null ? null : v.trim().toLowerCase(Locale.ROOT);
     }

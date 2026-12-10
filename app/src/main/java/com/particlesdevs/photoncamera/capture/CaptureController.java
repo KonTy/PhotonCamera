@@ -5677,6 +5677,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Which pipeline the running recording uses: hyperlapse, video, timelapse or none. */
+    public String activeRecordPath() {
+        VideoAttempt attempt = mVideoAttempt;
+        if (attempt != null && mIsRecordingVideo) return attempt.input.hyperlapse ? "hyperlapse" : "video";
+        if (getTimelapseCaptureState().active()) return "timelapse";
+        return "none";
+    }
+
     /** True once a settled preview session exists, so a recording can start without racing a reconfigure. */
     public boolean isVideoStartReady() {
         return mCaptureSession != null && !mIsRecordingVideo && isCameraResumed

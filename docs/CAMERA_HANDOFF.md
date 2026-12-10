@@ -6303,3 +6303,8 @@ parts for tests. The phone procedure is `scripts/live_lapse_phone_test.sh`.
 `speed`, `pwr`, `finishLater`, `segSeconds` (10..300, rewrites the override file), `cmd` (start|stop|status).
 It uses the same setters and mode/shutter paths as the UI and logs state under tag `PhotonLapseDebug`.
 `scripts/live_lapse_phone_test.sh` drives it unattended; the pan calibration stays a guided manual step.
+
+`cmd=start` waits for the settled preview session (no fixed delay), refuses to start unless the requested mode prefs are
+committed, and logs `start recordPath=hyperlapse|video|timelapse`; a path that contradicts the requested mode stops the
+recording. The real shutter reads the committed prefs synchronously in `VideoStart`, so a quick mode switch followed by
+a tap cannot pick a different path; it is only rejected ("not ready") while the session reconfigures.

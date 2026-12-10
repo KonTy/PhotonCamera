@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 
@@ -64,13 +65,13 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
             Log.i(TAG, "mode " + cmd.mode + " selected=" + ok);
         }
         CaptureController cc = PhotonCamera.getCaptureController();
-        if (cmd.cmd == DebugLapseCommand.Cmd.START || cmd.cmd == DebugLapseCommand.Cmd.STOP) {
-            boolean recording = cc != null && (cc.mIsRecordingVideo
-                    || cc.getTimelapseCaptureState().active());
-            boolean want = cmd.cmd == DebugLapseCommand.Cmd.START;
+        if (cmd.cmd == DebugLapseCommand.Cmd.START) {
+            startWhenReady(host, cc, cmd.mode);
+        } else if (cmd.cmd == DebugLapseCommand.Cmd.STOP) {
+            boolean recording = cc != null && !"none".equals(cc.activeRecordPath());
             View shutter = host == null ? null : host.findViewById(R.id.shutter_button);
-            if (shutter != null && recording != want) shutter.post(shutter::performClick);
-            Log.i(TAG, "cmd " + cmd.cmd + " clicked=" + (shutter != null && recording != want));
+            if (shutter != null && recording) shutter.post(shutter::performClick);
+            Log.i(TAG, "cmd STOP clicked=" + (shutter != null && recording));
         }
         Log.i(TAG, "state hyperlapse=" + PreferenceKeys.isHyperlapse()
                 + " timelapse=" + PreferenceKeys.isTimelapseMovie()
@@ -80,7 +81,60 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                 + " finishLater=" + PreferenceKeys.isLapseFinishLater()
                 + " seg=" + segFile(dir)
                 + " recording=" + (cc != null && cc.mIsRecordingVideo)
+                + " recordPath=" + (cc == null ? "none" : cc.activeRecordPath())
                 + " timelapseActive=" + (cc != null && cc.getTimelapseCaptureState().active()));
+    }
+
+    private static final long START_WAIT_MS = 20_000L;
+
+    /** Waits for the settled preview session after a mode commit, clicks the shutter, then verifies the record path. */
+    private static void startWhenReady(CameraActivity host, CaptureController cc, DebugLapseCommand.Mode mode) {
+        View shutter = host == null ? null : host.findViewById(R.id.shutter_button);
+        if (shutter == null || cc == null) {
+            Log.e(TAG, "start rejected: camera not available");
+            return;
+        }
+        String rejection = DebugLapseCommand.startRejection(mode,
+                PreferenceKeys.isHyperlapse(), PreferenceKeys.isTimelapseMovie());
+        if (rejection != null) {
+            Log.e(TAG, "start rejected: " + rejection);
+            return;
+        }
+        final long deadline = SystemClock.uptimeMillis() + START_WAIT_MS;
+        shutter.post(new Runnable() {
+            int stable;
+            boolean clicked;
+            long verifyDeadline;
+            @Override public void run() {
+                if (!clicked) {
+                    stable = cc.isVideoStartReady() && !cc.isLivePreviewChangePending() ? stable + 1 : 0;
+                    if (stable >= 3) {
+                        clicked = true;
+                        verifyDeadline = SystemClock.uptimeMillis() + 8_000L;
+                        shutter.performClick();
+                    } else if (SystemClock.uptimeMillis() < deadline) {
+                        shutter.postDelayed(this, 150);
+                    } else {
+                        Log.e(TAG, "start rejected: camera never became ready");
+                        return;
+                    }
+                    if (!clicked) return;
+                }
+                String path = cc.activeRecordPath();
+                if (!"none".equals(path)) {
+                    String mismatch = DebugLapseCommand.pathMismatch(mode, path);
+                    Log.i(TAG, "start recordPath=" + path);
+                    if (mismatch != null) {
+                        Log.e(TAG, "start mismatch, stopping: " + mismatch);
+                        shutter.performClick();
+                    }
+                } else if (SystemClock.uptimeMillis() < verifyDeadline) {
+                    shutter.postDelayed(this, 150);
+                } else {
+                    Log.e(TAG, "start rejected: recording did not begin");
+                }
+            }
+        });
     }
 
     private static String safeSpeed() {
