@@ -10,6 +10,8 @@ public final class LumaTracker {
     public enum State { IDLE, TRACKING, LOST }
 
     private byte[] tpl, goodTpl, origTpl;
+    /** Per-frame scratch: trial templates for rescale (alternating) and the crop used to blend the template. */
+    private byte[] trialA, trialB, cropBuf;
     private int goodW, goodH;
     private int tw, th, x, y, misses, baseSize, ticks;
     private State state = State.IDLE;
@@ -18,7 +20,7 @@ public final class LumaTracker {
     public State state() { return state; }
     public double score() { return score; }
     public boolean active() { return state != State.IDLE; }
-    public void reset() { state = State.IDLE; tpl = null; misses = 0; }
+    public void reset() { state = State.IDLE; tpl = null; misses = 0; trialA = trialB = cropBuf = null; }
 
     /** Box in frame pixels {l,t,r,b} while tracking, else null. */
     public float[] box() { return state == State.TRACKING ? new float[]{x, y, x + tw, y + th} : null; }
@@ -61,7 +63,8 @@ public final class LumaTracker {
         for (double k : scales) {
             int nw = (int) Math.round(w0 * k), nh = (int) Math.round(h0 * k);
             if (nw < baseSize / 2 || nw > baseSize * 2 || nw >= w || nh >= h) continue;
-            byte[] r = resize(origTpl, baseSize, baseSize, nw, nh);
+            byte[] r = trialBuffer(bestTpl);
+            resize(origTpl, baseSize, baseSize, nw, nh, r);
             tpl = r; tw = nw; th = nh;
             int cx = Math.max(0, Math.min(w - nw, x0 + (w0 - nw) / 2)), cy = Math.max(0, Math.min(h - nh, y0 + (h0 - nh) / 2));
             double sc = -1; int sx = cx, sy = cy;
@@ -73,15 +76,20 @@ public final class LumaTracker {
             }
             if (sc > bestScore + 0.03) { bestScore = sc; bestTpl = r; bw = nw; bh = nh; bx = sx; by = sy; }
         }
-        if (bestTpl != null) { tpl = bestTpl; tw = bw; th = bh; x = bx; y = by; score = bestScore; }
+        if (bestTpl != null) { tpl = java.util.Arrays.copyOf(bestTpl, bw * bh); tw = bw; th = bh; x = bx; y = by; score = bestScore; }
         else { tpl = t0; tw = w0; th = h0; x = x0; y = y0; score = base; }
     }
 
-    private static byte[] resize(byte[] a, int aw, int ah, int nw, int nh) {
-        byte[] o = new byte[nw * nh];
+    /** The scratch array that does not hold the best trial so far; sized for the largest allowed scale (2x). */
+    private byte[] trialBuffer(byte[] best) {
+        int max = 4 * baseSize * baseSize;
+        if (trialA == null || trialA.length < max) { trialA = new byte[max]; trialB = new byte[max]; }
+        return best == trialA ? trialB : trialA;
+    }
+
+    private static void resize(byte[] a, int aw, int ah, int nw, int nh, byte[] o) {
         for (int j = 0; j < nh; j++) for (int i = 0; i < nw; i++)
             o[j * nw + i] = a[Math.min(ah - 1, j * ah / nh) * aw + Math.min(aw - 1, i * aw / nw)];
-        return o;
     }
 
     private void search(byte[] f, int w, int h, int x0, int y0, int x1, int y1, int step) {
@@ -103,7 +111,10 @@ public final class LumaTracker {
         if (best >= TRACK_MIN || state == State.LOST && best >= REACQUIRE_MIN) {
             x = bx; y = by;
             if (best >= UPDATE_MIN) {
-                byte[] cur = crop(f, w, x, y);
+                int n = tw * th;
+                if (cropBuf == null || cropBuf.length < n) cropBuf = new byte[n];
+                byte[] cur = cropBuf;
+                for (int j = 0; j < th; j++) System.arraycopy(f, (y + j) * w + x, cur, j * tw, tw);
                 for (int i = 0; i < tpl.length; i++) tpl[i] = (byte) (((tpl[i] & 255) * 7 + (cur[i] & 255)) / 8);
             }
         }

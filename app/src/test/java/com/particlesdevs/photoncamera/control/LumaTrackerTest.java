@@ -113,4 +113,21 @@ public class LumaTrackerTest {
         for (int i = 0; i < 12; i++) t.update(dark, w, h);
         org.junit.Assert.assertEquals(LumaTracker.State.LOST, t.state());
     }
+
+    /** Digest of every box and score over a zoom, move and loss sequence; unchanged by buffer reuse. */
+    @Test public void traceDigestIsStable() {
+        LumaTracker t = new LumaTracker();
+        t.start(scaled(40, 40, 16), W, H, 48, 48, S);
+        long h = 17;
+        for (int k = 1; k <= 24; k++) {
+            int n = k < 12 ? 16 + k : k < 18 ? 28 - (k - 12) * 2 : 16;
+            t.update(k > 20 ? frame(-1, 0, 3) : scaled(40 + k, 40 + k / 2, n), W, H);
+            float[] b = t.box();
+            h = h * 31 + t.state().ordinal();
+            h = h * 31 + Double.doubleToLongBits(t.score());
+            if (b != null) for (float v : b) h = h * 31 + Float.floatToIntBits(v);
+        }
+        assertEquals(EXPECTED, h);
+    }
+    static final long EXPECTED = -7318799406006280464L;
 }
