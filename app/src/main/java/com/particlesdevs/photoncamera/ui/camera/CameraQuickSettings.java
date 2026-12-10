@@ -841,6 +841,12 @@ final class CameraQuickSettings {
                 if (labFps) changes.put(Key.KEY_VIDEO_LAB_FPS, Integer.toString(VideoModeSupport.fpsForMode(Integer.parseInt(value))));
                 changes.put(video() && PreferenceKeys.isVideoLab() && !changes.containsKey(Key.KEY_VIDEO_LAB) && !labFps
                         ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW, value);
+                if (video() && PreferenceKeys.isVideoLab() && PreferenceKeys.isVideoApv()
+                        && changes.containsKey(Key.KEY_VIDEO_LAB_FPS) && !changes.containsKey(Key.KEY_FPS_PREVIEW)) {
+                    // The APV recorder reads the fps mode, not lab fps.
+                    int v = Integer.parseInt(value);
+                    changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(v >= 10 ? VideoModeSupport.modeForFps(v) : v));
+                }
                 break;
             case ASPECT:
                 changes.put(rawVideo() ? Key.KEY_RAWVIDEO_CROP_169 : Key.KEY_WIDE169, "wide".equals(value) ? "1" : "0");
