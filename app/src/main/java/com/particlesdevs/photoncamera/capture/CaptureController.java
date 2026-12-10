@@ -9475,8 +9475,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(source.toFile()));
         cameraEventsListener.onRequestTriggerMediaScanner(Uri.fromFile(moved.toFile()));
+        com.particlesdevs.photoncamera.app.LapseRenderService.queueChanged();
         if (PreferenceKeys.isLapseFinishLater()) {
-            PhotonCamera.showToast("Saved in DCIM/Camera/Lapse sources to finish later");
+            PhotonCamera.showToast("Saved in DCIM/Camera to finish later");
             com.particlesdevs.photoncamera.app.LapseRenderService.notifySavedForLater(activity);
         } else {
             com.particlesdevs.photoncamera.app.LapseRenderService.start(activity);

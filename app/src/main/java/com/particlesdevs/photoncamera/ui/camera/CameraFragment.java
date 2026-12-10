@@ -432,6 +432,10 @@ public class CameraFragment extends Fragment {
         badge.setId(View.generateViewId());
         parent.addView(badge, lp);
         lapseBadge = badge;
+        com.particlesdevs.photoncamera.app.LapseRenderService.onQueueChanged = () -> {
+            android.app.Activity activity = getActivity();
+            if (activity != null && isAdded()) activity.runOnUiThread(this::refreshLabBadge);
+        };
     }
 
     private void refreshLabBadge() {

@@ -54,6 +54,14 @@ public final class LapseRenderService extends Service {
         return HyperlapseRenderQueue.pendingAll(sidecarDir(context));
     }
 
+    /** Set by the camera screen so its "N to process" badge follows the queue. */
+    public static volatile Runnable onQueueChanged;
+
+    public static void queueChanged() {
+        Runnable listener = onQueueChanged;
+        if (listener != null) listener.run();
+    }
+
     public static int pendingCount(Context context) {
         return pendingSidecars(context).size();
     }
@@ -154,6 +162,7 @@ public final class LapseRenderService extends Service {
                 Log.e(TAG, "Lapse render failed; original video kept", error);
                 try {
                     HyperlapseRenderQueue.markFailed(sidecar);
+                    queueChanged();
                 } catch (java.io.IOException ignored) {
                 }
                 notify(notification("Hyperlapse failed; original video kept", 0, 0));
@@ -165,6 +174,7 @@ public final class LapseRenderService extends Service {
         HyperlapseRenderQueue.Entry entry = HyperlapseRenderQueue.read(sidecar);
         if (!Files.isRegularFile(entry.source())) {
             HyperlapseRenderQueue.complete(sidecar);
+            queueChanged();
             return;
         }
         Path output = ImagePath.newHyperlapseFilePath(entry.speed());
@@ -182,6 +192,7 @@ public final class LapseRenderService extends Service {
             MediaScannerConnection.scanFile(this, new String[]{encoded.toString()}, null, null);
             MediaScannerConnection.scanFile(this, new String[]{entry.source().toString()}, null, null);
             HyperlapseRenderQueue.complete(sidecar);
+            queueChanged();
         } finally {
             if (!published) Files.deleteIfExists(output);
         }
