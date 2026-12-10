@@ -441,15 +441,15 @@ final class CameraQuickSettings {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
                         for (int rate : new int[]{120, 240}) {
-                            if (VideoModeSupport.HAL_HFR_BROKEN) break;
-                            boolean ok = !VideoModeSupport.HAL_HFR_BROKEN
+                            if (VideoModeSupport.halHfrBroken()) break;
+                            boolean ok = !VideoModeSupport.halHfrBroken()
                                     && VideoModeSupport.slowMotionRoute(hs, rate) != null;
                             choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
-                                    + (VideoModeSupport.HAL_HFR_BROKEN ? " (camera HAL not supported yet)"
+                                    + (VideoModeSupport.halHfrBroken() ? " (camera HAL not supported yet)"
                                     : ok ? "" : " (not on this lens)"), ok));
                         }
                         if (PreferenceKeys.isVideoLabSlowMotion())
-                            value = VideoModeSupport.fpsChipValue(true, !VideoModeSupport.HAL_HFR_BROKEN,
+                            value = VideoModeSupport.fpsChipValue(true, !VideoModeSupport.halHfrBroken(),
                                     PreferenceKeys.getVideoLabFps());
                     }
                     if (!rawVideo() && !video()) detail = text(R.string.quick_preview_fps);

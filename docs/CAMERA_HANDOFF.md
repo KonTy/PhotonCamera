@@ -6112,7 +6112,7 @@ while sealing this import-only repair.
 
 ## Slow motion (HFR) is blocked in the camera HAL (27553+)
 
-Photon offers 120/240 fps only when `VideoModeSupport.HAL_HFR_BROKEN` is false. On lighthouse the CamX
+Photon offers 120/240 fps only when `VideoModeSupport.halHfrBroken()` is false (true on board canoe, models PMA110/CPH2841). On lighthouse the CamX
 `RealTimePreviewVideoHFR` pipeline selects sensor mode 0 (full resolution, 10-15 fps); id 2 fails with
 `ExtIFEAcquireResourceFailure`, id 3 records about 15 fps. A two-surface constrained session and EIS off make no
 difference, so the app is ruled out. Image-side clues to inspect: `/vendor/lib64/camera/com.qti.sensor.lighthouse*.so`,

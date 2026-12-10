@@ -230,7 +230,10 @@ public class VideoModeSupportTest {
     @Test
     public void rateAboveSixtyIsHiddenWhileHalIsBroken() {
         org.junit.Assert.assertTrue(VideoModeSupport.offered(60, false));
-        org.junit.Assert.assertEquals(!VideoModeSupport.HAL_HFR_BROKEN, VideoModeSupport.offered(120, false));
+        org.junit.Assert.assertEquals(!VideoModeSupport.halHfrBroken(), VideoModeSupport.offered(120, false));
+        org.junit.Assert.assertTrue(VideoModeSupport.halHfrBroken("canoe", "x"));
+        org.junit.Assert.assertTrue(VideoModeSupport.halHfrBroken("x", "PMA110"));
+        org.junit.Assert.assertFalse(VideoModeSupport.halHfrBroken("pineapple", "Pixel"));
         org.junit.Assert.assertTrue(VideoModeSupport.offered(240, true));
     }
 }

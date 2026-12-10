@@ -46,7 +46,7 @@ final class CameraControlsController {
                              Runnable openQuick, Runnable allAuto) {
         this.fragment = fragment;
         this.model = model;
-        if (com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.HAL_HFR_BROKEN)
+        if (com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport.halHfrBroken())
             com.particlesdevs.photoncamera.settings.PreferenceKeys.clearStaleSlowMotion();
         this.allAuto = allAuto;
         View root = fragment.cameraFragmentBinding.getRoot();
