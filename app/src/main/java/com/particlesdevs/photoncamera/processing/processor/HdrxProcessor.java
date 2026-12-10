@@ -139,6 +139,18 @@ public class HdrxProcessor extends ProcessorBase {
     private static double[] scoreSharpness(ArrayList<ImageFrame> images) {
         double[] scores = new double[images.size()];
         try {
+            boolean allPacked = true;
+            for (ImageFrame f : images) {
+                if (f.buffer == null || f.fp16) return null;
+                if (f.packedBits <= 0) allPacked = false;
+            }
+            if (allPacked) {
+                // Packed scoring is pure CPU on private duplicates, so frames score concurrently.
+                return FrameSharpness.scoreParallel(scores.length, i -> {
+                    ImageFrame f = images.get(i);
+                    return FrameSharpness.gradientEnergyPacked(f.buffer, f.packedBits, f.width, f.height);
+                });
+            }
             for (int i = 0; i < scores.length; i++) {
                 ImageFrame f = images.get(i);
                 if (f.buffer == null || f.fp16) return null;

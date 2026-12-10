@@ -84,4 +84,11 @@ public class FrameSharpnessTest {
         assertEquals(2, dropped);
         assertEquals(10, com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy.steadyKeepFloor(12));
     }
+
+    @Test
+    public void parallelScoresKeepFrameOrder() {
+        double[] r = FrameSharpness.scoreParallel(16, i -> i * 1.5);
+        assertEquals(16, r.length);
+        for (int i = 0; i < r.length; i++) assertEquals(i * 1.5, r[i], 0);
+    }
 }

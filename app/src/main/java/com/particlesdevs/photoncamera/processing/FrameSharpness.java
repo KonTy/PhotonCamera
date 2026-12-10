@@ -73,6 +73,11 @@ public final class FrameSharpness {
         return (v >> sh) & mask;
     }
 
+    /** Scores n frames concurrently; result order matches the index order. */
+    public static double[] scoreParallel(int n, java.util.function.IntToDoubleFunction score) {
+        return java.util.stream.IntStream.range(0, n).parallel().mapToDouble(score).toArray();
+    }
+
     /** Index of the highest score among eligible frames, or -1. */
     public static int sharpest(double[] scores, boolean[] eligible) {
         int best = -1;
