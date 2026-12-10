@@ -40,6 +40,8 @@ public final class HyperlapseMoviePipeline {
                     Path output, BooleanSupplier cancelled) throws Exception;
     }
 
+    private static final int ENCODE_RETRIES = 2;
+
     private HyperlapseMoviePipeline() {}
 
     public static Path encode(
@@ -106,8 +108,19 @@ public final class HyperlapseMoviePipeline {
                                 scaleCorrections(plan.corrections(), sampling.analysisWidth(),
                                         sampling.analysisHeight(), render.width(), render.height()),
                                 gyro, videoPlan.selectedTimestampsUs());
-                Path encoded = encoder.encode(spec, materialized.frames(),
-                        corrections, output, cancelled);
+                Path encoded = null;
+                for (int attempt = 0; ; attempt++) {
+                    try {
+                        encoded = encoder.encode(spec, materialized.frames(),
+                                corrections, output, cancelled);
+                        break;
+                    } catch (IllegalStateException | java.io.UncheckedIOException error) {
+                        // A reclaimed or failed codec must not cost the whole render: the plan and
+                        // corrections are kept, so only the encode pass runs again.
+                        if (cancelled.getAsBoolean() || attempt >= ENCODE_RETRIES) throw error;
+                        Files.deleteIfExists(output);
+                    }
+                }
                 if (encoded == null)
                     throw new IllegalStateException("Hyperlapse encoder returned no output");
                 if (cancelled.getAsBoolean()) {

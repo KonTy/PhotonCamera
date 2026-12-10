@@ -63,6 +63,27 @@ public class HyperlapseMoviePipelineTest {
         Files.deleteIfExists(scratch);
     }
 
+    @Test public void codecReleasedMidEncodeIsRetriedInsteadOfFailingTheRender() throws Exception {
+        Path scratch = Files.createTempDirectory("hyperlapse-retry-");
+        Path output = scratch.resolve("retry.mp4");
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        try (HyperlapseVideoSource source = new HyperlapseVideoSource(new FakeDecoder(5_000_000))) {
+            Path result = HyperlapseMoviePipeline.encode(source, output, scratch, sampling(), planning(),
+                    new HyperlapseMoviePipeline.Output(320, 180, 30, 8_000_000, true),
+                    () -> false, (spec, frames, corrections, target, cancelled) -> {
+                        if (calls.incrementAndGet() == 1) {
+                            Files.createFile(target);
+                            throw new IllegalStateException(
+                                    "Invalid to call at Released state; only valid in executing state");
+                        }
+                        return Files.createFile(target);
+                    });
+            assertEquals(output, result);
+        }
+        assertEquals(2, calls.get());
+        Files.deleteIfExists(output);
+    }
+
     @Test public void cancellationBeforeMaterializationNeverInvokesTheEncoder()
             throws Exception {
         FakeDecoder decoder = new FakeDecoder(5_000_000);

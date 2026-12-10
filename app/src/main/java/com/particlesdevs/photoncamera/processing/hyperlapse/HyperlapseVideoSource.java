@@ -1,14 +1,9 @@
 package com.particlesdevs.photoncamera.processing.hyperlapse;
 
-import android.graphics.Bitmap;
-import android.media.MediaMetadataRetriever;
-import android.os.Build;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -107,7 +102,7 @@ public final class HyperlapseVideoSource implements AutoCloseable {
     public HyperlapseVideoSource(Path source) throws IOException {
         if (source == null || !Files.isRegularFile(source))
             throw new IOException("Hyperlapse source video is missing: " + source);
-        decoder = new MetadataDecoder(source);
+        decoder = new HyperlapseSequentialDecoder(source);
     }
 
     HyperlapseVideoSource(Decoder decoder) {
@@ -274,85 +269,5 @@ public final class HyperlapseVideoSource implements AutoCloseable {
     private static void requireNotCancelled(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean())
             throw new IllegalStateException("Hyperlapse rendering cancelled");
-    }
-
-    private static final class MetadataDecoder implements Decoder {
-        private final MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-
-        MetadataDecoder(Path source) throws IOException {
-            try {
-                retriever.setDataSource(source.toAbsolutePath().toString());
-            } catch (RuntimeException error) {
-                IOException failure = new IOException(
-                        "Hyperlapse source video could not be opened: " + source, error);
-                try {
-                    retriever.release();
-                } catch (IOException | RuntimeException close) {
-                    failure.addSuppressed(close);
-                }
-                throw failure;
-            }
-        }
-
-        @Override public long durationUs() throws IOException {
-            String value = retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION);
-            if (value == null || value.isEmpty())
-                throw new IOException("Hyperlapse source duration is unavailable");
-            try {
-                long durationMs = Long.parseLong(value);
-                if (durationMs <= 0) throw new NumberFormatException("nonpositive duration");
-                return Math.multiplyExact(durationMs, 1_000);
-            } catch (NumberFormatException | ArithmeticException error) {
-                throw new IOException("Hyperlapse source duration is invalid", error);
-            }
-        }
-
-        @Override public int[] argbAtTime(long timestampUs, int width, int height)
-                throws IOException {
-            Bitmap bitmap = bitmapAt(timestampUs, width, height);
-            try {
-                int[] pixels = new int[width * height];
-                bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
-                return pixels;
-            } finally {
-                bitmap.recycle();
-            }
-        }
-
-        @Override public void writeJpeg(long timestampUs, int width, int height,
-                                        Path output, int quality) throws IOException {
-            Bitmap bitmap = bitmapAt(timestampUs, width, height);
-            try (OutputStream stream = Files.newOutputStream(
-                    output, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream))
-                    return;
-                throw new IOException("Hyperlapse source frame compression failed");
-            } finally {
-                bitmap.recycle();
-            }
-        }
-
-        private Bitmap bitmapAt(long timestampUs, int width, int height) throws IOException {
-            Bitmap bitmap;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                bitmap = retriever.getScaledFrameAtTime(
-                        timestampUs, MediaMetadataRetriever.OPTION_CLOSEST, width, height);
-            } else {
-                bitmap = retriever.getFrameAtTime(
-                        timestampUs, MediaMetadataRetriever.OPTION_CLOSEST);
-            }
-            if (bitmap == null)
-                throw new IOException("Hyperlapse source frame is unavailable at " + timestampUs);
-            if (bitmap.getWidth() == width && bitmap.getHeight() == height) return bitmap;
-            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, width, height, true);
-            bitmap.recycle();
-            if (scaled == null) throw new IOException("Hyperlapse source frame scaling failed");
-            return scaled;
-        }
-
-        @Override public void close() throws IOException {
-            retriever.release();
-        }
     }
 }
