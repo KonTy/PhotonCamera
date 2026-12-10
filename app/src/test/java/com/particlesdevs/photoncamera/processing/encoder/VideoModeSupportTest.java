@@ -226,4 +226,11 @@ public class VideoModeSupportTest {
         org.junit.Assert.assertEquals("slow240", VideoModeSupport.fpsChipValue(true, true, "240"));
         org.junit.Assert.assertEquals("60", VideoModeSupport.fpsChipValue(false, false, "60"));
     }
+
+    @Test
+    public void rateAboveSixtyIsHiddenWhileHalIsBroken() {
+        org.junit.Assert.assertTrue(VideoModeSupport.offered(60, false));
+        org.junit.Assert.assertEquals(!VideoModeSupport.HAL_HFR_BROKEN, VideoModeSupport.offered(120, false));
+        org.junit.Assert.assertTrue(VideoModeSupport.offered(240, true));
+    }
 }

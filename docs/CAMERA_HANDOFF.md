@@ -6117,7 +6117,12 @@ Photon offers 120/240 fps only when `VideoModeSupport.HAL_HFR_BROKEN` is false. 
 `ExtIFEAcquireResourceFailure`, id 3 records about 15 fps. A two-surface constrained session and EIS off make no
 difference, so the app is ruled out. Image-side clues to inspect: `/vendor/lib64/camera/com.qti.sensor.lighthouse*.so`,
 `com.qti.sensormodule.lighthouse*.bin` (HFR sensor modes), `/odm/etc/camera/Oplus*.xml` (op-mode / usecase tables)
-and the CamX HFR usecase table. Slow-mo fps choices are listed as unsupported ("camera HAL not supported yet").
+and the CamX HFR usecase table. Fps choices above 60 and the slow-mo entries are hidden in non-lab video while the flag is set.
+
+Evidence (27734 on lighthouse, 2026-12-10): 4K/120 (50 Mbit/s) and 1080p/240 constrained high-speed sessions both end in Camera2
+`onError error=4`, then `RuntimeException: stop failed`, `VIDEO_CADENCE ... high_speed_batch_fps=120 active_capture_failures=2`.
+Bitrate is not the cause. `CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES` tops out at [60,60], so a normal session cannot run 120.
+The HAL advertises high-speed sizes 4K and 1080p at 120 and 1080p/720p at 240 (`dumpsys media.camera`) but cannot start them.
 
 ## R4 (27560)
 

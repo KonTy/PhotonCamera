@@ -103,6 +103,11 @@ public final class VideoModeSupport {
         throw new IllegalArgumentException("No ordinary video selection for " + fps + " fps");
     }
 
+    /** False for rates the camera HAL cannot deliver; the picker hides them instead of offering a mode that always fails. */
+    public static boolean offered(int fps, boolean lab) {
+        return lab || !HAL_HFR_BROKEN || fps <= 60;
+    }
+
     public static boolean hasOrdinarySelection(int fps) {
         for (int rate : FRAME_RATES) if (rate == fps && fps > 0) return true;
         return false;

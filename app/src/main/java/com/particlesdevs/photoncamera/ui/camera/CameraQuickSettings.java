@@ -429,6 +429,7 @@ final class CameraQuickSettings {
                             PreferenceKeys.isVideoHevc(), bitrate(), 0)));
                     for (int i = 1; i < (video() ? VideoModeSupport.modeCount() : 4); i++) {
                         int rate = VideoModeSupport.fpsForMode(i);
+                        if (video() && !VideoModeSupport.offered(rate, PreferenceKeys.isVideoLab())) continue;
                         boolean fpsOk = video() ? (!PreferenceKeys.isVideoLab()
                                 && VideoCodecSupport.isEightKOutput(PreferenceKeys.getVideoResolution())
                                 || advertisedVideo(PreferenceKeys.getVideoResolution(), rate,
@@ -440,6 +441,7 @@ final class CameraQuickSettings {
                         java.util.List<VideoModeSupport.HighSpeedRange> hs =
                                 VideoModeSupport.constrainedHighSpeedRanges(characteristics());
                         for (int rate : new int[]{120, 240}) {
+                            if (VideoModeSupport.HAL_HFR_BROKEN) break;
                             boolean ok = !VideoModeSupport.HAL_HFR_BROKEN
                                     && VideoModeSupport.slowMotionRoute(hs, rate) != null;
                             choices.add(new Choice("slow" + rate, rate + " fps slow-mo"
