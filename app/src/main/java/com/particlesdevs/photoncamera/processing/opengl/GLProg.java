@@ -72,7 +72,8 @@ public class GLProg implements AutoCloseable {
         synchronized (GLProg.class) {
             if (sDisk == null) {
                 try {
-                    String id = GLES30.glGetString(GLES30.GL_RENDERER) + "|" + GLES30.glGetString(GLES30.GL_VERSION);
+                    String id = GLES30.glGetString(GLES30.GL_RENDERER) + "|" + GLES30.glGetString(GLES30.GL_VERSION)
+                            + "|app" + com.particlesdevs.photoncamera.BuildConfig.VERSION_CODE;
                     if (!id.contains("null")) sDisk = new ProgramDiskCache(sDiskDir, id);
                 } catch (Throwable ignored) {
                 }
