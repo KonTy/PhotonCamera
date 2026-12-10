@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.util.Log;
 
 import com.particlesdevs.photoncamera.probe.DeviceProbes;
+import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard;
 import com.particlesdevs.photoncamera.probe.ProbeSuite;
 
@@ -31,6 +32,14 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
         if (idle != null) {
             Log.i(TAG, "idle variant " + idle + " -> "
                     + com.particlesdevs.photoncamera.capture.IdleDebug.set(idle));
+            return;
+        }
+        if ("prefs".equals(intent.getStringExtra("dump"))) {
+            Log.i(TAG, "prefs sequence=" + PreferenceKeys.getIntervalCaptureCount()
+                    + " intervalSec=" + PreferenceKeys.getIntervalCapturePeriodMillis() / 1000
+                    + " fpsMode=" + PreferenceKeys.getFpsMode()
+                    + " bitrateAuto=" + PreferenceKeys.isVideoBitrateAuto()
+                    + " bitrateMbps=" + PreferenceKeys.getVideoBitrateMbps());
             return;
         }
         String mode = intent.getStringExtra("mode");
