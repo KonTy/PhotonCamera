@@ -9875,9 +9875,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void finishIntervalShot(long ticket, boolean saved) {
         synchronized (mVideoLock) {
-            if (intervalShot != ticket || !intervalCapture.pending()) return;
+            if (intervalShot != ticket || !intervalCapture.pending()) {
+                Log.w(TAG, "Interval finish ignored: ticket=" + ticket + " current=" + intervalShot
+                        + " pending=" + intervalCapture.pending());
+                return;
+            }
             StillCaptureCompletion completion = intervalCompletionObserver;
             TimelapseCaptureSession timelapse = timelapseCapture;
+            Log.i(TAG, "Interval finish: saved=" + saved + " timelapse=" + (timelapse != null)
+                    + " active=" + intervalCapture.active() + " safePreviewWithoutRaw=" + safePreviewWithoutRaw);
             if (saved && timelapse != null) {
                 try {
                     Path still = completion == null ? null : completion.savedStillOutput();
@@ -9921,7 +9927,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             intervalReader = null;
             intervalRawListener = null;
             boolean active = intervalCapture.active();
-            if (!intervalCapture.finish(ticket, saved, SystemClock.elapsedRealtime())) return;
+            if (!intervalCapture.finish(ticket, saved, SystemClock.elapsedRealtime())) {
+                Log.w(TAG, "Interval finish rejected by sequence: ticket=" + ticket);
+                return;
+            }
             intervalShot = 0;
             intervalSaver = null;
             intervalCompletionObserver = null;
@@ -9954,6 +9963,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 renderTimelapseMovie(timelapse);
             } else if (timelapse != null && timelapse.abandoned()) {
                 // A failed shot (e.g. RAW-less provider path) must not leave the timelapse active.
+                Log.w(TAG, "Timelapse abandoned after failed shot; state cleared");
                 timelapse.cancel();
                 timelapse.finish();
                 reportNightSkyPrivateCleanup(

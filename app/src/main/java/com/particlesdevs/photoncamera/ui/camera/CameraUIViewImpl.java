@@ -938,6 +938,24 @@ public class CameraUIViewImpl implements CameraUIView {
             modeManagementError("Capture source is not wired: " + id, R.string.capture_mode_unavailable);
             return false;
         }
+        if (CaptureModeIds.TIMELAPSE.equals(id) || CaptureModeIds.NIGHT_TIMELAPSE.equals(id)) {
+            var plan = com.particlesdevs.photoncamera.ui.camera.data.TimelapseModeGate.plan(
+                    cameraFragment.mCameraLensDataMap, PreferenceKeys.getCameraID(),
+                    PreferenceKeys.isSaveRaw() == 2);
+            if (!plan.isEmpty()) {
+                restoreModePickerSelection();
+                boolean[] applied = {false};
+                ConflictConfirm.ask(plan.message(), "Switch", () -> {
+                    if (plan.lensId != null) {
+                        PreferenceKeys.setCameraID(plan.lensId);
+                        CameraFragment.sActiveBackCamId = plan.lensId;
+                    }
+                    if (plan.switchFormat) PreferenceKeys.setSaveRaw(1);
+                    applied[0] = selectCaptureMode(id);
+                });
+                return applied[0];
+            }
+        }
         int previous = PreferenceKeys.getCameraModeOrdinal();
         boolean owned = cameraFragment.captureController != null
                 && cameraFragment.captureController.hasOwnedVideoAttempt();
