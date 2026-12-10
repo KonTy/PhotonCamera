@@ -15,7 +15,14 @@ public class IdleDebugTest {
         assertTrue(IdleDebug.set("baseline")); assertFalse(IdleDebug.noRaw() || IdleDebug.fps30());
     }
 
+    @Test public void productionDefaultDoesNotCapIdlePreview() {
+        IdleDebug.set("default");
+        assertFalse(IdleDebug.fps30());
+        assertEquals(0, IdleDebug.idleCapFps(true, false, 3));
+    }
+
     @Test public void idleCapOnlyForIdle60InVideo() {
+        IdleDebug.set("fps30");
         assertEquals(30, IdleDebug.idleCapFps(true, false, 3));
         assertEquals(0, IdleDebug.idleCapFps(true, true, 3));   // recording restores the selected rate
         assertEquals(0, IdleDebug.idleCapFps(false, false, 3)); // photo untouched

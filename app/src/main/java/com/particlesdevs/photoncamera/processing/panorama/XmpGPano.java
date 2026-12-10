@@ -10,6 +10,13 @@ public final class XmpGPano {
 
     private XmpGPano() {}
 
+    /** Field of view actually covered by an output {@code outW} px wide cut from a canvas {@code canvasW} px wide. */
+    public static double croppedFieldOfView(double frameFov, double sweepDegrees, int outW, int canvasW) {
+        double nominal = Math.min(359.9d, Math.max(frameFov, frameFov + sweepDegrees));
+        double share = canvasW > 0 && outW > 0 ? Math.min(1d, (double) outW / canvasW) : 1d;
+        return Math.max(1d, nominal * share);
+    }
+
     /**
      * @param outW,outH   stitched (cropped) image size in pixels
      * @param hfovDeg     horizontal field of view of the whole sweep

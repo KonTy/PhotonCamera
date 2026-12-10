@@ -78,7 +78,7 @@ public final class PanoramaStitcher {
                         / (1024L * 1024L) + " MiB limit; use a lower resolution or fewer frames");
             int[] nativeProgress = {0};
             int[] cancel = {0};
-            int[] dimensions = {0, 0};
+            int[] dimensions = {0, 0, 0, 0};
             progress.accept(0);
             PanoramaCancelMonitor monitor = new PanoramaCancelMonitor(
                     cancelled, progress, nativeProgress, cancel);
@@ -101,7 +101,8 @@ public final class PanoramaStitcher {
             if (dimensions[0] <= 0 || dimensions[1] <= 0
                     || !Files.isRegularFile(temporary) || Files.size(temporary) == 0L)
                 throw new IOException("Panorama stitch produced no usable image");
-            addPanoramaMetadata(session, frames, temporary, dimensions[0], dimensions[1]);
+            addPanoramaMetadata(session, frames, temporary, dimensions[0], dimensions[1],
+                    dimensions[2], dimensions[3] == 1);
             progress.accept(100);
             SharedMediaOutput.publish(temporary, output);
             return new Result(output, dimensions[0], dimensions[1], frames.size());
@@ -115,7 +116,9 @@ public final class PanoramaStitcher {
 
     private static void addPanoramaMetadata(PanoramaCaptureSession session,
                                             List<PanoramaCaptureSession.Frame> frames,
-                                            Path output, int width, int height) throws IOException {
+                                            Path output, int width, int height,
+                                            int canvasWidth, boolean reprojected)
+            throws IOException {
         ExifInterface source = new ExifInterface(frames.get(0).source().toFile());
         ExifInterface target = new ExifInterface(output.toFile());
         for (String tag : new String[]{
@@ -146,10 +149,10 @@ public final class PanoramaStitcher {
                 Integer.toString(ExifInterface.ORIENTATION_NORMAL));
         target.saveAttributes();
 
-        double horizontalField = session.spec().fieldOfViewDegrees()
-                + session.sweepDegrees();
-        horizontalField = Math.min(359.9d, Math.max(session.spec().fieldOfViewDegrees(),
-                horizontalField));
+        // The sensor-guided fallback is a cylinder, not an equirectangular projection.
+        if (!reprojected) return;
+        double horizontalField = XmpGPano.croppedFieldOfView(
+                session.spec().fieldOfViewDegrees(), session.sweepDegrees(), width, canvasWidth);
         double heading = frames.get(frames.size() / 2).yawDegrees() % 360d;
         if (heading < 0d) heading += 360d;
         double pitch = 0d;

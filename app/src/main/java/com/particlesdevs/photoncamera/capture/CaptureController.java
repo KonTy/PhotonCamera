@@ -1851,6 +1851,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private final Runnable panoramaAdvance = this::advancePanoramaCapture;
     private boolean panoramaAdvanceScheduled;
     private int panoramaFrameFailures;
+    private PanoramaFrameQuality panoramaQuality = new PanoramaFrameQuality();
     private PanoramaDiagnostics panoramaDiagnostics;
     private final CameraProviderProbe providerProbe;
     private final PreviewFrameWatchdog previewFrameWatchdog =
@@ -9027,6 +9028,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             pendingPanoramaMotion = null;
             panoramaFrameSequence = 0;
             panoramaFrameFailures = 0;
+            panoramaQuality = new PanoramaFrameQuality();
             panoramaLog("start fov=" + session.spec().fieldOfViewDegrees());
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
             schedulePanoramaAdvance();
@@ -10222,6 +10224,35 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    private double panoramaFrameSharpness(Path still) {
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(still.toString(), bounds);
+        if (bounds.outWidth <= 0) return Double.MAX_VALUE;
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(1, bounds.outWidth / 800)));
+        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(still.toString(), options);
+        if (bitmap == null) return Double.MAX_VALUE;
+        try {
+            int w = bitmap.getWidth(), h = bitmap.getHeight();
+            int[] pixels = new int[w * h];
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h);
+            byte[] luma = new byte[w * h];
+            for (int i = 0; i < luma.length; i++) {
+                int c = pixels[i];
+                luma[i] = (byte) (((c >> 16 & 0xFF) * 77 + (c >> 8 & 0xFF) * 150 + (c & 0xFF) * 29) >> 8);
+            }
+            return PanoramaFrameQuality.sharpness(luma, w, h);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static String panoramaQualityHint(String reason) {
+        return "blurred".equals(reason) ? "Panorama: frame blurred, retrying. Pan slower"
+                : "Panorama: moving too fast, retrying. Slow down and keep the phone level";
+    }
+
     private void completePanoramaIntervalFrame(PanoramaCaptureSession session, PanoramaMotion motion,
                                                StillCaptureCompletion completion, boolean saved) {
         pendingPanoramaMotion = null;
@@ -10232,8 +10263,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         try {
             Path still = saved && completion != null ? completion.savedStillOutput() : null;
             if (still == null) rejected = "frame not saved (saved=" + saved + ")";
-            else if (!session.accept(still, motion))
-                rejected = "frame did not meet guidance: " + session.consider(motion).reason();
+            else {
+                double sharpness = panoramaFrameSharpness(still);
+                String quality = panoramaQuality.check(sharpness, PanoramaMotion.wrappedDeltaDegrees(
+                        motion.yawDegrees(), currentPanoramaMotion().yawDegrees()));
+                if (quality != null) {
+                    rejected = "frame " + quality + " (sharpness=" + Math.round(sharpness) + ")";
+                    showToast(panoramaQualityHint(quality));
+                } else if (!session.accept(still, motion))
+                    rejected = "frame did not meet guidance: " + session.consider(motion).reason();
+                else panoramaQuality.accepted(sharpness);
+            }
         } catch (RuntimeException error) {
             Log.e(TAG, "Panorama frame could not be admitted", error);
             rejected = PanoramaDiagnostics.describe(error);
@@ -10246,10 +10286,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } else {
             panoramaFrameFailures++;
             panoramaLog("frame rejected (" + panoramaFrameFailures + "): " + rejected);
-            if (panoramaFrameFailures >= 3) {
+            if (panoramaFrameFailures >= 8) {
                 if (session.frames().size() >= PanoramaCaptureSpec.MIN_FRAMES) {
-                    showToast("Panorama frames kept failing; stitching "
-                            + session.frames().size() + " captured frames");
+                    showToast("Panorama could not get clean frames; stitching only the "
+                            + session.frames().size() + " good frames captured");
                     beginPanoramaStitch(session);
                 } else {
                     cameraEventsListener.onProcessingError(

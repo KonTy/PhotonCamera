@@ -15,6 +15,93 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+// Wraps the block gain compensator and bounds the per-pixel correction so an overlap
+// mismatch can never brighten/darken the result by more than a fixed ratio.
+class BoundedGainCompensator : public cv::detail::ExposureCompensator {
+public:
+    static constexpr double kMinGain = 0.75, kMaxGain = 1.33;
+    BoundedGainCompensator()
+            : inner_(cv::makePtr<cv::detail::BlocksGainCompensator>(16, 16)) {}
+    void feed(const std::vector<cv::Point>& corners, const std::vector<cv::UMat>& images,
+              const std::vector<std::pair<cv::UMat, uchar>>& masks) override {
+        inner_->feed(corners, images, masks);
+    }
+    void apply(int index, cv::Point corner, cv::InputOutputArray image,
+               cv::InputArray mask) override {
+        cv::Mat original = image.getMat().clone();
+        inner_->apply(index, corner, image, mask);
+        cv::Mat corrected = image.getMat();
+        cv::Mat lowest, highest;
+        original.convertTo(lowest, -1, kMinGain);
+        original.convertTo(highest, -1, kMaxGain);
+        cv::max(corrected, lowest, corrected);
+        cv::min(corrected, highest, corrected);
+    }
+    void getMatGains(std::vector<cv::Mat>& gains) override { inner_->getMatGains(gains); }
+    void setMatGains(std::vector<cv::Mat>& gains) override { inner_->setMatGains(gains); }
+private:
+    cv::Ptr<cv::detail::ExposureCompensator> inner_;
+};
+
+// Largest axis-aligned rectangle of non-zero pixels (histogram method).
+cv::Rect largestValidRect(const cv::Mat& mask) {
+    std::vector<int> heights(mask.cols, 0);
+    cv::Rect best;
+    long bestArea = 0;
+    for (int y = 0; y < mask.rows; ++y) {
+        for (int x = 0; x < mask.cols; ++x)
+            heights[x] = mask.at<uchar>(y, x) ? heights[x] + 1 : 0;
+        std::vector<int> stack;
+        for (int x = 0; x <= mask.cols; ++x) {
+            const int current = x == mask.cols ? 0 : heights[x];
+            while (!stack.empty() && heights[stack.back()] >= current) {
+                const int height = heights[stack.back()];
+                stack.pop_back();
+                const int left = stack.empty() ? 0 : stack.back() + 1;
+                const long area = static_cast<long>(height) * (x - left);
+                if (area > bestArea) {
+                    bestArea = area;
+                    best = cv::Rect(left, y - height + 1, x - left, height);
+                }
+            }
+            stack.push_back(x);
+        }
+    }
+    return best;
+}
+
+// Crops to the largest rectangle that contains only warped (real) pixels. The decision is
+// made on the warp validity mask, never on pixel darkness, so true black scene content is kept.
+// The crop is skipped when it would lose more than the bounded share of the field of view.
+cv::Mat autoCrop(const cv::Mat& panorama, const cv::Mat& validity, PanoramaGeometry& geometry,
+                 std::string& note) {
+    geometry.canvasWidth = panorama.cols;
+    geometry.canvasHeight = panorama.rows;
+    if (validity.empty() || validity.size() != panorama.size()) return panorama;
+    const cv::Rect content = cv::boundingRect(validity);
+    if (content.area() <= 0) return panorama;
+    geometry.canvasWidth = content.width;
+    geometry.canvasHeight = content.height;
+    const double shrink = std::max(1.0, std::max(content.width, content.height) / 640.0);
+    cv::Mat small;
+    cv::resize(validity(content), small, cv::Size(), 1.0 / shrink, 1.0 / shrink, cv::INTER_AREA);
+    cv::threshold(small, small, 250, 255, cv::THRESH_BINARY);
+    cv::Rect inner = largestValidRect(small);
+    cv::Rect rect(content.x + static_cast<int>(inner.x * shrink) + 2,
+                  content.y + static_cast<int>(inner.y * shrink) + 2,
+                  static_cast<int>(inner.width * shrink) - 4,
+                  static_cast<int>(inner.height * shrink) - 4);
+    rect &= content;
+    if (rect.width < content.width * 0.8 || rect.height < content.height * 0.5) {
+        note += "auto-crop skipped (would keep " + std::to_string(rect.width) + "x"
+                + std::to_string(rect.height) + " of " + std::to_string(content.width) + "x"
+                + std::to_string(content.height) + "); ";
+        return panorama(content).clone();
+    }
+    geometry.cropped = rect.width != content.width || rect.height != content.height;
+    return panorama(rect).clone();
+}
+
 cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPairs) {
     auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
     stitcher->setRegistrationResol(allPairs ? 1.0 : 0.6);
@@ -30,7 +117,7 @@ cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPair
                 cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(2, false, 0.3f, 6, 6));
     stitcher->setBundleAdjuster(cv::makePtr<cv::detail::BundleAdjusterRay>());
     stitcher->setWarper(cv::makePtr<cv::SphericalWarper>());
-    stitcher->setExposureCompensator(cv::makePtr<cv::detail::BlocksGainCompensator>(16, 16));
+    stitcher->setExposureCompensator(cv::makePtr<BoundedGainCompensator>());
     stitcher->setSeamFinder(cv::makePtr<cv::detail::GraphCutSeamFinder>(
             cv::detail::GraphCutSeamFinder::COST_COLOR_GRAD));
     stitcher->setBlender(cv::makePtr<cv::detail::MultiBandBlender>());
@@ -41,7 +128,7 @@ cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPair
 // frames on a cylinder using the recorded yaw, refine each seam by phase correlation and
 // feather-blend. Always produces an image for 2 or more frames.
 cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
-                     double fieldOfViewDegrees) {
+                     double fieldOfViewDegrees, cv::Mat& validityOut) {
     const size_t count = originals.size();
     const double scale = std::min(1.0, 2000.0 / originals[0].cols);
     const int w = static_cast<int>(originals[0].cols * scale);
@@ -57,7 +144,11 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
             mapY.at<float>(y, x) = static_cast<float>(focal * height / std::cos(theta) + h / 2.0);
         }
     }
-    (void) limit;
+    // Remap coverage: only samples that really come from inside the source frame are valid.
+    cv::Mat coverage;
+    cv::remap(cv::Mat(h, w, CV_8U, cv::Scalar(255)), coverage, mapX, mapY, cv::INTER_NEAREST,
+              cv::BORDER_CONSTANT, cv::Scalar(0));
+    cv::erode(coverage, coverage, cv::Mat::ones(5, 5, CV_8U));
     std::vector<cv::Mat> warped(count), gray(count);
     for (size_t i = 0; i < count; ++i) {
         cv::Mat small;
@@ -80,7 +171,9 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
             if (std::abs(dx) >= w - 16) return 1e9;
             const int ax = dx > 0 ? dx : 0, bx = dx > 0 ? 0 : -dx;
             cv::Rect a(ax, 0, w - std::abs(dx), h), b(bx, 0, w - std::abs(dx), h);
-            total += cv::mean(cv::abs(gray[i - 1](a) - gray[i](b)))[0];
+            cv::Mat both = coverage(a) & coverage(b);
+            if (cv::countNonZero(both) < 64) return 1e9;
+            total += cv::mean(cv::abs(gray[i - 1](a) - gray[i](b)), both)[0];
         }
         return total;
     };
@@ -94,7 +187,10 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
             const int ax = rx > 0 ? rx : 0, bx = rx > 0 ? 0 : -rx;
             cv::Rect a(ax, 0, w - std::abs(rx), h), b(bx, 0, w - std::abs(rx), h);
             double response = 0;
-            const cv::Point2d shift = cv::phaseCorrelate(gray[i - 1](a), gray[i](b), cv::noArray(), &response);
+            cv::Mat window;
+            cv::createHanningWindow(window, cv::Size(w - std::abs(rx), h), CV_32F);
+            window.setTo(0, coverage(a) == 0);
+            const cv::Point2d shift = cv::phaseCorrelate(gray[i - 1](a), gray[i](b), window, &response);
             if (response > 0.05 && std::abs(shift.x) < w * 0.15 && std::abs(shift.y) < h * 0.15) {
                 // phaseCorrelate returns the shift of the second image relative to the first.
                 dx += shift.x;
@@ -119,7 +215,8 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
             const float wx = std::min(x + 1, w - x) / (w / 2.0f);
             const float wy = std::min(y + 1, h - y) / (h / 2.0f);
             const double theta = std::fabs((x - w / 2.0) / focal);
-            ramp.at<float>(y, x) = theta < limit - 0.01 ? std::min(1.0f, wx * 4) * std::min(1.0f, wy * 4) : 0.0f;
+            ramp.at<float>(y, x) = coverage.at<uchar>(y, x) && theta < limit - 0.01
+                    ? std::min(1.0f, wx * 4) * std::min(1.0f, wy * 4) : 0.0f;
         }
     }
     for (size_t i = 0; i < count; ++i) {
@@ -137,11 +234,12 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
     cv::Mat wchan[3] = {weights, weights, weights}, w3;
     cv::merge(wchan, 3, w3);
     cv::Mat result;
-    cv::divide(accumulator, w3 + 1e-6f, result);
+    cv::max(w3, 1e-6f, w3);
+    cv::divide(accumulator, w3, result);
     cv::Mat out8;
     result.convertTo(out8, CV_8UC3);
-    cv::Rect bounds = cv::boundingRect(valid);
-    return bounds.area() > 0 ? out8(bounds).clone() : out8;
+    validityOut = valid;
+    return out8;
 }
 
 }  // namespace
@@ -151,7 +249,8 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            double fieldOfViewDegrees, const std::string& output,
                            const std::function<void(int)>& progress,
                            const std::function<bool()>& isCancelled,
-                           int& width, int& height, std::string& note) {
+                           int& width, int& height, std::string& note,
+                           PanoramaGeometry& geometry) {
     if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
             || fieldOfViewDegrees > 120.0)
         return "Panorama field of view is invalid";
@@ -182,7 +281,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
 
         if (isCancelled()) return std::string("Panorama stitching cancelled");
         cv::setNumThreads(std::min(4, std::max(1, cv::getNumberOfCPUs())));
-        cv::Mat panorama;
+        cv::Mat panorama, validity;
         std::string reasons;
         struct Attempt { double confidence; int features; bool allPairs; };
         const Attempt attempts[] = {{0.8, 5000, false}, {0.3, 8000, true}};
@@ -190,14 +289,28 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         for (size_t attempt = 0; attempt < 2 && panorama.empty(); ++attempt) {
             auto stitcher = makeStitcher(attempts[attempt].confidence,
                     attempts[attempt].features, attempts[attempt].allPairs);
+            bool partial = false;
             cv::Stitcher::Status status = stitcher->estimateTransform(images);
-            if (status == cv::Stitcher::OK) {
+            if (status == cv::Stitcher::OK
+                    && stitcher->component().size() < images.size()) {
+                reasons += "feature stitch " + std::to_string(attempt + 1) + " registered only "
+                        + std::to_string(stitcher->component().size()) + " of "
+                        + std::to_string(images.size()) + " frames; ";
+                partial = true;
+            } else if (status == cv::Stitcher::OK) {
                 if (isCancelled()) return std::string("Panorama stitching cancelled");
                 progress(65);
                 status = stitcher->composePanorama(panorama);
                 if (status != cv::Stitcher::OK) panorama.release();
+                else if (panorama.cols < images[0].cols / 2 || panorama.rows < images[0].rows / 2) {
+                    reasons += "feature stitch " + std::to_string(attempt + 1)
+                            + " degenerate result " + std::to_string(panorama.cols) + "x"
+                            + std::to_string(panorama.rows) + "; ";
+                    panorama.release();
+                    partial = true;
+                } else validity = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
             }
-            if (panorama.empty())
+            if (panorama.empty() && !partial)
                 reasons += "feature stitch " + std::to_string(attempt + 1) + " failed ("
                         + std::to_string(static_cast<int>(status)) + "); ";
         }
@@ -206,11 +319,17 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             if (yawDegrees.size() != images.size())
                 return std::string("Panorama registration failed: ") + reasons;
             progress(70);
-            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees);
+            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity);
             if (panorama.empty())
                 return std::string("Panorama failed: ") + reasons + "sensor stitch empty";
             note = reasons + "sensor-guided stitch used";
+            geometry.reprojected = false;
+            panorama = autoCrop(panorama, validity, geometry, note);
+        } else {
+            geometry.reprojected = true;
+            panorama = autoCrop(panorama, validity, geometry, note);
         }
+        geometry.framesUsed = static_cast<int>(images.size());
         if (isCancelled()) return std::string("Panorama stitching cancelled");
         progress(90);
 

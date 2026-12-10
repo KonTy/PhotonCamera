@@ -4,6 +4,7 @@
 
 #include <android/log.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -71,16 +72,18 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
     env->GetDoubleArrayRegion(yawDegrees, 0, frameCount, yaw.data());
     int width = 0, height = 0;
     std::string note;
+    PanoramaGeometry geometry;
     const std::string error = panoramaStitch(sources, yaw, fieldOfViewDegrees,
             jstringValue(env, outputPath),
             [&](int value) { reportProgress(env, progress, value); },
-            [&]() { return cancelled(env, cancel); }, width, height, note);
+            [&]() { return cancelled(env, cancel); }, width, height, note, geometry);
     if (!note.empty()) __android_log_print(ANDROID_LOG_WARN, "Panorama", "%s", note.c_str());
     if (!error.empty()) {
         __android_log_print(ANDROID_LOG_ERROR, "Panorama", "%s", error.c_str());
         return fail(env, error);
     }
-    jint outputSize[] = {width, height};
-    env->SetIntArrayRegion(dimensions, 0, 2, outputSize);
+    jint outputSize[] = {width, height, geometry.canvasWidth, geometry.reprojected ? 1 : 0};
+    const jsize room = std::min<jsize>(4, env->GetArrayLength(dimensions));
+    env->SetIntArrayRegion(dimensions, 0, room, outputSize);
     return nullptr;
 }
