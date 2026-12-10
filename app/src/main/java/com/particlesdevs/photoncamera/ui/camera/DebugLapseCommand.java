@@ -13,7 +13,7 @@ final class DebugLapseCommand {
         String get(String key);
     }
 
-    enum Mode { HYPERLAPSE, TIMELAPSE }
+    enum Mode { HYPERLAPSE, TIMELAPSE, NIGHTSKY }
 
     enum Cmd { START, STOP, STATUS }
 
@@ -52,7 +52,8 @@ final class DebugLapseCommand {
         if (m != null) {
             if (m.equals("hyperlapse")) mode = Mode.HYPERLAPSE;
             else if (m.equals("timelapse")) mode = Mode.TIMELAPSE;
-            else throw new IllegalArgumentException("mode must be hyperlapse or timelapse: " + m);
+            else if (m.equals("nightsky")) mode = Mode.NIGHTSKY;
+            else throw new IllegalArgumentException("mode must be hyperlapse, timelapse or nightsky: " + m);
         }
         Cmd cmd = null;
         String c = lower(extras.get("cmd"));
@@ -95,7 +96,7 @@ final class DebugLapseCommand {
     static String startRejection(Mode requested, boolean hyperlapsePref, boolean timelapsePref) {
         if (requested == null) return null;
         if (requested == Mode.HYPERLAPSE && !hyperlapsePref) return "hyperlapse mode is not committed";
-        if (requested == Mode.TIMELAPSE && (!timelapsePref || hyperlapsePref))
+        if ((requested == Mode.TIMELAPSE || requested == Mode.NIGHTSKY) && (!timelapsePref || hyperlapsePref))
             return "timelapse mode is not committed";
         return null;
     }

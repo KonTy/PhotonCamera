@@ -12,6 +12,7 @@ import com.particlesdevs.photoncamera.R;
 import com.particlesdevs.photoncamera.api.CaptureModeIds;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 import java.io.File;
@@ -25,6 +26,7 @@ import java.nio.file.Files;
  */
 public final class DebugLapseReceiver extends BroadcastReceiver {
     static final String TAG = "PhotonLapseDebug";
+    private static final DebugFocusOverride FOCUS = new DebugFocusOverride();
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -59,13 +61,22 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                     Integer.toString(cmd.segSeconds).getBytes());
         }
         CameraActivity host = CameraActivity.debugHost();
+        CaptureController cc = PhotonCamera.getCaptureController();
+        if (cmd.mode == DebugLapseCommand.Mode.NIGHTSKY) {
+            ManualParamModel model = cc == null || cc.getManualModeConsole() == null
+                    ? null : cc.getManualModeConsole().getManualParamModel();
+            if (model != null) FOCUS.begin(model::getCurrentFocusValue, model::setCurrentFocusValue);
+            else Log.e(TAG, "nightsky focus override unavailable");
+        }
         if (cmd.mode != null) {
             CameraUIViewImpl ui = host == null ? null : host.debugUi();
-            boolean ok = ui != null && ui.selectCaptureMode(cmd.mode == DebugLapseCommand.Mode.HYPERLAPSE
-                    ? CaptureModeIds.HYPERLAPSE : CaptureModeIds.TIMELAPSE);
+            boolean ok = ui != null && ui.selectCaptureMode(switch (cmd.mode) {
+                case HYPERLAPSE -> CaptureModeIds.HYPERLAPSE;
+                case NIGHTSKY -> CaptureModeIds.NIGHT_TIMELAPSE;
+                default -> CaptureModeIds.TIMELAPSE;
+            });
             Log.i(TAG, "mode " + cmd.mode + " selected=" + ok);
         }
-        CaptureController cc = PhotonCamera.getCaptureController();
         if (cmd.cmd == DebugLapseCommand.Cmd.START) {
             startWhenReady(host, cc, cmd.mode);
         } else if (cmd.cmd == DebugLapseCommand.Cmd.STOP) {
@@ -73,6 +84,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
             View shutter = host == null ? null : host.findViewById(R.id.shutter_button);
             if (shutter != null && recording) shutter.post(shutter::performClick);
             Log.i(TAG, "cmd STOP clicked=" + (shutter != null && recording));
+            if (FOCUS.restore()) Log.i(TAG, "nightsky focus restored");
         }
         Log.i(TAG, "state hyperlapse=" + PreferenceKeys.isHyperlapse()
                 + " timelapse=" + PreferenceKeys.isTimelapseMovie()

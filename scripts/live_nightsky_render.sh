@@ -31,6 +31,7 @@ check_user_files(){ ok=0; for pfx in $USER_PATTERNS; do
     n=$($A shell "ls /sdcard/DCIM/Camera /sdcard/Movies 2>/dev/null | grep -c '^$pfx'" | tr -d '\r')
     echo "user files $pfx*: $n"; [ "${n:-0}" -ge 1 ] || ok=1; done; return $ok; }
 cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
+  $A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG --es cmd stop >/dev/null 2>&1; sleep 2  # restores the prior focus
   [ -n "${PRIOR:-}" ] || $A shell rm -f "$FILES/lapse_segment_seconds"
   # delete only the exact paths the app logged as saved during this run; anything unmatched is kept and reported
   for f in $(grep -o "TimelapseOutput saved [^ ]*\( manifest=[^ ]*\)\?" "$LOG" 2>/dev/null | sed 's/TimelapseOutput saved //; s/ manifest=/\n/' | grep -v '^null$' | sort -u); do
@@ -51,11 +52,8 @@ PRIOR=$($A shell "cat $FILES/lapse_segment_seconds 2>/dev/null" | tr -d '\r')
 $A shell "mkdir -p $FILES; echo ${PRIOR:-20} > $FILES/lapse_segment_seconds"
 $A shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 12
 $A logcat -v time -T "$($A shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')" >"$LOG" 2>/dev/null 9>&- & LC=$!
-$A shell input tap 3097 337; sleep 5   # "More modes" in the mode bar (the text "More" also matches a control tile)
-tap_text "Timelapse" || { echo "FAIL: Timelapse tile not found (see $OUT/ui.xml)"; exit 4; }
-sleep 3; tap_text "Night" ; sleep 2
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
-$B --es mode timelapse --ei tlCount $COUNT --ei tlPeriod $PERIOD >/dev/null; sleep 2
+$B --es mode nightsky --ei tlCount $COUNT --ei tlPeriod $PERIOD >/dev/null; sleep 8   # nightsky: session-only infinity focus, no UI taps
 $B --es cmd start >/dev/null
 echo "started; waiting up to ${WAIT}s for the render"
 for i in $(seq $((WAIT/5))); do sleep 5
