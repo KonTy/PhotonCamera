@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.processing.processor;
 
+import com.particlesdevs.photoncamera.processing.StreamMergePlanner;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.hardware.camera2.CameraCharacteristics;
@@ -616,6 +617,7 @@ public class HdrxProcessor extends ProcessorBase {
         Log.d(TAG, "Packing");
         //WrapperAl.packImages();
         Log.d(TAG, "Packed");
+        Log.d(TAG, "Stage[merge-mode] " + StreamMergePlanner.log(false, 0) + " (stream flag not wired into ESD4D yet)");
         Log.d(TAG, "Stage[frame-select] elapsed:" + (System.currentTimeMillis() - frameSelectT) + " ms");
         ESD4D esd4d = null;
         PostPipeline pipeline = null;
