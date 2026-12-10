@@ -565,6 +565,35 @@ public class ESD4D extends GLOneScript {
         }
     }
 
+    /** Stream-merge flag: convert frames to fp16 concurrently (same per-frame result as sequential). */
+    public boolean parallelF16;
+
+    private void convertFrameF16(int i) {
+        ImageFrame frame = images.get(i);
+        if (frame.fp16 || frame.buffer == null) return;
+        ByteBuffer normalized;
+        if (frame.packedBits > 0) {
+            // Frame arrived as a packed bitstream (burst-memory saving):
+            // unpack to uint16 first — createF16 reads raw sample counts.
+            try (ImageFrame.Upload up = frame.upload()) {
+                normalized = Allocator.createF16(up.buffer,
+                        parameters.rawSize.x, parameters.rawSize.y,
+                        parameters.whiteLevel, parameters.blackLevel);
+            }
+        } else {
+            normalized = Allocator.createF16(frame.buffer,
+                    parameters.rawSize.x, parameters.rawSize.y,
+                    parameters.whiteLevel, parameters.blackLevel);
+        }
+        if (normalized == null) {
+            throw new IllegalStateException("createF16 failed for frame " + i);
+        }
+        Allocator.free(frame.buffer);
+        frame.buffer = normalized;
+        frame.fp16 = true;
+        frame.packedBits = 0;
+    }
+
     private void runMerge() {
         com.particlesdevs.photoncamera.settings.TunableInjector.inject(this);
         if (profileGpuSync)
@@ -580,32 +609,19 @@ public class ESD4D extends GLOneScript {
         // shaders receive already-normalized floats and skip the
         // whitelevel/blackLevel math.
         long f16T = System.currentTimeMillis();
-        for (int i = 0; i < images.size(); i++) {
-            ImageFrame frame = images.get(i);
-            if (frame.fp16 || frame.buffer == null) continue;
-            ByteBuffer normalized;
-            if (frame.packedBits > 0) {
-                // Frame arrived as a packed bitstream (burst-memory saving):
-                // unpack to uint16 first — createF16 reads raw sample counts.
-                try (ImageFrame.Upload up = frame.upload()) {
-                    normalized = Allocator.createF16(up.buffer,
-                            parameters.rawSize.x, parameters.rawSize.y,
-                            parameters.whiteLevel, parameters.blackLevel);
-                }
-            } else {
-                normalized = Allocator.createF16(frame.buffer,
-                        parameters.rawSize.x, parameters.rawSize.y,
-                        parameters.whiteLevel, parameters.blackLevel);
-            }
-            if (normalized == null) {
-                throw new IllegalStateException("createF16 failed for frame " + i);
-            }
-            Allocator.free(frame.buffer);
-            frame.buffer = normalized;
-            frame.fp16 = true;
-            frame.packedBits = 0;
+        final java.util.concurrent.atomic.AtomicLong convertSumMs = new java.util.concurrent.atomic.AtomicLong();
+        if (parallelF16 && images.size() > 1) {
+            java.util.stream.IntStream.range(0, images.size()).parallel().forEach(i -> {
+                long t = System.currentTimeMillis();
+                convertFrameF16(i);
+                convertSumMs.addAndGet(System.currentTimeMillis() - t);
+            });
+        } else {
+            for (int i = 0; i < images.size(); i++) convertFrameF16(i);
         }
-        Log.d("ESD4D", "Stage[f16-convert] elapsed:" + (System.currentTimeMillis() - f16T) + " ms");
+        long f16Ms = System.currentTimeMillis() - f16T;
+        Log.d("ESD4D", "Stage[f16-convert] elapsed:" + f16Ms + " ms"
+                + (parallelF16 ? " preUploadMs=" + f16Ms + " savedMs=" + Math.max(0, convertSumMs.get() - f16Ms) + " parallel=true" : ""));
 
         float minExp = 1.f;
         int minExpIdx = 0;

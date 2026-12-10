@@ -664,6 +664,7 @@ public class HdrxProcessor extends ProcessorBase {
             esdT = System.currentTimeMillis();
             esd4d.parameters = processingParameters;
             esd4d.commonCrop = commonCrop;
+            esd4d.parallelF16 = streamMergeFlag();
             try {
                 esd4d.Run();
             } finally {
