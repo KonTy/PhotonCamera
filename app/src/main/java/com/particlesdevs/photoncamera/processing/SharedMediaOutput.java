@@ -107,7 +107,14 @@ public final class SharedMediaOutput {
         File sharedDirectory = Environment.getExternalStorageDirectory();
         if (sharedDirectory == null) return false;
         Path sharedRoot = sharedDirectory.toPath().toAbsolutePath().normalize();
-        return output.toAbsolutePath().normalize().startsWith(sharedRoot);
+        return inMediaStore(sharedRoot, output.toAbsolutePath().normalize());
+    }
+
+    /** True for shared storage that needs MediaStore; app-specific Android/ directories take plain file access. */
+    static boolean inMediaStore(Path sharedRoot, Path normalizedOutput) {
+        if (!normalizedOutput.startsWith(sharedRoot)) return false;
+        Path relative = sharedRoot.relativize(normalizedOutput);
+        return !(relative.getNameCount() > 1 && relative.getName(0).toString().equals("Android"));
     }
 
     private static Path requireOutput(Path output) throws IOException {

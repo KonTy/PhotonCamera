@@ -46,4 +46,12 @@ public class SharedMediaOutputTest {
         SharedMediaOutput.deleteIfOwned(owned);
         assertFalse(Files.exists(owned));
     }
+
+    @Test public void appSpecificAndroidDirectoriesAreNotMediaStoreOutputs() {
+        java.nio.file.Path root = java.nio.file.Paths.get("/storage/emulated/0");
+        org.junit.Assert.assertTrue(SharedMediaOutput.inMediaStore(root, root.resolve("DCIM/Camera/a.mp4")));
+        org.junit.Assert.assertFalse(SharedMediaOutput.inMediaStore(root,
+                root.resolve("Android/data/pkg/files/lapse-queue/parts/x/p.mp4")));
+        org.junit.Assert.assertFalse(SharedMediaOutput.inMediaStore(root, java.nio.file.Paths.get("/data/x")));
+    }
 }
