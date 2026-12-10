@@ -38,36 +38,19 @@ public final class LapseRenderService extends Service {
     private static final long MIN_FREE_BYTES = 512L << 20;
     private static volatile boolean running;
 
-    /** Visible DCIM/Camera/Lapse sources folder: sources and sidecars live together where the user can find them. */
-    public static Path queueDir() {
+    /** Sources live in DCIM/Camera; MediaProvider refuses non-media files there, so the tiny .lapse sidecars stay app-private. */
+    public static Path sourceDir() {
         return ImagePath.lapseSourceDir();
     }
 
-    /** Pre-27709 builds kept sidecars in app-private storage; they are still drained from there. */
-    private static Path legacyQueueDir(Context context) {
+    public static Path sidecarDir(Context context) {
         java.io.File external = context.getExternalFilesDir(null);
         java.io.File base = external != null ? external : context.getFilesDir();
         return base.toPath().resolve("lapse-queue");
     }
 
-    /** Moves old private-storage sidecars (and failed markers) into the visible folder; sources already live in DCIM. */
-    private static void migrateLegacy(Context context) {
-        Path legacy = legacyQueueDir(context);
-        if (!Files.isDirectory(legacy)) return;
-        try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(legacy, "*.lapse*")) {
-            Files.createDirectories(queueDir());
-            for (Path old : stream) {
-                Path target = queueDir().resolve(old.getFileName());
-                if (!Files.exists(target)) Files.move(old, target);
-            }
-        } catch (java.io.IOException | RuntimeException error) {
-            Log.e(TAG, "Legacy lapse queue migration failed; entries stay readable in place", error);
-        }
-    }
-
     public static List<Path> pendingSidecars(Context context) {
-        migrateLegacy(context);
-        return HyperlapseRenderQueue.pendingAll(queueDir(), legacyQueueDir(context));
+        return HyperlapseRenderQueue.pendingAll(sidecarDir(context), sourceDir());
     }
 
     public static int pendingCount(Context context) {

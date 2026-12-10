@@ -9460,9 +9460,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Path dir;
         Path moved;
         try {
-            dir = com.particlesdevs.photoncamera.app.LapseRenderService.queueDir();
+            dir = com.particlesdevs.photoncamera.app.LapseRenderService.sidecarDir(activity);
             moved = com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.moveSource(
-                    source, dir, ImagePath.lapseSourceName(spec.speed()));
+                    source, com.particlesdevs.photoncamera.app.LapseRenderService.sourceDir(), ImagePath.lapseSourceName(spec.speed()));
             String base = moved.getFileName().toString().replaceFirst("\\.mp4$", "");
             com.particlesdevs.photoncamera.processing.hyperlapse.HyperlapseRenderQueue.write(
                     dir, base,
