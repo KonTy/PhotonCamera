@@ -2228,6 +2228,20 @@ public class CameraFragment extends Fragment {
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
     }
 
+    private void updateNotification(com.particlesdevs.photoncamera.processing.ProcessingStage st) {
+        if (activity == null || notificationManager == null) return;
+        notificationManager.notify(NOTIFICATION_ID,
+                new NotificationCompat.Builder(activity, NOTIFICATION_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_round_photo_camera_24)
+                        .setContentTitle(activity.getString(R.string.app_name))
+                        .setContentText(st.label)
+                        .setOngoing(true)
+                        .setOnlyAlertOnce(true)
+                        .setPriority(NotificationCompat.PRIORITY_LOW)
+                        .setProgress(100, st.percent, false)
+                        .build());
+    }
+
     private void stopNotification() {
         notificationManager.cancel(NOTIFICATION_ID);
     }
@@ -2324,6 +2338,11 @@ public class CameraFragment extends Fragment {
             } else if (PhotonCamera.getSettings().selectedMode == CameraMode.PANORAMA
                     && obj instanceof Integer) {
                 mCameraUIView.setProcessingProgress((Integer) obj);
+            } else if (obj instanceof com.particlesdevs.photoncamera.processing.ProcessingStage) {
+                com.particlesdevs.photoncamera.processing.ProcessingStage st =
+                        (com.particlesdevs.photoncamera.processing.ProcessingStage) obj;
+                if (mCameraUIView != null) mCameraUIView.setProcessingProgress(st.percent);
+                updateNotification(st);
             }
         }
 

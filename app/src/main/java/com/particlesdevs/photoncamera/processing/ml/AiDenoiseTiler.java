@@ -79,6 +79,26 @@ public final class AiDenoiseTiler {
      */
     public static Result apply(int[] px, int w, int h, int tile, int overlap, float strength,
                                TileModel model, long budgetMs) {
+        return apply(px, w, h, tile, overlap, strength, model, budgetMs, null, 0);
+    }
+
+    /** Called after each finished tile (on the processing thread). */
+    public interface TileObserver {
+        void onTile(int done, int total);
+    }
+
+    /** Clamps a requested inter-tile pause so the GPU is released to UI composition but the run stays bounded. */
+    public static long clampYieldMs(long requested) {
+        return Math.max(0, Math.min(50, requested));
+    }
+
+    /**
+     * @param observer optional per-tile progress callback
+     * @param yieldMs  pause after each tile so the preview/UI can use the GPU; 0 disables
+     */
+    public static Result apply(int[] px, int w, int h, int tile, int overlap, float strength,
+                               TileModel model, long budgetMs, TileObserver observer, long yieldMs) {
+        yieldMs = clampYieldMs(yieldMs);
         Result r = new Result();
         long t0 = System.nanoTime();
         if (tile % 16 != 0 || overlap < 0 || overlap >= tile) {
@@ -166,12 +186,20 @@ public final class AiDenoiseTiler {
                     }
                 }
                 r.tiles++;
+                if (observer != null) observer.onTile(r.tiles, r.totalTiles);
                 long elapsed = (System.nanoTime() - t0) / 1_000_000;
                 if (budgetMs > 0 && r.tiles >= 2 && elapsed * r.totalTiles / r.tiles > budgetMs) {
                     r.overBudget = true;
                     r.error = "projected " + (elapsed * r.totalTiles / r.tiles) + " ms over budget " + budgetMs;
                     r.ms = elapsed;
                     return r;
+                }
+                if (yieldMs > 0) {
+                    try {
+                        Thread.sleep(yieldMs);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                 }
             }
         }

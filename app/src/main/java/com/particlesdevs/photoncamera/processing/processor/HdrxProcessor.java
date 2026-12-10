@@ -729,6 +729,8 @@ public class HdrxProcessor extends ProcessorBase {
                     contributors > 1, contributors,
                     esd4d == null ? java.util.List.of(reference.timestamp)
                             : esd4d.admittedTimestamps));
+            processingEventsListener.onProcessingChanged(
+                    com.particlesdevs.photoncamera.processing.ProcessingStage.merging(contributors));
         }
         Log.d(TAG, "HDRX Alignment elapsed:" + (System.currentTimeMillis() - startTime) + " ms");
         int saveMode = resolvedSaveMode
@@ -856,6 +858,14 @@ public class HdrxProcessor extends ProcessorBase {
                 && com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.planned(useHeic, tenAvail);
         com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.reset();
         pipeline.nativeTenBit = (nightPolicy == null && tenAvail) || nightFloat;
+        if (nightPolicy != null) {
+            final ProcessingEventsListener stageSink = processingEventsListener;
+            com.particlesdevs.photoncamera.processing.ml.AiDenoise.tileObserver = (done, total) ->
+                    stageSink.onProcessingChanged(
+                            com.particlesdevs.photoncamera.processing.ProcessingStage.denoising(done, total));
+            processingEventsListener.onProcessingChanged(
+                    com.particlesdevs.photoncamera.processing.ProcessingStage.cleaning());
+        }
         Bitmap img = pipeline.Run(output, processingParameters);
         nightFloat &= img != null && img.getConfig() == Bitmap.Config.RGBA_1010102;
         boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
@@ -885,6 +895,9 @@ public class HdrxProcessor extends ProcessorBase {
                     aiDenoise ? com.particlesdevs.photoncamera.processing.ml.AiDenoise::denoise : null);
             Log.i("NightStream", com.particlesdevs.photoncamera.processing.ml.AiDenoise.lastLog());
             Log.d("NightStack", "shadow chroma denoise elapsed:" + (System.currentTimeMillis() - cdT) + " ms");
+            com.particlesdevs.photoncamera.processing.ml.AiDenoise.tileObserver = null;
+            processingEventsListener.onProcessingChanged(
+                    com.particlesdevs.photoncamera.processing.ProcessingStage.saving());
             int sw = Math.max(1, img.getWidth() / 64), sh = Math.max(1, img.getHeight() / 64);
             int[] sample = new int[sw * sh];
             for (int sy = 0; sy < sh; sy++) {

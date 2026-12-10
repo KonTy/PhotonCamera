@@ -18,6 +18,14 @@ public final class AiDenoise {
     public static final String PREF_ENABLED = "night_ai_denoise";
     public static final String PREF_STRENGTH = "night_ai_denoise_strength";
     public static final String PREF_PASSES = "night_ai_denoise_passes";
+    /** Optional pause (ms, 0-50) after each tile so the UI keeps the GPU; default 0 = off. */
+    public static final String PREF_YIELD_MS = "night_ai_denoise_yield_ms";
+    private static final long WARM_MAX_AGE_MS = 120_000;
+    private static final long WARM_MIN_FREE_BYTES = 600L << 20;
+    private static final WarmModelCache<AiDenoiseNcnn> WARM =
+            new WarmModelCache<>(WARM_MAX_AGE_MS, System::currentTimeMillis);
+    /** Optional per-tile progress sink set by the UI/pipeline owner. */
+    public static volatile AiDenoiseTiler.TileObserver tileObserver;
     private static final int TILE = 384;
     private static final int OVERLAP = 32;
     private static final long BUDGET_MS = 45_000;
@@ -64,6 +72,52 @@ public final class AiDenoise {
         }
     }
 
+    /** Loads and warms the model in the background (Night capture start) when memory allows. */
+    public static void prewarm() {
+        SharedPreferences p = prefs();
+        if (p == null || !p.getBoolean(PREF_ENABLED, true)) return;
+        try {
+            Context c = PhotonCamera.getSettingsManagerStatic().getContext();
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            if (!WarmModelCache.memoryAllows(mi.availMem, mi.lowMemory, WARM_MIN_FREE_BYTES)) {
+                Log.i("NightStream", "aiDenoise prewarm skipped: low memory avail=" + (mi.availMem >> 20) + "MB");
+                return;
+            }
+            final long ticket = WARM.begin();
+            final android.content.res.AssetManager assets = c.getAssets();
+            Thread t = new Thread(() -> {
+                long t0 = System.currentTimeMillis();
+                AiDenoiseNcnn net = warmLoad(assets);
+                boolean stored = WARM.put(ticket, net);
+                Log.i("NightStream", "aiDenoise prewarm " + (stored ? "ready" : "dropped") + " ms="
+                        + (System.currentTimeMillis() - t0));
+            }, "ai-denoise-prewarm");
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        } catch (Throwable t) {
+            Log.i("NightStream", "aiDenoise prewarm failed " + t);
+        }
+    }
+
+    /** Frees a prewarmed model (capture cancelled or mode left). */
+    public static void release() {
+        WARM.release();
+    }
+
+    private static AiDenoiseNcnn warmLoad(android.content.res.AssetManager assets) {
+        AiDenoiseNcnn net = AiDenoiseNcnn.load(assets, true);
+        if (net == null) return null;
+        java.nio.FloatBuffer wi = AiDenoiseTiler.newTileBuffer(TILE), wo = AiDenoiseTiler.newTileBuffer(TILE);
+        for (int i = 0; i < 3 * TILE * TILE; i++) wi.put(i, 0.5f);
+        if (!net.isGpu() || !net.run(wi, wo, TILE)) {
+            net.close();
+            return null;
+        }
+        return net;
+    }
+
     /** @return true if the AI pass completed, so the standard denoise can be skipped. */
     public static boolean denoise(int[] px, int w, int h) {
         lastLog = "aiDenoise=off";
@@ -87,24 +141,24 @@ public final class AiDenoise {
         AiDenoiseNcnn net = null;
         try {
             Context c = PhotonCamera.getSettingsManagerStatic().getContext();
-            net = AiDenoiseNcnn.load(c.getAssets(), true);
+            net = WARM.take();
+            boolean prewarmed = net != null;
+            if (net == null) net = warmLoad(c.getAssets());
             long loadMs = System.currentTimeMillis() - t0;
-            if (net == null) return fail(model, "load failed", 0, 0);
-            boolean gpu = net.isGpu();
-            if (!gpu) return fail(model, "no vulkan gpu, cpu too slow", 0, 0, "cpu");
+            if (net == null) return fail(model, "load or gpu warm-up failed", 0, 0);
             String backend = "gpu";
-            long warmT = System.currentTimeMillis();
-            java.nio.FloatBuffer wi = AiDenoiseTiler.newTileBuffer(TILE), wo = AiDenoiseTiler.newTileBuffer(TILE);
-            for (int i = 0; i < 3 * TILE * TILE; i++) wi.put(i, 0.5f);
-            if (!net.run(wi, wo, TILE)) return fail(model, "gpu warm-up failed", 0, 0, backend);
-            loadMs += System.currentTimeMillis() - warmT;
+            long yieldMs = 0;
+            try {
+                yieldMs = Long.parseLong(p.getString(PREF_YIELD_MS, "0"));
+            } catch (Throwable ignored) {
+            }
             int[] original = px.clone();
             int tiles = 0;
             int tileFallbacks = 0;
             long aiMs = 0;
             for (int i = 0; i < passes; i++) {
                 AiDenoiseTiler.Result r = AiDenoiseTiler.apply(px, w, h, TILE, OVERLAP, strength, net,
-                        BUDGET_MS);
+                        BUDGET_MS, tileObserver, yieldMs);
                 tiles += r.tiles;
                 tileFallbacks += r.tileFallbacks;
                 aiMs += r.ms;
@@ -118,8 +172,8 @@ public final class AiDenoise {
                         tiles, aiMs, backend);
             }
             lastLog = String.format(Locale.US,
-                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f aiTileFallback=%d loadMs=%d",
-                    model, tiles, aiMs, backend, strength, passes, sigmaHint, tileFallbacks, loadMs);
+                    "aiDenoise=on model=%s tiles=%d aiMs=%d backend=%s strength=%.2f passes=%d sigma=%.1f aiTileFallback=%d loadMs=%d prewarmed=%b yieldMs=%d",
+                    model, tiles, aiMs, backend, strength, passes, sigmaHint, tileFallbacks, loadMs, prewarmed, AiDenoiseTiler.clampYieldMs(yieldMs));
             Log.i("NightStream", lastLog);
             return true;
         } catch (Throwable t) {

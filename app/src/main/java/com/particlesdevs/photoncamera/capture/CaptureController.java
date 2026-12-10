@@ -10940,7 +10940,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 nightPolicy = com.particlesdevs.photoncamera.processing.parameters.NightStackPolicy.snapshot(
                         handheldNight, PhotonCamera.getSettings().aspect169,
                         handheldNight ? PreferenceKeys.getPref(PreferenceKeys.Key.KEY_NIGHT_RETAINED_AREA) : null);
-                if (handheldNight) captureBuilder.setTag(nightPolicy);
+                if (handheldNight) {
+                    captureBuilder.setTag(nightPolicy);
+                    com.particlesdevs.photoncamera.processing.ml.AiDenoise.prewarm();
+                }
             } catch (IllegalArgumentException | ClassCastException e) {
                 Log.e(TAG, "Night capture settings rejected", e);
                 burst = false;
@@ -11648,6 +11651,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ImageSaver saver = activeNightSaver;
         if (saver == null || !saver.hasPendingNightCapture()) return;
         saver.abortNightCapture();
+        com.particlesdevs.photoncamera.processing.ml.AiDenoise.release();
         if (!saver.hasPendingNightCapture()) {
             burst = false;
             Log.e(TAG, reason);
