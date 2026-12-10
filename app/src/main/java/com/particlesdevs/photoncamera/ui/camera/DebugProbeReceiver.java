@@ -1,0 +1,62 @@
+package com.particlesdevs.photoncamera.ui.camera;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+import com.particlesdevs.photoncamera.probe.DeviceProbes;
+import com.particlesdevs.photoncamera.probe.ProbeSuite;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Debug-only: runs one Quick-suite probe (extra probe=lens1|lens6|hfr120|hfr240|...) and logs the result
+ * under {@link #TAG}. Needs the DUMP permission (adb shell) and the debug override file; stores nothing.
+ */
+public final class DebugProbeReceiver extends BroadcastReceiver {
+    static final String TAG = "PhotonProbeDebug";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null || !DebugProbeCommand.ACTION.equals(intent.getAction())) return;
+        if (!DebugProbeCommand.gateOpen(context.getExternalFilesDir(null))) {
+            Log.w(TAG, "ignored: override file absent");
+            return;
+        }
+        final String id;
+        try {
+            id = DebugProbeCommand.probeId(intent.getStringExtra("probe"));
+        } catch (IllegalArgumentException e) {
+            Log.e(TAG, "rejected: " + e.getMessage());
+            return;
+        }
+        final Context app = context.getApplicationContext();
+        final PendingResult pending = goAsync();
+        new Thread(() -> {
+            try {
+                List<ProbeSuite.Probe> one = new ArrayList<>();
+                for (ProbeSuite.Probe p : DeviceProbes.quick(app)) if (p.id().equals(id)) one.add(p);
+                if (one.isEmpty()) {
+                    Log.e(TAG, "no such probe on this phone: " + id);
+                    return;
+                }
+                Log.i(TAG, "start " + id);
+                new ProbeSuite(p -> null, System::currentTimeMillis).run(one, new ProbeSuite.Listener() {
+                    @Override public void onStart(int i, int n, ProbeSuite.Probe p) { }
+                    @Override public void onResult(int i, int n, ProbeSuite.Result r) {
+                        Log.i(TAG, "result " + r.id + " " + r.state + " " + r.phase + " " + r.detail
+                                + " (" + r.durationMs + " ms)");
+                    }
+                });
+                Log.i(TAG, "done " + id);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "failed " + id, e);
+            } finally {
+                pending.finish();
+            }
+        }, "debug-probe").start();
+    }
+}

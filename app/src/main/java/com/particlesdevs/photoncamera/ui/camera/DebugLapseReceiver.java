@@ -82,6 +82,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
         } else if (cmd.cmd == DebugLapseCommand.Cmd.STOP) {
             boolean recording = cc != null && !"none".equals(cc.activeRecordPath());
             View shutter = host == null ? null : host.findViewById(R.id.shutter_button);
+            if (recording) Log.i(TAG, "stop clip=" + cc.activeRecordOutputName());
             if (shutter != null && recording) shutter.post(shutter::performClick);
             Log.i(TAG, "cmd STOP clicked=" + (shutter != null && recording));
             if (FOCUS.restore()) Log.i(TAG, "nightsky focus restored");
@@ -138,7 +139,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                 String path = cc.activeRecordPath();
                 if (!"none".equals(path)) {
                     String mismatch = DebugLapseCommand.pathMismatch(mode, path);
-                    Log.i(TAG, "start recordPath=" + path);
+                    Log.i(TAG, "start recordPath=" + path + " clip=" + cc.activeRecordOutputName());
                     if (mismatch != null) {
                         Log.e(TAG, "start mismatch, stopping: " + mismatch);
                         shutter.performClick();

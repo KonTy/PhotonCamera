@@ -5764,6 +5764,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return "none";
     }
 
+    /** File name of the clip being recorded, for debug tooling that must delete exactly its own clip. */
+    public String activeRecordOutputName() {
+        VideoAttempt attempt = mVideoAttempt;
+        File out = attempt == null || !mIsRecordingVideo ? null : attempt.output;
+        return out == null ? null : out.getName();
+    }
+
     /** True once a settled preview session exists, so a recording can start without racing a reconfigure. */
     public boolean isVideoStartReady() {
         return mCaptureSession != null && !mIsRecordingVideo && isCameraResumed
