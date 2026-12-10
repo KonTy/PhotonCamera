@@ -2,6 +2,7 @@ package com.particlesdevs.photoncamera.processing;
 
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSession;
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSpec;
+import com.particlesdevs.photoncamera.processing.panorama.PanoramaCancelMonitor;
 import com.particlesdevs.photoncamera.processing.panorama.PanoramaMemoryBudget;
 import com.particlesdevs.photoncamera.processing.panorama.XmpGPano;
 
@@ -14,7 +15,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
@@ -80,33 +80,8 @@ public final class PanoramaStitcher {
             int[] cancel = {0};
             int[] dimensions = {0, 0};
             progress.accept(0);
-            AtomicReference<RuntimeException> monitorFailure = new AtomicReference<>();
-            Thread monitor = new Thread(() -> {
-                int reported = -1;
-                while (!Thread.currentThread().isInterrupted()) {
-                    try {
-                        if (cancelled.getAsBoolean()) {
-                            cancel[0] = 1;
-                            return;
-                        }
-                        int current = Math.max(0, Math.min(100, nativeProgress[0]));
-                        if (current != reported) {
-                            progress.accept(current);
-                            reported = current;
-                        }
-                        if (current >= 100) return;
-                        Thread.sleep(50L);
-                    } catch (InterruptedException ignored) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    } catch (RuntimeException error) {
-                        monitorFailure.compareAndSet(null, error);
-                        cancel[0] = 1;
-                        return;
-                    }
-                }
-            }, "panorama-monitor");
-            monitor.setDaemon(true);
+            PanoramaCancelMonitor monitor = new PanoramaCancelMonitor(
+                    cancelled, progress, nativeProgress, cancel);
             monitor.start();
             String error;
             try {
@@ -114,10 +89,9 @@ public final class PanoramaStitcher {
                         sources, timestamps, yaw, pitch, roll, spec.fieldOfViewDegrees(),
                         temporary.toString(), nativeProgress, cancel, dimensions);
             } finally {
-                monitor.interrupt();
-                monitor.join();
+                monitor.stop();
             }
-            RuntimeException monitorError = monitorFailure.get();
+            RuntimeException monitorError = monitor.failure();
             if (monitorError != null) throw monitorError;
             progress.accept(Math.max(0, Math.min(100, nativeProgress[0])));
             if (cancelled.getAsBoolean() || cancel[0] != 0)

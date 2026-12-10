@@ -209,6 +209,10 @@ public final class NightSkyTimelapseSource {
                         writer.write(paths.get(index), sourceFrames.get(index).stack(),
                                 source.width(), source.height(), quality);
                         lastIndex = index;
+                        try (java.util.stream.Stream<Path> files = Files.list(directory)) {
+                            android.util.Log.i("NightSkyRender", "scratch frame=" + index
+                                    + "/" + paths.size() + " onDisk=" + files.count());
+                        }
                     }
                     return paths.get(index);
                 } catch (IOException error) {
