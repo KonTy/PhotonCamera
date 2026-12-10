@@ -455,6 +455,8 @@ final class CameraControlsController {
             overlay.bind(ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), bindings);
             pinned.bind(ControlLayoutConfig.resolve(Slot.PINNED, mode, orientation), bindings);
         });
+        // Cold start restores the saved mode before every chip's source is ready; render once more so no chip shows a stale value.
+        r4.postDelayed(() -> { if (!destroyed) refreshStrips(); }, 800);
     }
 
     void destroy() {
