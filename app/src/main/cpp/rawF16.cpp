@@ -5,6 +5,7 @@
 #include "rawF16.h"
 #include "halfConvert.h"
 #include <jni.h>
+#include <atomic>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,7 @@
 
 // Tracks the malloc'd bytes handed out through this file; declared in
 // allocator.cpp so Allocator.getMemoryCount() stays a single total.
-extern long memoryCount;
+extern std::atomic<long> memoryCount;
 
 static inline uint16_t normalizeSample(uint16_t v, float bl, float invScale) {
     float f = ((float)v - bl) * invScale;
@@ -197,7 +198,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_createF16(JNIEnv *env, jclass
     }
     memoryCount += outputSize;
     LOGD("createF16: %dx%d wl=%d bl=%.1f/%.1f/%.1f/%.1f, memory %ld MB",
-         width, rows, whiteLevel, bl[0], bl[1], bl[2], bl[3], (memoryCount / 1024) / 1024);
+         width, rows, whiteLevel, bl[0], bl[1], bl[2], bl[3], (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -235,6 +236,6 @@ Java_com_particlesdevs_photoncamera_util_Allocator_createU16FromF16(JNIEnv *env,
     }
     memoryCount += outputSize;
     LOGD("createU16FromF16: %dx%d wl=%d, memory %ld MB",
-         width, rows, whiteLevel, (memoryCount / 1024) / 1024);
+         width, rows, whiteLevel, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }

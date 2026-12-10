@@ -3,6 +3,7 @@
 //
 
 #include <jni.h>
+#include <atomic>
 #include <malloc.h>
 #include <string.h>
 #include <android/bitmap.h>
@@ -10,7 +11,7 @@
 
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, "Allocator", __VA_ARGS__)
 
-long memoryCount = 0;
+std::atomic<long> memoryCount{0};
 
 extern "C"
 JNIEXPORT jobject JNICALL
@@ -81,7 +82,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyCrop(JNIEnv *e
     }
     memoryCount += output_size;
     LOGD("allocateAndCopyCrop: %dx%d, memory %ld MB",
-         cropWidthBytes, cropHeight, (memoryCount / 1024) / 1024);
+         cropWidthBytes, cropHeight, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -112,7 +113,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopy(JNIEnv *env, 
         LOGD("Buffer allocated and copied successfully");
     }
     memoryCount += capacity;
-    LOGD("Current memory count: %ld MB", (memoryCount/1024)/1024);
+    LOGD("Current memory count: %ld MB", (memoryCount.load()/1024)/1024);
     return buffer;
 }
 
@@ -178,7 +179,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyConvert(JNIEnv
 
     LOGD("Buffer allocated and converted successfully with padding handling");
     memoryCount += output_size;
-    LOGD("Current memory count: %ld MB", (memoryCount / 1024) / 1024);
+    LOGD("Current memory count: %ld MB", (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -277,7 +278,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyConvertBinning
 
     memoryCount += output_size;
     LOGD("allocateAndCopyConvertBinning: %dx%d -> %dx%d, memory %ld MB",
-         width, height, out_width, out_height, (memoryCount / 1024) / 1024);
+         width, height, out_width, out_height, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -356,7 +357,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyCropBinning(JN
 
     memoryCount += output_size;
     LOGD("allocateAndCopyCropBinning: %dx%d -> %dx%d, memory %ld MB",
-         cropWidth, cropHeight, out_width, out_height, (memoryCount / 1024) / 1024);
+         cropWidth, cropHeight, out_width, out_height, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -410,7 +411,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_allocateAndCopyBinning(JNIEnv
 
     memoryCount += output_size;
     LOGD("allocateAndCopyBinning: %dx%d -> %dx%d, memory %ld MB",
-         width, height, out_width, out_height, (memoryCount / 1024) / 1024);
+         width, height, out_width, out_height, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
@@ -443,8 +444,8 @@ extern "C"
 JNIEXPORT jlong JNICALL
 Java_com_particlesdevs_photoncamera_util_Allocator_getMemoryCount(JNIEnv *env, jclass clazz) {
     // Return the current memory count
-    LOGD("Current memory count: %ld MB", (memoryCount/1024)/1024);
-    return memoryCount;
+    LOGD("Current memory count: %ld MB", (memoryCount.load()/1024)/1024);
+    return memoryCount.load();
 }
 
 extern "C"
@@ -610,7 +611,7 @@ Java_com_particlesdevs_photoncamera_util_Allocator_packBits(JNIEnv *env, jclass 
     }
     memoryCount += packedSize;
     LOGD("packBits: %d px %d-bit -> %lld bytes, memory %ld MB",
-         pixels, bits, (long long) packedSize, (memoryCount / 1024) / 1024);
+         pixels, bits, (long long) packedSize, (memoryCount.load() / 1024) / 1024);
     return buffer;
 }
 
