@@ -90,4 +90,20 @@ public class DebugLapseCommandTest {
             assertTrue(expected.getMessage().contains("tlCount"));
         }
     }
+
+    @Test public void parsesPanoramaRunWithDefaultsAndBounds() {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        assertNull(DebugLapseCommand.parsePano(m::get));
+        m.put("pano", "stitch");
+        DebugLapseCommand.PanoRun d = DebugLapseCommand.parsePano(m::get);
+        assertEquals(6, d.frames());
+        assertEquals(-1L, d.cancelAfterMs());
+        m.put("panoFrames", "16"); m.put("panoW", "8000"); m.put("panoH", "6000"); m.put("panoCancelMs", "1500");
+        DebugLapseCommand.PanoRun r = DebugLapseCommand.parsePano(m::get);
+        assertEquals(16, r.frames()); assertEquals(1500L, r.cancelAfterMs());
+        m.put("panoFrames", "17");
+        assertThrows(IllegalArgumentException.class, () -> DebugLapseCommand.parsePano(m::get));
+        m.put("panoFrames", "4"); m.put("pano", "other");
+        assertThrows(IllegalArgumentException.class, () -> DebugLapseCommand.parsePano(m::get));
+    }
 }

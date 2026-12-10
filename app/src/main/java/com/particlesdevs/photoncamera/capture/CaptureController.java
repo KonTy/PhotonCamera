@@ -9340,6 +9340,32 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         renderPanorama(session);
     }
 
+    /** Debug-broadcast entry: runs the production stitch/cancel/cleanup path on a prepared session. */
+    public boolean debugStartPanoramaStitch(PanoramaCaptureSession session, Path workspace) {
+        synchronized (mVideoLock) {
+            if (panoramaCapture != null || panoramaRendering != null || !session.beginStitching())
+                return false;
+            panoramaWorkspaces.put(session, workspace);
+            panoramaRendering = session;
+        }
+        renderPanorama(session);
+        return true;
+    }
+
+    public boolean debugPanoramaRendering() {
+        synchronized (mVideoLock) {
+            return panoramaRendering != null;
+        }
+    }
+
+    public void debugCancelPanoramaStitch() {
+        PanoramaCaptureSession session;
+        synchronized (mVideoLock) {
+            session = panoramaRendering;
+        }
+        if (session != null) session.cancel();
+    }
+
     private void renderPanorama(PanoramaCaptureSession session) {
         cameraEventsListener.onProcessingStarted("Rendering panorama");
         Runnable render = () -> {
@@ -9372,6 +9398,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             } catch (Throwable error) {
                 boolean cancelled = session.state().status()
                         == PanoramaCaptureSession.Status.CANCELLED;
+                panoramaLog("stitch stopped cancelled=" + cancelled);
                 session.cancel();
                 for (Path owned : new Path[]{
                         manifestOwned ? manifest : null,

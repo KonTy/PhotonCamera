@@ -46,6 +46,23 @@ final class DebugLapseCommand {
         return filesDir != null && new File(filesDir, GATE_FILE).isFile();
     }
 
+    /** Synthetic panorama stitch run: frames of width x height, optionally cancelled after cancelAfterMs (-1 = never). */
+    record PanoRun(int frames, int width, int height, long cancelAfterMs) {}
+
+    /** Returns the panorama run requested by pano=stitch, or null when the broadcast is not one. */
+    static PanoRun parsePano(Extras extras) {
+        String p = lower(extras.get("pano"));
+        if (p == null) return null;
+        if (!p.equals("stitch")) throw new IllegalArgumentException("pano must be stitch: " + p);
+        Integer frames = ranged(extras.get("panoFrames"), "panoFrames", 2, 16);
+        Integer w = ranged(extras.get("panoW"), "panoW", 640, 12000);
+        Integer h = ranged(extras.get("panoH"), "panoH", 480, 9000);
+        String c = extras.get("panoCancelMs");
+        long cancel = c == null ? -1 : Long.parseLong(c.trim());
+        if (c != null && (cancel < -1 || cancel > 600_000)) throw new IllegalArgumentException("panoCancelMs must be -1..600000");
+        return new PanoRun(frames == null ? 6 : frames, w == null ? 4000 : w, h == null ? 3000 : h, cancel);
+    }
+
     static DebugLapseCommand parse(Extras extras) {
         Mode mode = null;
         String m = lower(extras.get("mode"));

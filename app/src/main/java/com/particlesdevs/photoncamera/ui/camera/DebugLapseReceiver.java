@@ -39,11 +39,18 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
         }
         final Bundle b = intent.getExtras() == null ? new Bundle() : intent.getExtras();
         try {
-            DebugLapseCommand cmd = DebugLapseCommand.parse(key -> {
+            DebugLapseCommand.Extras extras = key -> {
                 Object v = b.get(key);
                 return v == null ? null : v.toString();
-            });
-            apply(dir, cmd);
+            };
+            DebugLapseCommand.PanoRun pano = DebugLapseCommand.parsePano(extras);
+            if (pano != null) {
+                com.particlesdevs.photoncamera.capture.PanoramaDebugRun.start(
+                        PhotonCamera.getCaptureController(), context.getApplicationContext(),
+                        pano.frames(), pano.width(), pano.height(), pano.cancelAfterMs());
+                return;
+            }
+            apply(dir, DebugLapseCommand.parse(extras));
         } catch (RuntimeException | IOException error) {
             Log.e(TAG, "rejected: " + error);
         }
