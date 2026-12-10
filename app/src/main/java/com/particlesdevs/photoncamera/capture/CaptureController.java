@@ -1750,6 +1750,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private ImageReader intervalReader, retiringIntervalReader;
     private volatile ImageReader.OnImageAvailableListener intervalRawListener;
     private boolean intervalRetiring;
+    /** The preview stream is stopped between long-interval shots to save power. */
+    private boolean intervalStreamIdle;
+    private static final long INTERVAL_IDLE_MIN_DELAY_MS = 10_000L;
     private IntervalManualRecovery intervalManualRecovery;
     private boolean intervalPreviewRebind;
     private int intervalOpenToken;
@@ -4930,7 +4933,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return new Range<>(fps, fps);
         }
         if (mIsRecordingVideo && attempt != null && attempt.input.hike) {
-            return new Range<>(HyperlapseCaptureSpec.HIKE_SOURCE_FPS, HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
+            Range<Integer>[] advertised = mCameraCharacteristics == null ? null
+                    : mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            return LowFpsRange.choose(advertised, HyperlapseCaptureSpec.HIKE_SOURCE_FPS,
+                    HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
         }
         int fpsMode = mIsRecordingVideo && attempt != null
                 ? attempt.input.fpsMode : PhotonCamera.getSettings().fpsMode;
@@ -9747,6 +9753,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         synchronized (mVideoLock) {
             if (!intervalCapture.busy()) return;
             intervalCapture.stop();
+            if (intervalStreamIdle) {
+                intervalStreamIdle = false;
+                rebuildPreviewBuilder();
+            }
             if (mBackgroundHandler != null) mBackgroundHandler.removeCallbacks(intervalNext);
             notifyIntervalCaptureChanged();
         }
@@ -9856,7 +9866,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 return;
             }
             long delay = intervalCapture.delay(now);
+            if (intervalStreamIdle) {
+                intervalStreamIdle = false;
+                Log.i(TAG, "Interval idle: waking stream, shot in " + delay + " ms");
+                rebuildPreviewBuilder();
+                if (delay > 0) {
+                    scheduleIntervalCapture(Math.max(delay, 100));
+                    return;
+                }
+            }
             if (delay > 0) {
+                long sleep = delay >= INTERVAL_IDLE_MIN_DELAY_MS ? IdleShotPlanner.sleepMs(delay) : 0L;
+                if (sleep > 0 && mCaptureSession != null && !mIsRecordingVideo) {
+                    try {
+                        mCaptureSession.stopRepeating();
+                        intervalStreamIdle = true;
+                        Log.i(TAG, "Interval idle: stream stopped for " + sleep + " ms");
+                        scheduleIntervalCapture(sleep);
+                        return;
+                    } catch (CameraAccessException | IllegalStateException error) {
+                        Log.w(TAG, "Interval idle unavailable; keeping the stream", error);
+                    }
+                }
                 scheduleIntervalCapture(delay);
                 return;
             }

@@ -66,8 +66,8 @@ public final class TimelapseMovieEncoder {
         boolean muxerStopAttempted = false;
         boolean muxerReleaseAttempted = false;
         try {
-            double[] deflickerGains = spec.nightSky()
-                    ? nightSkyDeflickerGains(spec, frames, cancelled) : null;
+            double[] deflickerGains = frames.size() > 1
+                    ? deflickerGains(spec, frames, cancelled) : null;
             MediaFormat format = MediaFormat.createVideoFormat(
                     spec.mimeType(), spec.outputWidth(), spec.outputHeight());
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
@@ -158,7 +158,7 @@ public final class TimelapseMovieEncoder {
         }
     }
 
-    private static double[] nightSkyDeflickerGains(
+    private static double[] deflickerGains(
             TimelapseCaptureSpec spec,
             List<Path> frames,
             BooleanSupplier cancelled) throws IOException {
@@ -174,7 +174,8 @@ public final class TimelapseMovieEncoder {
                 frame.recycle();
             }
         }
-        return NightSkyTimelapseDeflicker.gains(means);
+        return spec.nightSky() ? NightSkyTimelapseDeflicker.gains(means)
+                : com.particlesdevs.photoncamera.capture.LapseDeflicker.gains(means);
     }
 
     private static double meanLuma(Bitmap frame) {

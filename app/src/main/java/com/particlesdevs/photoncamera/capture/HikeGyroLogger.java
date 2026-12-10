@@ -35,7 +35,8 @@ final class HikeGyroLogger implements SensorEventListener {
         Sensor gyro = manager == null ? null : manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         if (gyro == null) return null;
         HikeGyroLogger logger = new HikeGyroLogger(manager, originNs);
-        logger.running = manager.registerListener(logger, gyro, RATE_US, MAX_LATENCY_US);
+        logger.running = manager.registerListener(logger, gyro, RATE_US,
+                HikeGyroBatching.maxLatencyUs(gyro.getFifoMaxEventCount(), RATE_US, MAX_LATENCY_US));
         return logger.running ? logger : null;
     }
 
