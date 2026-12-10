@@ -6334,3 +6334,15 @@ RAW + JPEG output). If a shot fails (for example camera id 2 on the RAW-less pro
 cancelled and cleared (`TimelapseCaptureSession.abandoned()`), so `timelapseActive` resets, and the user gets the
 conflict dialog offering to switch the output format to RAW + JPEG (No changes nothing). The camera is not switched
 automatically. The frame-gap run (`TimelapseEncodeFrameGaps`) must use a RAW format on a RAW-capable back camera.
+
+## Incremental ESD4D merge: design notes (offline, not implemented)
+
+Today `ESD4D.runMerge()` needs the whole burst before it starts: f16 convert (now parallel, `preUploadMs`), a scan of all frame exposures (`minExp`, `lowCnt`), `buildNoiseBlendFrame` over up to `noiseBlendMaxFrames` frames, the noise histogram/fit, hot pixels, brightmap, then one merge loop (`mergeAlign` -> optional kernelnet join -> `combine`) per frame against the base. `StreamMergePlanner` already picks the reference and rejects frames as they arrive (shadow mode matches batch, 3/3 so far).
+
+Staging that keeps output equal to batch:
+1. Per frame on arrival (already possible): f16 convert and texture upload; record exposure/ISO. Free the raw once converted.
+2. After the reference is chosen (first K frames, planner decision): build base, noise blend frame, histogram/fit, hot pixels, brightmap and start KernelNet. These need only the reference plus the first `blendFrames` frames, so wait for max(K, blendFrames) frames, not the whole burst. `minExp`/`lowCnt` need all frames; check which downstream parameters really use them before moving this (open question: if they affect combine weights, hold combine for frames beyond K until the exposure set is final, or fall back to batch).
+3. Merge loop per frame as it arrives, in arrival order. `combine` accumulates, so order matters only if weights are order dependent; verify with the byte compare below.
+4. `finish()` disagreeing with the planner (a later frame beats the reference by the margin) -> discard the accumulation and rerun batch.
+
+Acceptance: flag off is byte-identical to today; flag on gives the same DNG/JPEG bytes as batch on a still scene (compare files before deleting, tracked on the phone A/B list); `mergeMode=stream overlapMs=` logs the overlap; any fallback logs its reason. Host tests: planner decisions on synthetic score/exposure sequences, the stage-2 gate (`max(K, blendFrames)`), no frame used twice or dropped silently.
