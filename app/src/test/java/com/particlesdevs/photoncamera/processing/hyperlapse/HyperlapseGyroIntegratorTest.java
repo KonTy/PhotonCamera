@@ -41,4 +41,14 @@ public class HyperlapseGyroIntegratorTest {
         g.onGyro(200_000_000L, 1.0);
         assertEquals(0.1, g.samples().get(g.samples().size() - 1).rollRadians(), 1e-9);
     }
+
+    @Test public void threeAxisIntegratesYawAndPitchIndependently() {
+        HyperlapseGyroIntegrator g = new HyperlapseGyroIntegrator(0, 1);
+        g.onGyro(0, 0.5, 1.0, 0.0);
+        g.onGyro(1_000_000_000L, 0.5, 1.0, 0.0);
+        var last = g.samples().get(g.samples().size() - 1);
+        assertEquals(1.0, last.yawRadians(), 1e-9);
+        assertEquals(0.5, last.pitchRadians(), 1e-9);
+        assertEquals(0.0, last.rollRadians(), 1e-9);
+    }
 }

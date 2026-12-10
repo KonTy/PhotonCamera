@@ -6,10 +6,16 @@ import java.util.Objects;
 
 /** Adds bounded gyro-roll corrections to the visual hyperlapse path. */
 public final class HyperlapseGyroPath {
-    public record Sample(long timestampUs, double rollRadians) {
+    /** Integrated camera angles; yaw and pitch are 0 for roll-only recordings. */
+    public record Sample(long timestampUs, double rollRadians, double yawRadians, double pitchRadians) {
         public Sample {
-            if (timestampUs < 0 || !Double.isFinite(rollRadians))
+            if (timestampUs < 0 || !Double.isFinite(rollRadians)
+                    || !Double.isFinite(yawRadians) || !Double.isFinite(pitchRadians))
                 throw new IllegalArgumentException("Invalid hyperlapse gyro sample");
+        }
+
+        public Sample(long timestampUs, double rollRadians) {
+            this(timestampUs, rollRadians, 0d, 0d);
         }
     }
 
@@ -18,6 +24,17 @@ public final class HyperlapseGyroPath {
     public static List<HyperlapsePathSmoother.Affine2D> combine(
             List<HyperlapsePathSmoother.Affine2D> visual,
             List<Sample> samples, List<Long> selectedTimestampsUs) {
+        return combine(visual, samples, selectedTimestampsUs, 0d, 0d);
+    }
+
+    /**
+     * Roll plus yaw/pitch correction. Yaw and pitch become bounded image shifts of
+     * focalPixels * tan(angle) smoothing residue, at most maxShiftPixels; 0 disables them.
+     */
+    public static List<HyperlapsePathSmoother.Affine2D> combine(
+            List<HyperlapsePathSmoother.Affine2D> visual,
+            List<Sample> samples, List<Long> selectedTimestampsUs,
+            double focalPixels, double maxShiftPixels) {
         Objects.requireNonNull(visual);
         Objects.requireNonNull(samples);
         Objects.requireNonNull(selectedTimestampsUs);
@@ -33,17 +50,24 @@ public final class HyperlapseGyroPath {
         List<HyperlapsePathSmoother.CameraPose> rollPath =
                 new ArrayList<>(selectedTimestampsUs.size());
         int sampleIndex = 0;
-        double firstRoll = 0d;
+        double firstRoll = 0d, firstYaw = 0d, firstPitch = 0d;
         for (int index = 0; index < selectedTimestampsUs.size(); index++) {
             Sample sample = nearest(ordered, sampleIndex, selectedTimestampsUs.get(index));
             sampleIndex = sampleIndex(ordered, sample);
             double roll = sample.rollRadians();
-            if (index == 0) firstRoll = roll;
+            if (index == 0) {
+                firstRoll = roll;
+                firstYaw = sample.yawRadians();
+                firstPitch = sample.pitchRadians();
+            }
+            // Scene motion is opposite to camera rotation.
+            double x = -focalPixels * Math.tan(clampAngle(sample.yawRadians() - firstYaw));
+            double y = -focalPixels * Math.tan(clampAngle(sample.pitchRadians() - firstPitch));
             rollPath.add(new HyperlapsePathSmoother.CameraPose(
-                    0d, 0d, wrap(roll - firstRoll), 1d));
+                    x, y, wrap(roll - firstRoll), 1d));
         }
         List<HyperlapsePathSmoother.Affine2D> gyroCorrections =
-                HyperlapsePathSmoother.smooth(rollPath, 2, 0d, 0.08d, 0d);
+                HyperlapsePathSmoother.smooth(rollPath, 2, maxShiftPixels, 0.08d, 0d);
         List<HyperlapsePathSmoother.Affine2D> combined =
                 new ArrayList<>(visual.size());
         for (int index = 0; index < visual.size(); index++)
@@ -75,6 +99,10 @@ public final class HyperlapseGyroPath {
                 outer.m10() * inner.m01() + outer.m11() * inner.m11(),
                 outer.m00() * inner.tx() + outer.m01() * inner.ty() + outer.tx(),
                 outer.m10() * inner.tx() + outer.m11() * inner.ty() + outer.ty());
+    }
+
+    private static double clampAngle(double angle) {
+        return Math.max(-1.2d, Math.min(1.2d, angle));
     }
 
     private static double wrap(double value) {

@@ -40,7 +40,8 @@ public final class HyperlapseRenderQueue {
                 .append("hevc=").append(entry.hevc()).append('\n')
                 .append("gyro\n");
         for (HyperlapseGyroPath.Sample sample : entry.gyro())
-            text.append(sample.timestampUs()).append(',').append(sample.rollRadians()).append('\n');
+            text.append(sample.timestampUs()).append(',').append(sample.rollRadians())
+                    .append(',').append(sample.yawRadians()).append(',').append(sample.pitchRadians()).append('\n');
         return text.toString();
     }
 
@@ -71,9 +72,11 @@ public final class HyperlapseRenderQueue {
             if (inGyro) {
                 int comma = line.indexOf(',');
                 if (comma < 0) continue;
+                String[] f = line.split(",");
                 gyro.add(new HyperlapseGyroPath.Sample(
-                        Long.parseLong(line.substring(0, comma)),
-                        Double.parseDouble(line.substring(comma + 1))));
+                        Long.parseLong(f[0]), Double.parseDouble(f[1]),
+                        f.length > 3 ? Double.parseDouble(f[2]) : 0d,
+                        f.length > 3 ? Double.parseDouble(f[3]) : 0d));
             } else if (line.equals("gyro")) {
                 inGyro = true;
             } else {

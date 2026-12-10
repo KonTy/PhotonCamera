@@ -25,6 +25,14 @@ public class HyperlapseRenderQueueTest {
         assertEquals(entry(source), read);
     }
 
+    @Test public void yawAndPitchRoundTrip() throws Exception {
+        Path dir = Files.createTempDirectory("lapse");
+        var e = new HyperlapseRenderQueue.Entry(dir.resolve("v.mp4"), 60, 10, 1920, 1080, 12_000_000, true,
+                List.of(new HyperlapseGyroPath.Sample(1000L, 0.25, 0.5, -0.75)));
+        Path side = HyperlapseRenderQueue.write(dir, "y", e);
+        assertEquals(e, HyperlapseRenderQueue.read(side));
+    }
+
     @Test public void failedEntryIsNotRetriedAndCompletedIsRemoved() throws Exception {
         Path dir = Files.createTempDirectory("lapse");
         Path a = HyperlapseRenderQueue.write(dir, "a", entry(dir.resolve("a.mp4")));

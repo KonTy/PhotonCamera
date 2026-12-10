@@ -50,7 +50,7 @@ final class HikeGyroLogger implements SensorEventListener {
 
     @Override
     public synchronized void onSensorChanged(SensorEvent event) {
-        if (running) integrator.onGyro(event.timestamp, event.values[2]);
+        if (running) integrator.onGyro(event.timestamp, event.values[0], event.values[1], event.values[2]);
     }
 
     @Override

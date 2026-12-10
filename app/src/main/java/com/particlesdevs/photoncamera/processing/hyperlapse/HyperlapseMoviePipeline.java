@@ -107,7 +107,8 @@ public final class HyperlapseMoviePipeline {
                         HyperlapseGyroPath.combine(
                                 scaleCorrections(plan.corrections(), sampling.analysisWidth(),
                                         sampling.analysisHeight(), render.width(), render.height()),
-                                gyro, videoPlan.selectedTimestampsUs());
+                                gyro, videoPlan.selectedTimestampsUs(),
+                                0.65d * render.width(), 0.02d * render.width());
                 Path encoded = null;
                 for (int attempt = 0; ; attempt++) {
                     try {
