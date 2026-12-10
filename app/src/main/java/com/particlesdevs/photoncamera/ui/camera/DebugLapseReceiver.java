@@ -49,6 +49,8 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
         if (cmd.finishLater != null) PreferenceKeys.setLapseFinishLater(cmd.finishLater);
         if (cmd.processWhileRecording != null)
             PreferenceKeys.setLapseProcessWhileRecording(cmd.processWhileRecording);
+        if (cmd.timelapseInService != null)
+            PreferenceKeys.setTimelapseEncodeInService(cmd.timelapseInService);
         if (cmd.speed != null) PreferenceKeys.setHyperlapseSpeed(cmd.speed);
         if (cmd.segSeconds != null) {
             Files.write(new File(dir, DebugLapseCommand.GATE_FILE).toPath(),
@@ -74,6 +76,7 @@ public final class DebugLapseReceiver extends BroadcastReceiver {
                 + " timelapse=" + PreferenceKeys.isTimelapseMovie()
                 + " speed=" + safeSpeed()
                 + " pwr=" + PreferenceKeys.isLapseProcessWhileRecording()
+                + " tlService=" + PreferenceKeys.isTimelapseEncodeInService()
                 + " finishLater=" + PreferenceKeys.isLapseFinishLater()
                 + " seg=" + segFile(dir)
                 + " recording=" + (cc != null && cc.mIsRecordingVideo)

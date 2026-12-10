@@ -22,15 +22,17 @@ final class DebugLapseCommand {
     final Boolean processWhileRecording;
     final Boolean finishLater;
     final Integer segSeconds;
+    final Boolean timelapseInService;
     final Cmd cmd;
 
     private DebugLapseCommand(Mode mode, Integer speed, Boolean pwr, Boolean finishLater,
-                              Integer segSeconds, Cmd cmd) {
+                              Integer segSeconds, Boolean tlService, Cmd cmd) {
         this.mode = mode;
         this.speed = speed;
         this.processWhileRecording = pwr;
         this.finishLater = finishLater;
         this.segSeconds = segSeconds;
+        this.timelapseInService = tlService;
         this.cmd = cmd;
     }
 
@@ -67,7 +69,7 @@ final class DebugLapseCommand {
             if (seg < 10 || seg > 300) throw new IllegalArgumentException("segSeconds must be 10..300");
         }
         return new DebugLapseCommand(mode, speed, bool(extras.get("pwr")),
-                bool(extras.get("finishLater")), seg, cmd);
+                bool(extras.get("finishLater")), seg, bool(extras.get("tlService")), cmd);
     }
 
     private static String lower(String v) {

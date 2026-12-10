@@ -17,13 +17,14 @@ public class DebugLapseCommandTest {
 
     @Test public void parsesAllExtras() {
         DebugLapseCommand c = parse("mode", "Hyperlapse", "speed", "120", "pwr", "true",
-                "finishLater", "0", "segSeconds", "20", "cmd", "START");
+                "finishLater", "0", "segSeconds", "20", "tlService", "on", "cmd", "START");
         assertEquals(DebugLapseCommand.Mode.HYPERLAPSE, c.mode);
         assertEquals(Integer.valueOf(120), c.speed);
         assertEquals(Boolean.TRUE, c.processWhileRecording);
         assertEquals(Boolean.FALSE, c.finishLater);
         assertEquals(Integer.valueOf(20), c.segSeconds);
         assertEquals(DebugLapseCommand.Cmd.START, c.cmd);
+        assertEquals(Boolean.TRUE, c.timelapseInService);
     }
 
     @Test public void absentExtrasStayNull() {

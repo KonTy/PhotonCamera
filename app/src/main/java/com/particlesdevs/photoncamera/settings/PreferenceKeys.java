@@ -1040,6 +1040,16 @@ public class PreferenceKeys {
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_lapse_process_while_recording", value);
     }
 
+    /** Hidden switch (default off): encode timelapse movies in LapseRenderService instead of the shared executor. */
+    public static boolean isTimelapseEncodeInService() {
+        return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
+                SCOPE_GLOBAL, "pref_timelapse_encode_in_service", false);
+    }
+
+    public static void setTimelapseEncodeInService(boolean value) {
+        preferenceKeys.settingsManager.set(SCOPE_GLOBAL, "pref_timelapse_encode_in_service", value);
+    }
+
     public static boolean isLapseProcessWhileRecording() {
         return preferenceKeys != null && preferenceKeys.settingsManager.getBoolean(
                 SCOPE_GLOBAL, "pref_lapse_process_while_recording", false);

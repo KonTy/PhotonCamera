@@ -133,6 +133,7 @@ import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.processing.parameters.ResolutionSolution;
 import com.particlesdevs.photoncamera.processing.parameters.ColorTemperatureConverter;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
+import com.particlesdevs.photoncamera.app.LapseRenderService;
 import com.particlesdevs.photoncamera.settings.SensorConfigInjector;
 import com.particlesdevs.photoncamera.settings.annotations.SensorConfig;
 import com.particlesdevs.photoncamera.ui.camera.CameraFragment;
@@ -10009,7 +10010,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void renderTimelapseMovie(TimelapseCaptureSession session) {
         try {
-            processExecutor.submit(() -> {
+            Runnable renderJob = () -> {
                 Path output = null;
                 Path manifest = null;
                 boolean outputOwned = false;
@@ -10128,7 +10129,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                     notifyIntervalCaptureChanged();
                 }
-            });
+            };
+            if (PreferenceKeys.isTimelapseEncodeInService()) {
+                LapseRenderService.submitJob(activity, renderJob);
+            } else {
+                processExecutor.submit(renderJob);
+            }
         } catch (RuntimeException error) {
             session.finish();
             synchronized (mVideoLock) {

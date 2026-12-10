@@ -76,6 +76,15 @@ public final class LapseRenderService extends Service {
         return pendingSidecars(context).size();
     }
 
+    private static final LapseJobQueue jobs = new LapseJobQueue();
+
+    /** Runs a render job (e.g. timelapse encode) on the service worker so the camera is free; false if it could not start. */
+    public static boolean submitJob(Context context, Runnable job) {
+        jobs.add(job);
+        start(context);
+        return true;
+    }
+
     public static void start(Context context) {
         if (running) return;
         try {
@@ -164,9 +173,16 @@ public final class LapseRenderService extends Service {
         Path scratch = getCacheDir().toPath().resolve("hyperlapse");
         // Segments of a live recording keep arriving, so look again until the queue is empty.
         while (true) {
+            if (!jobs.isEmpty()) {
+                notify(notification("Rendering timelapse", 0, 0));
+                jobs.runAll();
+            }
             List<Path> pending = pendingSidecars(this);
             int total = pending.size();
-            if (total == 0) break;
+            if (total == 0) {
+                if (jobs.isEmpty()) break;
+                continue;
+            }
             for (int index = 0; index < total; index++) {
                 Path sidecar = pending.get(index);
                 notify(notification("Finishing hyperlapse " + (index + 1) + " of " + total, index, total));
