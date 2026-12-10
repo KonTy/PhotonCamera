@@ -996,19 +996,24 @@ final class CameraQuickSettings {
                 "sdr8".equals(color()) && PreferenceKeys.isVideoApv() ? "sdr10" : color(),
                 PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc",
                 bitrate() / 1_000_000);
-        if (field == Field.RESOLUTION && "apv".equals(now.codec)
-                && VideoCapabilityMatrix.apvKeepsCodec(now.fps, VideoCodecSupport.isEightKOutput(value))) {
-            // APV is valid at every resolution up to its 30 fps limit; a resolution pick keeps it.
-            Map<Key, String> keep = new LinkedHashMap<>();
-            keep.put(Key.KEY_VIDEO_RESOLUTION, value);
-            SharedPreferences.Editor e = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
-            for (Map.Entry<Key, String> kv : keep.entrySet()) e.putString(kv.getKey().mValue, kv.getValue());
-            e.apply();
-            PhotonCamera.getSettings().loadCache();
-            camera.beginPreviewModeChange();
-            camera.restartCamera();
-            owner.refreshCaptureSettings();
-            return true;
+        if ("apv".equals(now.codec) && (field == Field.RESOLUTION || (field == Field.FPS && !value.startsWith("slow")))) {
+            // APV stays APV on a resolution or fps pick while the combination is within its fps limit.
+            boolean res = field == Field.RESOLUTION;
+            int n = res ? 0 : Integer.parseInt(value);
+            int nextFps = res ? now.fps : PreferenceKeys.isVideoLab() ? n : n == 0 ? 30 : VideoModeSupport.fpsForMode(n);
+            if (VideoCapabilityMatrix.apvKeepsCodec(nextFps,
+                    VideoCodecSupport.isEightKOutput(res ? value : now.resolution))) {
+                SharedPreferences.Editor e = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
+                if (res) e.putString(Key.KEY_VIDEO_RESOLUTION.mValue, value);
+                else e.putString((PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_LAB_FPS : Key.KEY_FPS_PREVIEW).mValue,
+                        PreferenceKeys.isVideoLab() ? Integer.toString(nextFps) : value);
+                e.apply();
+                PhotonCamera.getSettings().loadCache();
+                camera.beginPreviewModeChange();
+                camera.restartCamera();
+                owner.refreshCaptureSettings();
+                return true;
+            }
         }
         VideoPickResolver.Dimension dimension;
         Object picked;
