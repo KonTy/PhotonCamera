@@ -87,6 +87,16 @@ public final class AiDenoiseTiler {
         void onTile(int done, int total);
     }
 
+    /** Parses the text of a yield override file/pref; null, blank or garbage means 0 (off). */
+    public static long parseYieldMs(String text) {
+        if (text == null) return 0;
+        try {
+            return clampYieldMs(Long.parseLong(text.trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** Clamps a requested inter-tile pause so the GPU is released to UI composition but the run stays bounded. */
     public static long clampYieldMs(long requested) {
         return Math.max(0, Math.min(50, requested));

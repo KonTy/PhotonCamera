@@ -31,4 +31,12 @@ public class ProcessingStageTest {
         assertEquals(50, AiDenoiseTiler.clampYieldMs(500));
         assertEquals(0, AiDenoiseTiler.clampYieldMs(-3));
     }
+
+    @Test public void yieldOverrideParsesAndClamps() {
+        assertEquals(10, AiDenoiseTiler.parseYieldMs(" 10\n"));
+        assertEquals(50, AiDenoiseTiler.parseYieldMs("999"));
+        assertEquals(0, AiDenoiseTiler.parseYieldMs("-4"));
+        assertEquals(0, AiDenoiseTiler.parseYieldMs("abc"));
+        assertEquals(0, AiDenoiseTiler.parseYieldMs(null));
+    }
 }

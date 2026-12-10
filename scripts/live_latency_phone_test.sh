@@ -46,12 +46,11 @@ night() {
   errs night; cleanup $(newfiles "$before")
 }
 gfx() {
-  # Compare UI jank during Night with night_ai_denoise_yield_ms=0 vs 10 (string pref in default SharedPreferences).
+  # Compare UI jank during Night with night_ai_denoise_yield_ms=0 vs 10 (read from Android/data/<pkg>/files/night_ai_denoise_yield_ms, written via adb).
   echo ">>> Night mode must already be selected; run for each yield value"
   for y in 0 10; do
     echo "== yieldMs=$y"
-    $A shell "run-as $PKG sh -c 'f=$PREFS/${PKG}_preferences.xml; sed -i \"/night_ai_denoise_yield_ms/d\" \$f; sed -i \"s#</map>#<string name=\\\"night_ai_denoise_yield_ms\\\">$y</string></map>#\" \$f'" 2>&1 | head -2
-    echo "(run-as needs a debuggable build; on release, set the value in Settings or skip)"
+    $A shell "mkdir -p /sdcard/Android/data/$PKG/files; echo $y > /sdcard/Android/data/$PKG/files/night_ai_denoise_yield_ms"
     $A shell am force-stop $PKG; wake
     $A shell dumpsys gfxinfo $PKG reset >/dev/null
     before=$($A shell ls $D | sort); tap "gfx_y$y" "$SHUTTER_XY"; sleep 45
@@ -59,6 +58,7 @@ gfx() {
     $A logcat -d -v time | grep -E "NightStream.*aiDenoise=on" | tail -1 | grep -o "aiMs=[0-9]*\|yieldMs=[0-9]*"
     cleanup $(newfiles "$before")
   done
+  $A shell rm -f /sdcard/Android/data/$PKG/files/night_ai_denoise_yield_ms
 }
 cover() {
   echo "== aspect/mode switch cover + portrait"; wake; mark=$($A shell date +"%m-%d %H:%M:%S")

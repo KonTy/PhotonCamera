@@ -72,6 +72,23 @@ public final class AiDenoise {
         }
     }
 
+    /**
+     * Yield pause: Android/data/&lt;package&gt;/files/night_ai_denoise_yield_ms (adb can write it, no run-as)
+     * wins over the string pref; absent or invalid means 0.
+     */
+    private static long yieldOverrideMs(Context c, SharedPreferences p) {
+        try {
+            java.io.File base = c.getExternalFilesDir(null);
+            java.io.File f = base == null ? null : new java.io.File(base, PREF_YIELD_MS);
+            if (f != null && f.isFile()) {
+                return AiDenoiseTiler.parseYieldMs(new String(java.nio.file.Files.readAllBytes(f.toPath())));
+            }
+            return AiDenoiseTiler.parseYieldMs(p.getString(PREF_YIELD_MS, "0"));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /** Loads and warms the model in the background (Night capture start) when memory allows. */
     public static void prewarm() {
         SharedPreferences p = prefs();
@@ -147,11 +164,7 @@ public final class AiDenoise {
             long loadMs = System.currentTimeMillis() - t0;
             if (net == null) return fail(model, "load or gpu warm-up failed", 0, 0);
             String backend = "gpu";
-            long yieldMs = 0;
-            try {
-                yieldMs = Long.parseLong(p.getString(PREF_YIELD_MS, "0"));
-            } catch (Throwable ignored) {
-            }
+            long yieldMs = yieldOverrideMs(c, p);
             int[] original = px.clone();
             int tiles = 0;
             int tileFallbacks = 0;
