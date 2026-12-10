@@ -45,13 +45,23 @@ public class GLProg implements AutoCloseable {
      * across contexts on the same device/driver; any failure falls back to
      * normal compile+link, so worst case is today's behavior.
      */
-    private static final int PROGRAM_BINARY_CACHE_MAX = 64;
+    private static final int PROGRAM_BINARY_CACHE_MAX = 192;
+    private static final java.util.concurrent.atomic.AtomicInteger sHits = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger sMisses = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger sEvictions = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Binary-cache counters since process start, for judging per-shot shader compile cost. */
+    public static String binaryCacheStats() {
+        return "programCache hits=" + sHits.get() + " misses=" + sMisses.get() + " evictions=" + sEvictions.get();
+    }
     private static final Map<String, CachedBinary> sBinaryCache =
             new java.util.LinkedHashMap<String, CachedBinary>(64, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(
                         java.util.Map.Entry<String, CachedBinary> eldest) {
-                    return size() > PROGRAM_BINARY_CACHE_MAX;
+                    boolean evict = size() > PROGRAM_BINARY_CACHE_MAX;
+                    if (evict) sEvictions.incrementAndGet();
+                    return evict;
                 }
             };
     private static volatile Boolean sBinariesSupported;
@@ -76,8 +86,10 @@ public class GLProg implements AutoCloseable {
             cached = sBinaryCache.get(key);
         }
         if (cached == null) {
+            sMisses.incrementAndGet();
             return 0;
         }
+        sHits.incrementAndGet();
         try {
             int program = GLES30.glCreateProgram();
             if (program == 0) {

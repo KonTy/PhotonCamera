@@ -867,6 +867,7 @@ public class HdrxProcessor extends ProcessorBase {
                     com.particlesdevs.photoncamera.processing.ProcessingStage.cleaning());
         }
         Bitmap img = pipeline.Run(output, processingParameters);
+        Log.i(TAG, com.particlesdevs.photoncamera.processing.opengl.GLProg.binaryCacheStats());
         nightFloat &= img != null && img.getConfig() == Bitmap.Config.RGBA_1010102;
         boolean night3mp = nightPolicy != null && img != null && NightDownscale.enabled();
         com.particlesdevs.photoncamera.processing.parameters.NightFloatChain.Result floatResult = null;
