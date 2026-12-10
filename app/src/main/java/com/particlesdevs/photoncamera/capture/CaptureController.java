@@ -5009,6 +5009,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return LowFpsRange.choose(advertised, HyperlapseCaptureSpec.HIKE_SOURCE_FPS,
                     HyperlapseCaptureSpec.HIKE_SOURCE_FPS);
         }
+        if (PreviewFpsPolicy.useAutoRange(PhotonCamera.getSettings().selectedMode, mIsRecordingVideo)
+                && FpsRangeAuto != null) return FpsRangeAuto;
         int fpsMode = mIsRecordingVideo && attempt != null
                 ? attempt.input.fpsMode : PhotonCamera.getSettings().fpsMode;
         Range<Integer> autoRange = mIsRecordingVideo && attempt != null
@@ -5894,7 +5896,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.w(TAG, "video tunable keys failed", error);
         }
         applyIszIfActive(mPreviewRequestBuilder, physicalID);
-        if (!mIsRecordingVideo) {
+        if (!mIsRecordingVideo && !isVideoMode()) {
             try {
                 mPreviewRequestBuilder.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,
                         CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON);
