@@ -167,6 +167,19 @@ int main() {
               && note.find("vertical sweep") != std::string::npos, "vertical sensor fallback is used");
         CHECK(!g.reprojected && !g.gpanoValid && h > w, "vertical fallback is portrait with no projection claim");
     }
+    {
+        // Narrow but valid vertical FOV is accepted; the same value is invalid horizontally.
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 12, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g, 1);
+        CHECK(e.empty(), "12 degree vertical FOV is accepted");
+        e = panoramaStitch(s, yaw, 12, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g, 0);
+        CHECK(e == "Panorama field of view is invalid", "12 degree horizontal FOV stays invalid");
+        e = panoramaStitch(s, yaw, 9, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g, 1);
+        CHECK(e == "Panorama field of view is invalid", "9 degree vertical FOV stays invalid");
+    }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
 }

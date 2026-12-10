@@ -57,7 +57,9 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
             || frameCount != env->GetArrayLength(pitchDegrees)
             || frameCount != env->GetArrayLength(rollDegrees))
         return fail(env, "Panorama frame metadata is incomplete");
-    if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
+    if (sweepAxis != 0 && sweepAxis != 1)
+        return fail(env, "Panorama sweep axis is invalid");
+    if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < (sweepAxis == 1 ? 10.0 : 20.0)
             || fieldOfViewDegrees > 120.0)
         return fail(env, "Panorama field of view is invalid");
 

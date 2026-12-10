@@ -368,7 +368,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            PanoramaGeometry& geometry, int sweepAxis) {
     if (sweepAxis != 0 && sweepAxis != 1) return "Panorama sweep axis is invalid";
     geometry.sweepAxis = sweepAxis;
-    if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < 20.0
+    // Field of view along the sweep axis: the short image side may be as narrow as 10 degrees.
+    const double minimumFov = sweepAxis == 1 ? 10.0 : 20.0;
+    if (!std::isfinite(fieldOfViewDegrees) || fieldOfViewDegrees < minimumFov
             || fieldOfViewDegrees > 120.0)
         return "Panorama field of view is invalid";
     // OpenCV probes the APK path for codec plugins and logs harmless errors for it.
