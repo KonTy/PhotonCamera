@@ -332,6 +332,9 @@ public final class VideoCodecSupport {
      * process lifetime; results are cached because this sits on the video
      * start path (UI thread).
      */
+    /** Only a manual bitrate may be rewritten by an encoder clamp; Auto must stay Auto. */
+    public static boolean persistsClampedBitrate(boolean auto) { return !auto; }
+
     public static int clampVideoBitrate(String mime, int requested) {
         int[] range = null;
         synchronized (sClampLock) {

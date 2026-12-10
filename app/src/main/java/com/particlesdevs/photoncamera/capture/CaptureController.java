@@ -13428,7 +13428,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 // Never an error banner: record within the encoder range and keep the chip honest.
                 Log.w(TAG, "video bitrate " + bitrateBps + " clamped to " + clamped);
                 bitrateBps = clamped;
-                PreferenceKeys.setVideoBitrateMbps(Math.max(1, clamped / 1_000_000));
+                // Auto (0) resolves per session; writing the clamp back would silently replace it.
+                if (VideoCodecSupport.persistsClampedBitrate(PreferenceKeys.isVideoBitrateAuto()))
+                    PreferenceKeys.setVideoBitrateMbps(Math.max(1, clamped / 1_000_000));
             }
         }
         Log.d(TAG, "video bitrate requested=" + bitrateBps + "; not measured output");
