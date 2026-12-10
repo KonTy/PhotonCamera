@@ -73,7 +73,7 @@ public class HyperlapseVideoSourceTest {
         }
     }
 
-    @Test public void sourceRequiresEnoughFramesAndRejectsUnreliableMotion()
+    @Test public void sourceRequiresEnoughFramesAndToleratesUnreliableMotion()
             throws Exception {
         try (HyperlapseVideoSource shortSource =
                      new HyperlapseVideoSource(new FakeDecoder(900_000))) {
@@ -86,8 +86,7 @@ public class HyperlapseVideoSourceTest {
             HyperlapseRenderPlanBuilder.Config config =
                     new HyperlapseRenderPlanBuilder.Config(
                             1, 1, 4, .7, 1, 1, 1, 8, .2, .05);
-            assertThrows(IllegalStateException.class,
-                    () -> source.plan(1_000_000, 24, 18, 3, config));
+            assertNotNull(source.plan(1_000_000, 24, 18, 3, config));
         }
     }
 

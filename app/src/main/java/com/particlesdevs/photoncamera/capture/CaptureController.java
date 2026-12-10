@@ -2251,7 +2251,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             superSteady = !qualification && !hyperlapse && PreferenceKeys.isSuperSteady();
             if (hyperlapse && PreferenceKeys.isSuperSteady())
                 throw new IllegalArgumentException("Hyperlapse and Super Steady are mutually exclusive");
-            screenOffRecordOnly = !qualification && !hyperlapse && !superSteady
+            screenOffRecordOnly = !qualification && !superSteady
                     && owner.screenOffRecordingRequested
                     && PhotonCamera.getSettings().selectedMode == CameraMode.VIDEO;
             boolean apvChosen = !qualification && !hyperlapse && !superSteady && PreferenceKeys.isVideoApv()
@@ -2273,6 +2273,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             colorRange = qualification ? "limited" : PreferenceKeys.getVideoColorRange();
             bitrateMbps = qualification ? 20 : hike
                     ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.HIKE_SOURCE_MAX_MBPS)
+                    : hyperlapse
+                    ? Math.min(PreferenceKeys.getVideoBitrateMbps(), HyperlapseCaptureSpec.SOURCE_MAX_MBPS)
                     : PreferenceKeys.getVideoBitrateMbps();
             audioKbps = PreferenceKeys.getAudioBitrateKbps();
             stereo = PreferenceKeys.isAudioStereo();

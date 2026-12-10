@@ -84,8 +84,7 @@ public final class HyperlapseRenderPlanBuilder {
         HyperlapseMotionEstimator.MotionPath motion =
                 HyperlapseMotionEstimator.cumulativePath(
                         frames, config.maxShiftPixels(), config.minimumConfidence(), cancelled);
-        if (!motion.complete())
-            throw new IllegalStateException("Hyperlapse motion path contains unreliable transitions");
+        // Unreliable transitions hold the pose (identity step) so the render never refuses.
         HyperlapseFramePlanner.Plan selected =
                 new HyperlapseFramePlanner(config.speedWeight(), config.accelerationWeight())
                         .select(costs, config.targetStride(), config.maxStride());

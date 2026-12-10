@@ -39,12 +39,17 @@ public class HyperlapseRenderPlanBuilderTest {
         assertEquals(0, plan.sourceFrames()[0]);
     }
 
-    @Test public void incompleteMotionCannotBecomeAStabilizedRenderPlan() {
+    @Test public void unreliableMotionStillProducesARenderPlan() {
         HyperlapseMotionEstimator.Frame texture = texture(24, 18, 7);
         HyperlapseMotionEstimator.Frame flat =
                 HyperlapseMotionEstimator.Frame.fromLuminance(24, 18, new float[24 * 18]);
-        assertThrows(IllegalStateException.class, () ->
-                HyperlapseRenderPlanBuilder.build(List.of(texture, flat), config()));
+        HyperlapseRenderPlanBuilder.Plan plan =
+                HyperlapseRenderPlanBuilder.build(List.of(texture, flat), config());
+        assertEquals(2, plan.sourceFrames().length);
+        HyperlapseMotionEstimator.Frame cut = texture(24, 18, 99);
+        plan = HyperlapseRenderPlanBuilder.build(
+                List.of(texture, flat, cut, flat, texture, flat), config());
+        assertEquals(plan.sourceFrames().length, plan.corrections().size());
     }
 
     @Test public void invalidPlanBoundsFailBeforeFrameWork() {

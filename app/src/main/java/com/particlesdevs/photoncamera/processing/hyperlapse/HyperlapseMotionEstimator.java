@@ -209,7 +209,7 @@ public final class HyperlapseMotionEstimator {
                         maxShiftPixels, cancelled);
                 costs[from][stride - 1] = estimate.reliable(minimumConfidence)
                         ? estimate.matchingCost + 1 - estimate.confidence
-                        : Double.POSITIVE_INFINITY;
+                        : UNRELIABLE_COST;
             }
         }
         return costs;
@@ -249,6 +249,9 @@ public final class HyperlapseMotionEstimator {
                 Collections.unmodifiableList(transitions));
     }
 
+    /** Finite so a path always exists; unreliable matches are chosen only when unavoidable. */
+    static final double UNRELIABLE_COST = 1_000d;
+
     static AdjacentAnalysis analyzeAdjacent(List<Frame> frames, int maxShiftPixels,
                                             double minimumConfidence,
                                             BooleanSupplier cancelled) {
@@ -271,9 +274,6 @@ public final class HyperlapseMotionEstimator {
             poses.add(new HyperlapsePathSmoother.CameraPose(x, y, 0, 1));
         }
         MotionPath path = new MotionPath(poses, transitions);
-        if (!path.complete())
-            throw new IllegalStateException(
-                    "Hyperlapse motion path contains unreliable transitions");
         int[] selected = new int[frames.size()];
         for (int index = 0; index < selected.length; index++) selected[index] = index;
         return new AdjacentAnalysis(path, selected);

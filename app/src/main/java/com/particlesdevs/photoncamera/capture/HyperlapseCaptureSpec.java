@@ -11,6 +11,8 @@ public final class HyperlapseCaptureSpec {
     public static final int HIKE_SOURCE_FPS = 10;
     /** Hike sources are 1080p at 10 fps and run for hours, so they never take a full-rate video bitrate. */
     public static final int HIKE_SOURCE_MAX_MBPS = 12;
+    /** Hyperlapse sources are 1080p30, so the video bitrate setting is capped; 160 Mbit/s filled 3.9 GB in 3 min. */
+    public static final int SOURCE_MAX_MBPS = 24;
     /** Analysis frames kept in RAM; longer sources widen the sampling stride rather than being refused. */
     public static final int ANALYSIS_FRAME_BUDGET = 20_000;
     private static final int OUTPUT_FPS = 30;
