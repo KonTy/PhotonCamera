@@ -12,7 +12,13 @@ $A shell svc power stayon usb
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard
 $A shell "mkdir -p /sdcard/Android/data/$PKG/files; echo 20 > /sdcard/Android/data/$PKG/files/lapse_segment_seconds"
 $A shell am start -n $PKG/.ui.SplashActivity; sleep 5
-$A logcat -v time >"$OUT/live.log" 2>/dev/null & LC=$!; trap "kill $LC 2>/dev/null" EXIT
+$A logcat -v time >"$OUT/live.log" 2>/dev/null & LC=$!; restore(){ kill $LC 2>/dev/null
+  $A shell rm -f /sdcard/Android/data/$PKG/files/lapse_segment_seconds
+  $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
+  $A shell settings put system screen_off_timeout 60000
+  $A shell input keyevent KEYCODE_HOME; $A shell input keyevent KEYCODE_SLEEP; sleep 2
+  echo "final: $($A shell dumpsys power | grep -m1 mWakefulness=)"; }
+trap restore EXIT INT TERM
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
 # start recording and wait for the receiver to confirm the record path; fails the run step on mismatch
 startrec(){ want=$1; $B --es cmd start >/dev/null
