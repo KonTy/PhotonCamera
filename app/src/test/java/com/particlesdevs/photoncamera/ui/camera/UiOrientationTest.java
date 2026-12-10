@@ -72,4 +72,53 @@ public class UiOrientationTest {
         assertEquals(180, o.deviceQuarter());
         assertEquals(UiOrientation.relativeDegrees(270, Surface.ROTATION_270), o.deviceQuarter());
     }
+
+    private static final int REVERSE = Surface.ROTATION_270;
+
+    @Test
+    public void portraitToUsbRightRestoresUprightLabels() {
+        UiOrientation o = new UiOrientation();
+        o.update(0, LANDSCAPE);
+        assertEquals(-90, o.viewRotation());
+        assertTrue(o.update(270, LANDSCAPE));
+        assertEquals(0, o.viewRotation());
+    }
+
+    @Test
+    public void usbRightPortraitUsbLeftPortraitSequenceFollowsTheWindowFlips() {
+        UiOrientation o = new UiOrientation();
+        o.update(270, LANDSCAPE);
+        o.update(0, LANDSCAPE);
+        assertEquals(-90, o.viewRotation());
+        o.update(90, LANDSCAPE);                       // window still landscape for a moment
+        o.onDisplayRotationChanged(LANDSCAPE, REVERSE);
+        assertEquals(0, Math.floorMod(o.viewRotation(), 360));   // USB-left in reverse window: upright
+        o.update(0, REVERSE);                          // sensor leads the window back
+        o.onDisplayRotationChanged(REVERSE, LANDSCAPE);
+        assertEquals(270, Math.floorMod(o.viewRotation(), 360)); // portrait in landscape window
+        o.update(270, LANDSCAPE);
+        assertEquals(0, Math.floorMod(o.viewRotation(), 360));   // back to USB-right
+    }
+
+    @Test
+    public void sensorEventBeforeOrAfterTheWindowFlipGivesTheSameLabels() {
+        UiOrientation early = new UiOrientation();
+        UiOrientation late = new UiOrientation();
+        for (UiOrientation o : new UiOrientation[]{early, late}) o.update(90, LANDSCAPE);
+        // Window flips to reverse for USB-left; the event is delivered with the new rotation first
+        // in one case and the old one in the other, and the rebase callback follows either way.
+        early.update(90, REVERSE);
+        early.onDisplayRotationChanged(LANDSCAPE, REVERSE);
+        late.update(90, LANDSCAPE);
+        late.onDisplayRotationChanged(LANDSCAPE, REVERSE);
+        assertEquals(0, Math.floorMod(early.viewRotation(), 360));
+        assertEquals(early.viewRotation(), late.viewRotation());
+    }
+
+    @Test
+    public void windowCallbackBeforeFirstSensorReadingDoesNotRotate() {
+        UiOrientation o = new UiOrientation();
+        assertFalse(o.onDisplayRotationChanged(LANDSCAPE, REVERSE));
+        assertEquals(0, o.viewRotation());
+    }
 }

@@ -268,6 +268,9 @@ public class CameraFragment extends Fragment {
     private void applyUiRotation(boolean animate) {
         if (cameraFragmentBinding == null || cameraFragmentViewModel == null) return;
         int degrees = uiOrientation.viewRotation();
+        android.util.Log.i("PhotonUiOrientation", "labels rotation=" + degrees + " deviceQuarter="
+                + uiOrientation.deviceQuarter() + " display=" + currentDisplayRotation()
+                + " windowReverse=" + windowOrientation.isReverse());
         CameraFragmentModel model = cameraFragmentViewModel.getCameraFragmentModel();
         model.setDuration(animate ? 220 : 0);
         model.setOrientation(degrees);
@@ -279,6 +282,7 @@ public class CameraFragment extends Fragment {
     }
 
     private void startUiOrientation() {
+        uiOrientationOverride = false;
         if (uiOrientationListener == null) {
             uiOrientationListener = new android.view.OrientationEventListener(activity) {
                 @Override

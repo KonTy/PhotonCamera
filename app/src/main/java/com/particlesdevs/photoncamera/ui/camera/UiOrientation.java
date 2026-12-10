@@ -11,7 +11,9 @@ import android.view.OrientationEventListener;
 public final class UiOrientation {
     static final int HYSTERESIS_DEGREES = 60;
 
-    private int deviceQuarter;
+    /** Quantised listener angle (0/90/180/270): the phone's pose, independent of the window. */
+    private int absQuarter;
+    private int displayRotation;
     private int viewRotation;
     private boolean initialised;
 
@@ -31,36 +33,39 @@ public final class UiOrientation {
     }
 
     /**
+     * The pose is tracked absolutely and the control rotation is derived from the display rotation that
+     * is current now, so a sensor event arriving before or after the window flips can never be
+     * compensated twice.
+     *
      * @return true when the target rotation changed
      */
     public boolean update(int listenerDegrees, int displayRotation) {
         if (listenerDegrees == OrientationEventListener.ORIENTATION_UNKNOWN) return false;
-        int relative = relativeDegrees(listenerDegrees, displayRotation);
+        int quantised = (Math.round(listenerDegrees / 90f) % 4) * 90;
         if (!initialised) {
             initialised = true;
-            deviceQuarter = (Math.round(relative / 90f) % 4) * 90;
-            viewRotation = toViewRotation(deviceQuarter);
+            absQuarter = quantised;
+            this.displayRotation = displayRotation;
+            viewRotation = toViewRotation(deviceQuarter());
             if (viewRotation > 180) viewRotation -= 360;
             return viewRotation != 0;
         }
-        if (circularDistance(relative, deviceQuarter) < HYSTERESIS_DEGREES) return false;
-        int next = (Math.round(relative / 90f) % 4) * 90;
-        return moveTo(next);
+        boolean poseMoved = circularDistance(listenerDegrees, absQuarter) >= HYSTERESIS_DEGREES;
+        if (poseMoved) absQuarter = quantised;
+        return retarget(displayRotation);
     }
 
-    /** Re-bases after the window rotated; the device quarter is kept relative to the new window. */
+    /** Re-evaluates after the window rotated; the phone's pose is unchanged. */
     public boolean onDisplayRotationChanged(int oldDisplayRotation, int newDisplayRotation) {
-        int shift = uprightDegrees(oldDisplayRotation) - uprightDegrees(newDisplayRotation);
-        int next = (((deviceQuarter + shift) % 360) + 360) % 360;
-        return moveTo(next);
+        return retarget(newDisplayRotation);
     }
 
-    private boolean moveTo(int quarter) {
-        if (quarter == deviceQuarter) return false;
-        int delta = toViewRotation(quarter) - toViewRotation(deviceQuarter);
-        if (delta > 180) delta -= 360;
-        else if (delta <= -180) delta += 360;
-        deviceQuarter = quarter;
+    private boolean retarget(int display) {
+        displayRotation = display;
+        if (!initialised) return false;
+        int delta = toViewRotation(deviceQuarter()) - Math.floorMod(viewRotation, 360);
+        delta = Math.floorMod(delta + 180, 360) - 180;
+        if (delta == 0) return false;
         viewRotation += delta;
         return true;
     }
@@ -77,6 +82,6 @@ public final class UiOrientation {
 
     /** Device rotation in 0/90/180/270 relative to an upright window. */
     public int deviceQuarter() {
-        return deviceQuarter;
+        return relativeDegrees(absQuarter, displayRotation);
     }
 }
