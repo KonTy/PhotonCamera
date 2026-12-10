@@ -52,7 +52,33 @@ public class GLProg implements AutoCloseable {
 
     /** Binary-cache counters since process start, for judging per-shot shader compile cost. */
     public static String binaryCacheStats() {
-        return "programCache hits=" + sHits.get() + " misses=" + sMisses.get() + " evictions=" + sEvictions.get();
+        ProgramDiskCache d = sDisk;
+        return "programCache hits=" + sHits.get() + " misses=" + sMisses.get() + " evictions=" + sEvictions.get()
+                + " diskHits=" + (d == null ? 0 : d.hits()) + " diskMisses=" + (d == null ? 0 : d.misses());
+    }
+
+    private static volatile java.io.File sDiskDir;
+    private static volatile ProgramDiskCache sDisk;
+
+    /** Enables the persistent program cache under this directory (call once at app start). */
+    public static void setDiskCacheDir(java.io.File dir) {
+        sDiskDir = dir;
+    }
+
+    /** Lazily opens the disk cache; needs a current GL context to read the driver identity. */
+    private static ProgramDiskCache disk() {
+        ProgramDiskCache d = sDisk;
+        if (d != null || sDiskDir == null) return d;
+        synchronized (GLProg.class) {
+            if (sDisk == null) {
+                try {
+                    String id = GLES30.glGetString(GLES30.GL_RENDERER) + "|" + GLES30.glGetString(GLES30.GL_VERSION);
+                    if (!id.contains("null")) sDisk = new ProgramDiskCache(sDiskDir, id);
+                } catch (Throwable ignored) {
+                }
+            }
+            return sDisk;
+        }
     }
     private static final Map<String, CachedBinary> sBinaryCache =
             new java.util.LinkedHashMap<String, CachedBinary>(64, 0.75f, true) {
@@ -85,11 +111,18 @@ public class GLProg implements AutoCloseable {
         synchronized (sBinaryCache) {
             cached = sBinaryCache.get(key);
         }
+        boolean fromDisk = false;
         if (cached == null) {
-            sMisses.incrementAndGet();
-            return 0;
+            ProgramDiskCache d = disk();
+            ProgramDiskCache.Entry e = d == null ? null : d.load(key);
+            if (e == null) {
+                sMisses.incrementAndGet();
+                return 0;
+            }
+            cached = new CachedBinary(e.format, e.bytes);
+            fromDisk = true;
         }
-        sHits.incrementAndGet();
+        if (!fromDisk) sHits.incrementAndGet();
         try {
             int program = GLES30.glCreateProgram();
             if (program == 0) {
@@ -104,11 +137,21 @@ public class GLProg implements AutoCloseable {
             int[] status = new int[1];
             GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, status, 0);
             if (status[0] == GLES30.GL_TRUE) {
+                if (fromDisk) {
+                    synchronized (sBinaryCache) {
+                        sBinaryCache.put(key, cached);
+                    }
+                }
                 return program;
             }
             GLES30.glDeleteProgram(program);
         } catch (Throwable ignored) {
         }
+        synchronized (sBinaryCache) {
+            sBinaryCache.remove(key);
+        }
+        ProgramDiskCache d = sDisk;
+        if (d != null) d.invalidate(key);
         return 0;
     }
 
@@ -143,6 +186,8 @@ public class GLProg implements AutoCloseable {
             synchronized (sBinaryCache) {
                 sBinaryCache.put(key, new CachedBinary(format[0], stored));
             }
+            ProgramDiskCache d = disk();
+            if (d != null) d.store(key, format[0], stored);
         } catch (Throwable ignored) {
         }
     }

@@ -227,6 +227,7 @@ public class PhotonCamera extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleMonitor());
         androidx.fragment.app.FragmentManager.enablePredictiveBack(true);
         sPhotonCamera = this;
+        com.particlesdevs.photoncamera.processing.opengl.GLProg.setDiskCacheDir(new java.io.File(getCacheDir(), "gl-programs"));
         Log.d("PhotonCamera", "Initializing PhotonCamera Modules");
         try (CameraBootTiming.Boundary trace =
                      CameraBootTiming.beginBoundary(CameraBootTiming.APPLICATION_INITIALIZATION)) {
