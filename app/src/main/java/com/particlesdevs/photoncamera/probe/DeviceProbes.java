@@ -1,0 +1,454 @@
+package com.particlesdevs.photoncamera.probe;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.graphics.ImageFormat;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureFailure;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.DynamicRangeProfiles;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.PowerManager;
+import android.os.StatFs;
+import android.util.Range;
+import android.util.Size;
+import android.view.Surface;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+
+import com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard;
+import com.particlesdevs.photoncamera.processing.encoder.ApvRecorder;
+import com.particlesdevs.photoncamera.processing.encoder.VideoCodecOptions;
+import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+
+import com.particlesdevs.photoncamera.probe.ProbeSuite.Outcome;
+import com.particlesdevs.photoncamera.probe.ProbeSuite.Probe;
+import com.particlesdevs.photoncamera.probe.ProbeSuite.ProbeFailure;
+import com.particlesdevs.photoncamera.probe.ProbeSuite.State;
+import com.particlesdevs.photoncamera.probe.ProbeSuite.Token;
+
+/** Android-side probes: each runs a real Camera2 open/configure/capture-or-encode path. */
+public final class DeviceProbes {
+    private DeviceProbes() { }
+
+    public static String fingerprint(Context c) {
+        int version = 0;
+        try {
+            version = (int) androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
+                    c.getPackageManager().getPackageInfo(c.getPackageName(), 0));
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        StringBuilder ids = new StringBuilder();
+        try {
+            for (String id : ((CameraManager) c.getSystemService(Context.CAMERA_SERVICE)).getCameraIdList())
+                ids.append(id).append(',');
+        } catch (Exception ignored) {
+        }
+        return Build.MODEL + "|" + Build.FINGERPRINT + "|" + ids + "|app" + version;
+    }
+
+    /** Thermal, storage, battery, permission and foreground gates; returns the skip reason or null. */
+    public static ProbeSuite.Preflight preflight(Context c, BooleanSupplier foreground) {
+        return probe -> {
+            if (!foreground.getAsBoolean()) return "app not in foreground";
+            if (ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                return "camera permission missing";
+            if (Build.VERSION.SDK_INT >= 29) {
+                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_SEVERE)
+                    return "device too hot (thermal status severe)";
+            }
+            try {
+                if (new StatFs(c.getCacheDir().getPath()).getAvailableBytes() < 128L << 20)
+                    return "less than 128 MB free storage";
+            } catch (RuntimeException ignored) {
+            }
+            Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, 100);
+                int plugged = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                if (plugged == 0 && level < 15) return "battery below 15%";
+            }
+            return null;
+        };
+    }
+
+    public static List<Probe> quick(Context c) {
+        CameraManager m = (CameraManager) c.getSystemService(Context.CAMERA_SERVICE);
+        List<Probe> out = new ArrayList<>();
+        String[] ids;
+        try {
+            ids = m.getCameraIdList();
+        } catch (Exception e) {
+            ids = new String[0];
+        }
+        Arrays.sort(ids);
+        for (String id : ids) out.add(new LensProbe(m, id));
+        out.add(new RawProbe(m, ids));
+        out.add(new VideoProbe(m, ids, "video-4k60", "4K60 HEVC", VideoCodecOptions.HEVC, 3840, 2160, 60, false, false));
+        out.add(new VideoProbe(m, ids, "video-8k30", "8K30 HEVC", VideoCodecOptions.HEVC, 7680, 4320, 30, false, false));
+        out.add(new VideoProbe(m, ids, "video-8k60", "8K60 HEVC", VideoCodecOptions.HEVC, 7680, 4320, 60, false, false));
+        out.add(new VideoProbe(m, ids, "apv-4k30", "APV 4K30", VideoCodecOptions.APV, 3840, 2160, 30, false, false));
+        out.add(new VideoProbe(m, ids, "apv-8k30", "APV 8K30", VideoCodecOptions.APV, 7680, 4320, 30, false, false));
+        out.add(new VideoProbe(m, ids, "hfr-120", "High speed 120", VideoCodecOptions.AVC, 0, 0, 120, false, true));
+        out.add(new VideoProbe(m, ids, "hfr-240", "High speed 240", VideoCodecOptions.AVC, 0, 0, 240, false, true));
+        out.add(new VideoProbe(m, ids, "hdr-hlg", "HDR HLG 4K30", VideoCodecOptions.HEVC, 3840, 2160, 30, true, false));
+        return out;
+    }
+
+    private static CameraCharacteristics chars(CameraManager m, String id) {
+        try {
+            return m.getCameraCharacteristics(id);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean guarded(String id) {
+        return CameraProviderRouteGuard.hasKnownProviderFailure(Build.FINGERPRINT, id);
+    }
+
+    /** One camera open with its own handler thread; always closed by the owner. */
+    private static final class Rig implements AutoCloseable {
+        final HandlerThread thread = new HandlerThread("probe-camera");
+        final Handler handler;
+        CameraDevice device;
+        CameraCaptureSession session;
+        final Token token;
+
+        Rig(Token token) {
+            this.token = token;
+            thread.start();
+            handler = new Handler(thread.getLooper());
+        }
+
+        private void await(CountDownLatch l, long ms, String phase, String what) throws ProbeFailure {
+            try {
+                if (!l.await(ms, TimeUnit.MILLISECONDS)) throw new ProbeFailure(phase, what + " timed out");
+            } catch (InterruptedException e) {
+                throw new ProbeFailure("cancelled", "interrupted");
+            }
+            if (token.isCancelled()) throw new ProbeFailure("cancelled", "cancelled");
+        }
+
+        void open(CameraManager m, String id) throws ProbeFailure {
+            CountDownLatch l = new CountDownLatch(1);
+            AtomicReference<String> err = new AtomicReference<>();
+            try {
+                m.openCamera(id, new CameraDevice.StateCallback() {
+                    @Override public void onOpened(@NonNull CameraDevice d) { device = d; l.countDown(); }
+                    @Override public void onDisconnected(@NonNull CameraDevice d) {
+                        d.close(); err.set("disconnected"); l.countDown();
+                    }
+                    @Override public void onError(@NonNull CameraDevice d, int e) {
+                        d.close(); err.set("error " + e); l.countDown();
+                    }
+                }, handler);
+            } catch (Exception e) {
+                throw new ProbeFailure("open", e.toString());
+            }
+            await(l, 4000, "open", "openCamera");
+            if (device == null) throw new ProbeFailure("open", String.valueOf(err.get()));
+        }
+
+        void configure(List<Surface> surfaces, long dynamicProfile, boolean highSpeed) throws ProbeFailure {
+            CountDownLatch l = new CountDownLatch(1);
+            AtomicReference<String> err = new AtomicReference<>();
+            CameraCaptureSession.StateCallback cb = new CameraCaptureSession.StateCallback() {
+                @Override public void onConfigured(@NonNull CameraCaptureSession s) { session = s; l.countDown(); }
+                @Override public void onConfigureFailed(@NonNull CameraCaptureSession s) {
+                    err.set("configure failed"); l.countDown();
+                }
+            };
+            try {
+                if (highSpeed) {
+                    device.createConstrainedHighSpeedCaptureSession(surfaces, cb, handler);
+                } else if (Build.VERSION.SDK_INT >= 28) {
+                    List<OutputConfiguration> cfg = new ArrayList<>();
+                    for (Surface s : surfaces) {
+                        OutputConfiguration oc = new OutputConfiguration(s);
+                        if (Build.VERSION.SDK_INT >= 33 && dynamicProfile != 0) oc.setDynamicRangeProfile(dynamicProfile);
+                        cfg.add(oc);
+                    }
+                    device.createCaptureSession(new SessionConfiguration(
+                            SessionConfiguration.SESSION_REGULAR, cfg, handler::post, cb));
+                } else {
+                    device.createCaptureSession(surfaces, cb, handler);
+                }
+            } catch (Exception e) {
+                throw new ProbeFailure("configure", e.toString());
+            }
+            await(l, 5000, "configure", "createCaptureSession");
+            if (session == null) throw new ProbeFailure("configure", String.valueOf(err.get()));
+        }
+
+        @Override public void close() {
+            try { if (session != null) session.close(); } catch (RuntimeException ignored) { }
+            try { if (device != null) device.close(); } catch (RuntimeException ignored) { }
+            thread.quitSafely();
+        }
+    }
+
+    private static Outcome captureOne(CameraManager m, String id, int format, Size size, Token token)
+            throws ProbeFailure {
+        long t0 = System.nanoTime();
+        ImageReader reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), format, 2);
+        try (Rig rig = new Rig(token)) {
+            CountDownLatch got = new CountDownLatch(1);
+            AtomicReference<String> err = new AtomicReference<>();
+            reader.setOnImageAvailableListener(r -> {
+                Image img = r.acquireLatestImage();
+                if (img != null) { img.close(); got.countDown(); }
+            }, rig.handler);
+            rig.open(m, id);
+            rig.configure(Collections.singletonList(reader.getSurface()), 0, false);
+            try {
+                CaptureRequest.Builder b = rig.device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                b.addTarget(reader.getSurface());
+                rig.session.capture(b.build(), new CameraCaptureSession.CaptureCallback() {
+                    @Override public void onCaptureFailed(@NonNull CameraCaptureSession s,
+                                                          @NonNull CaptureRequest r, @NonNull CaptureFailure f) {
+                        err.set("capture failed reason " + f.getReason()); got.countDown();
+                    }
+                }, rig.handler);
+                if (!got.await(4000, TimeUnit.MILLISECONDS)) throw new ProbeFailure("capture", "no frame in 4 s");
+            } catch (InterruptedException e) {
+                throw new ProbeFailure("cancelled", "interrupted");
+            } catch (ProbeFailure e) {
+                throw e;
+            } catch (Exception e) {
+                throw new ProbeFailure("capture", e.toString());
+            }
+            if (err.get() != null) throw new ProbeFailure("capture", err.get());
+            return new Outcome(State.VERIFIED, (format == ImageFormat.JPEG ? "JPEG " : "RAW ")
+                    + size + " frame in " + (System.nanoTime() - t0) / 1_000_000 + " ms");
+        } finally {
+            reader.close();
+        }
+    }
+
+    private static final class LensProbe implements Probe {
+        final CameraManager m; final String id;
+        LensProbe(CameraManager m, String id) { this.m = m; this.id = id; }
+        public String id() { return "lens-" + id; }
+        public String label() {
+            CameraCharacteristics c = chars(m, id);
+            String facing = "";
+            String focal = "";
+            if (c != null) {
+                Integer f = c.get(CameraCharacteristics.LENS_FACING);
+                facing = f != null && f == CameraCharacteristics.LENS_FACING_FRONT ? " front" : "";
+                float[] fl = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                if (fl != null && fl.length > 0) focal = String.format(java.util.Locale.US, " %.1f mm", fl[0]);
+            }
+            return "Camera " + id + facing + focal;
+        }
+        public long deadlineMs() { return 6000; }
+        public Outcome run(Token t) throws ProbeFailure {
+            if (guarded(id)) return new Outcome(State.UNVERIFIED, "known stock-firmware provider crash; not opened");
+            CameraCharacteristics c = chars(m, id);
+            StreamConfigurationMap map = c == null ? null : c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.JPEG);
+            if (sizes == null || sizes.length == 0) return new Outcome(State.UNVERIFIED, "no JPEG output advertised");
+            Size smallest = sizes[0];
+            for (Size s : sizes)
+                if ((long) s.getWidth() * s.getHeight() < (long) smallest.getWidth() * smallest.getHeight()) smallest = s;
+            return captureOne(m, id, ImageFormat.JPEG, smallest, t);
+        }
+    }
+
+    private static final class RawProbe implements Probe {
+        final CameraManager m; final String[] ids;
+        RawProbe(CameraManager m, String[] ids) { this.m = m; this.ids = ids; }
+        public String id() { return "raw"; }
+        public String label() { return "RAW capture"; }
+        public long deadlineMs() { return 6000; }
+        public Outcome run(Token t) throws ProbeFailure {
+            for (String id : ids) {
+                CameraCharacteristics c = chars(m, id);
+                if (c == null || guarded(id)) continue;
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                int[] caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+                StreamConfigurationMap map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                if (facing == null || facing != CameraCharacteristics.LENS_FACING_BACK || caps == null || map == null) continue;
+                boolean raw = false;
+                for (int cap : caps) if (cap == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) raw = true;
+                Size[] sizes = raw ? map.getOutputSizes(ImageFormat.RAW_SENSOR) : null;
+                if (sizes == null || sizes.length == 0) continue;
+                return captureOne(m, id, ImageFormat.RAW_SENSOR, sizes[0], t);
+            }
+            return new Outcome(State.UNVERIFIED, "no RAW_SENSOR output advertised on an unguarded back camera");
+        }
+    }
+
+    private static final class VideoProbe implements Probe {
+        final CameraManager m; final String[] ids; final String id, label, mime;
+        final int w, h, fps; final boolean hdr, highSpeed;
+
+        VideoProbe(CameraManager m, String[] ids, String id, String label, String mime, int w, int h,
+                   int fps, boolean hdr, boolean highSpeed) {
+            this.m = m; this.ids = ids; this.id = id; this.label = label; this.mime = mime;
+            this.w = w; this.h = h; this.fps = fps; this.hdr = hdr; this.highSpeed = highSpeed;
+        }
+
+        public String id() { return id; }
+        public String label() { return label; }
+        public long deadlineMs() { return 9000; }
+
+        public Outcome run(Token t) throws ProbeFailure {
+            String apvName = VideoCodecOptions.APV.equals(mime) ? ApvRecorder.findEncoder() : null;
+            if (VideoCodecOptions.APV.equals(mime) && apvName == null)
+                return new Outcome(State.UNVERIFIED, "no hardware APV encoder");
+            for (String cam : ids) {
+                CameraCharacteristics c = chars(m, cam);
+                if (c == null || guarded(cam)) continue;
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                if (facing == null || facing != CameraCharacteristics.LENS_FACING_BACK) continue;
+                Size size = new Size(w, h);
+                Range<Integer> hsRoute = null;
+                boolean hs;
+                try {
+                    if (highSpeed) {
+                        size = null;
+                        for (VideoModeSupport.HighSpeedRange r : VideoModeSupport.constrainedHighSpeedRanges(c)) {
+                            if (r.fixed() && r.lowerFps() == fps && r.size().getWidth() <= 1920
+                                    && r.size().getHeight() <= 1080) { size = r.size(); break; }
+                        }
+                        if (size == null) continue;
+                        hsRoute = VideoModeSupport.requireConstrainedHighSpeedRoute(c, size, fps);
+                    } else {
+                        if (hdr && !advertisesHlg(c)) continue;
+                        hsRoute = VideoModeSupport.requireCameraRoute(c, size, fps, hdr);
+                    }
+                    hs = highSpeed || hsRoute != null;
+                } catch (IllegalArgumentException notAdvertised) {
+                    continue;
+                }
+                return encode(cam, size, hsRoute, hs, apvName, t);
+            }
+            return new Outcome(State.UNVERIFIED, "not advertised by any unguarded back camera");
+        }
+
+        private boolean advertisesHlg(CameraCharacteristics c) {
+            if (Build.VERSION.SDK_INT < 33) return false;
+            DynamicRangeProfiles p = c.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES);
+            return p != null && p.getSupportedProfiles().contains(DynamicRangeProfiles.HLG10);
+        }
+
+        private Outcome encode(String cam, Size size, Range<Integer> hsRoute, boolean hs, String apvName, Token t)
+                throws ProbeFailure {
+            long px = (long) size.getWidth() * size.getHeight();
+            boolean apv = apvName != null;
+            long bps = apv ? Math.min(1_000_000_000L, px * fps * 4 / 5)
+                    : Math.max(8_000_000L, Math.min(200_000_000L, px * fps / 10));
+            MediaFormat f = MediaFormat.createVideoFormat(mime, size.getWidth(), size.getHeight());
+            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            f.setInteger(MediaFormat.KEY_BIT_RATE, (int) bps);
+            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, apv ? 0 : 1);
+            if (apv) {
+                try { f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.APVProfile422_10); }
+                catch (RuntimeException ignored) { }
+            }
+            if (hdr) {
+                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10);
+                f.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020);
+                f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG);
+            }
+            MediaCodec codec = null;
+            Surface input = null;
+            try {
+                try {
+                    codec = apv ? MediaCodec.createByCodecName(apvName) : MediaCodec.createEncoderByType(mime);
+                    codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    input = codec.createInputSurface();
+                    codec.start();
+                } catch (Exception e) {
+                    throw new ProbeFailure("encoder", e.toString());
+                }
+                long window = 3000;
+                int target = Math.max(8, Math.min(30, fps / 4));
+                try (Rig rig = new Rig(t)) {
+                    rig.open(m, cam);
+                    rig.configure(Collections.singletonList(input), hdr ? DynamicRangeProfiles.HLG10 : 0, hs);
+                    try {
+                        CaptureRequest.Builder b = rig.device.createCaptureRequest(
+                                CameraDevice.TEMPLATE_RECORD);
+                        b.addTarget(input);
+                        b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                                hsRoute != null ? hsRoute : new Range<>(fps, fps));
+                        if (hs) {
+                            List<CaptureRequest> burst = ((CameraConstrainedHighSpeedCaptureSession) rig.session)
+                                    .createHighSpeedRequestList(b.build());
+                            rig.session.setRepeatingBurst(burst, null, rig.handler);
+                        } else {
+                            rig.session.setRepeatingRequest(b.build(), null, rig.handler);
+                        }
+                    } catch (Exception e) {
+                        throw new ProbeFailure("capture", e.toString());
+                    }
+                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                    long deadline = System.nanoTime() + window * 1_000_000L;
+                    int frames = 0;
+                    long firstUs = -1, lastUs = -1;
+                    while (frames < target + fps / 2 && System.nanoTime() < deadline && !t.isCancelled()) {
+                        int idx;
+                        try {
+                            idx = codec.dequeueOutputBuffer(info, 20_000);
+                        } catch (RuntimeException e) {
+                            throw new ProbeFailure("encode", e.toString());
+                        }
+                        if (idx >= 0) {
+                            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
+                                frames++;
+                                if (firstUs < 0) firstUs = info.presentationTimeUs;
+                                lastUs = info.presentationTimeUs;
+                            }
+                            codec.releaseOutputBuffer(idx, false);
+                        }
+                    }
+                    if (frames < target)
+                        throw new ProbeFailure("encode", frames + " encoded frames in " + window + " ms, need " + target);
+                    double measured = lastUs > firstUs ? (frames - 1) * 1e6 / (lastUs - firstUs) : 0;
+                    return new Outcome(State.VERIFIED, String.format(java.util.Locale.US,
+                            "cam %s %s %d frames, %.1f fps measured%s", cam, size, frames, measured,
+                            hs ? " (constrained high speed)" : ""));
+                }
+            } finally {
+                if (codec != null) {
+                    try { codec.stop(); } catch (RuntimeException ignored) { }
+                    codec.release();
+                }
+                if (input != null) input.release();
+            }
+        }
+    }
+}

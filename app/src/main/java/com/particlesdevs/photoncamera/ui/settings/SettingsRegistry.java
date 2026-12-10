@@ -253,6 +253,7 @@ public final class SettingsRegistry {
         s("pref_tunable_submenu", Type.SCREEN, null, "debug", Mode.STILL, Proc.ANY, true, 130),
         s("pref_sensor_config_submenu", Type.SCREEN, null, "debug", Mode.BOTH, Proc.ANY, true, 140),
         s("pref_fetch_configurations_key", Type.ACTION, null, "device", Mode.BOTH, Proc.ANY, false, 10),
+        s("pref_capability_probe", Type.ACTION, null, "device", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_backup_preferences_key", Type.ACTION, null, "reset", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_restore_preferences_key", Type.ACTION, null, "reset", Mode.BOTH, Proc.ANY, false, 20),
         s("pref_reset_preferences_key", Type.ACTION, null, "reset", Mode.BOTH, Proc.ANY, false, 30),

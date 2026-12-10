@@ -323,6 +323,13 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                     return false;
                 });
             }
+            Preference capProbe = findPreference("pref_capability_probe");
+            if (capProbe != null) {
+                capProbe.setOnPreferenceClickListener(preference -> {
+                    CapabilityProbeDialog.show(requireActivity());
+                    return true;
+                });
+            }
             Preference lapseList = findPreference("pref_lapse_list");
             if (lapseList != null) {
                 lapseList.setOnPreferenceClickListener(preference -> {

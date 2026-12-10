@@ -942,6 +942,13 @@
                 android:summary="@string/fetch_configurations_summary"
                 android:icon="@drawable/ic_refresh"
                 android:persistent="false"/>
+        <Preference
+                android:layout="@layout/preference_with_margin"
+                android:key="pref_capability_probe"
+                android:title="Device capability test"
+                android:summary="Quick suite: opens each lens and tries RAW, 4K/8K, APV, high speed and HDR to record what really works on this phone"
+                android:icon="@drawable/ic_refresh"
+                android:persistent="false"/>
     </PreferenceCategory>
     <PreferenceCategory
             android:layout="@layout/preference_category_layout"
