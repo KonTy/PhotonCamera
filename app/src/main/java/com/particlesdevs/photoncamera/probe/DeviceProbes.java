@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.probe;
 
+import com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
@@ -79,6 +80,8 @@ public final class DeviceProbes {
     /** Thermal, storage, battery, permission and foreground gates; returns the skip reason or null. */
     public static ProbeSuite.Preflight preflight(Context c, BooleanSupplier foreground) {
         return probe -> {
+            if (probe instanceof VideoProbe && ((VideoProbe) probe).highSpeed && HighSpeedGuard.blocked())
+                return HighSpeedGuard.REASON;
             if (!foreground.getAsBoolean()) return "app not in foreground";
             if (ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
                 return "camera permission missing";
@@ -198,6 +201,7 @@ public final class DeviceProbes {
             };
             try {
                 if (highSpeed) {
+                    if (HighSpeedGuard.blocked()) throw new ProbeFailure("open", HighSpeedGuard.REASON);
                     device.createConstrainedHighSpeedCaptureSession(surfaces, cb, handler);
                 } else if (Build.VERSION.SDK_INT >= 28) {
                     List<OutputConfiguration> cfg = new ArrayList<>();

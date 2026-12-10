@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.util.Log;
 
 import com.particlesdevs.photoncamera.probe.DeviceProbes;
+import com.particlesdevs.photoncamera.processing.encoder.HighSpeedGuard;
 import com.particlesdevs.photoncamera.probe.ProbeSuite;
 
 import java.io.File;
@@ -44,6 +45,7 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
                     return;
                 }
                 Log.i(TAG, "start " + id);
+                HighSpeedGuard.setDebugOverride(true);
                 new ProbeSuite(p -> null, System::currentTimeMillis).run(one, new ProbeSuite.Listener() {
                     @Override public void onStart(int i, int n, ProbeSuite.Probe p) { }
                     @Override public void onResult(int i, int n, ProbeSuite.Result r) {
@@ -55,6 +57,7 @@ public final class DebugProbeReceiver extends BroadcastReceiver {
             } catch (RuntimeException e) {
                 Log.e(TAG, "failed " + id, e);
             } finally {
+                HighSpeedGuard.setDebugOverride(false);
                 pending.finish();
             }
         }, "debug-probe").start();

@@ -160,6 +160,7 @@ public final class VideoModeSupport {
         }
         StreamConfigurationMap map = camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         if (map == null) throw new IllegalArgumentException("Video stream capabilities unavailable");
+        if (HighSpeedGuard.blocked()) throw new IllegalArgumentException(HighSpeedGuard.REASON);
         Range<Integer> route = constrainedHighSpeedRoute(camera, map, size, fps);
         if (route != null) return route;
         throw new IllegalArgumentException(
@@ -185,6 +186,8 @@ public final class VideoModeSupport {
             unavailable = "Current video-camera characteristics are unavailable";
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             unavailable = "Constrained high-speed Camera2 requires Android 9 or later";
+        } else if (HighSpeedGuard.blocked()) {
+            unavailable = HighSpeedGuard.REASON;
         } else if (!constrainedHighSpeedCapable(camera)) {
             unavailable = "Camera2 constrained high-speed capability is not advertised";
         } else {
@@ -218,7 +221,7 @@ public final class VideoModeSupport {
     public static List<HighSpeedRange> constrainedHighSpeedRanges(
             CameraCharacteristics camera) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P
-                || camera == null || !constrainedHighSpeedCapable(camera)) {
+                || camera == null || HighSpeedGuard.blocked() || !constrainedHighSpeedCapable(camera)) {
             return Collections.emptyList();
         }
         StreamConfigurationMap map =
@@ -265,7 +268,7 @@ public final class VideoModeSupport {
 
     private static Range<Integer> constrainedHighSpeedRoute(
             CameraCharacteristics camera, StreamConfigurationMap map, Size size, int fps) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || HighSpeedGuard.blocked()) return null;
         Size[] sizes = constrainedHighSpeedCapable(camera) ? map.getHighSpeedVideoSizes() : null;
         if (sizes == null || !Arrays.asList(sizes).contains(size)) return null;
         Range<Integer>[] ranges = map.getHighSpeedVideoFpsRangesFor(size);
