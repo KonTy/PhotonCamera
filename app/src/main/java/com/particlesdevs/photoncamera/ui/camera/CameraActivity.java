@@ -170,7 +170,7 @@ public class CameraActivity extends BaseActivity {
                 + " action=" + (getIntent() != null ? getIntent().getAction() : null));
         // Hide system UI immediately to prevent flickering (like gallery view)
         hideSystemUI();
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         setContentView(R.layout.activity_camera);
         getWindow().getDecorView().postDelayed(() -> {
             if (!isFinishing()) com.particlesdevs.photoncamera.app.LapseRenderService.resumeIfDue(this);
@@ -672,7 +672,7 @@ public class CameraActivity extends BaseActivity {
                 .getString("pref_force_ui_orientation", "auto");
         setRequestedOrientation("landscape".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 : "portrait".equals(forced) ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
     }
 
     @Override
