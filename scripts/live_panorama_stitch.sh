@@ -18,7 +18,7 @@ cleanup(){ [ -n "${LC:-}" ] && kill $LC 2>/dev/null
   # delete only exact paths the app logged as saved; unmatched paths are kept and reported
   for f in $(grep -o "stitch begin frames=[0-9]* -> [^ ]*" "$LOG" 2>/dev/null | awk '{print $NF}' | sort -u); do
     case "$f" in /storage/emulated/0/DCIM/*|/sdcard/DCIM/*)
-      case "$(basename "$f")" in PANORAMA*) $A shell rm -f "$f" && echo "deleted $f";; *) echo "KEPT (unexpected) $f";; esac;;
+      case "$(basename "$f")" in PANORAMA*) $A shell rm -f "$f" "$f.json" && echo "deleted $f (+manifest)";; *) echo "KEPT (unexpected) $f";; esac;;
       *) echo "KEPT (unmatched path) $f";; esac; done
   check_user_files; UF=$?
   $A shell svc power stayon false; $A shell settings put global stay_on_while_plugged_in 0
@@ -35,7 +35,7 @@ $A shell am start -n $PKG/.ui.SplashActivity >/dev/null 2>&1; sleep 12
 $A logcat -v epoch -T 1 >"$LOG" 2>/dev/null 9>&- & LC=$!
 B="$A shell am broadcast -a com.particlesdevs.photoncamera.DEBUG_LAPSE -p $PKG"
 ts(){ grep -m1 "$1" "$LOG" | awk '{print $1}'; }
-wait_for(){ for i in $(seq $WAIT); do grep -q "$1" "$LOG" && return 0; sleep 1; done; return 1; }
+wait_for(){ for i in $(seq $WAIT); do tail -n +${M:-1} "$LOG" | grep -q "$1" && return 0; sleep 1; done; return 1; }
 pid(){ $A shell pidof $PKG | tr -d '\r'; }
 run(){ # name, extra args, action(optional: home|back|pause)
   name=$1; shift; act=${1:-}; shift; extra="$*"; P0=$(pid); : >"$OUT/$name.mark"; M=$(wc -l <"$LOG")
