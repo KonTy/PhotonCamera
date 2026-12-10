@@ -2,9 +2,11 @@ package com.particlesdevs.photoncamera.processing;
 
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSession;
 import com.particlesdevs.photoncamera.capture.PanoramaCaptureSpec;
+import com.particlesdevs.photoncamera.processing.panorama.PanoramaMemoryBudget;
 import com.particlesdevs.photoncamera.processing.panorama.XmpGPano;
 
 import androidx.exifinterface.media.ExifInterface;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,6 +64,18 @@ public final class PanoramaStitcher {
                 pitch[index] = frame.pitchDegrees();
                 roll[index] = frame.rollDegrees();
             }
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(sources[0], bounds);
+            if (bounds.outWidth > 0 && bounds.outHeight > 0
+                    && !PanoramaMemoryBudget.fits(frames.size(), bounds.outWidth,
+                    bounds.outHeight, spec.overlapPercent(),
+                    PanoramaMemoryBudget.DEFAULT_LIMIT_BYTES))
+                throw new IOException("Panorama stitch needs about "
+                        + PanoramaMemoryBudget.estimatePeakBytes(frames.size(), bounds.outWidth,
+                        bounds.outHeight, spec.overlapPercent()) / (1024L * 1024L)
+                        + " MiB, over the " + PanoramaMemoryBudget.DEFAULT_LIMIT_BYTES
+                        / (1024L * 1024L) + " MiB limit; use a lower resolution or fewer frames");
             int[] nativeProgress = {0};
             int[] cancel = {0};
             int[] dimensions = {0, 0};
