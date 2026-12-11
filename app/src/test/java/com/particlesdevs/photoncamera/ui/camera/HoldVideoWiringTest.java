@@ -23,6 +23,16 @@ public class HoldVideoWiringTest {
         assertTrue(s.indexOf("cancelHoldVideo()", pause) > pause);
     }
 
+    @Test public void pauseStopsBoundHoldBeforeScreenOffRetention() throws Exception {
+        String f = src("ui/camera/CameraFragment.java");
+        int pause = f.indexOf("private void pauseOwnedCamera()");
+        assertTrue(f.indexOf("cancelHoldVideo()", pause)
+                < f.indexOf("pauseForScreenOffRecording()", pause));
+        String v = src("ui/camera/CameraUIViewImpl.java");
+        int c = v.indexOf("public void cancelHoldVideo()");
+        assertTrue(v.substring(c, c + 250).contains("releaseHold()"));
+    }
+
     @Test public void holdNeverSchedulesDeferredConsentRetry() throws Exception {
         String s = src("capture/CaptureController.java");
         assertTrue(s.contains("if (hold || !(activity instanceof CameraActivity cameraActivity)"));

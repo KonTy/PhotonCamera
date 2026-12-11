@@ -3600,6 +3600,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public boolean stopVideoIfGeneration(int generation) {
         synchronized (mVideoLock) {
             if (generation == 0 || activeVideoGeneration() != generation) return false;
+            cancelLogicalZoom();
             stopRecordingVideo();
             return true;
         }

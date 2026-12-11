@@ -760,7 +760,8 @@ public class CameraUIViewImpl implements CameraUIView {
 
     @Override
     public void cancelHoldVideo() {
-        mHoldGate.cancel();
+        // Stops a bound hold recording before pause retention can leave it without a release owner.
+        releaseHold();
     }
 
     /** Release ends the recording this press admitted, matched by attempt generation; nothing else. */
