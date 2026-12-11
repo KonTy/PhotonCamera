@@ -108,6 +108,12 @@ public class CameraUIViewImpl implements CameraUIView {
         this.mProcessingProgressBar = bottombuttons.processingProgressBar;
         this.mShutterButton = bottombuttons.shutterButton;
         this.mShutterButton.setOnLongClickListener(v -> startVideoFromHold());
+        this.mShutterButton.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL)
+                releaseHold();
+            return false;
+        });
         this.mShutterMorph = MorphShapeDrawable.shutter(cameraFragment.requireContext());
         com.particlesdevs.photoncamera.util.CameraBootTiming.markView(
                 com.particlesdevs.photoncamera.util.CameraBootTiming.VIEW_SHUTTER_MORPH_READY);
@@ -750,21 +756,40 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private static final long HOLD_VIDEO_WAIT_MS = 6000L;
+    private final HoldRecordGate mHoldGate = new HoldRecordGate();
+
+    /** Release ends a hold-started recording only; an ordinary Video recording is never touched. */
+    private void releaseHold() {
+        if (!mHoldGate.release() || mDestroyed) return;
+        long deadline = android.os.SystemClock.uptimeMillis() + 3000L;
+        Runnable stop = new Runnable() {
+            @Override public void run() {
+                CaptureController camera = cameraFragment.captureController;
+                if (mDestroyed || camera == null) return;
+                if (camera.mIsRecordingVideo) uiEventsListener.onClick(mShutterButton);
+                else if (android.os.SystemClock.uptimeMillis() < deadline) mShutterButton.postDelayed(this, 100);
+            }
+        };
+        stop.run();
+    }
 
     /** Holding the Photo shutter switches to Video and starts recording once the new session is ready. */
     private boolean startVideoFromHold() {
         if (mDestroyed || sessionMode() != CameraMode.PHOTO || !selectCaptureMode(CaptureModeIds.VIDEO))
             return false;
+        final int token = mHoldGate.begin();
         long deadline = android.os.SystemClock.uptimeMillis() + HOLD_VIDEO_WAIT_MS;
         Runnable start = new Runnable() {
             int stable;
             @Override public void run() {
                 CaptureController camera = cameraFragment.captureController;
-                if (mDestroyed || camera == null || sessionMode() != CameraMode.VIDEO || camera.mIsRecordingVideo)
+                if (mDestroyed || camera == null || sessionMode() != CameraMode.VIDEO || camera.mIsRecordingVideo
+                        || !mHoldGate.mayStart(token))
                     return;
                 // Two consecutive ready polls so the mode-switch reconfigure has really begun and finished.
                 stable = camera.isVideoStartReady() ? stable + 1 : 0;
                 if (stable >= 3) {
+                    mHoldGate.markStarted(token);
                     uiEventsListener.onClick(mShutterButton);
                 } else if (android.os.SystemClock.uptimeMillis() < deadline) {
                     mShutterButton.postDelayed(this, 150);
@@ -1298,6 +1323,7 @@ public class CameraUIViewImpl implements CameraUIView {
     @Override
     public void destroy() {
         mDestroyed = true;
+        mHoldGate.cancel();
         cancelSavedRecall();
         if (mAutoParams != null && mAutoObserver != null) mAutoParams.deleteObserver(mAutoObserver);
         if (mControls != null) mControls.destroy();
