@@ -3588,6 +3588,23 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Generation of the live recording attempt, or 0 when none is recording. */
+    public int activeVideoGeneration() {
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            return attempt != null && mIsRecordingVideo && !attempt.closing ? attempt.generation : 0;
+        }
+    }
+
+    /** Stops the recording only if it is still the attempt with this generation; never a blind toggle. */
+    public boolean stopVideoIfGeneration(int generation) {
+        synchronized (mVideoLock) {
+            if (generation == 0 || activeVideoGeneration() != generation) return false;
+            stopRecordingVideo();
+            return true;
+        }
+    }
+
     public boolean hasOwnedVideoAttempt() {
         synchronized (mVideoLock) {
             return mVideoAttempt != null || DiagnosticWriteScope.blocksSetup();

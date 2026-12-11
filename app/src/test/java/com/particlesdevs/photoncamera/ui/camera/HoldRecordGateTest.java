@@ -1,5 +1,6 @@
 package com.particlesdevs.photoncamera.ui.camera;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -9,7 +10,7 @@ public class HoldRecordGateTest {
     @Test public void earlyReleaseNeverStartsLateRecording() {
         HoldRecordGate g = new HoldRecordGate();
         int t = g.begin();
-        assertFalse(g.release());
+        assertEquals(0, g.release());
         assertFalse(g.mayStart(t));
     }
 
@@ -18,22 +19,37 @@ public class HoldRecordGateTest {
         int t = g.begin();
         g.cancel();
         assertFalse(g.mayStart(t));
-        assertFalse(g.release());
+        assertEquals(0, g.release());
     }
 
-    @Test public void releaseStopsOnlyOwnedRecordingOnce() {
+    @Test public void releaseReturnsOwnedGenerationOnce() {
         HoldRecordGate g = new HoldRecordGate();
         int t = g.begin();
         assertTrue(g.mayStart(t));
-        g.markStarted(t);
+        g.bindAttempt(t, 7);
         assertFalse(g.mayStart(t));
-        assertTrue(g.release());
-        assertFalse(g.release());
+        assertEquals(7, g.release());
+        assertEquals(0, g.release());
+    }
+
+    @Test public void rejectedStartOwnsNothingSoLaterOrdinaryRecordingIsSafe() {
+        HoldRecordGate g = new HoldRecordGate();
+        int t = g.begin();
+        g.bindAttempt(t, 0);
+        assertEquals(0, g.release());
     }
 
     @Test public void ordinaryRecordingIsNotOwned() {
         HoldRecordGate g = new HoldRecordGate();
-        assertFalse(g.release());
+        assertEquals(0, g.release());
+    }
+
+    @Test public void cancelAfterBindForgetsOwnership() {
+        HoldRecordGate g = new HoldRecordGate();
+        int t = g.begin();
+        g.bindAttempt(t, 3);
+        g.cancel();
+        assertEquals(0, g.release());
     }
 
     @Test public void staleTokenCannotStartAfterNewHold() {

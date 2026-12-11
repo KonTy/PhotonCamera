@@ -758,19 +758,15 @@ public class CameraUIViewImpl implements CameraUIView {
     private static final long HOLD_VIDEO_WAIT_MS = 6000L;
     private final HoldRecordGate mHoldGate = new HoldRecordGate();
 
-    /** Release ends a hold-started recording only; an ordinary Video recording is never touched. */
+    /** Release ends the recording this press admitted, matched by attempt generation; nothing else. */
     private void releaseHold() {
-        if (!mHoldGate.release() || mDestroyed) return;
-        long deadline = android.os.SystemClock.uptimeMillis() + 3000L;
-        Runnable stop = new Runnable() {
-            @Override public void run() {
-                CaptureController camera = cameraFragment.captureController;
-                if (mDestroyed || camera == null) return;
-                if (camera.mIsRecordingVideo) uiEventsListener.onClick(mShutterButton);
-                else if (android.os.SystemClock.uptimeMillis() < deadline) mShutterButton.postDelayed(this, 100);
-            }
-        };
-        stop.run();
+        int owned = mHoldGate.release();
+        CaptureController camera = cameraFragment.captureController;
+        if (owned == 0 || mDestroyed || camera == null) return;
+        if (camera.stopVideoIfGeneration(owned)) {
+            mShutterButton.setActivated(true);
+            setShutterRecording(false);
+        }
     }
 
     /** Holding the Photo shutter switches to Video and starts recording once the new session is ready. */
@@ -789,8 +785,8 @@ public class CameraUIViewImpl implements CameraUIView {
                 // Two consecutive ready polls so the mode-switch reconfigure has really begun and finished.
                 stable = camera.isVideoStartReady() ? stable + 1 : 0;
                 if (stable >= 3) {
-                    mHoldGate.markStarted(token);
                     uiEventsListener.onClick(mShutterButton);
+                    mHoldGate.bindAttempt(token, camera.activeVideoGeneration());
                 } else if (android.os.SystemClock.uptimeMillis() < deadline) {
                     mShutterButton.postDelayed(this, 150);
                 }
