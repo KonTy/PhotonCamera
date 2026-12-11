@@ -22,6 +22,11 @@ public class GyroOrientationTest {
         assertEquals(180d, Math.abs(result), 0.0001d);
     }
 
+    @Test public void portraitRollAcrossPlusMinus180AveragesNearPlusMinus180() {
+        float result = Gyro.circularMeanYaw(List.of(179.8f, -179.9f, 179.9f, -179.7f));
+        assertEquals(180d, Math.abs(result), 0.5d);
+    }
+
     @Test public void yawReadsImmutableSnapshotWhileHistoryQueueMutates()
             throws Exception {
         Gyro gyro = new Gyro(mock(SensorManager.class));

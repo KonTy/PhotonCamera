@@ -22,6 +22,22 @@ public class PanoramaAutoAxisTest {
         return new PanoramaMotion(t, yaw, pitch, roll, 1d);
     }
 
+    @Test public void uprightPortraitRollNearPlusMinus180DoesNotTripRollDrift() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(PanoramaCaptureSpec.phoneSweep(50d, 66d));
+        assertTrue(session.accept(temporary.newFile().toPath(), at(1_000, 0d, 0d, 179.6d)));
+        // Circularly averaged roll stays near 180 and wraps to the other sign.
+        PanoramaCaptureSession.Guide guide = session.consider(at(2_000, 20d, 0d,
+                -179.95d));
+        assertNotEquals("roll_drift", guide.reason());
+        assertEquals(PanoramaAxis.HORIZONTAL, guide.axis());
+    }
+
+    @Test public void arithmeticRollMeanAcrossWrapWouldTripRollDrift() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(PanoramaCaptureSpec.phoneSweep(50d, 66d));
+        assertTrue(session.accept(temporary.newFile().toPath(), at(1_000, 0d, 0d, 179.6d)));
+        assertEquals("roll_drift", session.consider(at(2_000, 20d, 0d, 0.1d)).reason());
+    }
+
     @Test public void jitterAndRotationOnlyStayNeutral() throws Exception {
         PanoramaCaptureSession session = started(PanoramaCaptureSpec.phoneSweep(70d, 53d));
         for (PanoramaMotion jitter : new PanoramaMotion[]{

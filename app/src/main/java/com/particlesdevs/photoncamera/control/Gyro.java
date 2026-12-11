@@ -121,7 +121,6 @@ public class Gyro {
     private final Queue<Float> mRollHistory = new LinkedList<>();
     private final Object orientationHistoryLock = new Object();
     private float mPitchSum = 0f;
-    private float mRollSum = 0f;
     private volatile OrientationSnapshot orientationSnapshot =
             OrientationSnapshot.empty();
 
@@ -232,7 +231,6 @@ public class Gyro {
             mPitchHistory.clear();
             mRollHistory.clear();
             mPitchSum = 0f;
-            mRollSum = 0f;
             orientationSnapshot = OrientationSnapshot.empty();
         }
     }
@@ -445,17 +443,16 @@ public class Gyro {
             }
 
             mRollHistory.add(currentRoll);
-            mRollSum += currentRoll;
             if (mRollHistory.size() > MOVING_AVERAGE_SIZE) {
-                mRollSum -= mRollHistory.poll();
+                mRollHistory.poll();
             }
             orientationSnapshot = new OrientationSnapshot(
                     mRotationTimestampNs,
                     circularMeanYaw(mYawHistory),
                     mPitchHistory.isEmpty() ? 0f
                             : mPitchSum / mPitchHistory.size(),
-                    mRollHistory.isEmpty() ? 0f
-                            : mRollSum / mRollHistory.size());
+                    // Roll wraps at +-180 when the phone is upright (portrait).
+                    circularMeanYaw(mRollHistory));
         }
     }
 
