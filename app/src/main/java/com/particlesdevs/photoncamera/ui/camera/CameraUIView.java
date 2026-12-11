@@ -76,6 +76,9 @@ public interface CameraUIView {
 
     default void closeQuickControls() {}
 
+    /** Fragment paused: a pending hold-to-record start must not survive a pause/resume. */
+    default void cancelHoldVideo() {}
+
     default boolean areQuickControlsVisible() { return false; }
 
     /** True while an R4 control adjuster (dial) replaces the R4 strip. */

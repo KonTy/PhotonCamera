@@ -13040,6 +13040,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public boolean VideoStart() {
+        return startVideo(false);
+    }
+
+    /** Hold-to-record admission: generation of the attempt admitted now, or 0. Never defers to a consent retry. */
+    public int VideoStartHold() {
+        synchronized (mVideoLock) {
+            return startVideo(true) ? activeVideoGeneration() : 0;
+        }
+    }
+
+    private boolean startVideo(boolean hold) {
         synchronized (mVideoLock) {
             VideoLogQualification qualification = mLogQualification;
             if (qualification != null && !qualification.ledger.active()) qualification = null;
@@ -13068,7 +13079,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (input.screenOffRecordOnly
                         && !ScreenOffRecordingLease.hasVisibleConsent(
                                 activity, input.hasAudio())) {
-                    if (!(activity instanceof CameraActivity cameraActivity)
+                    if (hold || !(activity instanceof CameraActivity cameraActivity)
                             || !cameraActivity.requestScreenOffRecordingConsent(
                                     input.hasAudio(), this::VideoStart)) {
                         showToast("Screen-off recording needs visible consent");

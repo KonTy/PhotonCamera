@@ -758,6 +758,11 @@ public class CameraUIViewImpl implements CameraUIView {
     private static final long HOLD_VIDEO_WAIT_MS = 6000L;
     private final HoldRecordGate mHoldGate = new HoldRecordGate();
 
+    @Override
+    public void cancelHoldVideo() {
+        mHoldGate.cancel();
+    }
+
     /** Release ends the recording this press admitted, matched by attempt generation; nothing else. */
     private void releaseHold() {
         int owned = mHoldGate.release();
@@ -785,8 +790,10 @@ public class CameraUIViewImpl implements CameraUIView {
                 // Two consecutive ready polls so the mode-switch reconfigure has really begun and finished.
                 stable = camera.isVideoStartReady() ? stable + 1 : 0;
                 if (stable >= 3) {
-                    uiEventsListener.onClick(mShutterButton);
-                    mHoldGate.bindAttempt(token, camera.activeVideoGeneration());
+                    int generation = camera.VideoStartHold();
+                    mHoldGate.bindAttempt(token, generation);
+                    mShutterButton.setActivated(generation == 0);
+                    setShutterRecording(generation != 0);
                 } else if (android.os.SystemClock.uptimeMillis() < deadline) {
                     mShutterButton.postDelayed(this, 150);
                 }

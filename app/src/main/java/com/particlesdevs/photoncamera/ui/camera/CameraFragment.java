@@ -846,7 +846,10 @@ public class CameraFragment extends Fragment {
 
     private void pauseOwnedCamera() {
         ++resumeResourceGeneration;
-        if (mCameraUIView != null) mCameraUIView.closeQuickControls();
+        if (mCameraUIView != null) {
+            mCameraUIView.cancelHoldVideo();
+            mCameraUIView.closeQuickControls();
+        }
         textureView.getStartupTiming().end();
         stopUiOrientation();
         PhotonCamera.getGravity().unregister();
