@@ -9030,6 +9030,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaFrameSequence = 0;
             panoramaFrameFailures = 0;
             panoramaQuality = new PanoramaFrameQuality();
+            panoramaGuideLogKey = null;
             panoramaLog("start fov=" + session.spec().fieldOfViewDegrees());
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
             schedulePanoramaAdvance();
@@ -9200,7 +9201,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         log.log(event);
     }
 
+    private String panoramaGuideLogKey;
+
     private void notifyPanoramaGuide(PanoramaCaptureSession.Guide guide) {
+        // Log only when ready/reason/axis changes so a physical repro shows which gate held frame 2.
+        String key = guide == null ? "none" : guide.ready() + "|" + guide.reason() + "|" + guide.axis();
+        if (!key.equals(panoramaGuideLogKey)) {
+            panoramaGuideLogKey = key;
+            if (guide != null) {
+                panoramaLog("guide ready=" + guide.ready() + " reason=" + guide.reason()
+                        + " axis=" + guide.axis() + " step=" + Math.round(guide.stepDegrees())
+                        + " yaw=" + Math.round(guide.yawDegrees())
+                        + " pitch=" + Math.round(guide.pitchDegrees())
+                        + " roll=" + Math.round(guide.rollDegrees()));
+            }
+        }
         cameraEventsListener.onPanoramaGuide(guide);
     }
 
