@@ -47,4 +47,13 @@ public class HoldVideoWiringTest {
         assertTrue(body.contains("VideoStartHold()"));
         assertFalse(body.contains("onClick(mShutterButton)"));
     }
+
+    @Test public void destroyRemovesPendingHoldPollAndTeardownWaitIsBounded() throws Exception {
+        String v = src("ui/camera/CameraUIViewImpl.java");
+        int d = v.indexOf("public void destroy()");
+        assertTrue(v.substring(d, d + 300).contains("removeCallbacks(mHoldPoll)"));
+        String f = src("ui/camera/CameraFragment.java");
+        assertFalse(f.contains("taskResult.get(); //wait"));
+        assertTrue(f.contains("java.util.concurrent.TimeoutException"));
+    }
 }

@@ -757,6 +757,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     private static final long HOLD_VIDEO_WAIT_MS = 6000L;
     private final HoldRecordGate mHoldGate = new HoldRecordGate();
+    private Runnable mHoldPoll;
 
     @Override
     public void cancelHoldVideo() {
@@ -780,6 +781,7 @@ public class CameraUIViewImpl implements CameraUIView {
         if (mDestroyed || sessionMode() != CameraMode.PHOTO || !selectCaptureMode(CaptureModeIds.VIDEO))
             return false;
         final int token = mHoldGate.begin();
+        mShutterButton.removeCallbacks(mHoldPoll);
         long deadline = android.os.SystemClock.uptimeMillis() + HOLD_VIDEO_WAIT_MS;
         Runnable start = new Runnable() {
             int stable;
@@ -800,6 +802,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 }
             }
         };
+        mHoldPoll = start;
         mShutterButton.postDelayed(start, 300);
         return true;
     }
@@ -1328,6 +1331,8 @@ public class CameraUIViewImpl implements CameraUIView {
     public void destroy() {
         mDestroyed = true;
         mHoldGate.cancel();
+        if (mHoldPoll != null) mShutterButton.removeCallbacks(mHoldPoll);
+        mHoldPoll = null;
         cancelSavedRecall();
         if (mAutoParams != null && mAutoObserver != null) mAutoParams.deleteObserver(mAutoObserver);
         if (mControls != null) mControls.destroy();
