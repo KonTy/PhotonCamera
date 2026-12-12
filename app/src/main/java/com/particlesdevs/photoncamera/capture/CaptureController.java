@@ -4889,7 +4889,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Log.e(TAG, "UNKNOWN: diagnostic close lock budget exhausted; ownership retained");
                     return;
                 }
-            } else mCameraOpenCloseLock.acquire();
+            } else {
+                // Bounded: an unbounded acquire() here blocks the UI thread behind a stuck open/close.
+                diagnosticLockAcquired = mCameraOpenCloseLock.tryAcquire(5000, TimeUnit.MILLISECONDS);
+                if (!diagnosticLockAcquired) {
+                    Log.e(TAG, "closeCamera(): open/close lock timeout; close skipped");
+                    return;
+                }
+            }
             if (null != mCaptureSession) {
                 registerDiagnosticSessionClose(mCaptureSession);
                 mCaptureSession.close();
@@ -4928,7 +4935,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.e(TAG, Log.getStackTraceString(e));
             Thread.currentThread().interrupt();
         } finally {
-            if (!diagnosticClose || diagnosticLockAcquired) mCameraOpenCloseLock.release();
+            if (diagnosticLockAcquired) mCameraOpenCloseLock.release();
         }
     }
 
@@ -10772,10 +10779,15 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Handler seqH = mBackgroundHandler;
                     if (seqH == null) return;
                     seqH.postDelayed(() -> {
-                        while(mImageSaver.implementation.IMAGE_BUFFER.size() > PhotonCamera.getSettings().frameCount/2) {
+                        final long drainDeadline = SystemClock.elapsedRealtime() + 10_000L;
+                        while(mImageSaver.implementation.IMAGE_BUFFER.size() > PhotonCamera.getSettings().frameCount/2
+                                && SystemClock.elapsedRealtime() < drainDeadline) {
                             try {
                                 Thread.sleep(1);
-                            } catch (InterruptedException ignored) {}
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
                         }
                         cameraEventsListener.onCaptureSequenceCompleted(null);
                     }, 100);
