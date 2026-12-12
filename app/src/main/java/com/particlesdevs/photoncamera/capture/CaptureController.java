@@ -4153,6 +4153,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.w(TAG, "Finishing video attempt " + attempt.generation + ": " + reason);
             attempt.closing = true;
             attempt.successful = success;
+            if (success) {
+                com.particlesdevs.photoncamera.settings.LabRollback.clear(
+                        PhotonCamera.getAppContext().getSharedPreferences(
+                                com.particlesdevs.photoncamera.settings.LabRollback.FILE, Context.MODE_PRIVATE));
+            }
             mVideoGeneration.incrementAndGet();
             mIsRecordingVideo = false;
             mHighSpeedRecording = false;
