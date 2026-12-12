@@ -233,8 +233,8 @@ final class CameraModeGrid extends GridLayout {
         if (entry.note() != null) {
             TextView note = new TextView(getContext());
             note.setText(entry.note());
-            note.setTextSize(9);
-            note.setTextColor(Color.WHITE);
+            note.setTextSize(8);
+            note.setTextColor(0xFFB8B8B8);
             note.setGravity(Gravity.CENTER);
             note.setMaxLines(2);
             note.setEllipsize(android.text.TextUtils.TruncateAt.END);
