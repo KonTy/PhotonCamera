@@ -141,6 +141,16 @@ public class MoreModesScreenTest {
         return preferences.getString("quick", null);
     }
 
+    @Test public void everyModeHasItsOwnCompactIconAndRotationTurnsContentInPlace() {
+        assertEquals(R.drawable.ic_mode_night, CameraModeGrid.iconFor(CaptureModeIds.NIGHT));
+        assertEquals(R.drawable.ic_mode_pano, CameraModeGrid.iconFor(CaptureModeIds.PANORAMA));
+        assertEquals(R.drawable.ic_mode_saved, CameraModeGrid.iconFor("saved:x"));
+        screen.applyRotation(90);
+        shadowOf(Looper.getMainLooper()).idle();
+        ViewGroup content = (ViewGroup) ((ViewGroup) tile(CameraMode.NIGHT)).getChildAt(0);
+        assertEquals(90f, content.getRotation(), 0.01f);
+    }
+
     @Test public void normalSelectionUsesTheCanonicalAdmissionAndRetiresTheClosedTile() {
         assertEquals(4, grid().getColumnCount());
         assertEquals(QuickModeOrder.availableIds().size(), grid().getChildCount());

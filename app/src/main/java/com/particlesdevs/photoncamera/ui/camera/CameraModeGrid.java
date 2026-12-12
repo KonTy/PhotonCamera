@@ -60,7 +60,8 @@ final class CameraModeGrid extends GridLayout {
 
     record Drag(Entry entry, Role source) {}
 
-    private static final int COLUMNS = 4;
+    private int columns = 4;
+    private int contentRotation;
     private final List<View> tiles = new ArrayList<>();
     private final List<View> displayed = new ArrayList<>();
     private List<Entry> entries = List.of();
@@ -71,7 +72,7 @@ final class CameraModeGrid extends GridLayout {
 
     CameraModeGrid(Context context) {
         super(context);
-        setColumnCount(COLUMNS);
+        setColumnCount(4);
         setUseDefaultMargins(false);
         setAlignmentMode(ALIGN_BOUNDS);
         setOnDragListener((view, event) -> drag(event));
@@ -81,10 +82,27 @@ final class CameraModeGrid extends GridLayout {
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int inner = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-        int width = Math.max(0, inner / COLUMNS - dp(8));
+        int width = Math.max(0, inner / columns - dp(8));
         for (int child = 0; child < getChildCount(); child++)
             getChildAt(child).getLayoutParams().width = width;
         super.onMeasure(widthSpec, heightSpec);
+    }
+
+    void setColumns(int count) {
+        if (count == columns) return;
+        columns = count;
+        setColumnCount(count);
+        if (!entries.isEmpty()) showModes(entries, role, actions);
+    }
+
+    /** Turns icons and labels in place, as the rest of the camera controls do, leaving cells put. */
+    void setContentRotation(int degrees) {
+        contentRotation = degrees;
+        for (View tile : tiles) {
+            View content = ((ViewGroup) tile).getChildAt(0);
+            content.animate().cancel();
+            content.animate().rotation(degrees).setDuration(220).start();
+        }
     }
 
     void showModes(List<Entry> entries, Role role, Actions actions) {
@@ -152,8 +170,8 @@ final class CameraModeGrid extends GridLayout {
         int owner = generation;
         FrameLayout tile = new FrameLayout(getContext());
         tile.setTag(entry.id());
-        tile.setBackground(rounded(0xff202124));
-        tile.setMinimumHeight(dp(editing ? 96 : 112));
+        tile.setBackground(editing ? rounded(0xff202124) : selectable());
+        tile.setMinimumHeight(dp(editing ? 88 : 80));
         tile.setContentDescription(editing && entry.required()
                 ? entry.label() + ", " + getContext().getString(R.string.mode_fixed) : entry.label());
         
@@ -190,13 +208,16 @@ final class CameraModeGrid extends GridLayout {
         LinearLayout content = new LinearLayout(getContext());
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(4), dp(editing ? 28 : 20), dp(4), dp(8));
+        content.setPadding(dp(2), dp(editing ? 20 : 10), dp(2), dp(8));
+        content.setRotation(contentRotation);
         ImageView icon = new ImageView(getContext());
-        icon.setImageResource(R.mipmap.ic_launcher);
+        icon.setImageResource(iconFor(entry.id()));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        content.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        content.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(30)));
         TextView label = new TextView(getContext());
-        label.setText(entry.label());
+        label.setText(entry.label().toUpperCase(java.util.Locale.getDefault()));
+        label.setTextSize(11);
+        label.setPadding(0, dp(6), 0, 0);
         label.setTextColor(Color.WHITE);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(3);
@@ -307,13 +328,13 @@ final class CameraModeGrid extends GridLayout {
     /** Cell under the pointer from the grid geometry, so animating tiles cannot make it oscillate. */
     private int hit(float x, float y) {
         int width = getWidth() - getPaddingLeft() - getPaddingRight();
-        int rows = Math.max(1, (displayed.size() + COLUMNS - 1) / COLUMNS);
+        int rows = Math.max(1, (displayed.size() + columns - 1) / columns);
         int height = getHeight() - getPaddingTop() - getPaddingBottom();
         if (width <= 0 || height <= 0) return -1;
-        int column = clamp((int) ((x - getPaddingLeft()) * COLUMNS / width), COLUMNS - 1);
-        if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) column = COLUMNS - 1 - column;
+        int column = clamp((int) ((x - getPaddingLeft()) * columns / width), columns - 1);
+        if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) column = columns - 1 - column;
         int row = clamp((int) ((y - getPaddingTop()) * rows / height), rows - 1);
-        return row * COLUMNS + column;
+        return row * columns + column;
     }
 
     private static int clamp(int value, int max) {
@@ -379,10 +400,35 @@ final class CameraModeGrid extends GridLayout {
 
     private GridLayout.LayoutParams cell(int index) {
         GridLayout.LayoutParams position = new GridLayout.LayoutParams(
-                GridLayout.spec(index / COLUMNS), GridLayout.spec(index % COLUMNS));
+                GridLayout.spec(index / columns), GridLayout.spec(index % columns));
         position.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         position.setMargins(dp(4), dp(4), dp(4), dp(4));
         return position;
+    }
+
+    static int iconFor(String id) {
+        if (id.startsWith("saved:")) return R.drawable.ic_mode_saved;
+        switch (id) {
+            case "built-in:photo": return R.drawable.ic_mode_photo;
+            case "built-in:video": case "built-in:rawvideo": return R.drawable.ic_mode_video;
+            case "built-in:night": return R.drawable.ic_mode_night;
+            case "built-in:panorama": return R.drawable.ic_mode_pano;
+            case "built-in:unlimited": case "built-in:motion": return R.drawable.ic_mode_pro;
+            case "camera-timelapse": case "camera-night-sky-timelapse": case "camera-hyperlapse":
+                return R.drawable.ic_mode_lapse;
+            case "camera-slow-motion": case "camera-screen-off-recording": return R.drawable.ic_mode_slowmo;
+            case "camera-super-steady": return R.drawable.ic_mode_steady;
+            default: return R.drawable.ic_mode_photo;
+        }
+    }
+
+    private android.graphics.drawable.StateListDrawable selectable() {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable on = rounded(0x40ffffff);
+        states.addState(new int[]{android.R.attr.state_selected}, on);
+        states.addState(new int[]{android.R.attr.state_pressed}, on);
+        states.addState(new int[]{}, rounded(0x00000000));
+        return states;
     }
 
     private GradientDrawable rounded(int color) {

@@ -24,6 +24,7 @@ final class MoreModesScreen {
     private final CameraModeGrid pool;
     private final LinearLayout editor;
     private final Button edit;
+    private final Button add;
     private final AlertDialog dialog;
     private AlertDialog nameDialog;
     private boolean open;
@@ -34,11 +35,16 @@ final class MoreModesScreen {
         this.context = context;
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(12), dp(12), dp(12), dp(12));
-        Button add = new Button(context);
-        add.setId(R.id.saved_mode_add_current_action);
+        content.setPadding(dp(12), dp(8), dp(12), dp(12));
+        android.graphics.drawable.GradientDrawable panel = new android.graphics.drawable.GradientDrawable();
+        panel.setColor(0xcc2b2b2e);
+        panel.setCornerRadius(dp(28));
+        content.setBackground(panel);
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        add = pill(R.id.saved_mode_add_current_action);
         add.setText(R.string.saved_mode_add_current);
-        add.setMinHeight(dp(48));
         add.setOnClickListener(view -> {
             if (!allowAction()) return;
             if (nameDialog != null && nameDialog.isShowing()) return;
@@ -49,16 +55,16 @@ final class MoreModesScreen {
                 rebuild();
             });
         });
-        content.addView(add, matchWidth());
-        edit = new Button(context);
-        edit.setId(R.id.saved_mode_edit_action);
-        edit.setMinHeight(dp(48));
+        header.addView(add, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        edit = pill(R.id.saved_mode_edit_action);
         edit.setOnClickListener(view -> {
             if (!allowAction()) return;
             editing = !editing;
             rebuild();
         });
-        content.addView(edit, matchWidth());
+        header.addView(edit, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(header, matchWidth());
 
         LinearLayout modes = new LinearLayout(context);
         modes.setOrientation(LinearLayout.VERTICAL);
@@ -81,11 +87,8 @@ final class MoreModesScreen {
         scroll.addView(modes);
         content.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        dialog = new AlertDialog.Builder(context)
-                .setTitle(R.string.mode_more_title)
-                .setView(content)
-                .setPositiveButton(R.string.mode_management_done, (ignored, which) -> close())
-                .create();
+        dialog = new AlertDialog.Builder(context).setView(content).create();
+        dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(ignored -> {
             open = false;
             dismissNameDialog();
@@ -98,10 +101,46 @@ final class MoreModesScreen {
         open = true;
         rebuild();
         dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.setGravity(android.view.Gravity.BOTTOM);
+            window.setDimAmount(0.35f);
         }
+        applyLayout();
+        applyRotation(owner.uiRotationDegrees());
+    }
+
+    /** Called when the phone turns; the panel stays put and its icons and labels turn in place. */
+    void applyRotation(int degrees) {
+        grid.setContentRotation(degrees);
+        bar.setContentRotation(degrees);
+        pool.setContentRotation(degrees);
+        edit.animate().rotation(degrees).setDuration(220).start();
+        add.animate().rotation(degrees).setDuration(220).start();
+    }
+
+    private void applyLayout() {
+        int columns = context.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 6 : 4;
+        grid.setColumns(columns);
+        bar.setColumns(columns);
+        pool.setColumns(columns);
+    }
+
+    private Button pill(int id) {
+        Button pill = new Button(context);
+        pill.setId(id);
+        pill.setAllCaps(false);
+        pill.setMinHeight(dp(48));
+        pill.setMinimumWidth(dp(96));
+        pill.setTextColor(android.graphics.Color.WHITE);
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xff5a5a5e);
+        shape.setCornerRadius(dp(24));
+        pill.setBackground(shape);
+        return pill;
     }
 
     void close() {
@@ -119,6 +158,7 @@ final class MoreModesScreen {
 
     void rebuild() {
         edit.setText(editing ? R.string.mode_management_done : R.string.saved_mode_edit);
+        applyLayout();
         QuickModeOrder order = owner.quickModes();
         Map<String, CameraModeGrid.Entry> entries = new LinkedHashMap<>();
         for (String id : QuickModeOrder.availableIds()) {

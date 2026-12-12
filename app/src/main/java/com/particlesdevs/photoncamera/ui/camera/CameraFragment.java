@@ -260,6 +260,10 @@ public class CameraFragment extends Fragment {
     private android.content.BroadcastReceiver uiOrientationTestReceiver;
     private boolean uiOrientationOverride;
 
+    int uiRotationDegrees() {
+        return uiOrientation.viewRotation();
+    }
+
     private int currentDisplayRotation() {
         return activity.getWindowManager().getDefaultDisplay().getRotation();
     }
@@ -279,6 +283,7 @@ public class CameraFragment extends Fragment {
         contentRotator.setRotation(degrees, animate);
         if (mViewfinderHudView != null) mViewfinderHudView.setOrientation(degrees);
         if (mTouchFocus != null) mTouchFocus.setOrientation(degrees);
+        if (mCameraUIView instanceof CameraUIViewImpl implementation) implementation.onUiRotation(degrees);
     }
 
     private void startUiOrientation() {

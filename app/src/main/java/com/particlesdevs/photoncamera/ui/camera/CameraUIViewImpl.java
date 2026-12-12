@@ -819,6 +819,14 @@ public class CameraUIViewImpl implements CameraUIView {
         return switchToMode(id, QuickModeOrder.baseMode(id), request);
     }
 
+    int uiRotationDegrees() {
+        return cameraFragment.uiRotationDegrees();
+    }
+
+    void onUiRotation(int degrees) {
+        if (mMoreModes != null) mMoreModes.applyRotation(degrees);
+    }
+
     void moreModesClosed(MoreModesScreen screen) {
         if (mMoreModes == screen) mMoreModes = null;
     }
