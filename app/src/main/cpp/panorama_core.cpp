@@ -164,7 +164,11 @@ bool sphericalCanvas(const cv::Ptr<cv::Stitcher>& stitcher, const cv::Size& imag
     return geometry.fullWidth > 0 && geometry.fullHeight > 0;
 }
 
-cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPairs) {
+// Sweeps up to this yaw span keep vertical lines straight on a cylinder; the equirectangular
+// sphere bows every horizontal line and reads as stacked fisheye frames on ordinary sweeps.
+constexpr double kCylindricalMaxSpanDegrees = 140.0;
+
+cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPairs, bool cylindrical) {
     auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
     stitcher->setRegistrationResol(allPairs ? 1.0 : 0.6);
     stitcher->setSeamEstimationResol(0.1);
@@ -178,7 +182,8 @@ cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPair
         stitcher->setFeaturesMatcher(
                 cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(2, false, 0.3f, 6, 6));
     stitcher->setBundleAdjuster(cv::makePtr<cv::detail::BundleAdjusterRay>());
-    stitcher->setWarper(cv::makePtr<cv::SphericalWarper>());
+    if (cylindrical) stitcher->setWarper(cv::makePtr<cv::CylindricalWarper>());
+    else stitcher->setWarper(cv::makePtr<cv::SphericalWarper>());
     stitcher->setExposureCompensator(cv::makePtr<BoundedGainCompensator>());
     stitcher->setSeamFinder(cv::makePtr<cv::detail::GraphCutSeamFinder>(
             cv::detail::GraphCutSeamFinder::COST_COLOR_GRAD));
@@ -409,9 +414,13 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         struct Attempt { double confidence; int features; bool allPairs; };
         const Attempt attempts[] = {{0.8, 5000, false}, {0.3, 8000, true}};
         progress(30);
+        double spanLow = 1e9, spanHigh = -1e9;
+        for (double yaw : yawDegrees) { spanLow = std::min(spanLow, yaw); spanHigh = std::max(spanHigh, yaw); }
+        const bool cylindrical = yawDegrees.size() == images.size() && !yawDegrees.empty()
+                && spanHigh - spanLow + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
         for (size_t attempt = 0; attempt < 2 && panorama.empty(); ++attempt) {
             auto stitcher = makeStitcher(attempts[attempt].confidence,
-                    attempts[attempt].features, attempts[attempt].allPairs);
+                    attempts[attempt].features, attempts[attempt].allPairs, cylindrical);
             bool partial = false;
             cv::Stitcher::Status status = stitcher->estimateTransform(images);
             if (status == cv::Stitcher::OK
@@ -433,7 +442,8 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                     partial = true;
                 } else {
                     validity = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
-                    placed = sphericalCanvas(stitcher, images[0].size(), panorama.size(), geometry);
+                    placed = !cylindrical
+                            && sphericalCanvas(stitcher, images[0].size(), panorama.size(), geometry);
                 }
             }
             if (panorama.empty() && !partial)
@@ -452,9 +462,10 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             geometry.reprojected = false;
             panorama = autoCrop(panorama, validity, geometry, note);
         } else {
-            geometry.reprojected = true;
+            geometry.reprojected = !cylindrical;
             panorama = autoCrop(panorama, validity, geometry, note);
-            if (placed) {
+            if (cylindrical) note += "cylindrical projection; no gpano; ";
+            else if (placed) {
                 geometry.cropLeft = geometry.fullWidth / 2 + geometry.canvasX + geometry.cropX;
                 geometry.cropTop = geometry.canvasY + geometry.cropY;
                 geometry.gpanoValid = geometry.cropLeft >= 0 && geometry.cropTop >= 0

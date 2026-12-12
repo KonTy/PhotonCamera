@@ -93,3 +93,11 @@ Licence/notice table: `NOTICE.md` (no borrowed code).
 
 ## Ready-to-apply patch
 `docs/panorama/panorama-module.patch` adds the 12 Java files under `app/src/main/java/com/particlesdevs/photoncamera/processing/panorama/` (verified with `git apply --check`; new files only, no existing file changes). Apply: `git apply docs/panorama/panorama-module.patch`. Tests stay in `tools/panorama/java-test` (plain main-class suites via `run_java_tests.sh`); convert to JUnit under `app/src/test` if wanted.
+
+## Projection (fisheye look)
+
+Feature stitching warps onto a cylinder when the yaw span plus the FOV is at most 140 degrees,
+and onto the sphere only for wider sweeps. The sphere bowed every horizontal line on ordinary
+sweeps and read as stacked fisheye frames. Cylindrical results carry no GPano claim
+(`reprojected` stays false); spherical results keep the validated GPano geometry. Host evidence
+is synthetic (pinhole wall, straight vertical lines); a handset sweep is still unverified.

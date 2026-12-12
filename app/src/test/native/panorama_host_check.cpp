@@ -4,6 +4,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 
 static int failures = 0;
@@ -179,6 +180,60 @@ int main() {
         e = panoramaStitch(s, yaw, 9, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
                            w, h, note, g, 1);
         CHECK(e == "Panorama field of view is invalid", "9 degree vertical FOV stays invalid");
+    }
+    {
+        // Pinhole sweep of a planar wall with straight vertical lines: a moderate sweep must keep
+        // them vertical (cylinder), where the equirectangular sphere bowed them into fisheye.
+        cv::RNG rng(9);
+        cv::Mat wall(3000, 6000, CV_8UC3, cv::Scalar(150, 160, 170));
+        for (int i = 0; i < 2500; i++)
+            cv::circle(wall, {(int) rng.uniform(0, 6000), (int) rng.uniform(0, 3000)}, rng.uniform(6, 50),
+                       cv::Scalar(rng.uniform(40, 255), rng.uniform(40, 255), rng.uniform(40, 255)), -1);
+        cv::GaussianBlur(wall, wall, {3, 3}, 0);
+        for (int x = 0; x < 6000; x += 600) cv::line(wall, {x, 0}, {x, 3000}, cv::Scalar(0, 0, 0), 8);
+        const int fw = 1600, fh = 1200;
+        const double f = (fw / 2.0) / std::tan(30.0 * CV_PI / 180.0), ppu = 1200.0;
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 5; i++) {
+            const double a = (i - 2) * 10.0 * CV_PI / 180.0;
+            cv::Mat mx(fh, fw, CV_32F), my(fh, fw, CV_32F);
+            for (int y = 0; y < fh; y++)
+                for (int x = 0; x < fw; x++) {
+                    const double rx = (x - fw / 2.0 + 0.5) / f, ry = (y - fh / 2.0 + 0.5) / f;
+                    const double z = -std::sin(a) * rx + std::cos(a);
+                    mx.at<float>(y, x) = (float) ((std::cos(a) * rx + std::sin(a)) / z * ppu + 3000);
+                    my.at<float>(y, x) = (float) (ry / z * ppu + 1500);
+                }
+            cv::Mat fr; cv::remap(wall, fr, mx, my, cv::INTER_LINEAR);
+            std::string p = "/tmp/pano_host_pin" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, fr); s.push_back(p); yaw.push_back((i - 2) * 10.0);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g);
+        CHECK(e.empty() && !g.reprojected && !g.gpanoValid
+              && note.find("cylindrical") != std::string::npos, "moderate sweep is cylindrical, no GPano claim");
+        out = cv::imread("/tmp/pano_host_out.jpg");
+        cv::cvtColor(out, gray, cv::COLOR_BGR2GRAY);
+        auto lines = [&](int y0) {
+            cv::Mat band, prof; cv::reduce(gray.rowRange(y0, y0 + out.rows / 8), prof, 0, cv::REDUCE_AVG, CV_32F);
+            cv::blur(prof, prof, {5, 1});
+            std::vector<int> xs;
+            for (int x = 10; x < prof.cols - 10; x++) {
+                float v = prof.at<float>(0, x);
+                if (v < 110 && v <= prof.at<float>(0, x - 1) && v < prof.at<float>(0, x + 1)
+                    && (xs.empty() || x - xs.back() > 40)) xs.push_back(x);
+            }
+            return xs;
+        };
+        auto top = lines(out.rows / 16), bottom = lines(out.rows - out.rows / 16 - out.rows / 8);
+        // Dark circles add stray minima, so require the wall lines found low to exist high up.
+        int matched = 0;
+        for (int xb : bottom)
+            for (int xt : top) if (std::abs(xt - xb) <= 6) { matched++; break; }
+        printf("pinhole verticals: %d of %zu bottom lines straight\n", matched, bottom.size());
+        bool straight = bottom.size() >= 4 && matched >= (int) bottom.size() - 1;
+        CHECK(straight, "vertical wall lines stay vertical across a moderate sweep");
     }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
