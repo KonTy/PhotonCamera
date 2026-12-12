@@ -3588,6 +3588,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** Generation of the live recording attempt, or 0 when none is recording. */
+    public int activeVideoGeneration() {
+        synchronized (mVideoLock) {
+            VideoAttempt attempt = mVideoAttempt;
+            return attempt != null && mIsRecordingVideo && !attempt.closing ? attempt.generation : 0;
+        }
+    }
+
+    /** Stops the recording only if it is still the attempt with this generation; never a blind toggle. */
+    public boolean stopVideoIfGeneration(int generation) {
+        synchronized (mVideoLock) {
+            if (generation == 0 || activeVideoGeneration() != generation) return false;
+            cancelLogicalZoom();
+            stopRecordingVideo();
+            return true;
+        }
+    }
+
     public boolean hasOwnedVideoAttempt() {
         synchronized (mVideoLock) {
             return mVideoAttempt != null || DiagnosticWriteScope.blocksSetup();
@@ -4871,7 +4889,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Log.e(TAG, "UNKNOWN: diagnostic close lock budget exhausted; ownership retained");
                     return;
                 }
-            } else mCameraOpenCloseLock.acquire();
+            } else {
+                // Bounded: an unbounded acquire() here blocks the UI thread behind a stuck open/close.
+                diagnosticLockAcquired = mCameraOpenCloseLock.tryAcquire(5000, TimeUnit.MILLISECONDS);
+                if (!diagnosticLockAcquired) {
+                    Log.e(TAG, "closeCamera(): open/close lock timeout; close skipped");
+                    return;
+                }
+            }
             if (null != mCaptureSession) {
                 registerDiagnosticSessionClose(mCaptureSession);
                 mCaptureSession.close();
@@ -4910,7 +4935,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.e(TAG, Log.getStackTraceString(e));
             Thread.currentThread().interrupt();
         } finally {
-            if (!diagnosticClose || diagnosticLockAcquired) mCameraOpenCloseLock.release();
+            if (diagnosticLockAcquired) mCameraOpenCloseLock.release();
         }
     }
 
@@ -13022,6 +13047,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     public boolean VideoStart() {
+        return startVideo(false);
+    }
+
+    /** Hold-to-record admission: generation of the attempt admitted now, or 0. Never defers to a consent retry. */
+    public int VideoStartHold() {
+        synchronized (mVideoLock) {
+            return startVideo(true) ? activeVideoGeneration() : 0;
+        }
+    }
+
+    private boolean startVideo(boolean hold) {
         synchronized (mVideoLock) {
             VideoLogQualification qualification = mLogQualification;
             if (qualification != null && !qualification.ledger.active()) qualification = null;
@@ -13050,7 +13086,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 if (input.screenOffRecordOnly
                         && !ScreenOffRecordingLease.hasVisibleConsent(
                                 activity, input.hasAudio())) {
-                    if (!(activity instanceof CameraActivity cameraActivity)
+                    if (hold || !(activity instanceof CameraActivity cameraActivity)
                             || !cameraActivity.requestScreenOffRecordingConsent(
                                     input.hasAudio(), this::VideoStart)) {
                         showToast("Screen-off recording needs visible consent");

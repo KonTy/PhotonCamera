@@ -846,7 +846,10 @@ public class CameraFragment extends Fragment {
 
     private void pauseOwnedCamera() {
         ++resumeResourceGeneration;
-        if (mCameraUIView != null) mCameraUIView.closeQuickControls();
+        if (mCameraUIView != null) {
+            mCameraUIView.cancelHoldVideo();
+            mCameraUIView.closeQuickControls();
+        }
         textureView.getStartupTiming().end();
         stopUiOrientation();
         PhotonCamera.getGravity().unregister();
@@ -1523,10 +1526,18 @@ public class CameraFragment extends Fragment {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        for (Future<?> taskResult : captureController.taskResults) {
+        // Bounded wait: an unbounded get() on the main thread can hang teardown (ANR) behind a stuck task.
+        final long taskDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+        for (Future<?> taskResult : new java.util.ArrayList<>(captureController.taskResults)) {
             try {
-                taskResult.get(); //wait for all tasks to complete
-            } catch (ExecutionException | InterruptedException ignored) {
+                taskResult.get(Math.max(1L, taskDeadline - System.nanoTime()),
+                        java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (java.util.concurrent.TimeoutException timeout) {
+                taskResult.cancel(true);
+            } catch (ExecutionException ignored) {
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
             }
         }
         settingsBarEntryProvider.removeObserver(mCameraUIEventsListener);
