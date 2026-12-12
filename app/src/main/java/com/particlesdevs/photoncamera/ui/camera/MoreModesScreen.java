@@ -164,9 +164,9 @@ final class MoreModesScreen {
         for (String id : QuickModeOrder.availableIds()) {
             String reason = owner.captureModeUnavailableReason(id);
             String label = owner.captureModeName(id);
-            entries.put(id, new CameraModeGrid.Entry(id, reason == null ? label : label + "\n" + reason,
+            entries.put(id, new CameraModeGrid.Entry(id, label,
                     order.ids().contains(id), !order.removable(id), reason == null,
-                    QuickModeOrder.available(id)));
+                    QuickModeOrder.available(id), reason));
         }
         for (var mode : owner.savedModes()) {
             entries.put(SAVED + mode.id(), new CameraModeGrid.Entry(SAVED + mode.id(), mode.name(),

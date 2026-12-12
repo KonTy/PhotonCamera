@@ -34,7 +34,11 @@ final class CameraModeGrid extends GridLayout {
     enum Role { BROWSE, BAR, AVAILABLE }
 
     record Entry(String id, String label, boolean pinned, boolean required, boolean available,
-                 boolean reorderable) {
+                 boolean reorderable, String note) {
+        Entry(String id, String label, boolean pinned, boolean required, boolean available,
+              boolean reorderable) {
+            this(id, label, pinned, required, available, reorderable, null);
+        }
         Entry(String id, String label, boolean pinned, boolean required, boolean available) {
             this(id, label, pinned, required, available, false);
         }
@@ -173,7 +177,8 @@ final class CameraModeGrid extends GridLayout {
         tile.setBackground(editing ? rounded(0xff202124) : selectable());
         tile.setMinimumHeight(dp(editing ? 88 : 80));
         tile.setContentDescription(editing && entry.required()
-                ? entry.label() + ", " + getContext().getString(R.string.mode_fixed) : entry.label());
+                ? entry.label() + ", " + getContext().getString(R.string.mode_fixed)
+                : entry.note() == null ? entry.label() : entry.label() + ", " + entry.note());
         
         tile.addView(content(entry, editing), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -220,10 +225,23 @@ final class CameraModeGrid extends GridLayout {
         label.setPadding(0, dp(6), 0, 0);
         label.setTextColor(Color.WHITE);
         label.setGravity(Gravity.CENTER);
-        label.setMaxLines(3);
+        label.setMaxLines(1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         content.addView(label, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (entry.note() != null) {
+            TextView note = new TextView(getContext());
+            note.setText(entry.note());
+            note.setTextSize(9);
+            note.setTextColor(Color.WHITE);
+            note.setGravity(Gravity.CENTER);
+            note.setMaxLines(2);
+            note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            note.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            content.addView(note, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         return content;
     }
 
