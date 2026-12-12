@@ -3578,6 +3578,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** A camera fault during an accepted unverified Lab recording puts the earlier settings back. */
+    private void restoreLabRollback() {
+        try {
+            android.content.SharedPreferences store = PhotonCamera.getAppContext().getSharedPreferences(
+                    com.particlesdevs.photoncamera.settings.LabRollback.FILE, Context.MODE_PRIVATE);
+            if (PreferenceKeys.isVideoLab() && com.particlesdevs.photoncamera.settings.LabRollback.restore(
+                    PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(), store)) {
+                PhotonCamera.getSettings().loadCache();
+                PhotonCamera.showToast("Lab combination failed: previous video settings restored");
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Lab rollback failed", e);
+        }
+    }
+
     private void failVideoForCameraDevice(CameraDevice device, int token, String reason) {
         synchronized (mVideoLock) {
             VideoAttempt attempt = mVideoAttempt;
@@ -3585,6 +3600,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     || attempt.openToken != token || attempt.generation != mVideoGeneration.get()) return;
             finishVideoLocked(attempt, false, reason);
             PhotonCamera.showToast(R.string.video_camera_stopped);
+            restoreLabRollback();
         }
     }
 

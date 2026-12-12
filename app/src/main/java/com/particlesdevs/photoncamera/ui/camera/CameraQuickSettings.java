@@ -31,6 +31,7 @@ import com.particlesdevs.photoncamera.processing.encoder.VideoPickResolver;
 import com.particlesdevs.photoncamera.settings.FocusSettings;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VerifiedVideoModes;
+import com.particlesdevs.photoncamera.settings.LabRollback;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 import com.particlesdevs.photoncamera.settings.PreferenceKeys.Key;
 import com.particlesdevs.photoncamera.util.Log;
@@ -1215,7 +1216,11 @@ final class CameraQuickSettings {
             changes.put(Key.KEY_VIDEO_HDR, "0");
             changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(VideoModeSupport.modeForFps(c.fps)));
         }
-        SharedPreferences.Editor edit = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences().edit();
+        SharedPreferences live = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
+        SharedPreferences rollback = PhotonCamera.getAppContext().getSharedPreferences(LabRollback.FILE, Context.MODE_PRIVATE);
+        if (!useLab) LabRollback.clear(rollback);
+        else if (!PreferenceKeys.isVideoLab()) LabRollback.save(live, rollback, LabRollback.keys());
+        SharedPreferences.Editor edit = live.edit();
         for (Map.Entry<Key, String> change : changes.entrySet()) edit.putString(change.getKey().mValue, change.getValue());
         edit.apply();
         PhotonCamera.getSettings().loadCache();
