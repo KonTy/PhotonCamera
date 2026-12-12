@@ -17,6 +17,7 @@ import com.particlesdevs.photoncamera.capture.SubjectAutoFocus;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.app.ScreenOffRecordingLease;
+import com.particlesdevs.photoncamera.capture.BestSpecDefaults;
 import com.particlesdevs.photoncamera.capture.CaptureController;
 import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
@@ -115,7 +116,7 @@ final class CameraQuickSettings {
                 ? fragment.captureController.getVideoModeCharacteristics()
                 : CaptureController.mCameraCharacteristics;
     }
-    private void photoResolutionChoices(List<Choice> choices) {
+    private List<PhotoResolutionOptions.Option> photoResolutionOptions() {
         StreamConfigurationMap map = streams();
         CameraCharacteristics chars = characteristics();
         int format = fragment.captureController == null ? android.graphics.ImageFormat.RAW_SENSOR
@@ -124,10 +125,88 @@ final class CameraQuickSettings {
         int[][] binned = new int[sizes == null ? 0 : sizes.length][];
         for (int i = 0; i < binned.length; i++) binned[i] = new int[]{sizes[i].getWidth(), sizes[i].getHeight()};
         Size auto = fragment.captureController == null ? null : fragment.captureController.getAutomaticRawSize();
-        List<PhotoResolutionOptions.Option> options = PhotoResolutionOptions.build(binned,
+        return PhotoResolutionOptions.build(binned,
                 mode() == CameraMode.PHOTO ? CaptureController.maxResJpegSizes(chars) : null,
                 auto == null ? 0 : auto.getWidth(), auto == null ? 0 : auto.getHeight());
-        for (PhotoResolutionOptions.Option option : options) choices.add(choice(option.id, option.label));
+    }
+    private void photoResolutionChoices(List<Choice> choices) {
+        for (PhotoResolutionOptions.Option option : photoResolutionOptions())
+            choices.add(choice(option.id, option.label));
+    }
+    private static final String LEDGER_FILE = "best_spec_settled_v1";
+    private static final String LEDGER_KEY = "settled";
+    private static final String LEDGER_SEEDED = "seeded";
+    private static final String PHOTO_LEDGER = "PHOTO", VIDEO_LEDGER = "VIDEO";
+    private static final int[] BEST_VIDEO_FPS = {24, 25, 30, 50, 60};
+
+    private SharedPreferences ledgerPrefs() {
+        SharedPreferences ledger = context.getSharedPreferences(LEDGER_FILE, Context.MODE_PRIVATE);
+        if (!ledger.getBoolean(LEDGER_SEEDED, false)) {
+            // Resolutions stored before this feature are the user's choice and stay as they are.
+            SharedPreferences stored = PhotonCamera.getSettingsManagerStatic().getDefaultPreferences();
+            java.util.Set<String> seeded = new java.util.HashSet<>();
+            if (BestSpecDefaults.storedByUser(stored.getString(Key.KEY_VIDEO_RESOLUTION.mValue, null),
+                    text(R.string.pref_video_resolution_default)))
+                seeded.add(BestSpecDefaults.key(VIDEO_LEDGER, BestSpecDefaults.ANY_LENS));
+            if (BestSpecDefaults.storedByUser(stored.getString(Key.KEY_PHOTO_RESOLUTION.mValue, null),
+                    PhotoResolutionOptions.NATIVE))
+                seeded.add(BestSpecDefaults.key(PHOTO_LEDGER, BestSpecDefaults.ANY_LENS));
+            ledger.edit().putStringSet(LEDGER_KEY, seeded).putBoolean(LEDGER_SEEDED, true).apply();
+        }
+        return ledger;
+    }
+
+    private String ledgerMode() {
+        return mode() == CameraMode.PHOTO ? PHOTO_LEDGER : video() && !rawVideo() ? VIDEO_LEDGER : null;
+    }
+
+    /** From now on the stored per-mode value is the user's; the best-spec default never reapplies. */
+    void settleBestSpec() {
+        String ledgerMode = ledgerMode();
+        if (ledgerMode == null) return;
+        SharedPreferences ledger = ledgerPrefs();
+        java.util.Set<String> now = new java.util.HashSet<>(ledger.getStringSet(LEDGER_KEY, java.util.Set.of()));
+        if (now.add(BestSpecDefaults.key(ledgerMode, PreferenceKeys.getCameraID())))
+            ledger.edit().putStringSet(LEDGER_KEY, now).apply();
+    }
+
+    /**
+     * Photo and Video start at the best spec the selected lens offers, once per mode and lens,
+     * until the user picks something else.
+     */
+    void applyBestDefaults() {
+        String ledgerMode = ledgerMode();
+        CaptureController camera = fragment.captureController;
+        if (ledgerMode == null || camera == null || characteristics() == null
+                || !camera.canEditCaptureConfiguration() || camera.mIsRecordingVideo) return;
+        String lens = PreferenceKeys.getCameraID();
+        if (BestSpecDefaults.settled(ledgerPrefs().getStringSet(LEDGER_KEY, java.util.Set.of()),
+                ledgerMode, lens)) return;
+        if (ledgerMode.equals(PHOTO_LEDGER)) {
+            if (camera.getAutomaticRawSize() == null) return;
+            String best = BestSpecDefaults.bestPhoto(photoResolutionOptions());
+            settleBestSpec();
+            if (!best.equals(PreferenceKeys.getPhotoResolution())) select(Field.RESOLUTION, best);
+            return;
+        }
+        if (PreferenceKeys.isVideoLab() || hyperlapse() || superSteady()
+                || camera.getVideoModeCameraId() == null) return;
+        List<String> resolutions = new ArrayList<>();
+        for (Choice c : safeEntry(Field.RESOLUTION).choices) resolutions.add(c.value);
+        resolutions.sort((a, b) -> pixels(b) - pixels(a));
+        List<Integer> rates = new ArrayList<>();
+        for (int rate : BEST_VIDEO_FPS) rates.add(rate);
+        VideoPickResolver.Combo best = BestSpecDefaults.bestVideo(resolutions, rates, currentVideoCombo(),
+                c -> comboOk(c, true));
+        settleBestSpec();
+        if (best != null && !best.equals(currentVideoCombo())) applyVideoCombo(camera, best, false);
+    }
+
+    private VideoPickResolver.Combo currentVideoCombo() {
+        return new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(), fps(),
+                "sdr8".equals(color()) && PreferenceKeys.isVideoApv() ? "sdr10" : color(),
+                PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc",
+                bitrate() / 1_000_000);
     }
     private StreamConfigurationMap streams() {
         return characteristics() == null ? null
@@ -637,6 +716,7 @@ final class CameraQuickSettings {
     }
 
     boolean select(Field field, String value) {
+        if (field == Field.RESOLUTION || field == Field.FPS) settleBestSpec();
         CaptureController camera = fragment.captureController;
         if (camera == null) {
             PhotonCamera.showToast(R.string.quick_busy);
@@ -1031,10 +1111,7 @@ final class CameraQuickSettings {
 
     /** A pick that conflicts with the current combo: confirm the exact changes, or offer Lab. */
     private boolean resolveVideoPick(CaptureController camera, Field field, String value) {
-        VideoPickResolver.Combo now = new VideoPickResolver.Combo(PreferenceKeys.getVideoResolution(), fps(),
-                "sdr8".equals(color()) && PreferenceKeys.isVideoApv() ? "sdr10" : color(),
-                PreferenceKeys.isVideoApv() ? "apv" : PreferenceKeys.isVideoHevc() ? "hevc" : "avc",
-                bitrate() / 1_000_000);
+        VideoPickResolver.Combo now = currentVideoCombo();
         if ("apv".equals(now.codec) && (field == Field.RESOLUTION || (field == Field.FPS && !value.startsWith("slow")))) {
             // APV stays APV on a resolution or fps pick while the combination is within its fps limit.
             boolean res = field == Field.RESOLUTION;

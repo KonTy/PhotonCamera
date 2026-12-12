@@ -405,6 +405,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 camera.applySavedModeRecall(ticket, () ->
                         mSavedModePreferences.stage(SavedCameraModePreferences.prepare(mode)));
                 PhotonCamera.getSettings().loadCache();
+                if (mQuickSettings != null) mQuickSettings.settleBestSpec();
                 mRecallRebinding = true;
                 if (!camera.requestSavedModeRecallRebind(ticket))
                     throw new IllegalStateException("Saved structural settings lost their rebind owner");
@@ -1371,6 +1372,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     void refreshQuickControls() {
         if (mDestroyed || mQuickSettings == null) return;
+        mQuickSettings.applyBestDefaults();
         mQuickControls.refresh();
         if (mControls != null) mControls.refresh();
         updateConfigurationHud(null);
