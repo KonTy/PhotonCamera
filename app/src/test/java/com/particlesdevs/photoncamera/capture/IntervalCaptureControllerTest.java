@@ -20,7 +20,9 @@ import com.particlesdevs.photoncamera.settings.PreferenceKeys;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
@@ -95,6 +97,17 @@ public class IntervalCaptureControllerTest {
         field.set(controller, value);
     }
 
+    @Rule public final TemporaryFolder stills = new TemporaryFolder();
+
+    private int stillCount;
+
+    /** Admission reads the rendered still's size, so it must exist on disk. */
+    private java.nio.file.Path renderedStill() throws Exception {
+        java.io.File file = stills.newFile("still-" + (++stillCount) + ".jpg");
+        java.nio.file.Files.write(file.toPath(), new byte[]{1, 2, 3});
+        return file.toPath();
+    }
+
     private long shot() throws Exception {
         sequence.start(3, 1000, 0);
         long ticket = sequence.begin(0);
@@ -131,7 +144,7 @@ public class IntervalCaptureControllerTest {
         StillCaptureCompletion firstObserver = completion(first);
         set("intervalCompletionObserver", firstObserver);
         firstObserver.notifyImageSavedStatus(true, Paths.get("first.dng"));
-        firstObserver.notifyImageSavedStatus(true, Paths.get("first.jpg"));
+        firstObserver.notifyImageSavedStatus(true, renderedStill());
         firstObserver.finish(true);
         assertEquals(1, timelapse.state().frames());
         assertTrue(timelapse.state().active());
@@ -144,7 +157,7 @@ public class IntervalCaptureControllerTest {
         StillCaptureCompletion secondObserver = completion(second);
         set("intervalCompletionObserver", secondObserver);
         secondObserver.notifyImageSavedStatus(true, Paths.get("second.dng"));
-        secondObserver.notifyImageSavedStatus(true, Paths.get("second.jpg"));
+        secondObserver.notifyImageSavedStatus(true, renderedStill());
         secondObserver.finish(true);
 
         TimelapseCaptureSession.State state = timelapse.state();
@@ -358,7 +371,7 @@ public class IntervalCaptureControllerTest {
         set("intervalCompletionObserver", completion);
 
         completion.notifyImageSavedStatus(true, Paths.get("first.dng"));
-        completion.notifyImageSavedStatus(true, Paths.get("first.jpg"));
+        completion.notifyImageSavedStatus(true, renderedStill());
         completion.finish(true);
 
         assertTrue(timelapse.cancelled());
@@ -381,7 +394,7 @@ public class IntervalCaptureControllerTest {
         completion.onProcessingChanged(new NightStackResult(
                 true, 3, java.util.List.of(10L, 11L, 12L)));
         completion.notifyImageSavedStatus(true, Paths.get("first.dng"));
-        completion.notifyImageSavedStatus(true, Paths.get("first.jpg"));
+        completion.notifyImageSavedStatus(true, renderedStill());
         completion.finish(true);
 
         assertFalse(timelapse.cancelled());
