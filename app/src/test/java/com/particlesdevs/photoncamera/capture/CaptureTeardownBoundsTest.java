@@ -21,6 +21,6 @@ public class CaptureTeardownBoundsTest {
     }
 
     @Test public void burstBufferDrainWaitIsBounded() throws Exception {
-        assertTrue(controller().contains("drainDeadline"));
+        assertTrue(controller().contains("BoundedWait.until(() -> mImageSaver.implementation.IMAGE_BUFFER.size()"));
     }
 }
