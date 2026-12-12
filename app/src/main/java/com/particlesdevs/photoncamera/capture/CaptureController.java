@@ -10754,10 +10754,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     Handler seqH = mBackgroundHandler;
                     if (seqH == null) return;
                     seqH.postDelayed(() -> {
-                        while(mImageSaver.implementation.IMAGE_BUFFER.size() > PhotonCamera.getSettings().frameCount/2) {
-                            try {
-                                Thread.sleep(1);
-                            } catch (InterruptedException ignored) {}
+                        if (!BoundedWait.until(() -> mImageSaver.implementation.IMAGE_BUFFER.size()
+                                <= PhotonCamera.getSettings().frameCount / 2, 5000L)) {
+                            Log.w(TAG, "Burst buffer did not drain within 5s; continuing");
                         }
                         cameraEventsListener.onCaptureSequenceCompleted(null);
                     }, 100);
