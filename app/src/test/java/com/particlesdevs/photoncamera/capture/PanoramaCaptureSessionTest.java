@@ -16,7 +16,7 @@ public class PanoramaCaptureSessionTest {
         PanoramaCaptureSpec spec = new PanoramaCaptureSpec(70d, 35, 16, 4d, 4d, 8d);
         assertEquals(46.863195723165425d, spec.requiredAngularStepDegrees(), 1e-9);
         assertEquals(spec.requiredAngularStepDegrees(), spec.minimumAngularStepDegrees(), 1e-9);
-        assertEquals(64.2d, spec.maximumAngularStepDegrees(), 0.1d);
+        assertEquals(54.3d, spec.maximumAngularStepDegrees(), 0.1d);
         assertEquals(39.0d,
                 PanoramaCaptureSpec.phoneSweep(70d).requiredAngularStepDegrees(), 0.1d);
     }

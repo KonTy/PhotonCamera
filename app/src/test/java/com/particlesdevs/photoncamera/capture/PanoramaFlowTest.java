@@ -18,7 +18,7 @@ public class PanoramaFlowTest {
         double yaw = 0d;
         long t = 1_000;
         // A still takes ~1 s, so the sweep overshoots the ideal step; frames must still be accepted.
-        double[] steps = {0d, 45d, 58d, 40d, 62d};
+        double[] steps = {0d, 45d, 50d, 40d, 52d};
         for (int i = 0; i < steps.length; i++) {
             yaw += steps[i];
             Path frame = temporary.newFile("f" + i + ".jpg").toPath();
@@ -35,11 +35,11 @@ public class PanoramaFlowTest {
         assertTrue(session.accept(temporary.newFile("a.jpg").toPath(),
                 new PanoramaMotion(1, 0d, 0d, 0d, 1d)));
         assertFalse(session.accept(temporary.newFile("b.jpg").toPath(),
-                new PanoramaMotion(2, 80d, 0d, 0d, 1d)));
+                new PanoramaMotion(2, 70d, 0d, 0d, 1d)));
         assertEquals("overlap_exceeded", session.consider(
-                new PanoramaMotion(3, 80d, 0d, 0d, 1d)).reason());
+                new PanoramaMotion(3, 70d, 0d, 0d, 1d)).reason());
         assertTrue(session.accept(temporary.newFile("c.jpg").toPath(),
-                new PanoramaMotion(4, 60d, 0d, 0d, 1d)));
+                new PanoramaMotion(4, 45d, 0d, 0d, 1d)));
     }
 
     @Test public void diagnosticsPersistAndRotate() throws Exception {

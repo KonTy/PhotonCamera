@@ -7,8 +7,8 @@ public final class PanoramaCaptureSpec {
     public static final int MAX_FRAMES = 16;
     public static final int MIN_OVERLAP_PERCENT = 15;
     public static final int MAX_OVERLAP_PERCENT = 60;
-    /** Smallest overlap the stitcher can still match; the capture window ends here. */
-    public static final double MIN_STITCH_OVERLAP = 0.10d;
+    /** Smallest overlap that still stitches without ghosting; the capture window ends here. */
+    public static final double MIN_STITCH_OVERLAP = 0.25d;
 
     private final double fieldOfViewDegrees;
     private final double verticalFieldOfViewDegrees;

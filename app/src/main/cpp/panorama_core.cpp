@@ -335,7 +335,7 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
             const float wy = std::min(y + 1, h - y) / (h / 2.0f);
             const double theta = std::fabs((x - w / 2.0) / focal);
             ramp.at<float>(y, x) = coverage.at<uchar>(y, x) && theta < limit - 0.01
-                    ? std::min(1.0f, wx * 4) * std::min(1.0f, wy * 4) : 0.0f;
+                    ? std::min(1.0f, wx * 12) * std::min(1.0f, wy * 4) : 0.0f;
         }
     }
     const std::vector<double> gains = overlapGains(gray, coverage, origin, w, h);
