@@ -2513,6 +2513,7 @@ public class CameraFragment extends Fragment {
                     return;
                 }
                 PanoramaCaptureSession.State state = captureController.getPanoramaCaptureState();
+                overlay.setUiRotation(uiOrientation.viewRotation());
                 overlay.setState(captureController.getPanoramaGuideState(guide));
                 int message = switch (guide.reason()) {
                     case "first_frame" -> R.string.panorama_guide_first;

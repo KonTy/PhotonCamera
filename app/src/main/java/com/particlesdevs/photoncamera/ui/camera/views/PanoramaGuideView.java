@@ -31,6 +31,15 @@ public class PanoramaGuideView extends View {
         paint.setStrokeCap(Paint.Cap.ROUND);
     }
 
+    private int uiRotation;
+
+    /** Turns the guide with the held orientation so a landscape pan shows a horizontal line. */
+    public void setUiRotation(int degrees) {
+        if (uiRotation == degrees) return;
+        uiRotation = degrees;
+        invalidate();
+    }
+
     public void setState(@Nullable PanoramaGuideState next) {
         state = next;
         setVisibility(next == null ? GONE : VISIBLE);
@@ -47,6 +56,17 @@ public class PanoramaGuideView extends View {
         float cx = width / 2f;
         float cy = height / 2f;
         float span = Math.min(width * 0.32f, 220f * density);
+        canvas.save();
+        canvas.rotate(uiRotation, cx, cy);
+        try {
+            drawGuide(canvas, current, density, width, cx, cy, span);
+        } finally {
+            canvas.restore();
+        }
+    }
+
+    private void drawGuide(Canvas canvas, PanoramaGuideState current, float density,
+                           float width, float cx, float cy, float span) {
         boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
         boolean levelWarn = current.warning() == PanoramaGuideState.Warning.TILT
                 || current.warning() == PanoramaGuideState.Warning.HEIGHT
