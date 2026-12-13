@@ -18,7 +18,7 @@ import com.particlesdevs.photoncamera.capture.PanoramaGuideState;
  */
 public class PanoramaGuideView extends View {
     private static final int OK = 0xFF7BE495;
-    private static final int WARN = 0xFFFFB4AB;
+    private static final int WARN = 0xFFFF4040;
     private static final int NEUTRAL = 0xE6FFFFFF;
     private static final float PIXELS_PER_HEIGHT_DEGREE = 8f;
 
@@ -68,9 +68,7 @@ public class PanoramaGuideView extends View {
     private void drawGuide(Canvas canvas, PanoramaGuideState current, float density,
                            float width, float cx, float cy, float span) {
         boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
-        boolean levelWarn = current.warning() == PanoramaGuideState.Warning.TILT
-                || current.warning() == PanoramaGuideState.Warning.HEIGHT
-                || current.warning() == PanoramaGuideState.Warning.SIDEWAYS;
+        boolean levelWarn = current.warning() != PanoramaGuideState.Warning.NONE;
         int levelColor = levelWarn ? WARN : OK;
 
         paint.setStyle(Paint.Style.STROKE);

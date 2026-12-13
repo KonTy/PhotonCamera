@@ -2532,6 +2532,10 @@ public class CameraFragment extends Fragment {
                         state.frames(), state.frameLimit(), getString(message));
                 guideView.setText(text);
                 guideView.setContentDescription(text);
+                boolean bad = !guide.ready() && !guide.reason().equals("overlap_not_ready")
+                        && !guide.reason().equals("first_frame")
+                        && !guide.reason().equals("detecting_direction");
+                guideView.setTextColor(bad ? 0xFFFF4040 : 0xFFFFFFFF);
                 guideView.setVisibility(View.VISIBLE);
                 mCameraUIView.setShutterRecording(true);
                 mCameraUIView.activateShutterButton(true);
