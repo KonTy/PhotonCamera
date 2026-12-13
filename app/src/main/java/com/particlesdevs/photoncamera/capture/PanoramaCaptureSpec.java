@@ -8,7 +8,7 @@ public final class PanoramaCaptureSpec {
     public static final int MIN_OVERLAP_PERCENT = 15;
     public static final int MAX_OVERLAP_PERCENT = 60;
     /** Smallest overlap that still stitches without ghosting; the capture window ends here. */
-    public static final double MIN_STITCH_OVERLAP = 0.25d;
+    public static final double MIN_STITCH_OVERLAP = 0.18d;
 
     private final double fieldOfViewDegrees;
     private final double verticalFieldOfViewDegrees;
@@ -59,11 +59,11 @@ public final class PanoramaCaptureSpec {
     }
 
     public static PanoramaCaptureSpec phoneSweep(double fieldOfViewDegrees) {
-        return new PanoramaCaptureSpec(fieldOfViewDegrees, 45, MAX_FRAMES, 15d, 15d, 25d);
+        return new PanoramaCaptureSpec(fieldOfViewDegrees, 45, MAX_FRAMES, 15d, 15d, 60d);
     }
 
     public static PanoramaCaptureSpec phoneSweep(double horizontalDegrees, double verticalDegrees) {
-        return new PanoramaCaptureSpec(horizontalDegrees, verticalDegrees, 45, MAX_FRAMES, 15d, 15d, 25d);
+        return new PanoramaCaptureSpec(horizontalDegrees, verticalDegrees, 45, MAX_FRAMES, 15d, 15d, 60d);
     }
 
     public double fieldOfViewDegrees() { return fieldOfViewDegrees; }
