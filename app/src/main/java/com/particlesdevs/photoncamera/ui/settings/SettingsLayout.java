@@ -10,6 +10,7 @@ import androidx.preference.PreferenceScreen;
 
 import com.particlesdevs.photoncamera.R;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,8 +40,12 @@ final class SettingsLayout {
         root.removeAll();
         root.setOrderingAsAdded(false);
 
+        android.content.SharedPreferences prefs = manager.getSharedPreferences();
+        SettingsOverrides overrides = SettingsOverrides.parse(
+                prefs == null ? null : prefs.getString(SettingsOverrides.PREF_KEY, ""));
+        List<SettingsRegistry.TabPlan> plan = SettingsRegistry.plan(state, overrides);
         int tabOrder = 0;
-        for (SettingsRegistry.TabPlan tp : SettingsRegistry.plan(state)) {
+        for (SettingsRegistry.TabPlan tp : plan) {
             PreferenceScreen tab = newScreen(context, manager, tp.tab.key, tp.tab.title);
             tab.setOrder(tabOrder++);
             root.addPreference(tab);
@@ -55,6 +60,8 @@ final class SettingsLayout {
             }
         }
 
+        addArrangeEntry(context, manager, root, plan, live, overrides);
+
         List<String> pinned = SettingsRegistry.myMenuKeys();
         if (!pinned.isEmpty()) {
             PreferenceScreen menu = newScreen(context, manager, SettingsRegistry.MY_MENU_KEY,
@@ -68,6 +75,40 @@ final class SettingsLayout {
             cat.setOrderingAsAdded(false);
             fill(cat, null, spare, pinned);
         }
+    }
+
+    private static void addArrangeEntry(Context context, PreferenceManager manager,
+                                        PreferenceScreen root,
+                                        List<SettingsRegistry.TabPlan> plan,
+                                        Map<String, Preference> live, SettingsOverrides overrides) {
+        PreferenceScreen setup = null;
+        for (int i = 0; i < root.getPreferenceCount(); i++) {
+            Preference p = root.getPreference(i);
+            if (SettingsRegistry.Tab.SETUP.key.equals(p.getKey())) setup = (PreferenceScreen) p;
+        }
+        if (setup == null) return;
+        PreferenceCategory cat = newCategory(context, "pref_group_arrange", "Layout");
+        cat.setOrder(1000);
+        setup.addPreference(cat);
+        Preference arrange = new Preference(context);
+        arrange.setKey("pref_arrange_settings");
+        arrange.setTitle("Arrange settings");
+        arrange.setSummary("Move any setting to another group or reorder it");
+        arrange.setPersistent(false);
+        arrange.setOnPreferenceClickListener(p -> {
+            SettingsArranger.show(context, manager.getSharedPreferences(), plan, live, overrides);
+            return true;
+        });
+        cat.addPreference(arrange);
+        Preference reset = new Preference(context);
+        reset.setKey("pref_arrange_reset");
+        reset.setTitle("Reset layout to defaults");
+        reset.setPersistent(false);
+        reset.setOnPreferenceClickListener(p -> {
+            SettingsArranger.reset(context, manager.getSharedPreferences());
+            return true;
+        });
+        cat.addPreference(reset);
     }
 
     private static void fill(PreferenceCategory cat, Map<String, Preference> live,

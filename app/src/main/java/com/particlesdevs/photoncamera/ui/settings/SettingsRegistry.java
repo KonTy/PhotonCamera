@@ -130,6 +130,7 @@ public final class SettingsRegistry {
         group("shutter_silent", Tab.SHOOTING, "Shutter / Silent", 30, Mode.BOTH, false),
         group("zoom", Tab.SHOOTING, "Zoom", 40, Mode.BOTH, false),
         group("stabilization", Tab.SHOOTING, "Image Stabilization", 45, Mode.MOVIE, false),
+        group("lapse", Tab.SHOOTING, "Timelapse / Hyperlapse", 47, Mode.BOTH, false),
         group("shooting_display", Tab.SHOOTING, "Shooting Display", 50, Mode.BOTH, false),
         group("movie_format", Tab.SHOOTING, "Movie Format", 60, Mode.MOVIE, false),
         group("movie_lab", Tab.SHOOTING, "Movie Lab", 65, Mode.MOVIE, false),
@@ -180,12 +181,12 @@ public final class SettingsRegistry {
         s("pref_video_color_range_key", Type.LIST, "limited", "movie_format", Mode.MOVIE, Proc.ANY, false, 70),
         s("pref_video_ois_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 10),
         s("pref_video_screen_off_indicator_key", Type.SWITCH, "true", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
-        s("pref_lapse_close_device", Type.SWITCH, "false", "shooting_mode", Mode.STILL, Proc.ANY, false, 90),
-        s("pref_lapse_finish_later", Type.SWITCH, "false", "stabilization", Mode.MOVIE, Proc.ANY, false, 12),
-        s("pref_lapse_process_while_recording", Type.SWITCH, "false", "stabilization", Mode.MOVIE, Proc.ANY, false, 12),
-        s("pref_lapse_resolution", Type.LIST, "1920x1080", "stabilization", Mode.MOVIE, Proc.ANY, false, 11),
-        s("pref_lapse_list", Type.ACTION, null, "stabilization", Mode.MOVIE, Proc.ANY, false, 14),
-        s("pref_lapse_process_now", Type.ACTION, null, "stabilization", Mode.MOVIE, Proc.ANY, false, 13),
+        s("pref_lapse_close_device", Type.SWITCH, "false", "lapse", Mode.BOTH, Proc.ANY, false, 15),
+        s("pref_lapse_finish_later", Type.SWITCH, "false", "lapse", Mode.BOTH, Proc.ANY, false, 12),
+        s("pref_lapse_process_while_recording", Type.SWITCH, "false", "lapse", Mode.BOTH, Proc.ANY, false, 12),
+        s("pref_lapse_resolution", Type.LIST, "1920x1080", "lapse", Mode.BOTH, Proc.ANY, false, 11),
+        s("pref_lapse_list", Type.ACTION, null, "lapse", Mode.BOTH, Proc.ANY, false, 14),
+        s("pref_lapse_process_now", Type.ACTION, null, "lapse", Mode.BOTH, Proc.ANY, false, 13),
         s("pref_video_use_logical_id_key", Type.SWITCH, "false", "debug", Mode.MOVIE, Proc.ANY, true, 10),
         s("pref_video_logical_id_key", Type.TEXT, "0", "debug", Mode.MOVIE, Proc.ANY, true, 20),
         s("pref_video_logical_lenses_key", Type.TEXT, "", "debug", Mode.MOVIE, Proc.ANY, true, 30),
@@ -309,16 +310,38 @@ public final class SettingsRegistry {
         return m == Mode.MOVIE ? c.movie : !c.movie;
     }
 
-    /** Tabs and groups to show for a context; empty groups and tabs are dropped. */
+    public static boolean isRegistered(String key) {
+        for (Setting st : SETTINGS) if (st.key.equals(key)) return true;
+        return false;
+    }
+
     public static List<TabPlan> plan(Context c) {
+        return plan(c, null);
+    }
+
+    /**
+     * Tabs and groups to show for a context; empty groups and tabs are dropped. A moved setting
+     * keeps its own mode and advanced rules and ignores those of its new group.
+     */
+    public static List<TabPlan> plan(Context c, SettingsOverrides overrides) {
         Map<String, GroupPlan> byGroup = new HashMap<>();
-        List<Setting> sorted = new ArrayList<>(SETTINGS);
-        Collections.sort(sorted, Comparator.comparingInt(x -> x.order));
-        for (Setting st : sorted) {
-            Group g = GROUP_BY_ID.get(st.group);
+        Map<String, Integer> order = new HashMap<>();
+        Map<String, Group> groupOf = new HashMap<>();
+        List<Setting> sorted = new ArrayList<>();
+        for (Setting st : SETTINGS) {
+            SettingsOverrides.Placement moved = overrides == null ? null : overrides.get(st.key);
+            Group g = moved == null ? GROUP_BY_ID.get(st.group) : GROUP_BY_ID.get(moved.group);
             if (g == null) continue;
-            if (!c.showAdvanced && (st.advanced || g.advanced)) continue;
-            if (!modeVisible(g.mode, c) || !modeVisible(st.mode, c)) continue;
+            groupOf.put(st.key, g);
+            order.put(st.key, moved == null ? st.order : moved.order);
+            sorted.add(st);
+        }
+        Collections.sort(sorted, Comparator.comparingInt(x -> order.get(x.key)));
+        for (Setting st : sorted) {
+            Group g = groupOf.get(st.key);
+            boolean moved = !g.id.equals(st.group);
+            if (!c.showAdvanced && (st.advanced || (!moved && g.advanced))) continue;
+            if (!modeVisible(st.mode, c) || (!moved && !modeVisible(g.mode, c))) continue;
             if (st.proc == Proc.HDRX && !c.hdrx) continue;
             if (st.proc == Proc.JPEG && c.hdrx) continue;
             GroupPlan gp = byGroup.get(g.id);

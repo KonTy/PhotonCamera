@@ -118,6 +118,62 @@ public class SettingsRegistryTest {
     }
 
     @Test
+    public void pinnedKeysHaveNoDuplicates() {
+        assertEquals(new HashSet<>(SettingsRegistry.MY_MENU).size(), SettingsRegistry.MY_MENU.size());
+    }
+
+    @Test
+    public void lapsePrefsShareOneGroupInBothModes() {
+        for (SettingsRegistry.Setting s : SettingsRegistry.SETTINGS) {
+            if (s.key.startsWith("pref_lapse_")) {
+                assertEquals(s.key, "lapse", s.group);
+                assertEquals(s.key, SettingsRegistry.Mode.BOTH, s.mode);
+            }
+        }
+    }
+
+    @Test
+    public void overridesMoveAndReorderWithoutChangingTheRegistry() {
+        SettingsRegistry.Context ctx = new SettingsRegistry.Context(true, false, true, false);
+        SettingsOverrides o = new SettingsOverrides();
+        // A movie-only setting moved into a still group stays visible only in movie mode.
+        o.moveToGroup("pref_video_ois_key", "zoom", new ArrayList<>());
+        assertTrue(keys(SettingsRegistry.plan(new SettingsRegistry.Context(true, true, true, false), o))
+                .contains("pref_video_ois_key"));
+        assertFalse(keys(SettingsRegistry.plan(ctx, o)).contains("pref_video_ois_key"));
+        SettingsRegistry.TabPlan shooting = SettingsRegistry.plan(
+                new SettingsRegistry.Context(true, true, true, false), o).get(0);
+        boolean inZoom = false;
+        for (SettingsRegistry.GroupPlan gp : shooting.groups)
+            if (gp.group.id.equals("zoom")) inZoom = gp.keys.contains("pref_video_ois_key");
+        assertTrue(inZoom);
+
+        List<String> zoom = new ArrayList<>();
+        for (SettingsRegistry.TabPlan tp : SettingsRegistry.plan(ctx, null))
+            for (SettingsRegistry.GroupPlan gp : tp.groups)
+                if (gp.group.id.equals("shooting_display")) zoom = gp.keys;
+        SettingsOverrides o2 = new SettingsOverrides();
+        o2.shift(zoom.get(0), "shooting_display", zoom, 1);
+        List<String> moved = new ArrayList<>();
+        for (SettingsRegistry.TabPlan tp : SettingsRegistry.plan(ctx, o2))
+            for (SettingsRegistry.GroupPlan gp : tp.groups)
+                if (gp.group.id.equals("shooting_display")) moved = gp.keys;
+        assertEquals(zoom.get(0), moved.get(1));
+        assertEquals(zoom.get(1), moved.get(0));
+    }
+
+    @Test
+    public void overridesRoundTripAndDropUnknownEntries() {
+        SettingsOverrides o = new SettingsOverrides();
+        o.moveToGroup("pref_horizon", "zoom", new ArrayList<>());
+        SettingsOverrides back = SettingsOverrides.parse(o.serialize() + ";nope=zoom:10;pref_horizon=bad:1");
+        assertEquals("zoom", back.get("pref_horizon").group);
+        assertEquals(1, back.serialize().split(";").length);
+        o.reset();
+        assertTrue(o.isEmpty());
+    }
+
+    @Test
     public void heicBitDepthLivesUnderShootingImageQuality() {
         for (SettingsRegistry.Setting s : SettingsRegistry.SETTINGS) {
             if (s.key.equals("pref_heic_bit_depth")) {
