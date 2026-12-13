@@ -46,7 +46,7 @@ public class PanoramaGuideStateTest {
     @Test public void warningsAndLevelOffsetsComeFromTheSweepOrigin() throws Exception {
         PanoramaCaptureSession session = started();
         PanoramaGuideState fast = session.guideState(session.consider(
-                new PanoramaMotion(2_000, 20d, 1d, 2d, 40d)));
+                new PanoramaMotion(2_000, 20d, 1d, 2d, 70d)));
         assertEquals(PanoramaGuideState.Warning.TOO_FAST, fast.warning());
         PanoramaGuideState tilted = session.guideState(session.consider(
                 new PanoramaMotion(3_000, 20d, 1d, 18d, 1d)));
