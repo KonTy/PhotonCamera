@@ -68,6 +68,8 @@ public final class PanoramaCaptureSession {
         return true;
     }
 
+    private static final double BACKWARD_JITTER_DEGREES = 3d;
+
     public synchronized Guide consider(PanoramaMotion motion) {
         Objects.requireNonNull(motion);
         if (status != Status.CAPTURING)
@@ -98,9 +100,9 @@ public final class PanoramaCaptureSession {
                     motion, 0d);
         double signedStep = PanoramaMotion.wrappedDeltaDegrees(
                 last.axisDegrees(sweepAxis), motion.axisDegrees(sweepAxis));
-        if (signedStep * sweepDirection < 0d)
+        if (signedStep * sweepDirection < -BACKWARD_JITTER_DEGREES)
             return guide(false, "wrong_direction", motion, Math.abs(signedStep));
-        double step = Math.abs(signedStep);
+        double step = Math.max(0d, signedStep * sweepDirection);
         if (step < spec.minimumAngularStepDegrees(sweepAxis))
             return guide(false, "overlap_not_ready", motion, step);
         if (step > spec.maximumAngularStepDegrees(sweepAxis))

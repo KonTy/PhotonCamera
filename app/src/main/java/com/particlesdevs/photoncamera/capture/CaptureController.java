@@ -9076,6 +9076,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaFrameSequence = 0;
             panoramaFrameFailures = 0;
             panoramaQuality = new PanoramaFrameQuality();
+            panoramaSmoothedSpeed = -1f;
+            panoramaThumbs.clear();
             panoramaGuideLogKey = null;
             panoramaLog("start fov=" + session.spec().fieldOfViewDegrees());
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
@@ -9220,6 +9222,43 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 ? degrees : fallback;
     }
 
+    private float panoramaSmoothedSpeed = -1f;
+    private long panoramaSpeedNs;
+    private final java.util.List<android.graphics.Bitmap> panoramaThumbs =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public java.util.List<android.graphics.Bitmap> getPanoramaThumbnails() {
+        return panoramaThumbs;
+    }
+
+    private void addPanoramaThumbnail(Path still) {
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(still.toString(), bounds);
+            int longest = Math.max(bounds.outWidth, bounds.outHeight);
+            if (longest <= 0) return;
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize = Math.max(1, longest / 320);
+            android.graphics.Bitmap thumb = android.graphics.BitmapFactory.decodeFile(still.toString(), opts);
+            if (thumb != null) panoramaThumbs.add(thumb);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Low-passes the gyro speed so a single noisy sample cannot flag a slow sweep as too fast. */
+    private float smoothedPanoramaSpeed(float raw, long timestampNs) {
+        if (panoramaSmoothedSpeed < 0f || timestampNs <= panoramaSpeedNs) {
+            panoramaSmoothedSpeed = raw;
+        } else {
+            float dt = (timestampNs - panoramaSpeedNs) * 1e-9f;
+            float alpha = Math.min(1f, dt / 0.35f);
+            panoramaSmoothedSpeed += alpha * (raw - panoramaSmoothedSpeed);
+        }
+        panoramaSpeedNs = timestampNs;
+        return panoramaSmoothedSpeed;
+    }
+
     private PanoramaMotion currentPanoramaMotion() {
         var gyro = PhotonCamera.getGyro();
         com.particlesdevs.photoncamera.control.Gyro.OrientationSnapshot orientation =
@@ -9231,7 +9270,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 orientation == null ? 0d : orientation.yawDeg,
                 orientation == null ? 0d : orientation.pitchDeg,
                 orientation == null ? 0d : orientation.rollDeg,
-                gyro == null ? 0d : gyro.getAngularSpeedDps());
+                gyro == null ? 0d : smoothedPanoramaSpeed(gyro.getAngularSpeedDps(), timestamp));
     }
 
     private void panoramaLog(String event) {
@@ -10347,7 +10386,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 if (!session.accept(still, motion))
                     rejected = "frame did not meet guidance: " + session.consider(motion).reason();
-                else panoramaQuality.accepted(sharpness);
+                else {
+                    panoramaQuality.accepted(sharpness);
+                    addPanoramaThumbnail(still);
+                }
             }
         } catch (RuntimeException error) {
             Log.e(TAG, "Panorama frame could not be admitted", error);

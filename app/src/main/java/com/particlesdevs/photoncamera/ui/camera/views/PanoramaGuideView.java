@@ -25,6 +25,14 @@ public class PanoramaGuideView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path chevron = new Path();
     private PanoramaGuideState state;
+    private java.util.List<android.graphics.Bitmap> thumbs = java.util.Collections.emptyList();
+    private final android.graphics.RectF strip = new android.graphics.RectF();
+
+    /** Captured frames, drawn side by side in a small window like the Samsung panorama preview. */
+    public void setThumbnails(java.util.List<android.graphics.Bitmap> next) {
+        thumbs = next == null ? java.util.Collections.emptyList() : next;
+        invalidate();
+    }
 
     public PanoramaGuideView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -101,6 +109,7 @@ public class PanoramaGuideView extends View {
 
         drawChevrons(canvas, cx, cy, span, density, current.direction(), current.axis());
         drawProgress(canvas, cx, density, (float) current.progress());
+        drawStrip(canvas, cx, density, 84f * density, vertical);
     }
 
     private void drawChevrons(Canvas canvas, float cx, float cy, float span, float density,
@@ -137,6 +146,36 @@ public class PanoramaGuideView extends View {
             chevron.lineTo(tip - side * size, cy + size);
         }
         canvas.drawPath(chevron, paint);
+    }
+
+    private void drawStrip(Canvas canvas, float cx, float density, float top, boolean vertical) {
+        java.util.List<android.graphics.Bitmap> list = thumbs;
+        if (list.isEmpty()) return;
+        float h = 72f * density;
+        float w = 200f * density;
+        strip.set(cx - w / 2f, top, cx + w / 2f, top + h);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x99000000);
+        canvas.drawRoundRect(strip, 6f * density, 6f * density, paint);
+        canvas.save();
+        canvas.clipRect(strip);
+        int n = list.size();
+        float fw = h * 0.75f;
+        float step = n > 1 ? Math.min(fw * 0.55f, (w - fw) / (n - 1)) : 0f;
+        float start = cx + (n > 1 ? -(step * (n - 1) + fw) / 2f : -fw / 2f);
+        for (int i = 0; i < n; i++) {
+            android.graphics.Bitmap b = list.get(i);
+            if (b == null || b.isRecycled()) continue;
+            float left = start + step * i;
+            canvas.drawBitmap(b, null, new android.graphics.RectF(left, top + 4f * density,
+                    left + fw, top + h - 4f * density), null);
+        }
+        canvas.restore();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f * density);
+        paint.setColor(0xFFFFFFFF);
+        canvas.drawRoundRect(strip, 6f * density, 6f * density, paint);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void drawProgress(Canvas canvas, float cx, float density, float progress) {
