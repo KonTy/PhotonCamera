@@ -255,6 +255,29 @@ int main() {
         printf("misaligned gyro red blocks: %d width=%d (%s)\n", big, out.cols, note.c_str());
         CHECK(e.empty() && big == 1 && out.cols < 2100, "a wrong gyro shift still registers the overlap once");
     }
+    {
+        // Close desk: the gyro says almost a full frame, the pictures overlap by 1100px.
+        cv::Mat wall = scene(false);
+        cv::rectangle(wall, {1600, 200}, {1760, 900}, cv::Scalar(0, 0, 255), -1);
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 2; i++) {
+            cv::Mat f = wall(cv::Rect(400 + i * 300, 0, 1400, 1200)).clone();
+            std::string p = "/tmp/pano_host_close" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, f); s.push_back(p); yaw.push_back(i * 55.0);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g);
+        out = cv::imread("/tmp/pano_host_out.jpg");
+        cv::Mat red;
+        cv::inRange(out, cv::Scalar(0, 0, 200), cv::Scalar(40, 40, 255), red);
+        cv::Mat labels, stats, centroids;
+        int blobs = cv::connectedComponentsWithStats(red, labels, stats, centroids, 8, CV_32S);
+        int big = 0;
+        for (int i = 1; i < blobs; i++) if (stats.at<int>(i, cv::CC_STAT_AREA) > 20000) big++;
+        printf("close-desk red blocks: %d width=%d (%s)\n", big, out.cols, note.c_str());
+        CHECK(e.empty() && big == 1 && out.cols < 2000, "a close sweep is not pasted as two pictures");
+    }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
 }

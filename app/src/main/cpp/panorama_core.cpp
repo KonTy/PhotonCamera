@@ -396,18 +396,18 @@ double pairSad(const cv::Mat& a, const cv::Mat& b, int dx, int dy) {
 
 struct Shift { int dx, dy; double error; };
 
-// Gyro gives the first guess. A close desk does not move by that many pixels, so the real
-// overlap is searched well to either side of the guess and the lowest difference wins.
+// Gyro gives the first guess. A close desk moves far less than that angle, so every legal
+// overlap is scored. The guess is kept unless the pictures clearly match better somewhere else.
 Shift searchShift(const cv::Mat& a, const cv::Mat& b, int predDx, int predDy) {
     const int w = a.cols, h = a.rows;
+    const int maxDx = w - std::max(32, w / 8);
     Shift best{predDx, predDy, pairSad(a, b, predDx, predDy)};
-    const int step = std::max(4, w / 48);
-    const int xRadius = w / 2;
-    const int yRadius = std::max(step, h / 6);
+    const int step = std::max(4, w / 64);
+    const int yRadius = std::max(step, h / 8);
     for (int dy = predDy - yRadius; dy <= predDy + yRadius; dy += step) {
-        for (int dx = predDx - xRadius; dx <= predDx + xRadius; dx += step) {
+        for (int dx = -maxDx; dx <= maxDx; dx += step) {
             const double error = pairSad(a, b, dx, dy);
-            if (error < best.error) best = {dx, dy, error};
+            if (error + 1.5 < best.error) best = {dx, dy, error};
         }
     }
     const int fine = std::max(1, step / 3);
