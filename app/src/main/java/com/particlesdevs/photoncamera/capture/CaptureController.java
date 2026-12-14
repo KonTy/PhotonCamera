@@ -9081,7 +9081,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaSmoothedSpeed = -1f;
             panoramaThumbs.clear();
             panoramaGuideLogKey = null;
-            panoramaLog("start fov=" + session.spec().fieldOfViewDegrees());
+            panoramaLog("start fov=" + session.spec().fieldOfViewDegrees()
+                    + " vfov=" + session.spec().verticalFieldOfViewDegrees()
+                    + " portrait=" + (PhotonCamera.getGravity().getCameraRotation(mSensorOrientation) % 180 == 90));
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
             schedulePanoramaAdvance();
             return true;
@@ -9213,13 +9215,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
         if (focal == null || focal.length == 0 || physical == null || physical.getWidth() <= 0f)
             return fallback;
+        Float active = mPreviewCaptureResult == null ? null
+                : mPreviewCaptureResult.get(android.hardware.camera2.CaptureResult.LENS_FOCAL_LENGTH);
+        float focalMm = active != null && active > 0f && Float.isFinite(active) ? active : focal[0];
         boolean portrait = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation) % 180 == 90;
         // The sensor is landscape-native; the JPEG is rotated upright, so a portrait capture
         // swaps which sensor side is horizontal.
         boolean useWidth = horizontal != portrait;
         double sensorDimension = useWidth ? physical.getWidth() : physical.getHeight();
         double degrees = Math.toDegrees(
-                2d * Math.atan(sensorDimension / (2d * focal[0])));
+                2d * Math.atan(sensorDimension / (2d * focalMm)));
         return Double.isFinite(degrees) && degrees >= (horizontal ? 20d : 10d) && degrees <= 120d
                 ? degrees : fallback;
     }

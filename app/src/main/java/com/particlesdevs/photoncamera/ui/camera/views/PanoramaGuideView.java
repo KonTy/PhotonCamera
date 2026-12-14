@@ -66,13 +66,24 @@ public class PanoramaGuideView extends View {
         canvas.save();
         canvas.rotate(uiRotation, cx, cy);
         try {
-            drawPreview(canvas, current, density, width, height, cx, cy);
+            // This turn matches the controls, so the rect is upright for the hold and covers
+            // the landscape viewfinder the window would otherwise keep showing.
+            boolean turned = Math.floorMod(uiRotation, 180) == 90;
+            float userW = turned ? height : width;
+            float userH = turned ? width : height;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF000000);
+            android.graphics.RectF seen = new android.graphics.RectF(
+                    cx - userW / 2f, cy - userH / 2f, cx + userW / 2f, cy + userH / 2f);
+            canvas.drawRect(seen, paint);
+            if (liveFrame != null && !liveFrame.isRecycled()) drawFitted(canvas, liveFrame, seen);
+            drawPreview(canvas, current, density, userW, userH, cx, cy);
         } finally {
             canvas.restore();
         }
     }
 
-    /** Captured frames plus the live viewfinder at the leading edge. */
+    /** Captured frames plus the live viewfinder at the leading edge, upright for the hold. */
     private void drawPreview(Canvas canvas, PanoramaGuideState current, float density,
                              float width, float height, float cx, float cy) {
         java.util.ArrayList<android.graphics.Bitmap> frames = new java.util.ArrayList<>();
@@ -84,17 +95,29 @@ public class PanoramaGuideView extends View {
         if (frames.isEmpty()) return;
         if (current.direction() < 0) java.util.Collections.reverse(frames);
 
+        // The canvas is already turned with the phone, so width/height here are the
+        // window's. A portrait hold wants tall frames along the user's horizontal.
+        boolean heldSideways = Math.floorMod(uiRotation, 180) == 90;
         boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
         float along = vertical ? height : width;
-        float frame = Math.min(Math.min(width, height) * 0.30f, 156f * density);
-        float slot = frame * 0.78f;
-        float pad = 6f * density;
+        float crossLimit = vertical ? width : height;
+        float frame = Math.min(crossLimit * (heldSideways ? 0.72f : 0.42f), 280f * density);
+        float pad = 8f * density;
         int n = frames.size();
-        float step = n <= 1 ? 0f : Math.min(slot + 3f * density, (along * 0.88f - slot) / (n - 1));
-        float span = n <= 1 ? slot : step * (n - 1) + slot;
+        float[] slot = new float[n];
+        float total = 0f;
+        for (int i = 0; i < n; i++) {
+            android.graphics.Bitmap bitmap = frames.get(i);
+            float aspect = bitmap.getWidth() / (float) Math.max(1, bitmap.getHeight());
+            slot[i] = vertical ? frame / Math.max(0.2f, aspect) : frame * aspect;
+            total += slot[i];
+        }
+        float gap = 3f * density;
+        float natural = total + gap * Math.max(0, n - 1);
+        float fit = Math.min(1f, (along * 0.92f) / Math.max(1f, natural));
+        float span = natural * fit;
         float start = (vertical ? cy : cx) - span / 2f;
-        float cross = vertical ? cx : Math.min(height - frame / 2f - pad,
-                Math.max(frame / 2f + pad, cy + height * 0.06f));
+        float cross = vertical ? cx : cy;
         if (vertical) {
             strip.set(cx - frame / 2f - pad, start - pad, cx + frame / 2f + pad, start + span + pad);
         } else {
@@ -105,19 +128,21 @@ public class PanoramaGuideView extends View {
         canvas.drawRoundRect(strip, 8f * density, 8f * density, paint);
         canvas.save();
         canvas.clipRect(strip);
+        float at = start;
         for (int i = 0; i < n; i++) {
             android.graphics.Bitmap frameBitmap = frames.get(i);
-            float at = start + step * i;
+            float length = slot[i] * fit;
             android.graphics.RectF dest = vertical
-                    ? new android.graphics.RectF(cx - slot / 2f, at, cx + slot / 2f, at + frame * 0.72f)
-                    : new android.graphics.RectF(at, cross - frame / 2f, at + slot, cross + frame / 2f);
-            canvas.drawBitmap(frameBitmap, null, dest, null);
+                    ? new android.graphics.RectF(cx - frame / 2f, at, cx + frame / 2f, at + length)
+                    : new android.graphics.RectF(at, cross - frame / 2f, at + length, cross + frame / 2f);
+            drawFitted(canvas, frameBitmap, dest);
             if (hasLive && frameBitmap == liveFrame) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2f * density);
                 paint.setColor(0xFFFFFFFF);
                 canvas.drawRect(dest, paint);
             }
+            at += length + gap * fit;
         }
         canvas.restore();
         paint.setStyle(Paint.Style.STROKE);
@@ -125,5 +150,17 @@ public class PanoramaGuideView extends View {
         paint.setColor(0xFFFFFFFF);
         canvas.drawRoundRect(strip, 8f * density, 8f * density, paint);
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** Fits the bitmap into dest without stretching it into a landscape slot. */
+    private void drawFitted(Canvas canvas, android.graphics.Bitmap bitmap,
+                            android.graphics.RectF dest) {
+        float scale = Math.min(dest.width() / Math.max(1, bitmap.getWidth()),
+                dest.height() / Math.max(1, bitmap.getHeight()));
+        float dw = bitmap.getWidth() * scale;
+        float dh = bitmap.getHeight() * scale;
+        canvas.drawBitmap(bitmap, null, new android.graphics.RectF(
+                dest.centerX() - dw / 2f, dest.centerY() - dh / 2f,
+                dest.centerX() + dw / 2f, dest.centerY() + dh / 2f), null);
     }
 }

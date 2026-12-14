@@ -2509,6 +2509,7 @@ public class CameraFragment extends Fragment {
                 if (guide == null) {
                     overlay.setLiveFrame(null);
                     overlay.setState(null);
+                    resetPanoramaPreviewOrientation();
                     guideView.setVisibility(View.GONE);
                     mCameraUIView.setShutterRecording(false);
                     mCameraUIView.activateShutterButton(false);
@@ -2516,7 +2517,9 @@ public class CameraFragment extends Fragment {
                     return;
                 }
                 PanoramaCaptureSession.State state = captureController.getPanoramaCaptureState();
-                overlay.setUiRotation(uiOrientation.viewRotation());
+                int held = uiOrientation.viewRotation();
+                orientPanoramaPreview(held);
+                overlay.setUiRotation(held);
                 overlay.setThumbnails(captureController.getPanoramaThumbnails());
                 overlay.setState(captureController.getPanoramaGuideState(guide));
                 refreshPanoramaLive(overlay);
@@ -2546,6 +2549,38 @@ public class CameraFragment extends Fragment {
                 mCameraUIView.activateShutterButton(true);
                 mCameraUIView.lockUIForBurst(true);
             });
+        }
+
+        /** Turns the viewfinder with the held phone, the same way the controls turn, so a
+         *  portrait hold does not keep showing the landscape window. */
+        private void orientPanoramaPreview(int degrees) {
+            if (cameraFragmentBinding == null) return;
+            android.view.View texture = cameraFragmentBinding.texture;
+            if (texture.getWidth() <= 0 || texture.getHeight() <= 0) {
+                texture.post(() -> orientPanoramaPreview(degrees));
+                return;
+            }
+            int quarter = Math.floorMod(degrees, 360);
+            boolean sideways = quarter == 90 || quarter == 270;
+            float scale = 1f;
+            if (sideways) {
+                scale = Math.max(texture.getWidth(), texture.getHeight())
+                        / (float) Math.min(texture.getWidth(), texture.getHeight());
+            }
+            texture.setPivotX(texture.getWidth() / 2f);
+            texture.setPivotY(texture.getHeight() / 2f);
+            texture.setRotation(degrees);
+            texture.setScaleX(scale);
+            texture.setScaleY(scale);
+        }
+
+        private void resetPanoramaPreviewOrientation() {
+            if (cameraFragmentBinding == null) return;
+            android.view.View texture = cameraFragmentBinding.texture;
+            texture.animate().cancel();
+            texture.setRotation(0f);
+            texture.setScaleX(1f);
+            texture.setScaleY(1f);
         }
 
         private void refreshPanoramaLive(PanoramaGuideView overlay) {

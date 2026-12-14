@@ -243,38 +243,46 @@ std::vector<double> overlapGains(const std::vector<cv::Mat>& gray, const cv::Mat
     return gains;
 }
 
-// Last resort when feature matching fails (blank walls, night, motion blur): place the
-// frames on a cylinder using the recorded yaw, refine each seam by phase correlation and
-// feather-blend. Always produces an image for 2 or more frames.
+// Place frames by the recorded yaw, refine each seam by phase correlation and feather-blend.
+// flat keeps every frame rectangular (ordinary phone sweeps; a cylinder bends a close desk).
+// The cylindrical remap is only for a wide distant sweep. Always produces an image for 2+ frames.
 cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
-                     double fieldOfViewDegrees, cv::Mat& validityOut) {
+                     double fieldOfViewDegrees, cv::Mat& validityOut, bool flat) {
     const size_t count = originals.size();
     const double scale = std::min(1.0, 2000.0 / originals[0].cols);
     const int w = static_cast<int>(originals[0].cols * scale);
     const int h = static_cast<int>(originals[0].rows * scale);
     const double focal = (w / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
-    cv::Mat mapX(h, w, CV_32F), mapY(h, w, CV_32F);
-    const double limit = std::atan((w / 2.0) / focal);
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            const double theta = (x - w / 2.0) / focal;
-            const double height = (y - h / 2.0) / focal;
-            mapX.at<float>(y, x) = static_cast<float>(focal * std::tan(theta) + w / 2.0);
-            mapY.at<float>(y, x) = static_cast<float>(focal * height / std::cos(theta) + h / 2.0);
-        }
-    }
-    // Remap coverage: only samples that really come from inside the source frame are valid.
+    const double limit = flat ? 1e9 : std::atan((w / 2.0) / focal);
     cv::Mat coverage;
-    cv::remap(cv::Mat(h, w, CV_8U, cv::Scalar(255)), coverage, mapX, mapY, cv::INTER_NEAREST,
-              cv::BORDER_CONSTANT, cv::Scalar(0));
-    cv::erode(coverage, coverage, cv::Mat::ones(5, 5, CV_8U));
     std::vector<cv::Mat> warped(count), gray(count);
-    for (size_t i = 0; i < count; ++i) {
-        cv::Mat small;
-        cv::resize(originals[i], small, cv::Size(w, h), 0, 0, cv::INTER_AREA);
-        cv::remap(small, warped[i], mapX, mapY, cv::INTER_LINEAR, cv::BORDER_CONSTANT);
-        cv::cvtColor(warped[i], gray[i], cv::COLOR_BGR2GRAY);
-        gray[i].convertTo(gray[i], CV_32F);
+    if (flat) {
+        coverage = cv::Mat(h, w, CV_8U, cv::Scalar(255));
+        for (size_t i = 0; i < count; ++i) {
+            cv::resize(originals[i], warped[i], cv::Size(w, h), 0, 0, cv::INTER_AREA);
+            cv::cvtColor(warped[i], gray[i], cv::COLOR_BGR2GRAY);
+            gray[i].convertTo(gray[i], CV_32F);
+        }
+    } else {
+        cv::Mat mapX(h, w, CV_32F), mapY(h, w, CV_32F);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const double theta = (x - w / 2.0) / focal;
+                const double height = (y - h / 2.0) / focal;
+                mapX.at<float>(y, x) = static_cast<float>(focal * std::tan(theta) + w / 2.0);
+                mapY.at<float>(y, x) = static_cast<float>(focal * height / std::cos(theta) + h / 2.0);
+            }
+        }
+        cv::remap(cv::Mat(h, w, CV_8U, cv::Scalar(255)), coverage, mapX, mapY, cv::INTER_NEAREST,
+                  cv::BORDER_CONSTANT, cv::Scalar(0));
+        cv::erode(coverage, coverage, cv::Mat::ones(5, 5, CV_8U));
+        for (size_t i = 0; i < count; ++i) {
+            cv::Mat small;
+            cv::resize(originals[i], small, cv::Size(w, h), 0, 0, cv::INTER_AREA);
+            cv::remap(small, warped[i], mapX, mapY, cv::INTER_LINEAR, cv::BORDER_CONSTANT);
+            cv::cvtColor(warped[i], gray[i], cv::COLOR_BGR2GRAY);
+            gray[i].convertTo(gray[i], CV_32F);
+        }
     }
     auto delta = [&](size_t i) {
         double d = yawDegrees[i] - yawDegrees[i - 1];
@@ -416,8 +424,20 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         progress(30);
         double spanLow = 1e9, spanHigh = -1e9;
         for (double yaw : yawDegrees) { spanLow = std::min(spanLow, yaw); spanHigh = std::max(spanHigh, yaw); }
+        const double span = spanHigh - spanLow;
+        // A close desk bent into a cylinder is what the saved pictures looked like. Keep an
+        // ordinary sweep rectangular; only a wide sweep is allowed to use a projection.
+        const bool flatSweep = yawDegrees.size() == images.size() && span <= 90.0;
         const bool cylindrical = yawDegrees.size() == images.size() && !yawDegrees.empty()
-                && spanHigh - spanLow + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
+                && span + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
+        if (flatSweep) {
+            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, true);
+            if (!panorama.empty()) {
+                note = "flat sensor stitch; ";
+                geometry.reprojected = false;
+                panorama = autoCrop(panorama, validity, geometry, note);
+            }
+        }
         for (size_t attempt = 0; attempt < 2 && panorama.empty(); ++attempt) {
             auto stitcher = makeStitcher(attempts[attempt].confidence,
                     attempts[attempt].features, attempts[attempt].allPairs, cylindrical);
@@ -455,7 +475,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             if (yawDegrees.size() != images.size())
                 return std::string("Panorama registration failed: ") + reasons;
             progress(70);
-            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity);
+            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, false);
             if (panorama.empty())
                 return std::string("Panorama failed: ") + reasons + "sensor stitch empty";
             note = reasons + "sensor-guided stitch used";
