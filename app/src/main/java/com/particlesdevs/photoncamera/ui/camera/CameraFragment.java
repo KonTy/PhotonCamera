@@ -2509,7 +2509,6 @@ public class CameraFragment extends Fragment {
                 if (guide == null) {
                     overlay.setLiveFrame(null);
                     overlay.setState(null);
-                    resetPanoramaPreviewOrientation();
                     guideView.setVisibility(View.GONE);
                     mCameraUIView.setShutterRecording(false);
                     mCameraUIView.activateShutterButton(false);
@@ -2517,9 +2516,7 @@ public class CameraFragment extends Fragment {
                     return;
                 }
                 PanoramaCaptureSession.State state = captureController.getPanoramaCaptureState();
-                int held = uiOrientation.viewRotation();
-                orientPanoramaPreview(held);
-                overlay.setUiRotation(held);
+                overlay.setUiRotation(uiOrientation.viewRotation());
                 overlay.setThumbnails(captureController.getPanoramaThumbnails());
                 overlay.setState(captureController.getPanoramaGuideState(guide));
                 refreshPanoramaLive(overlay);

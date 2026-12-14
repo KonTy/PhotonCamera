@@ -6,6 +6,9 @@
 #include <opencv2/stitching.hpp>
 #include <opencv2/stitching/warpers.hpp>
 #include <opencv2/stitching/detail/warpers.hpp>
+#include <opencv2/stitching/detail/seam_finders.hpp>
+#include <opencv2/stitching/detail/blenders.hpp>
+#include <opencv2/stitching/detail/util.hpp>
 
 #include <algorithm>
 #include <stdexcept>
@@ -370,6 +373,156 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
     return out8;
 }
 
+// OpenCV's cylindrical warper (Brown & Lowe / AutoStitch) with the phone gyro supplying the
+// rotation. Feature matching is not allowed to invent the pose: on a close desk it bends the
+// picture. A seam is cut through the overlap so the two frames are not averaged into a ghost.
+cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
+                           double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note) {
+    try {
+    const size_t count = originals.size();
+    if (count < 2 || yawDegrees.size() != count) return {};
+    const double longSide = std::max(originals[0].cols, originals[0].rows);
+    const double scale = std::min(1.0, 2000.0 / longSide);
+    const int w = std::max(2, static_cast<int>(std::lround(originals[0].cols * scale)));
+    const int h = std::max(2, static_cast<int>(std::lround(originals[0].rows * scale)));
+    const float focal = static_cast<float>((w / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0));
+    if (!(focal > 1.f)) return {};
+    std::vector<cv::Mat> small(count);
+    for (size_t i = 0; i < count; ++i) {
+        if (originals[i].cols == w && originals[i].rows == h) small[i] = originals[i];
+        else cv::resize(originals[i], small[i], cv::Size(w, h), 0, 0, cv::INTER_AREA);
+    }
+    cv::Mat K = cv::Mat::eye(3, 3, CV_32F);
+    K.at<float>(0, 0) = focal;
+    K.at<float>(1, 1) = focal;
+    K.at<float>(0, 2) = w / 2.f;
+    K.at<float>(1, 2) = h / 2.f;
+    auto rotation = [](float radians) {
+        cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
+        const float c = std::cos(radians), s = std::sin(radians);
+        R.at<float>(0, 0) = c;
+        R.at<float>(0, 2) = s;
+        R.at<float>(2, 0) = -s;
+        R.at<float>(2, 2) = c;
+        return R;
+    };
+    struct Frame { cv::Mat image, mask; cv::Point corner; };
+    auto project = [&](double sign) {
+        std::vector<Frame> frames(count);
+        cv::detail::CylindricalWarper warper(focal);
+        const double origin = yawDegrees[0];
+        for (size_t i = 0; i < count; ++i) {
+            double rel = yawDegrees[i] - origin;
+            while (rel > 180.0) rel -= 360.0;
+            while (rel < -180.0) rel += 360.0;
+            cv::Mat R = rotation(static_cast<float>(sign * rel * kPi / 180.0));
+            frames[i].corner = warper.warp(small[i], K, R, cv::INTER_LINEAR, cv::BORDER_CONSTANT,
+                                           frames[i].image);
+            cv::Mat solid(small[i].size(), CV_8U, cv::Scalar(255));
+            warper.warp(solid, K, R, cv::INTER_NEAREST, cv::BORDER_CONSTANT, frames[i].mask);
+            cv::threshold(frames[i].mask, frames[i].mask, 0, 255, cv::THRESH_BINARY);
+        }
+        return frames;
+    };
+    auto overlapError = [](const std::vector<Frame>& frames) {
+        double total = 0;
+        int pairs = 0;
+        for (size_t i = 1; i < frames.size(); ++i) {
+            const cv::Rect a(frames[i - 1].corner, frames[i - 1].image.size());
+            const cv::Rect b(frames[i].corner, frames[i].image.size());
+            const cv::Rect overlap = a & b;
+            if (overlap.area() < 64) return 1e9;
+            const cv::Rect ra = overlap - frames[i - 1].corner;
+            const cv::Rect rb = overlap - frames[i].corner;
+            cv::Mat left, right;
+            cv::cvtColor(frames[i - 1].image(ra), left, cv::COLOR_BGR2GRAY);
+            cv::cvtColor(frames[i].image(rb), right, cv::COLOR_BGR2GRAY);
+            cv::Mat both = frames[i - 1].mask(ra) & frames[i].mask(rb);
+            if (cv::countNonZero(both) < 64) return 1e9;
+            total += cv::mean(cv::abs(left - right), both)[0];
+            ++pairs;
+        }
+        return pairs == 0 ? 1e9 : total / pairs;
+    };
+    std::vector<Frame> positive = project(1.0);
+    std::vector<Frame> negative = project(-1.0);
+    const double positiveError = overlapError(positive);
+    const double negativeError = overlapError(negative);
+    std::vector<Frame>& frames = positiveError <= negativeError ? positive : negative;
+    const double error = std::min(positiveError, negativeError);
+    if (frames[0].image.empty()) return {};
+    // Match neighbouring brightness on the real overlap before the seam is cut.
+    std::vector<double> gains(count, 1.0);
+    for (size_t i = 1; i < count; ++i) {
+        const cv::Rect overlap = cv::Rect(frames[i - 1].corner, frames[i - 1].image.size())
+                & cv::Rect(frames[i].corner, frames[i].image.size());
+        double ratio = 1.0;
+        if (overlap.area() > 64) {
+            const cv::Rect ra = overlap - frames[i - 1].corner;
+            const cv::Rect rb = overlap - frames[i].corner;
+            cv::Mat left, right;
+            cv::cvtColor(frames[i - 1].image(ra), left, cv::COLOR_BGR2GRAY);
+            cv::cvtColor(frames[i].image(rb), right, cv::COLOR_BGR2GRAY);
+            cv::Mat both = (frames[i - 1].mask(ra) & frames[i].mask(rb))
+                    & (left > 8) & (left < 247) & (right > 8) & (right < 247);
+            if (cv::countNonZero(both) >= 2000) {
+                const double current = cv::mean(right, both)[0];
+                if (current > 1.0)
+                    ratio = std::min(1.25, std::max(0.8, cv::mean(left, both)[0] / current));
+            }
+        }
+        gains[i] = gains[i - 1] * ratio;
+    }
+    double logMean = 0;
+    for (double g : gains) logMean += std::log(g);
+    const double centre = std::exp(logMean / count);
+    for (size_t i = 0; i < count; ++i) {
+        const double g = std::min(1.33, std::max(0.75, gains[i] / centre));
+        if (std::abs(g - 1.0) > 0.01) frames[i].image.convertTo(frames[i].image, -1, g);
+    }
+    std::vector<cv::UMat> seamImages, seamMasks;
+    std::vector<cv::Point> corners;
+    std::vector<cv::Size> sizes;
+    seamImages.reserve(count);
+    for (auto& frame : frames) {
+        seamImages.push_back(frame.image.getUMat(cv::ACCESS_READ));
+        seamMasks.push_back(frame.mask.getUMat(cv::ACCESS_RW));
+        corners.push_back(frame.corner);
+        sizes.push_back(frame.image.size());
+    }
+    try {
+        cv::detail::DpSeamFinder seam(cv::detail::DpSeamFinder::COLOR_GRAD);
+        seam.find(seamImages, corners, seamMasks);
+    } catch (const cv::Exception&) {
+        cv::detail::VoronoiSeamFinder seam;
+        seam.find(seamImages, corners, seamMasks);
+    }
+    for (size_t i = 0; i < count; ++i) seamMasks[i].copyTo(frames[i].mask);
+    cv::detail::FeatherBlender blender(0.04f);
+    blender.prepare(cv::detail::resultRoi(corners, sizes));
+    for (size_t i = 0; i < count; ++i) {
+        cv::Mat feed;
+        frames[i].image.convertTo(feed, CV_16SC3);
+        blender.feed(feed, frames[i].mask, frames[i].corner);
+    }
+    cv::Mat blended, blendedMask;
+    blender.blend(blended, blendedMask);
+    if (blended.empty()) return {};
+    cv::Mat out;
+    if (blended.depth() == CV_8U) out = blended;
+    else blended.convertTo(out, CV_8UC3);
+    if (!blendedMask.empty() && blendedMask.size() == out.size())
+        validityOut = blendedMask > 0;
+    else
+        validityOut = cv::Mat(out.size(), CV_8U, cv::Scalar(255));
+    note = "gyro cylindrical seam; overlap_error=" + std::to_string(static_cast<int>(error)) + "; ";
+    return out;
+    } catch (const cv::Exception& error) {
+        note = std::string("gyro cylinder failed: ") + error.what();
+        return {};
+    }
+}
+
 }  // namespace
 
 // Returns an empty string on success, otherwise the failure reason.
@@ -419,26 +572,29 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         cv::Mat panorama, validity;
         std::string reasons;
         bool placed = false;
+        bool gyroUsed = false;
         struct Attempt { double confidence; int features; bool allPairs; };
         const Attempt attempts[] = {{0.8, 5000, false}, {0.3, 8000, true}};
         progress(30);
         double spanLow = 1e9, spanHigh = -1e9;
         for (double yaw : yawDegrees) { spanLow = std::min(spanLow, yaw); spanHigh = std::max(spanHigh, yaw); }
         const double span = spanHigh - spanLow;
-        // A close desk bent into a cylinder is what the saved pictures looked like. Keep an
-        // ordinary sweep rectangular; only a wide sweep is allowed to use a projection.
-        const bool flatSweep = yawDegrees.size() == images.size() && span <= 90.0;
         const bool cylindrical = yawDegrees.size() == images.size() && !yawDegrees.empty()
                 && span + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
-        if (flatSweep) {
-            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, true);
+        // A rotating phone is a cylinder, not a flat paste and not a free feature warp.
+        // Feature registration is only the fallback when the gyro projection produces nothing.
+        if (yawDegrees.size() == images.size()) {
+            std::string gyroNote;
+            panorama = gyroCylinderStitch(images, yawDegrees, fieldOfViewDegrees, validity, gyroNote);
             if (!panorama.empty()) {
-                note = "flat sensor stitch; ";
+                note = gyroNote + "cylindrical projection; no gpano; ";
                 geometry.reprojected = false;
+                geometry.gpanoValid = false;
                 panorama = autoCrop(panorama, validity, geometry, note);
+                gyroUsed = true;
             }
         }
-        for (size_t attempt = 0; attempt < 2 && panorama.empty(); ++attempt) {
+        for (size_t attempt = 0; attempt < 2 && panorama.empty() && !gyroUsed; ++attempt) {
             auto stitcher = makeStitcher(attempts[attempt].confidence,
                     attempts[attempt].features, attempts[attempt].allPairs, cylindrical);
             bool partial = false;
@@ -470,7 +626,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                 reasons += "feature stitch " + std::to_string(attempt + 1) + " failed ("
                         + std::to_string(static_cast<int>(status)) + "); ";
         }
-        if (panorama.empty()) {
+        if (gyroUsed) {
+            // Already cropped and tagged. Do not reinterpret it as a feature-stitch canvas.
+        } else if (panorama.empty()) {
             if (isCancelled()) return std::string("Panorama stitching cancelled");
             if (yawDegrees.size() != images.size())
                 return std::string("Panorama registration failed: ") + reasons;
