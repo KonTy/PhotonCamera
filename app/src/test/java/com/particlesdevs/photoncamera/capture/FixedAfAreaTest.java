@@ -12,6 +12,7 @@ public class FixedAfAreaTest {
     }
 
     @Test public void trackingPoliciesHaveNoFixedArea() {
+        assertEquals(0f, CaptureController.fixedAfAreaFraction("auto"), 0f);
         assertEquals(0f, CaptureController.fixedAfAreaFraction("legacy"), 0f);
         assertEquals(0f, CaptureController.fixedAfAreaFraction("person"), 0f);
         assertEquals(0f, CaptureController.fixedAfAreaFraction(null), 0f);

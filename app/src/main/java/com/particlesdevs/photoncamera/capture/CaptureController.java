@@ -420,7 +420,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         boolean personAf = PreferenceKeys.isPersonAf();
         int[] o = new int[2];
         view.getLocationInWindow(o);
-        if (tapMode && mTrackBox != null) {
+        if (tapMode && mTrackedByService && mTrackBox != null) {
             final com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView tb = mTrackBox;
             final int state; final float[] r;
             if (t == null) { state = com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView.LOST; r = null; }
@@ -431,7 +431,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 r = new float[]{(float) t.box.left * vw + o[0], (float) t.box.top * vh + o[1],
                         (float) t.box.right * vw + o[0], (float) t.box.bottom * vh + o[1]};
             }
-            tb.post(() -> tb.update(state, r));
+            tb.post(() -> {
+                if (mTrackedByService) tb.update(state, r);
+            });
         }
         if (!tapMode && personAf && mFaceBox != null) {
             final com.particlesdevs.photoncamera.ui.camera.views.FaceBoxView fb = mFaceBox;
@@ -475,13 +477,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (wantFace && !part.automatic()) subjectPartHint(wantEye && t.faceBox != null ? "Eye not resolved - following face"
                     : "Face too small - following body");
         }
-        if (tapMode) {
+        if (tapMode && mTrackedByService) {
             float cx = (float) fx * vw - mObjectOffX, cy = (float) fy * vh - mObjectOffY;
             if (mObjectGate.accept(SystemClock.elapsedRealtime(), cx, cy, vw)) {
                 try { mTouchFocus.followObject(cx, cy); } catch (RuntimeException e) { Log.w(TAG, "subject follow skipped", e); }
             }
             mServiceHadBox = true;
-        } else if (personAf) {
+        } else if (!tapMode && personAf) {
             drivePersonAf((float) fx * vw, (float) fy * vh, t.eye != null, vw, SystemClock.elapsedRealtime());
         }
     }
@@ -1349,7 +1351,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private void publishTrackBox() {
         com.particlesdevs.photoncamera.ui.camera.views.TrackBoxView box = mTrackBox;
-        if (box == null || mTextureView == null || mObjectLoop) return;
+        if (box == null || mTextureView == null || mObjectLoop || mTrackedByService) return;
         SubjectAutoFocus.TrackSnapshot s = mSubjectFocus.snapshot(
                 mBufferSize == null ? 0 : mBufferSize.getHeight(), mBufferSize == null ? 0 : mBufferSize.getWidth());
         final float areaFraction = s.state == 0 ? fixedAfAreaFraction(PreferenceKeys.getAfRegionPolicy()) : 0f;
@@ -1377,7 +1379,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     static float fixedAfAreaFraction(String policy) {
         if (policy == null) return 0f;
         switch (policy) {
-            case "center": case "auto": return 0.2f;
+            case "center": return 0.2f;
             case "spot": return 0.1f;
             case "wide": return 0.5f;
             default: return 0f;

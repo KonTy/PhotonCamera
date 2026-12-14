@@ -367,7 +367,9 @@ public class TouchFocus {
             return;
         }
         clearSubjectOwnership();
-        captureController.startObjectTrack(sourceX, sourceY, source);
+        // A tap is one focus point. Starting object tracking here draws a second box and
+        // then moves both the box and the AF region as the tracker hunts.
+        captureController.stopObjectTrack();
         focusCircleView.post(() -> showFocusCircle(fx, fy));
         startFocusSequence(region);
         focusCircleView.postDelayed(hideFocusCircleRunnable, AUTO_HIDE_DELAY_MS);
