@@ -179,6 +179,8 @@ public class CameraFragment extends Fragment {
     private TimerFrameCountViewModel timerFrameCountViewModel;
     private CameraUIView mCameraUIView;
     private CameraUIController mCameraUIEventsListener;
+    private Bitmap panoramaLiveFrame;
+    private boolean panoramaLiveBusy;
 
     public CameraUIView getCameraUIView() {
         return mCameraUIView;
@@ -2505,6 +2507,7 @@ public class CameraFragment extends Fragment {
                 TextView guideView = cameraFragmentBinding.layoutViewfinder.panoramaGuide;
                 PanoramaGuideView overlay = cameraFragmentBinding.layoutViewfinder.panoramaGuideOverlay;
                 if (guide == null) {
+                    overlay.setLiveFrame(null);
                     overlay.setState(null);
                     guideView.setVisibility(View.GONE);
                     mCameraUIView.setShutterRecording(false);
@@ -2516,6 +2519,7 @@ public class CameraFragment extends Fragment {
                 overlay.setUiRotation(uiOrientation.viewRotation());
                 overlay.setThumbnails(captureController.getPanoramaThumbnails());
                 overlay.setState(captureController.getPanoramaGuideState(guide));
+                refreshPanoramaLive(overlay);
                 int message = switch (guide.reason()) {
                     case "first_frame" -> R.string.panorama_guide_first;
                     case "overlap_ready" -> R.string.panorama_guide_ready;
@@ -2542,6 +2546,32 @@ public class CameraFragment extends Fragment {
                 mCameraUIView.activateShutterButton(true);
                 mCameraUIView.lockUIForBurst(true);
             });
+        }
+
+        private void refreshPanoramaLive(PanoramaGuideView overlay) {
+            if (panoramaLiveBusy || cameraFragmentBinding == null) return;
+            android.view.View texture = cameraFragmentBinding.texture;
+            if (!(texture instanceof android.opengl.GLSurfaceView view)
+                    || view.getWidth() <= 0 || view.getHolder().getSurface() == null
+                    || !view.getHolder().getSurface().isValid()) return;
+            int w = Math.max(2, view.getWidth() / 6);
+            int h = Math.max(2, view.getHeight() / 6);
+            if (panoramaLiveFrame == null || panoramaLiveFrame.getWidth() != w
+                    || panoramaLiveFrame.getHeight() != h) {
+                panoramaLiveFrame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            }
+            panoramaLiveBusy = true;
+            Bitmap target = panoramaLiveFrame;
+            try {
+                android.view.PixelCopy.request(view, target, result -> {
+                    panoramaLiveBusy = false;
+                    if (result == android.view.PixelCopy.SUCCESS && overlay.getVisibility() == View.VISIBLE)
+                        overlay.setLiveFrame(target);
+                }, new android.os.Handler(android.os.Looper.getMainLooper()));
+            } catch (RuntimeException error) {
+                panoramaLiveBusy = false;
+                logD("panorama live preview skipped: " + error);
+            }
         }
 
         @Override

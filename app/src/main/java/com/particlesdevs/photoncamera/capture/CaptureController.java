@@ -9101,7 +9101,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
                 cancelPanoramaCapture();
                 showToast("Panorama needs at least 2 frames; captured "
-                        + session.frames().size() + ". Sweep slowly until the dot reaches the ring");
+                        + session.frames().size() + ". Keep sweeping so the preview can grow");
                 return false;
             }
             beginPanoramaStitch(session);
@@ -9344,6 +9344,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaCaptureSession.Guide guide = session.consider(motion);
             notifyPanoramaGuide(guide);
             if (!guide.ready()) {
+                if (("overlap_exceeded".equals(guide.reason()) || "wrong_direction".equals(guide.reason()))
+                        && session.reanchorDiscontinuity(motion)) {
+                    panoramaLog("heading jump reanchored step=" + Math.round(guide.stepDegrees()));
+                }
                 schedulePanoramaAdvance();
                 return;
             }
@@ -10424,7 +10428,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (session.frames().size() < PanoramaCaptureSpec.MIN_FRAMES) {
                 panoramaLog("finish with " + session.frames().size() + " frame(s); cancelled");
                 cancelPanoramaCapture();
-                showToast("Panorama needs 2+ frames, got " + session.frames().size()
+                showToast("Panorama needs at least 2 frames; keep sweeping. Got " + session.frames().size()
                         + (rejected == null ? "" : " (" + rejected + ")"));
             } else {
                 beginPanoramaStitch(session);

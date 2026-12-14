@@ -41,6 +41,22 @@ public class PanoramaCaptureSessionTest {
         assertEquals(PanoramaCaptureSession.Status.COMPLETE, session.state().status());
     }
 
+    @Test public void impossibleHeadingJumpIsReanchoredInsteadOfEndingTheSweep() throws Exception {
+        PanoramaCaptureSession session = new PanoramaCaptureSession(
+                PanoramaCaptureSpec.phoneSweep(70d));
+        assertTrue(session.accept(temporary.newFile("one.jpg").toPath(),
+                new PanoramaMotion(1_000_000_000L, 0d, 0d, 0d, 1d)));
+        assertTrue(session.accept(temporary.newFile("two.jpg").toPath(),
+                new PanoramaMotion(2_000_000_000L, 45d, 0d, 0d, 1d)));
+        PanoramaMotion jump = new PanoramaMotion(2_200_000_000L, 205d, 0d, 0d, 1d);
+        assertTrue(session.reanchorDiscontinuity(jump));
+        assertEquals(205d, session.frames().get(1).yawDegrees(), 1e-9);
+        assertEquals("overlap_not_ready", session.consider(
+                new PanoramaMotion(2_400_000_000L, 215d, 0d, 0d, 1d)).reason());
+        assertFalse(session.reanchorDiscontinuity(
+                new PanoramaMotion(3_400_000_000L, 235d, 0d, 0d, 1d)));
+    }
+
     @Test public void speedPitchRollAndCancellationFailClosed() throws Exception {
         PanoramaCaptureSession session = new PanoramaCaptureSession(
                 PanoramaCaptureSpec.phoneSweep(70d));

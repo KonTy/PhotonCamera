@@ -3,7 +3,6 @@ package com.particlesdevs.photoncamera.ui.camera.views;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.util.AttributeSet;
 import android.view.View;
 
@@ -13,24 +12,25 @@ import com.particlesdevs.photoncamera.capture.PanoramaAxis;
 import com.particlesdevs.photoncamera.capture.PanoramaGuideState;
 
 /**
- * Panorama sweep overlay: level line, target dot to steer into the centre ring,
- * direction chevrons and a frame progress bar. Draws only while a state is set.
+ * Panorama sweep preview. Captured frames sit in a strip and the live viewfinder
+ * is drawn at the leading edge. No steering line or target dot.
  */
 public class PanoramaGuideView extends View {
-    private static final int OK = 0xFF7BE495;
-    private static final int WARN = 0xFFFF4040;
-    private static final int NEUTRAL = 0xE6FFFFFF;
-    private static final float PIXELS_PER_HEIGHT_DEGREE = 8f;
-
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path chevron = new Path();
     private PanoramaGuideState state;
     private java.util.List<android.graphics.Bitmap> thumbs = java.util.Collections.emptyList();
+    private android.graphics.Bitmap liveFrame;
     private final android.graphics.RectF strip = new android.graphics.RectF();
 
-    /** Captured frames, drawn side by side in a small window like the Samsung panorama preview. */
+    /** Captured frames, oldest first. */
     public void setThumbnails(java.util.List<android.graphics.Bitmap> next) {
         thumbs = next == null ? java.util.Collections.emptyList() : next;
+        invalidate();
+    }
+
+    /** Current viewfinder, drawn at the leading edge of the strip. Not recycled here. */
+    public void setLiveFrame(@Nullable android.graphics.Bitmap frame) {
+        liveFrame = frame;
         invalidate();
     }
 
@@ -41,7 +41,7 @@ public class PanoramaGuideView extends View {
 
     private int uiRotation;
 
-    /** Turns the guide with the held orientation so a landscape pan shows a horizontal line. */
+    /** Turns the strip with the held orientation so a landscape pan stays horizontal. */
     public void setUiRotation(int degrees) {
         if (uiRotation == degrees) return;
         uiRotation = degrees;
@@ -63,131 +63,67 @@ public class PanoramaGuideView extends View {
         float height = getHeight();
         float cx = width / 2f;
         float cy = height / 2f;
-        float span = Math.min(width * 0.32f, 220f * density);
         canvas.save();
         canvas.rotate(uiRotation, cx, cy);
         try {
-            drawGuide(canvas, current, density, width, cx, cy, span);
+            drawPreview(canvas, current, density, width, height, cx, cy);
         } finally {
             canvas.restore();
         }
     }
 
-    private void drawGuide(Canvas canvas, PanoramaGuideState current, float density,
-                           float width, float cx, float cy, float span) {
+    /** Captured frames plus the live viewfinder at the leading edge. */
+    private void drawPreview(Canvas canvas, PanoramaGuideState current, float density,
+                             float width, float height, float cx, float cy) {
+        java.util.ArrayList<android.graphics.Bitmap> frames = new java.util.ArrayList<>();
+        for (android.graphics.Bitmap thumb : thumbs) {
+            if (thumb != null && !thumb.isRecycled()) frames.add(thumb);
+        }
+        boolean hasLive = liveFrame != null && !liveFrame.isRecycled();
+        if (hasLive) frames.add(liveFrame);
+        if (frames.isEmpty()) return;
+        if (current.direction() < 0) java.util.Collections.reverse(frames);
+
         boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
-        boolean levelWarn = current.warning() != PanoramaGuideState.Warning.NONE;
-        int levelColor = levelWarn ? WARN : OK;
-
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2f * density);
-        paint.setColor(levelColor);
-        canvas.save();
+        float along = vertical ? height : width;
+        float frame = Math.min(Math.min(width, height) * 0.30f, 156f * density);
+        float slot = frame * 0.78f;
+        float pad = 6f * density;
+        int n = frames.size();
+        float step = n <= 1 ? 0f : Math.min(slot + 3f * density, (along * 0.88f - slot) / (n - 1));
+        float span = n <= 1 ? slot : step * (n - 1) + slot;
+        float start = (vertical ? cy : cx) - span / 2f;
+        float cross = vertical ? cx : Math.min(height - frame / 2f - pad,
+                Math.max(frame / 2f + pad, cy + height * 0.06f));
         if (vertical) {
-            canvas.translate(-(float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE, 0f);
-            canvas.rotate((float) -current.tiltDegrees(), cx, cy);
-            canvas.drawLine(cx, cy - span, cx, cy + span, paint);
+            strip.set(cx - frame / 2f - pad, start - pad, cx + frame / 2f + pad, start + span + pad);
         } else {
-            canvas.translate(0f, (float) current.heightDegrees() * PIXELS_PER_HEIGHT_DEGREE);
-            canvas.rotate((float) -current.tiltDegrees(), cx, cy);
-            canvas.drawLine(cx - span, cy, cx + span, cy, paint);
+            strip.set(start - pad, cross - frame / 2f - pad, start + span + pad, cross + frame / 2f + pad);
         }
-        canvas.restore();
-
-        float ring = 18f * density;
-        paint.setColor(current.aligned() ? OK : NEUTRAL);
-        paint.setStrokeWidth(3f * density);
-        canvas.drawCircle(cx, cy, ring, paint);
-
-        if (current.direction() != 0 || current.targetOffset() != 0d) {
-            float travel = (float) current.dotPosition() * span;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(current.aligned() ? OK : NEUTRAL);
-            if (vertical) canvas.drawCircle(cx, cy - travel, 7f * density, paint);
-            else canvas.drawCircle(cx + travel, cy, 7f * density, paint);
-        }
-
-        drawChevrons(canvas, cx, cy, span, density, current.direction(), current.axis());
-        drawProgress(canvas, cx, density, (float) current.progress());
-        drawStrip(canvas, cx, density, 84f * density, vertical);
-    }
-
-    private void drawChevrons(Canvas canvas, float cx, float cy, float span, float density,
-                              int direction, PanoramaAxis axis) {
-        float size = 9f * density;
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(3f * density);
-        paint.setColor(NEUTRAL);
-        // Undecided sweeps show chevrons on all four sides until the first movement latches.
-        if (axis == null) {
-            for (int side : new int[]{-1, 1}) {
-                drawChevron(canvas, cx, cy, span, size, side, false);
-                drawChevron(canvas, cx, cy, span, size, side, true);
-            }
-            return;
-        }
-        drawChevron(canvas, cx, cy, span, size, direction, axis == PanoramaAxis.VERTICAL);
-    }
-
-    private void drawChevron(Canvas canvas, float cx, float cy, float span, float size,
-                             int side, boolean vertical) {
-        float offset = span + 4f * size;
-        chevron.rewind();
-        if (vertical) {
-            // Positive side is up, which is negative screen y.
-            float tip = cy - side * offset;
-            chevron.moveTo(cx - size, tip + side * size);
-            chevron.lineTo(cx, tip);
-            chevron.lineTo(cx + size, tip + side * size);
-        } else {
-            float tip = cx + side * offset;
-            chevron.moveTo(tip - side * size, cy - size);
-            chevron.lineTo(tip, cy);
-            chevron.lineTo(tip - side * size, cy + size);
-        }
-        canvas.drawPath(chevron, paint);
-    }
-
-    private void drawStrip(Canvas canvas, float cx, float density, float top, boolean vertical) {
-        java.util.List<android.graphics.Bitmap> list = thumbs;
-        if (list.isEmpty()) return;
-        float h = 72f * density;
-        float w = 200f * density;
-        strip.set(cx - w / 2f, top, cx + w / 2f, top + h);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x99000000);
-        canvas.drawRoundRect(strip, 6f * density, 6f * density, paint);
+        paint.setColor(0xCC000000);
+        canvas.drawRoundRect(strip, 8f * density, 8f * density, paint);
         canvas.save();
         canvas.clipRect(strip);
-        int n = list.size();
-        float fw = h * 0.75f;
-        float step = n > 1 ? Math.min(fw * 0.55f, (w - fw) / (n - 1)) : 0f;
-        float start = cx + (n > 1 ? -(step * (n - 1) + fw) / 2f : -fw / 2f);
         for (int i = 0; i < n; i++) {
-            android.graphics.Bitmap b = list.get(i);
-            if (b == null || b.isRecycled()) continue;
-            float left = start + step * i;
-            canvas.drawBitmap(b, null, new android.graphics.RectF(left, top + 4f * density,
-                    left + fw, top + h - 4f * density), null);
+            android.graphics.Bitmap frameBitmap = frames.get(i);
+            float at = start + step * i;
+            android.graphics.RectF dest = vertical
+                    ? new android.graphics.RectF(cx - slot / 2f, at, cx + slot / 2f, at + frame * 0.72f)
+                    : new android.graphics.RectF(at, cross - frame / 2f, at + slot, cross + frame / 2f);
+            canvas.drawBitmap(frameBitmap, null, dest, null);
+            if (hasLive && frameBitmap == liveFrame) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2f * density);
+                paint.setColor(0xFFFFFFFF);
+                canvas.drawRect(dest, paint);
+            }
         }
         canvas.restore();
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f * density);
         paint.setColor(0xFFFFFFFF);
-        canvas.drawRoundRect(strip, 6f * density, 6f * density, paint);
+        canvas.drawRoundRect(strip, 8f * density, 8f * density, paint);
         paint.setStyle(Paint.Style.FILL);
-    }
-
-    private void drawProgress(Canvas canvas, float cx, float density, float progress) {
-        float barWidth = 160f * density;
-        float top = 72f * density;
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x66FFFFFF);
-        canvas.drawRoundRect(cx - barWidth / 2f, top, cx + barWidth / 2f, top + 5f * density,
-                3f * density, 3f * density, paint);
-        paint.setColor(OK);
-        canvas.drawRoundRect(cx - barWidth / 2f, top,
-                cx - barWidth / 2f + barWidth * progress, top + 5f * density,
-                3f * density, 3f * density, paint);
     }
 }

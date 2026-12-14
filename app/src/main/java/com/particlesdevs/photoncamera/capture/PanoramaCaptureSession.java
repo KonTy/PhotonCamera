@@ -110,6 +110,27 @@ public final class PanoramaCaptureSession {
         return guide(true, "overlap_ready", motion, step);
     }
 
+    /**
+     * A heading sample that moved farther than the speed limit allows is a sensor jump, not a
+     * sweep. Reset the last frame's angles to the new heading so the next real step can be taken.
+     * Returns false when the step is physically possible.
+     */
+    public synchronized boolean reanchorDiscontinuity(PanoramaMotion motion) {
+        if (status != Status.CAPTURING || last == null || frames.isEmpty() || sweepAxis == null)
+            return false;
+        double dt = (motion.timestampNs() - last.timestampNs()) * 1e-9d;
+        if (!(dt > 0d) || dt > 1.5d) return false;
+        if (motion.angularSpeedDps() > spec.maxAngularSpeedDps()) return false;
+        double step = Math.abs(PanoramaMotion.wrappedDeltaDegrees(
+                last.axisDegrees(sweepAxis), motion.axisDegrees(sweepAxis)));
+        if (step <= spec.maxAngularSpeedDps() * dt + 12d) return false;
+        Frame held = frames.get(frames.size() - 1);
+        frames.set(frames.size() - 1, new Frame(held.source(), held.index(), held.captureTimestampNs(),
+                motion.yawDegrees(), motion.pitchDegrees(), motion.rollDegrees()));
+        last = motion;
+        return true;
+    }
+
     public synchronized boolean accept(Path source, PanoramaMotion motion) {
         Objects.requireNonNull(source);
         if (!Files.isRegularFile(source))
