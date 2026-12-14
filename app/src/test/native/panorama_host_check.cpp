@@ -278,6 +278,56 @@ int main() {
         printf("close-desk red blocks: %d width=%d (%s)\n", big, out.cols, note.c_str());
         CHECK(e.empty() && big == 1 && out.cols < 2000, "a close sweep is not pasted as two pictures");
     }
+    {
+        // The wall shifts less than the desk. One translation slices the far screen; each row
+        // must keep its own shift so the screen stays a rectangle.
+        cv::Mat far = scene(false);
+        cv::Mat near = scene(false);
+        cv::rectangle(far, {900, 180}, {1180, 500}, cv::Scalar(0, 0, 255), -1);
+        cv::rectangle(near, {900, 720}, {1180, 1040}, cv::Scalar(255, 40, 0), -1);
+        const int farStep = 160, nearStep = 480;
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 2; ++i) {
+            cv::Mat f(1200, 1400, CV_8UC3, cv::Scalar(0, 0, 0));
+            far(cv::Rect(200 + i * farStep, 0, 1400, 600)).copyTo(f.rowRange(0, 600));
+            near(cv::Rect(100 + i * nearStep, 600, 1400, 600)).copyTo(f.rowRange(600, 1200));
+            std::string p = "/tmp/pano_host_parallax" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, f);
+            s.push_back(p);
+            yaw.push_back(i * 48.0);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g);
+        out = cv::imread("/tmp/pano_host_out.jpg");
+        cv::Mat red;
+        cv::inRange(out, cv::Scalar(0, 0, 200), cv::Scalar(40, 40, 255), red);
+        cv::Mat labels, stats, centroids;
+        int blobs = cv::connectedComponentsWithStats(red, labels, stats, centroids, 8, CV_32S);
+        int big = 0, main = 0, mainArea = 0;
+        for (int i = 1; i < blobs; i++) {
+            const int area = stats.at<int>(i, cv::CC_STAT_AREA);
+            if (area > 20000) big++;
+            if (area > mainArea) { mainArea = area; main = i; }
+        }
+        int edgeLo = 100000, edgeHi = 0, rows = 0;
+        if (main > 0) {
+            for (int y = 0; y < red.rows; ++y) {
+                const int* lab = labels.ptr<int>(y);
+                int left = -1, right = -1;
+                for (int x = 0; x < red.cols; ++x) if (lab[x] == main) { if (left < 0) left = x; right = x; }
+                if (right - left < 40) continue;
+                edgeLo = std::min(edgeLo, right);
+                edgeHi = std::max(edgeHi, right);
+                ++rows;
+            }
+        }
+        printf("parallax red edge span=%d rows=%d blobs=%d (%s)\n",
+               edgeHi - edgeLo, rows, big, note.c_str());
+        CHECK(e.empty() && big == 1 && rows > 40 && edgeHi - edgeLo < 24,
+              "a far screen stays rectangular when the desk shifts more");
+        CHECK(note.find("row_parallax=") != std::string::npos, "row shift is recorded");
+    }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
 }

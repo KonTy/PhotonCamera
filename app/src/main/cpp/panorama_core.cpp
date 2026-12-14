@@ -421,6 +421,137 @@ Shift searchShift(const cv::Mat& a, const cv::Mat& b, int predDx, int predDy) {
     return best;
 }
 
+// One horizontal band. A blank wall scores the same at every shift, so only a sharp dip is kept.
+double bandSad(const cv::Mat& a, const cv::Mat& b, int dx, int dy, int y0, int y1) {
+    const int w = a.cols, h = a.rows;
+    const int ow = w - std::abs(dx);
+    if (ow < w / 10 || y1 - y0 < 8) return 1e9;
+    const int ax = std::max(0, dx), bx = std::max(0, -dx);
+    const int ay = std::max(0, dy), by = std::max(0, -dy);
+    const int oh = h - std::abs(dy);
+    const int bStart = std::max(y0, by);
+    const int bEnd = std::min(y1, by + oh);
+    if (bEnd - bStart < 8) return 1e9;
+    double sum = 0;
+    int n = 0;
+    for (int y = bStart; y < bEnd; y += 2) {
+        const uchar* pa = a.ptr<uchar>(ay + (y - by));
+        const uchar* pb = b.ptr<uchar>(y);
+        for (int x = 0; x < ow; x += 4) {
+            sum += std::abs(int(pa[ax + x]) - int(pb[bx + x]));
+            ++n;
+        }
+    }
+    return n < 16 ? 1e9 : sum / n;
+}
+
+struct RowPair { Shift rigid; std::vector<float> dx; };
+
+// A desk and the wall behind it do not move by the same number of pixels. Each band keeps
+// its own horizontal shift when that shift is a real match; a blank band follows its neighbours.
+RowPair alignRows(const cv::Mat& a, const cv::Mat& b, int predDx) {
+    const Shift rigid = searchShift(a, b, predDx, 0);
+    const int h = a.rows, w = a.cols;
+    std::vector<float> dx(h, static_cast<float>(rigid.dx));
+    if (rigid.error >= 1e8 || h < 32 || w < 32) return {rigid, dx};
+    const int bands = 12;
+    const int step = std::max(4, w / 64);
+    const int maxDx = w - std::max(32, w / 8);
+    const int away = std::max(step * 2, w / 6);
+    struct Sample { int y; float dx; bool sure; };
+    std::vector<Sample> trusted;
+    for (int band = 0; band < bands; ++band) {
+        const int y0 = band * h / bands;
+        const int y1 = (band + 1) * h / bands;
+        Shift best{rigid.dx, rigid.dy, bandSad(a, b, rigid.dx, rigid.dy, y0, y1)};
+        for (int x = -maxDx; x <= maxDx; x += step) {
+            const double error = bandSad(a, b, x, rigid.dy, y0, y1);
+            if (error + 1.5 < best.error) best = {x, rigid.dy, error};
+        }
+        const int fine = std::max(1, step / 3);
+        const int fx = best.dx;
+        for (int x = fx - step; x <= fx + step; x += fine) {
+            const double error = bandSad(a, b, x, rigid.dy, y0, y1);
+            if (error < best.error) best = {x, rigid.dy, error};
+        }
+        const double left = bandSad(a, b, best.dx - away, rigid.dy, y0, y1);
+        const double right = bandSad(a, b, best.dx + away, rigid.dy, y0, y1);
+        if (best.error < 1e8 && best.error + 3.0 < std::min(left, right))
+            trusted.push_back({(y0 + y1) / 2, static_cast<float>(best.dx), true});
+    }
+    if (trusted.size() < 2) return {rigid, dx};
+    // One band that jumps away from both neighbours is a false lock, not a new depth.
+    if (trusted.size() >= 3) {
+        const float jump = w / 10.f;
+        for (size_t i = 1; i + 1 < trusted.size(); ++i) {
+            const float left = trusted[i - 1].dx, right = trusted[i + 1].dx;
+            if (std::abs(left - right) < jump / 2.f
+                    && std::abs(trusted[i].dx - (left + right) / 2.f) > jump)
+                trusted[i].dx = (left + right) / 2.f;
+        }
+    }
+    // A ramp between a near row and a far row shears the picture. Each row keeps the
+    // nearest confident shift, so the change is a step at the depth boundary.
+    for (int y = 0; y < h; ++y) {
+        size_t best = 0;
+        int bestDist = std::abs(y - trusted[0].y);
+        for (size_t i = 1; i < trusted.size(); ++i) {
+            const int dist = std::abs(y - trusted[i].y);
+            if (dist < bestDist) { bestDist = dist; best = i; }
+        }
+        dx[y] = trusted[best].dx;
+    }
+    return {rigid, dx};
+}
+
+std::vector<float> scaleShiftRows(const std::vector<float>& searchDx, int outRows, double scale) {
+    std::vector<float> out(std::max(0, outRows), 0.f);
+    const int n = static_cast<int>(searchDx.size());
+    if (n <= 0 || outRows <= 0) return out;
+    for (int y = 0; y < outRows; ++y) {
+        const double sy = (y + 0.5) * n / static_cast<double>(outRows) - 0.5;
+        const int i0 = std::max(0, std::min(n - 1, static_cast<int>(std::floor(sy))));
+        const int i1 = std::min(n - 1, i0 + 1);
+        const float t = std::max(0.f, std::min(1.f, static_cast<float>(sy - i0)));
+        out[y] = (searchDx[i0] * (1.f - t) + searchDx[i1] * t) * static_cast<float>(scale);
+    }
+    return out;
+}
+
+float medianShift(std::vector<float> values) {
+    if (values.empty()) return 0.f;
+    const size_t mid = values.size() / 2;
+    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
+    return values[mid];
+}
+
+// Horizontal-only remap. Rows that would sample outside the frame are masked off.
+cv::Mat warpRowShift(const cv::Mat& src, const std::vector<float>& residual, cv::Mat& mask) {
+    const int h = src.rows, w = src.cols;
+    mask = cv::Mat(h, w, CV_8U, cv::Scalar(255));
+    float peak = 0.f;
+    for (float r : residual) peak = std::max(peak, std::abs(r));
+    if (peak < 1.5f || h <= 0 || w <= 0) return src;
+    cv::Mat mapX(h, w, CV_32F), mapY(h, w, CV_32F);
+    mask.setTo(0);
+    for (int y = 0; y < h; ++y) {
+        const float r = y < static_cast<int>(residual.size()) ? residual[y] : 0.f;
+        float* mx = mapX.ptr<float>(y);
+        float* my = mapY.ptr<float>(y);
+        uchar* mk = mask.ptr<uchar>(y);
+        const int x0 = std::min(w, std::max(0, static_cast<int>(std::ceil(r)) + 1));
+        const int x1 = std::max(x0, std::min(w, static_cast<int>(std::floor(static_cast<float>(w) + r)) - 1));
+        for (int x = 0; x < w; ++x) {
+            mx[x] = static_cast<float>(x) - r;
+            my[x] = static_cast<float>(y);
+            if (x >= x0 && x < x1) mk[x] = 255;
+        }
+    }
+    cv::Mat dst;
+    cv::remap(src, dst, mapX, mapY, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0, 0, 0));
+    return dst;
+}
+
 struct PlacedFrame { cv::Mat image, mask; cv::Point corner; };
 
 // Gyro-initialised placement, then a real overlap search, then one seam. A flat paste is kept
@@ -452,13 +583,17 @@ cv::Mat registeredSeamStitch(const std::vector<cv::Mat>& originals, const std::v
         while (d < -180.0) d += 360.0;
         return d * kPi / 180.0 * searchFocal;
     };
-    auto flatError = [&](double sign, std::vector<Shift>& shifts) {
+    auto flatError = [&](double sign, std::vector<Shift>& shifts,
+                         std::vector<std::vector<float>>& rows) {
         shifts.assign(count, Shift{0, 0, 0});
+        rows.assign(count, {});
         double total = 0;
         int pairs = 0;
         for (size_t i = 1; i < count; ++i) {
             const int pred = static_cast<int>(std::lround(sign * yawDelta(i)));
-            shifts[i] = searchShift(searchGray[i - 1], searchGray[i], pred, 0);
+            RowPair aligned = alignRows(searchGray[i - 1], searchGray[i], pred);
+            shifts[i] = aligned.rigid;
+            rows[i] = std::move(aligned.dx);
             if (shifts[i].error >= 1e8) return 1e9;
             total += shifts[i].error;
             ++pairs;
@@ -466,10 +601,12 @@ cv::Mat registeredSeamStitch(const std::vector<cv::Mat>& originals, const std::v
         return pairs == 0 ? 1e9 : total / pairs;
     };
     std::vector<Shift> positiveShifts, negativeShifts;
-    const double positiveError = flatError(1.0, positiveShifts);
-    const double negativeError = flatError(-1.0, negativeShifts);
+    std::vector<std::vector<float>> positiveRows, negativeRows;
+    const double positiveError = flatError(1.0, positiveShifts, positiveRows);
+    const double negativeError = flatError(-1.0, negativeShifts, negativeRows);
     const double sign = positiveError <= negativeError ? 1.0 : -1.0;
     const std::vector<Shift>& flatShifts = sign > 0 ? positiveShifts : negativeShifts;
+    const std::vector<std::vector<float>>& flatRows = sign > 0 ? positiveRows : negativeRows;
     const double flatErr = std::min(positiveError, negativeError);
     cv::Mat K = cv::Mat::eye(3, 3, CV_32F);
     K.at<float>(0, 0) = searchFocal;
@@ -546,21 +683,40 @@ cv::Mat registeredSeamStitch(const std::vector<cv::Mat>& originals, const std::v
     if (error >= 1e8) return {};
     const double toOut = static_cast<double>(outW) / searchW;
     std::vector<PlacedFrame> frames(count);
+    int rowParallax = 0;
     if (!useCylinder) {
-        cv::Point at(0, 0), minimum(0, 0);
+        std::vector<float> acc(searchH, 0.f);
         std::vector<cv::Point> origins(count);
+        std::vector<std::vector<float>> residual(count);
+        int minX = 0, minY = 0, atY = 0;
         for (size_t i = 0; i < count; ++i) {
             if (i > 0) {
-                at.x += static_cast<int>(std::lround(flatShifts[i].dx * toOut));
-                at.y += static_cast<int>(std::lround(flatShifts[i].dy * toOut));
+                const bool haveRows = i < flatRows.size()
+                        && flatRows[i].size() == static_cast<size_t>(searchH);
+                float lo = 0.f, hi = 0.f;
+                for (int y = 0; y < searchH; ++y) {
+                    const float step = haveRows ? flatRows[i][y]
+                                                : static_cast<float>(flatShifts[i].dx);
+                    if (y == 0) lo = hi = step;
+                    lo = std::min(lo, step);
+                    hi = std::max(hi, step);
+                    acc[y] += step;
+                }
+                rowParallax = std::max(rowParallax, static_cast<int>(std::lround(hi - lo)));
+                atY += static_cast<int>(std::lround(flatShifts[i].dy * toOut));
             }
-            origins[i] = at;
-            minimum.x = std::min(minimum.x, at.x);
-            minimum.y = std::min(minimum.y, at.y);
+            std::vector<float> scaled = scaleShiftRows(acc, outH, toOut);
+            const int refX = static_cast<int>(std::lround(medianShift(scaled)));
+            origins[i] = cv::Point(refX, atY);
+            minX = std::min(minX, refX);
+            minY = std::min(minY, atY);
+            residual[i].resize(outH);
+            for (int y = 0; y < outH; ++y) residual[i][y] = scaled[y] - refX;
         }
+        const cv::Point minimum(minX, minY);
         for (size_t i = 0; i < count; ++i) {
             cv::resize(originals[i], frames[i].image, cv::Size(outW, outH), 0, 0, cv::INTER_AREA);
-            frames[i].mask = cv::Mat(outH, outW, CV_8U, cv::Scalar(255));
+            frames[i].image = warpRowShift(frames[i].image, residual[i], frames[i].mask);
             frames[i].corner = origins[i] - minimum;
         }
     } else {
@@ -674,6 +830,8 @@ cv::Mat registeredSeamStitch(const std::vector<cv::Mat>& originals, const std::v
     validityOut.setTo(255, covered);
     note = std::string("registered seam; model=") + (useCylinder ? "cylindrical" : "flat")
             + "; overlap_error=" + std::to_string(static_cast<int>(error)) + "; ";
+    if (!useCylinder && rowParallax > 0)
+        note += "row_parallax=" + std::to_string(rowParallax) + "; ";
     return out;
     } catch (const cv::Exception& error) {
         note = std::string("registered seam failed: ") + error.what();
