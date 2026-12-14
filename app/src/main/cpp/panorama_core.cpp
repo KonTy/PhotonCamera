@@ -373,30 +373,109 @@ cv::Mat sensorStitch(const std::vector<cv::Mat>& originals, const std::vector<do
     return out8;
 }
 
-// OpenCV's cylindrical warper (Brown & Lowe / AutoStitch) with the phone gyro supplying the
-// rotation. Feature matching is not allowed to invent the pose: on a close desk it bends the
-// picture. A seam is cut through the overlap so the two frames are not averaged into a ghost.
-cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
-                           double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note) {
+// Mean absolute difference of two equal-sized gray frames at a translation. 1e9 when the
+// overlap is too thin to trust.
+double pairSad(const cv::Mat& a, const cv::Mat& b, int dx, int dy) {
+    const int w = a.cols, h = a.rows;
+    const int ow = w - std::abs(dx), oh = h - std::abs(dy);
+    if (ow < w / 10 || oh < h / 3) return 1e9;
+    const int ax = std::max(0, dx), bx = std::max(0, -dx);
+    const int ay = std::max(0, dy), by = std::max(0, -dy);
+    double sum = 0;
+    int n = 0;
+    for (int y = 0; y < oh; y += 4) {
+        const uchar* pa = a.ptr<uchar>(ay + y);
+        const uchar* pb = b.ptr<uchar>(by + y);
+        for (int x = 0; x < ow; x += 4) {
+            sum += std::abs(int(pa[ax + x]) - int(pb[bx + x]));
+            ++n;
+        }
+    }
+    return n < 32 ? 1e9 : sum / n;
+}
+
+struct Shift { int dx, dy; double error; };
+
+// Gyro gives the first guess. A close desk does not move by that many pixels, so the real
+// overlap is searched well to either side of the guess and the lowest difference wins.
+Shift searchShift(const cv::Mat& a, const cv::Mat& b, int predDx, int predDy) {
+    const int w = a.cols, h = a.rows;
+    Shift best{predDx, predDy, pairSad(a, b, predDx, predDy)};
+    const int step = std::max(4, w / 48);
+    const int xRadius = w / 2;
+    const int yRadius = std::max(step, h / 6);
+    for (int dy = predDy - yRadius; dy <= predDy + yRadius; dy += step) {
+        for (int dx = predDx - xRadius; dx <= predDx + xRadius; dx += step) {
+            const double error = pairSad(a, b, dx, dy);
+            if (error < best.error) best = {dx, dy, error};
+        }
+    }
+    const int fine = std::max(1, step / 3);
+    const int fx = best.dx, fy = best.dy;
+    for (int dy = fy - step; dy <= fy + step; dy += fine) {
+        for (int dx = fx - step; dx <= fx + step; dx += fine) {
+            const double error = pairSad(a, b, dx, dy);
+            if (error < best.error) best = {dx, dy, error};
+        }
+    }
+    return best;
+}
+
+struct PlacedFrame { cv::Mat image, mask; cv::Point corner; };
+
+// Gyro-initialised placement, then a real overlap search, then one seam. A flat paste is kept
+// when it lines up: a cylinder bends a close desk. The cylinder is used only when it matches
+// the overlap better, which is a distant wall. The seam is a cut, not an average.
+cv::Mat registeredSeamStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
+                             double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note) {
     try {
     const size_t count = originals.size();
     if (count < 2 || yawDegrees.size() != count) return {};
     const double longSide = std::max(originals[0].cols, originals[0].rows);
-    const double scale = std::min(1.0, 2000.0 / longSide);
-    const int w = std::max(2, static_cast<int>(std::lround(originals[0].cols * scale)));
-    const int h = std::max(2, static_cast<int>(std::lround(originals[0].rows * scale)));
-    const float focal = static_cast<float>((w / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0));
-    if (!(focal > 1.f)) return {};
-    std::vector<cv::Mat> small(count);
+    const double outScale = std::min(1.0, 2800.0 / longSide);
+    const int outW = std::max(2, static_cast<int>(std::lround(originals[0].cols * outScale)));
+    const int outH = std::max(2, static_cast<int>(std::lround(originals[0].rows * outScale)));
+    const double searchScale = std::min(outScale, 720.0 / std::max(2, originals[0].cols));
+    const int searchW = std::max(2, static_cast<int>(std::lround(originals[0].cols * searchScale)));
+    const int searchH = std::max(2, static_cast<int>(std::lround(originals[0].rows * searchScale)));
+    const float searchFocal = static_cast<float>(
+            (searchW / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0));
+    if (!(searchFocal > 1.f)) return {};
+    std::vector<cv::Mat> searchColor(count), searchGray(count);
     for (size_t i = 0; i < count; ++i) {
-        if (originals[i].cols == w && originals[i].rows == h) small[i] = originals[i];
-        else cv::resize(originals[i], small[i], cv::Size(w, h), 0, 0, cv::INTER_AREA);
+        cv::resize(originals[i], searchColor[i], cv::Size(searchW, searchH), 0, 0, cv::INTER_AREA);
+        cv::cvtColor(searchColor[i], searchGray[i], cv::COLOR_BGR2GRAY);
     }
+    auto yawDelta = [&](size_t i) {
+        double d = yawDegrees[i] - yawDegrees[i - 1];
+        while (d > 180.0) d -= 360.0;
+        while (d < -180.0) d += 360.0;
+        return d * kPi / 180.0 * searchFocal;
+    };
+    auto flatError = [&](double sign, std::vector<Shift>& shifts) {
+        shifts.assign(count, Shift{0, 0, 0});
+        double total = 0;
+        int pairs = 0;
+        for (size_t i = 1; i < count; ++i) {
+            const int pred = static_cast<int>(std::lround(sign * yawDelta(i)));
+            shifts[i] = searchShift(searchGray[i - 1], searchGray[i], pred, 0);
+            if (shifts[i].error >= 1e8) return 1e9;
+            total += shifts[i].error;
+            ++pairs;
+        }
+        return pairs == 0 ? 1e9 : total / pairs;
+    };
+    std::vector<Shift> positiveShifts, negativeShifts;
+    const double positiveError = flatError(1.0, positiveShifts);
+    const double negativeError = flatError(-1.0, negativeShifts);
+    const double sign = positiveError <= negativeError ? 1.0 : -1.0;
+    const std::vector<Shift>& flatShifts = sign > 0 ? positiveShifts : negativeShifts;
+    const double flatErr = std::min(positiveError, negativeError);
     cv::Mat K = cv::Mat::eye(3, 3, CV_32F);
-    K.at<float>(0, 0) = focal;
-    K.at<float>(1, 1) = focal;
-    K.at<float>(0, 2) = w / 2.f;
-    K.at<float>(1, 2) = h / 2.f;
+    K.at<float>(0, 0) = searchFocal;
+    K.at<float>(1, 1) = searchFocal;
+    K.at<float>(0, 2) = searchW / 2.f;
+    K.at<float>(1, 2) = searchH / 2.f;
     auto rotation = [](float radians) {
         cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
         const float c = std::cos(radians), s = std::sin(radians);
@@ -406,51 +485,110 @@ cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vec
         R.at<float>(2, 2) = c;
         return R;
     };
-    struct Frame { cv::Mat image, mask; cv::Point corner; };
-    auto project = [&](double sign) {
-        std::vector<Frame> frames(count);
-        cv::detail::CylindricalWarper warper(focal);
+    std::vector<PlacedFrame> cyl(count);
+    std::vector<Shift> cylExtra(count, Shift{0, 0, 0});
+    double cylErr = 1e9;
+    try {
+        cv::detail::CylindricalWarper warper(searchFocal);
         const double origin = yawDegrees[0];
         for (size_t i = 0; i < count; ++i) {
             double rel = yawDegrees[i] - origin;
             while (rel > 180.0) rel -= 360.0;
             while (rel < -180.0) rel += 360.0;
             cv::Mat R = rotation(static_cast<float>(sign * rel * kPi / 180.0));
-            frames[i].corner = warper.warp(small[i], K, R, cv::INTER_LINEAR, cv::BORDER_CONSTANT,
-                                           frames[i].image);
-            cv::Mat solid(small[i].size(), CV_8U, cv::Scalar(255));
-            warper.warp(solid, K, R, cv::INTER_NEAREST, cv::BORDER_CONSTANT, frames[i].mask);
-            cv::threshold(frames[i].mask, frames[i].mask, 0, 255, cv::THRESH_BINARY);
+            cyl[i].corner = warper.warp(searchColor[i], K, R, cv::INTER_LINEAR, cv::BORDER_CONSTANT,
+                                        cyl[i].image);
+            cv::Mat solid(searchColor[i].size(), CV_8U, cv::Scalar(255));
+            warper.warp(solid, K, R, cv::INTER_NEAREST, cv::BORDER_CONSTANT, cyl[i].mask);
+            cv::threshold(cyl[i].mask, cyl[i].mask, 0, 255, cv::THRESH_BINARY);
         }
-        return frames;
-    };
-    auto overlapError = [](const std::vector<Frame>& frames) {
         double total = 0;
         int pairs = 0;
-        for (size_t i = 1; i < frames.size(); ++i) {
-            const cv::Rect a(frames[i - 1].corner, frames[i - 1].image.size());
-            const cv::Rect b(frames[i].corner, frames[i].image.size());
-            const cv::Rect overlap = a & b;
-            if (overlap.area() < 64) return 1e9;
-            const cv::Rect ra = overlap - frames[i - 1].corner;
-            const cv::Rect rb = overlap - frames[i].corner;
-            cv::Mat left, right;
-            cv::cvtColor(frames[i - 1].image(ra), left, cv::COLOR_BGR2GRAY);
-            cv::cvtColor(frames[i].image(rb), right, cv::COLOR_BGR2GRAY);
-            cv::Mat both = frames[i - 1].mask(ra) & frames[i].mask(rb);
-            if (cv::countNonZero(both) < 64) return 1e9;
-            total += cv::mean(cv::abs(left - right), both)[0];
-            ++pairs;
+        bool ok = true;
+        for (size_t i = 1; i < count && ok; ++i) {
+            cv::Mat leftGray, rightGray;
+            cv::cvtColor(cyl[i - 1].image, leftGray, cv::COLOR_BGR2GRAY);
+            cv::cvtColor(cyl[i].image, rightGray, cv::COLOR_BGR2GRAY);
+            auto cylSad = [&](int extraX, int extraY) {
+                const cv::Point rightCorner = cyl[i].corner + cv::Point(extraX, extraY);
+                const cv::Rect overlap = cv::Rect(cyl[i - 1].corner, cyl[i - 1].image.size())
+                        & cv::Rect(rightCorner, cyl[i].image.size());
+                if (overlap.area() < 64) return 1e9;
+                const cv::Rect ra = overlap - cyl[i - 1].corner;
+                const cv::Rect rb = overlap - rightCorner;
+                cv::Mat both = cyl[i - 1].mask(ra) & cyl[i].mask(rb);
+                if (cv::countNonZero(both) < 64) return 1e9;
+                return cv::mean(cv::abs(leftGray(ra) - rightGray(rb)), both)[0];
+            };
+            Shift extra{0, 0, cylSad(0, 0)};
+            const int step = std::max(4, searchW / 48);
+            const int radius = searchW / 5;
+            for (int dy = -radius / 4; dy <= radius / 4; dy += step) {
+                for (int dx = -radius; dx <= radius; dx += step) {
+                    const double found = cylSad(dx, dy);
+                    if (found < extra.error) extra = {dx, dy, found};
+                }
+            }
+            if (extra.error >= 1e8) ok = false;
+            else {
+                cylExtra[i] = extra;
+                cyl[i].corner += cv::Point(extra.dx, extra.dy);
+                total += extra.error;
+                ++pairs;
+            }
         }
-        return pairs == 0 ? 1e9 : total / pairs;
-    };
-    std::vector<Frame> positive = project(1.0);
-    std::vector<Frame> negative = project(-1.0);
-    const double positiveError = overlapError(positive);
-    const double negativeError = overlapError(negative);
-    std::vector<Frame>& frames = positiveError <= negativeError ? positive : negative;
-    const double error = std::min(positiveError, negativeError);
-    if (frames[0].image.empty()) return {};
+        if (ok && pairs > 0) cylErr = total / pairs;
+    } catch (const cv::Exception&) {
+        cylErr = 1e9;
+    }
+    const bool useCylinder = cylErr + 4.0 < flatErr;
+    const double error = useCylinder ? cylErr : flatErr;
+    if (error >= 1e8) return {};
+    const double toOut = static_cast<double>(outW) / searchW;
+    std::vector<PlacedFrame> frames(count);
+    if (!useCylinder) {
+        cv::Point at(0, 0), minimum(0, 0);
+        std::vector<cv::Point> origins(count);
+        for (size_t i = 0; i < count; ++i) {
+            if (i > 0) {
+                at.x += static_cast<int>(std::lround(flatShifts[i].dx * toOut));
+                at.y += static_cast<int>(std::lround(flatShifts[i].dy * toOut));
+            }
+            origins[i] = at;
+            minimum.x = std::min(minimum.x, at.x);
+            minimum.y = std::min(minimum.y, at.y);
+        }
+        for (size_t i = 0; i < count; ++i) {
+            cv::resize(originals[i], frames[i].image, cv::Size(outW, outH), 0, 0, cv::INTER_AREA);
+            frames[i].mask = cv::Mat(outH, outW, CV_8U, cv::Scalar(255));
+            frames[i].corner = origins[i] - minimum;
+        }
+    } else {
+        const float outFocal = static_cast<float>(
+                (outW / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0));
+        cv::Mat outK = cv::Mat::eye(3, 3, CV_32F);
+        outK.at<float>(0, 0) = outFocal;
+        outK.at<float>(1, 1) = outFocal;
+        outK.at<float>(0, 2) = outW / 2.f;
+        outK.at<float>(1, 2) = outH / 2.f;
+        cv::detail::CylindricalWarper warper(outFocal);
+        const double originYaw = yawDegrees[0];
+        for (size_t i = 0; i < count; ++i) {
+            cv::Mat full;
+            cv::resize(originals[i], full, cv::Size(outW, outH), 0, 0, cv::INTER_AREA);
+            double rel = yawDegrees[i] - originYaw;
+            while (rel > 180.0) rel -= 360.0;
+            while (rel < -180.0) rel += 360.0;
+            cv::Mat R = rotation(static_cast<float>(sign * rel * kPi / 180.0));
+            frames[i].corner = warper.warp(full, outK, R, cv::INTER_LINEAR, cv::BORDER_CONSTANT,
+                                           frames[i].image);
+            cv::Mat solid(full.size(), CV_8U, cv::Scalar(255));
+            warper.warp(solid, outK, R, cv::INTER_NEAREST, cv::BORDER_CONSTANT, frames[i].mask);
+            cv::threshold(frames[i].mask, frames[i].mask, 0, 255, cv::THRESH_BINARY);
+            frames[i].corner += cv::Point(static_cast<int>(std::lround(cylExtra[i].dx * toOut)),
+                                          static_cast<int>(std::lround(cylExtra[i].dy * toOut)));
+        }
+    }
     // Match neighbouring brightness on the real overlap before the seam is cut.
     std::vector<double> gains(count, 1.0);
     for (size_t i = 1; i < count; ++i) {
@@ -497,30 +635,55 @@ cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vec
         cv::detail::VoronoiSeamFinder seam;
         seam.find(seamImages, corners, seamMasks);
     }
-    for (size_t i = 0; i < count; ++i) seamMasks[i].copyTo(frames[i].mask);
-    cv::detail::FeatherBlender blender(0.04f);
-    blender.prepare(cv::detail::resultRoi(corners, sizes));
+    std::vector<cv::Mat> hardMasks(count);
     for (size_t i = 0; i < count; ++i) {
-        cv::Mat feed;
-        frames[i].image.convertTo(feed, CV_16SC3);
-        blender.feed(feed, frames[i].mask, frames[i].corner);
+        cv::Mat small;
+        seamMasks[i].copyTo(small);
+        cv::resize(small, hardMasks[i], frames[i].image.size(), 0, 0, cv::INTER_NEAREST);
+        hardMasks[i] &= frames[i].mask;
     }
-    cv::Mat blended, blendedMask;
-    blender.blend(blended, blendedMask);
-    if (blended.empty()) return {};
+    const cv::Rect roi = cv::detail::resultRoi(corners, sizes);
+    if (roi.area() <= 0) return {};
+    cv::Mat acc(roi.size(), CV_32FC3, cv::Scalar(0, 0, 0));
+    cv::Mat weight(roi.size(), CV_32F, cv::Scalar(0));
+    for (size_t i = 0; i < count; ++i) {
+        cv::Mat soft;
+        cv::GaussianBlur(hardMasks[i], soft, cv::Size(0, 0), 1.4);
+        soft.setTo(0, frames[i].mask == 0);
+        cv::Mat softF;
+        soft.convertTo(softF, CV_32F, 1.0 / 255.0);
+        cv::Mat color;
+        frames[i].image.convertTo(color, CV_32FC3);
+        std::vector<cv::Mat> channels(3);
+        cv::split(color, channels);
+        for (auto& channel : channels) channel = channel.mul(softF);
+        cv::merge(channels, color);
+        const cv::Rect dest(frames[i].corner - roi.tl(), frames[i].image.size());
+        acc(dest) += color;
+        weight(dest) += softF;
+    }
+    cv::Mat covered = weight > 0.02f;
+    cv::Mat weight3;
+    cv::merge(std::vector<cv::Mat>{weight, weight, weight}, weight3);
+    cv::max(weight3, 1e-4f, weight3);
+    cv::Mat result;
+    cv::divide(acc, weight3, result);
     cv::Mat out;
-    if (blended.depth() == CV_8U) out = blended;
-    else blended.convertTo(out, CV_8UC3);
-    if (!blendedMask.empty() && blendedMask.size() == out.size())
-        validityOut = blendedMask > 0;
-    else
-        validityOut = cv::Mat(out.size(), CV_8U, cv::Scalar(255));
-    note = "gyro cylindrical seam; overlap_error=" + std::to_string(static_cast<int>(error)) + "; ";
+    result.convertTo(out, CV_8UC3);
+    validityOut = cv::Mat::zeros(out.size(), CV_8U);
+    validityOut.setTo(255, covered);
+    note = std::string("registered seam; model=") + (useCylinder ? "cylindrical" : "flat")
+            + "; overlap_error=" + std::to_string(static_cast<int>(error)) + "; ";
     return out;
     } catch (const cv::Exception& error) {
-        note = std::string("gyro cylinder failed: ") + error.what();
+        note = std::string("registered seam failed: ") + error.what();
         return {};
     }
+}
+
+cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vector<double>& yawDegrees,
+                           double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note) {
+    return registeredSeamStitch(originals, yawDegrees, fieldOfViewDegrees, validityOut, note);
 }
 
 }  // namespace
@@ -587,7 +750,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             std::string gyroNote;
             panorama = gyroCylinderStitch(images, yawDegrees, fieldOfViewDegrees, validity, gyroNote);
             if (!panorama.empty()) {
-                note = gyroNote + "cylindrical projection; no gpano; ";
+                note = gyroNote + "no gpano; ";
                 geometry.reprojected = false;
                 geometry.gpanoValid = false;
                 panorama = autoCrop(panorama, validity, geometry, note);

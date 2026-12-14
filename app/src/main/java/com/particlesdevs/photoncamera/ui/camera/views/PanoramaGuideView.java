@@ -12,8 +12,9 @@ import com.particlesdevs.photoncamera.capture.PanoramaAxis;
 import com.particlesdevs.photoncamera.capture.PanoramaGuideState;
 
 /**
- * Panorama sweep preview. Captured frames sit in a strip and the live viewfinder
- * is drawn at the leading edge. No steering line or target dot.
+ * Small live panorama window. The viewfinder underneath is never covered or turned.
+ * Captured frames are upright JPEGs. The live copy is the screen as the user already
+ * sees it, so it is drawn back into that orientation.
  */
 public class PanoramaGuideView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -21,14 +22,15 @@ public class PanoramaGuideView extends View {
     private java.util.List<android.graphics.Bitmap> thumbs = java.util.Collections.emptyList();
     private android.graphics.Bitmap liveFrame;
     private final android.graphics.RectF strip = new android.graphics.RectF();
+    private int uiRotation;
 
-    /** Captured frames, oldest first. */
+    /** Captured frames, oldest first. Upright pixels. */
     public void setThumbnails(java.util.List<android.graphics.Bitmap> next) {
         thumbs = next == null ? java.util.Collections.emptyList() : next;
         invalidate();
     }
 
-    /** Current viewfinder, drawn at the leading edge of the strip. Not recycled here. */
+    /** Current viewfinder pixels, already oriented as they appear on screen. */
     public void setLiveFrame(@Nullable android.graphics.Bitmap frame) {
         liveFrame = frame;
         invalidate();
@@ -37,36 +39,18 @@ public class PanoramaGuideView extends View {
     public PanoramaGuideView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         paint.setStrokeCap(Paint.Cap.ROUND);
+        setWillNotDraw(false);
     }
 
-    private int uiRotation;
-
-    /** Same turn the controls use, so a portrait hold shows an upright preview. */
+    /** Same turn the controls use. The view itself stays put so the viewfinder is left alone. */
     public void setUiRotation(int degrees) {
         uiRotation = degrees;
-        applyHold();
-        invalidate();
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-        super.onSizeChanged(w, h, oldW, oldH);
-        applyHold();
-    }
-
-    private void applyHold() {
-        if (getWidth() <= 0 || getHeight() <= 0) return;
-        setPivotX(getWidth() / 2f);
-        setPivotY(getHeight() / 2f);
-        int quarter = Math.floorMod(uiRotation, 360);
-        boolean sideways = quarter == 90 || quarter == 270;
-        float scale = 1f;
-        if (sideways) {
-            scale = Math.max(getWidth(), getHeight()) / (float) Math.min(getWidth(), getHeight());
+        if (getRotation() != 0f || getScaleX() != 1f || getScaleY() != 1f) {
+            setRotation(0f);
+            setScaleX(1f);
+            setScaleY(1f);
         }
-        setRotation(uiRotation);
-        setScaleX(scale);
-        setScaleY(scale);
+        invalidate();
     }
 
     public void setState(@Nullable PanoramaGuideState next) {
@@ -88,67 +72,79 @@ public class PanoramaGuideView extends View {
         float density = getResources().getDisplayMetrics().density;
         float width = getWidth();
         float height = getHeight();
-        float cx = width / 2f;
-        float cy = height / 2f;
-        // The view itself is turned with the phone, so local coordinates are already upright.
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF000000);
-        canvas.drawRect(0, 0, width, height, paint);
-        if (liveFrame != null && !liveFrame.isRecycled()) {
-            drawCover(canvas, liveFrame, new android.graphics.RectF(0, 0, width, height));
+        if (width <= 0 || height <= 0) return;
+        canvas.save();
+        canvas.rotate(uiRotation, width / 2f, height / 2f);
+        try {
+            boolean turned = Math.floorMod(uiRotation, 180) == 90;
+            drawStrip(canvas, current, density,
+                    turned ? height : width, turned ? width : height,
+                    width / 2f, height / 2f);
+        } finally {
+            canvas.restore();
         }
-        drawPreview(canvas, current, density, width, height, cx, cy);
     }
 
-    /** Captured frames in a strip along the bottom. The live viewfinder already fills the view. */
-    private void drawPreview(Canvas canvas, PanoramaGuideState current, float density,
-                             float width, float height, float cx, float cy) {
-        java.util.ArrayList<android.graphics.Bitmap> frames = new java.util.ArrayList<>();
+    /** A short strip along the user's horizontal. Nothing else is painted. */
+    private void drawStrip(Canvas canvas, PanoramaGuideState current, float density,
+                           float userW, float userH, float cx, float cy) {
+        java.util.ArrayList<android.graphics.Bitmap> captured = new java.util.ArrayList<>();
         for (android.graphics.Bitmap thumb : thumbs) {
-            if (thumb != null && !thumb.isRecycled()) frames.add(thumb);
+            if (thumb != null && !thumb.isRecycled()) captured.add(thumb);
         }
-        if (frames.isEmpty()) return;
-        if (current.direction() < 0) java.util.Collections.reverse(frames);
+        boolean hasLive = liveFrame != null && !liveFrame.isRecycled();
+        if (captured.isEmpty() && !hasLive) return;
+        if (current.direction() < 0) java.util.Collections.reverse(captured);
 
         boolean vertical = current.axis() == PanoramaAxis.VERTICAL;
-        float along = vertical ? height : width;
-        float crossLimit = vertical ? width : height;
-        float frame = Math.min(crossLimit * 0.22f, 120f * density);
-        float pad = 8f * density;
-        int n = frames.size();
-        float[] slot = new float[n];
-        float total = 0f;
-        for (int i = 0; i < n; i++) {
-            android.graphics.Bitmap bitmap = frames.get(i);
-            float aspect = bitmap.getWidth() / (float) Math.max(1, bitmap.getHeight());
-            slot[i] = vertical ? frame / Math.max(0.2f, aspect) : frame * aspect;
-            total += slot[i];
-        }
-        float gap = 3f * density;
-        float natural = total + gap * Math.max(0, n - 1);
-        float fit = Math.min(1f, (along * 0.92f) / Math.max(1f, natural));
-        float span = natural * fit;
+        boolean growBack = current.direction() < 0;
+        float aspect = uprightAspect(captured.isEmpty() ? liveFrame : captured.get(0),
+                captured.isEmpty());
+        float frame = Math.min(Math.min(userW, userH) * 0.28f, 150f * density);
+        float slotCross = vertical ? frame * aspect : frame;
+        float slotAlong = vertical ? frame : frame * aspect;
+        float step = slotAlong * 0.55f;
+        float slide = hasLive ? (float) Math.max(0d, Math.min(1.15d, 1d - current.targetOffset())) : 0f;
+        float capturedSpan = captured.isEmpty() ? 0f : slotAlong + step * (captured.size() - 1);
+        float span = Math.max(slotAlong, capturedSpan) + (hasLive ? slide * step : 0f);
+        float fit = Math.min(1f, ((vertical ? userH : userW) * 0.92f) / Math.max(1f, span));
+        slotAlong *= fit;
+        slotCross *= fit;
+        step *= fit;
+        span *= fit;
         float start = (vertical ? cy : cx) - span / 2f;
-        float cross = vertical ? cx : height - frame / 2f - pad * 3f;
+        float crossCenter = vertical
+                ? cx + userW / 2f - slotCross / 2f - 18f * density
+                : cy + userH / 2f - slotCross / 2f - 18f * density;
+        float capturedStart = growBack ? start + (hasLive ? slide * step : 0f) : start;
+        float pad = 6f * density;
         if (vertical) {
-            strip.set(cx - frame / 2f - pad, start - pad, cx + frame / 2f + pad, start + span + pad);
+            strip.set(crossCenter - slotCross / 2f - pad, start - pad,
+                    crossCenter + slotCross / 2f + pad, start + span + pad);
         } else {
-            strip.set(start - pad, cross - frame / 2f - pad, start + span + pad, cross + frame / 2f + pad);
+            strip.set(start - pad, crossCenter - slotCross / 2f - pad,
+                    start + span + pad, crossCenter + slotCross / 2f + pad);
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xCC000000);
         canvas.drawRoundRect(strip, 8f * density, 8f * density, paint);
         canvas.save();
         canvas.clipRect(strip);
-        float at = start;
-        for (int i = 0; i < n; i++) {
-            android.graphics.Bitmap frameBitmap = frames.get(i);
-            float length = slot[i] * fit;
-            android.graphics.RectF dest = vertical
-                    ? new android.graphics.RectF(cx - frame / 2f, at, cx + frame / 2f, at + length)
-                    : new android.graphics.RectF(at, cross - frame / 2f, at + length, cross + frame / 2f);
-            drawFitted(canvas, frameBitmap, dest);
-            at += length + gap * fit;
+        float at = capturedStart;
+        for (int i = 0; i < captured.size(); i++) {
+            android.graphics.RectF dest = slot(vertical, at, slotAlong, slotCross, crossCenter);
+            drawSlot(canvas, captured.get(i), dest, false);
+            at += step;
+        }
+        if (hasLive) {
+            float liveAt = growBack ? start
+                    : captured.isEmpty() ? start : capturedStart + step * (captured.size() - 1) + slide * step;
+            android.graphics.RectF dest = slot(vertical, liveAt, slotAlong, slotCross, crossCenter);
+            drawSlot(canvas, liveFrame, dest, true);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f * density);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawRect(dest, paint);
         }
         canvas.restore();
         paint.setStyle(Paint.Style.STROKE);
@@ -158,25 +154,48 @@ public class PanoramaGuideView extends View {
         paint.setStyle(Paint.Style.FILL);
     }
 
-    /** Fills dest, cropping the longer side so the preview is not letterboxed. */
-    private void drawCover(Canvas canvas, android.graphics.Bitmap bitmap,
-                           android.graphics.RectF dest) {
-        float scale = Math.max(dest.width() / Math.max(1, bitmap.getWidth()),
-                dest.height() / Math.max(1, bitmap.getHeight()));
-        float dw = bitmap.getWidth() * scale;
-        float dh = bitmap.getHeight() * scale;
+    private android.graphics.RectF slot(boolean vertical, float at, float along, float cross,
+                                        float crossCenter) {
+        return vertical
+                ? new android.graphics.RectF(crossCenter - cross / 2f, at,
+                crossCenter + cross / 2f, at + along)
+                : new android.graphics.RectF(at, crossCenter - cross / 2f,
+                at + along, crossCenter + cross / 2f);
+    }
+
+    /** width/height once the bitmap is upright for the hold. */
+    private float uprightAspect(android.graphics.Bitmap bitmap, boolean screenPixels) {
+        float aspect = bitmap.getWidth() / (float) Math.max(1, bitmap.getHeight());
+        if (screenPixels && Math.floorMod(uiRotation, 180) == 90) aspect = 1f / aspect;
+        return Math.max(0.2f, aspect);
+    }
+
+    /**
+     * @param screenPixels true when the bitmap is already what the screen shows. The canvas is
+     *                     turned to the hold, so that copy is turned back or it lands sideways.
+     */
+    private void drawSlot(Canvas canvas, android.graphics.Bitmap bitmap,
+                          android.graphics.RectF dest, boolean screenPixels) {
         canvas.save();
         canvas.clipRect(dest);
-        canvas.drawBitmap(bitmap, null, new android.graphics.RectF(
-                dest.centerX() - dw / 2f, dest.centerY() - dh / 2f,
-                dest.centerX() + dw / 2f, dest.centerY() + dh / 2f), null);
+        android.graphics.RectF local = dest;
+        if (screenPixels && uiRotation % 360 != 0) {
+            canvas.rotate(-uiRotation, dest.centerX(), dest.centerY());
+            if (Math.floorMod(uiRotation, 180) == 90) {
+                float hx = dest.height() / 2f;
+                float hy = dest.width() / 2f;
+                local = new android.graphics.RectF(
+                        dest.centerX() - hx, dest.centerY() - hy,
+                        dest.centerX() + hx, dest.centerY() + hy);
+            }
+        }
+        drawCover(canvas, bitmap, local);
         canvas.restore();
     }
 
-    /** Fits the bitmap into dest without stretching it into a landscape slot. */
-    private void drawFitted(Canvas canvas, android.graphics.Bitmap bitmap,
-                            android.graphics.RectF dest) {
-        float scale = Math.min(dest.width() / Math.max(1, bitmap.getWidth()),
+    private void drawCover(Canvas canvas, android.graphics.Bitmap bitmap,
+                           android.graphics.RectF dest) {
+        float scale = Math.max(dest.width() / Math.max(1, bitmap.getWidth()),
                 dest.height() / Math.max(1, bitmap.getHeight()));
         float dw = bitmap.getWidth() * scale;
         float dh = bitmap.getHeight() * scale;

@@ -2548,38 +2548,6 @@ public class CameraFragment extends Fragment {
             });
         }
 
-        /** Turns the viewfinder with the held phone, the same way the controls turn, so a
-         *  portrait hold does not keep showing the landscape window. */
-        private void orientPanoramaPreview(int degrees) {
-            if (cameraFragmentBinding == null) return;
-            android.view.View texture = cameraFragmentBinding.texture;
-            if (texture.getWidth() <= 0 || texture.getHeight() <= 0) {
-                texture.post(() -> orientPanoramaPreview(degrees));
-                return;
-            }
-            int quarter = Math.floorMod(degrees, 360);
-            boolean sideways = quarter == 90 || quarter == 270;
-            float scale = 1f;
-            if (sideways) {
-                scale = Math.max(texture.getWidth(), texture.getHeight())
-                        / (float) Math.min(texture.getWidth(), texture.getHeight());
-            }
-            texture.setPivotX(texture.getWidth() / 2f);
-            texture.setPivotY(texture.getHeight() / 2f);
-            texture.setRotation(degrees);
-            texture.setScaleX(scale);
-            texture.setScaleY(scale);
-        }
-
-        private void resetPanoramaPreviewOrientation() {
-            if (cameraFragmentBinding == null) return;
-            android.view.View texture = cameraFragmentBinding.texture;
-            texture.animate().cancel();
-            texture.setRotation(0f);
-            texture.setScaleX(1f);
-            texture.setScaleY(1f);
-        }
-
         private void refreshPanoramaLive(PanoramaGuideView overlay) {
             if (panoramaLiveBusy || cameraFragmentBinding == null) return;
             android.view.View texture = cameraFragmentBinding.texture;

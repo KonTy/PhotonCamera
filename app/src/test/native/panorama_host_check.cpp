@@ -48,8 +48,8 @@ static double edgeMin(const cv::Mat& out) {
 int main() {
     PanoramaGeometry g; int w = 0, h = 0; std::string note;
     std::string e = run(scene(false), 1.0, g, w, h, note);
-    CHECK(e.empty() && !g.reprojected && note.find("cylindrical") != std::string::npos,
-          "equal-exposure sweep uses the gyro cylinder");
+    CHECK(e.empty() && !g.reprojected && note.find("registered") != std::string::npos,
+          "equal-exposure sweep registers the overlap");
     cv::Mat out = cv::imread("/tmp/pano_host_out.jpg");
     CHECK(edgeMin(out) > 40, "auto-crop leaves no empty border");
     CHECK(w >= g.canvasWidth * 0.8, "crop loss bounded");
@@ -81,7 +81,7 @@ int main() {
     e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
                        w, h, note, g);
     CHECK(e.empty() && !g.reprojected && !g.gpanoValid, "featureless sweep is not tagged spherical");
-    CHECK(note.find("cylindrical") != std::string::npos, "featureless sweep uses the cylinder");
+    CHECK(note.find("registered") != std::string::npos, "featureless sweep still places frames");
 
     // Exposure steps of +10% per frame on flat fields: the fallback must remove the seam steps.
     s.clear(); yaw.clear();
@@ -94,7 +94,7 @@ int main() {
     note.clear(); g = PanoramaGeometry();
     e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
                        w, h, note, g);
-    CHECK(e.empty() && note.find("cylindrical") != std::string::npos, "stepped sweep uses the cylinder");
+    CHECK(e.empty() && note.find("registered") != std::string::npos, "stepped sweep registers");
     out = cv::imread("/tmp/pano_host_out.jpg");
     cv::cvtColor(out, gray, cv::COLOR_BGR2GRAY);
     cv::Mat profile; cv::reduce(gray.rowRange(h / 3, 2 * h / 3), profile, 0, cv::REDUCE_AVG, CV_32F);
@@ -160,8 +160,8 @@ int main() {
         note.clear(); g = PanoramaGeometry();
         e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
                            w, h, note, g, 1);
-        CHECK(e.empty() && note.find("cylindrical") != std::string::npos
-              && note.find("vertical sweep") != std::string::npos, "vertical sweep uses the cylinder");
+        CHECK(e.empty() && note.find("registered") != std::string::npos
+              && note.find("vertical sweep") != std::string::npos, "vertical sweep registers");
         CHECK(!g.reprojected && !g.gpanoValid && h > w, "vertical fallback is portrait with no projection claim");
     }
     {
@@ -208,7 +208,7 @@ int main() {
         e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
                            w, h, note, g);
         CHECK(e.empty() && !g.reprojected && !g.gpanoValid
-              && note.find("cylindrical") != std::string::npos, "moderate sweep is cylindrical, no GPano claim");
+              && note.find("registered") != std::string::npos, "moderate sweep is registered, no GPano claim");
         out = cv::imread("/tmp/pano_host_out.jpg");
         cv::cvtColor(out, gray, cv::COLOR_BGR2GRAY);
         auto lines = [&](int y0) {
@@ -230,6 +230,30 @@ int main() {
         printf("pinhole verticals: %d of %zu bottom lines straight\n", matched, bottom.size());
         bool straight = bottom.size() >= 4 && matched >= (int) bottom.size() - 1;
         CHECK(straight, "vertical wall lines stay vertical across a moderate sweep");
+    }
+    {
+        // Gyro says the frames barely overlap. The pictures overlap by 500px and share one red
+        // block. A paste at the gyro shift draws that block twice; registration must draw it once.
+        cv::Mat wall = scene(false);
+        cv::rectangle(wall, {2100, 350}, {2280, 780}, cv::Scalar(0, 0, 255), -1);
+        s.clear(); yaw.clear();
+        for (int i = 0; i < 2; i++) {
+            cv::Mat f = wall(cv::Rect(900 + i * 500, 0, 1400, 1200)).clone();
+            std::string p = "/tmp/pano_host_reg" + std::to_string(i) + ".jpg";
+            cv::imwrite(p, f); s.push_back(p); yaw.push_back(i * 42.0);
+        }
+        note.clear(); g = PanoramaGeometry();
+        e = panoramaStitch(s, yaw, 60, "/tmp/pano_host_out.jpg", [](int) {}, [] { return false; },
+                           w, h, note, g);
+        out = cv::imread("/tmp/pano_host_out.jpg");
+        cv::Mat red;
+        cv::inRange(out, cv::Scalar(0, 0, 200), cv::Scalar(40, 40, 255), red);
+        cv::Mat labels, stats, centroids;
+        int blobs = cv::connectedComponentsWithStats(red, labels, stats, centroids, 8, CV_32S);
+        int big = 0;
+        for (int i = 1; i < blobs; i++) if (stats.at<int>(i, cv::CC_STAT_AREA) > 20000) big++;
+        printf("misaligned gyro red blocks: %d width=%d (%s)\n", big, out.cols, note.c_str());
+        CHECK(e.empty() && big == 1 && out.cols < 2100, "a wrong gyro shift still registers the overlap once");
     }
     printf(failures ? "FAILED %d\n" : "OK\n", failures);
     return failures ? 1 : 0;
