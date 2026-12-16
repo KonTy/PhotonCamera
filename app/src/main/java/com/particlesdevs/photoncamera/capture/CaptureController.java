@@ -2864,7 +2864,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private void addVideoLabRecordingTargetsLocked(VideoAttempt attempt) {
         attempt.cadenceBuilder = null;
         mPreviewProvenance.invalidate();
-        if (attempt.input.lab) {
+        if (attempt.input.lab && !attempt.input.screenOffRecordOnly) {
             VideoLab.addRecordingTargets(attempt.input.labRequest, mPreviewRequestBuilder,
                     surface, attempt.recorderSurface);
         } else {
@@ -8441,11 +8441,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             if (qualification != null) qualification.ledger.bindResource(surfaceCreation, mVideoRecorderSurface);
             mVideoRecorderSurface = startAutoFrame(attempt, startSuperSteadyEis(attempt, mVideoRecorderSurface));
             attempt.recorderSurface = mVideoRecorderSurface;
-            surfaces = attempt.input.lab
-                    ? VideoLab.recordingOutputs(attempt.input.labRequest, surface, mVideoRecorderSurface)
-                    : attempt.input.recordOnly()
-                            ? Collections.singletonList(mVideoRecorderSurface)
-                            : Arrays.asList(surface, mVideoRecorderSurface);
+            surfaces = attempt.input.recordOnly()
+                    ? Collections.singletonList(mVideoRecorderSurface)
+                    : Arrays.asList(surface, mVideoRecorderSurface);
             if (!mRecorderTargetAdded) {
                 if (!attempt.input.qualification) {
                     synchronized (mVideoLock) { addVideoLabRecordingTargetsLocked(attempt); }

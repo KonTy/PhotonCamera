@@ -617,11 +617,16 @@ final class CameraQuickSettings {
                         ? "0" : Integer.toString(bitrate() / 1_000_000);
                 if (video() && !PreferenceKeys.isVideoLab())
                     choices.add(new Choice("0", "Auto (" + PreferenceKeys.getVideoBitrateMbps() + " Mbit/s)", true));
-                if (video()) for (int mbps : new int[]{15, 30, 50, 100, 150, 200})
-                    choices.add(new Choice(Integer.toString(mbps), mbps + " Mbit/s",
-                            advertisedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
-                                    PreferenceKeys.isVideoHevc(), mbps * 1_000_000)));
-                else choices.add(choice("raw", "Lossless RAW"));
+                if (video()) {
+                    int selected = Integer.parseInt(value);
+                    // Encoder clamping can persist a supported rate between the preset steps.
+                    for (int mbps : java.util.stream.IntStream.of(15, 30, 50, 100, 150, 200, selected)
+                            .filter(rate -> rate > 0).distinct().sorted().toArray()) {
+                        choices.add(new Choice(Integer.toString(mbps), mbps + " Mbit/s",
+                                advertisedVideo(PreferenceKeys.getVideoResolution(), fps(), color(),
+                                        PreferenceKeys.isVideoHevc(), mbps * 1_000_000)));
+                    }
+                } else choices.add(choice("raw", "Lossless RAW"));
                 break;
             case SCREEN_OFF:
                 value = video() && PreferenceKeys.isVideoScreenOffRecording() ? "1" : "0";

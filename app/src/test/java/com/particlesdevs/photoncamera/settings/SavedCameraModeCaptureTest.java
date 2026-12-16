@@ -48,7 +48,7 @@ public class SavedCameraModeCaptureTest {
         preferences.when(PreferenceKeys::getVideoColorRange).thenReturn("limited");
         preferences.when(PreferenceKeys::getVideoBitrateMbps).thenReturn(30);
         preferences.when(PreferenceKeys::getVideoHdrTransfer).thenReturn("hlg");
-        preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("small");
+        preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("auto");
         preferences.when(PreferenceKeys::getIntervalCaptureCount).thenReturn(8);
         preferences.when(PreferenceKeys::getIntervalCapturePeriodMillis).thenReturn(15_000L);
         preferences.when(PreferenceKeys::getRawVideoContainer).thenReturn("mcraw");

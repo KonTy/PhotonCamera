@@ -396,8 +396,22 @@ public class CameraUIViewImpl implements CameraUIView {
             if (mMoreModes != null) mMoreModes.rebuild();
             return;
         }
-        long ticket = mRecallTicket;
-        if (camera == null || !camera.canApplySavedModeRecall(ticket)) return;
+        continueSavedRecall(mRecallTicket, android.os.SystemClock.uptimeMillis() + 5000);
+    }
+
+    private void continueSavedRecall(long ticket, long deadline) {
+        if (mDestroyed || mRecallMode == null || mRecallTicket != ticket) return;
+        CaptureController camera = cameraFragment.captureController;
+        if (camera == null || !camera.canApplySavedModeRecall(ticket)) {
+            // onConfigured can precede the first rendered frame that makes this preview editable.
+            if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                cancelSavedRecall();
+                reportSavedModeRestoreError("The camera preview did not settle");
+            } else {
+                mModePicker.postDelayed(() -> continueSavedRecall(ticket, deadline), 100);
+            }
+            return;
+        }
         try {
             SavedCameraMode mode = mRecallMode;
             requireSavedSensor(mode);
