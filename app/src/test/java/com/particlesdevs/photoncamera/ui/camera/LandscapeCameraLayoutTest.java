@@ -94,6 +94,22 @@ public class LandscapeCameraLayoutTest {
         return localBounds(binding.getRoot().findViewById(id));
     }
 
+    @Test public void recordingBadgeStaysInsidePreviewAndClearOfShutter() {
+        model.setViewfinderAspectRatio("9:16");
+        model.setDummyAspectRatio("9:16");
+        var badge = binding.layoutViewfinder.videoRecordingInfo;
+        badge.setText("62:25  56.74/382.6 GiB");
+        badge.setVisibility(View.VISIBLE);
+
+        for (int[] size : new int[][]{{640, 320}, {800, 360}, {360, 800}}) {
+            layout(size[0], size[1]);
+            Rect recording = bounds(R.id.video_recording_info);
+            assertFalse(recording.isEmpty());
+            assertTrue(bounds(R.id.viewfinder_frame).contains(recording));
+            assertFalse(Rect.intersects(recording, bounds(R.id.shutter_button)));
+        }
+    }
+
     @Test public void actualRetainedControlsFitCompactLandscapeAndRestorePortraitWithoutReinflation() {
         layout(360, 800);
         View shutter = binding.getRoot().findViewById(R.id.shutter_button);

@@ -17,6 +17,8 @@
     <string name="raw_capture_saving">Saving RAW recording. New recording is unavailable until saving finishes.</string>
     <string name="raw_capture_drain_unresolved">RAW saving did not finish. New recording remains unavailable.</string>
     <string name="raw_capture_failed">RAW recording stopped after a backend failure. Queued frames are still being saved.</string>
+    <string name="video_recording_badge">%1$02d:%2$02d  %3$.2f/%4$.1f GiB</string>
+    <string name="video_recording_badge_description">Recording %1$02d:%2$02d. %3$.2f GiB recorded, %4$.1f GiB available.</string>
     <string name="quick_resolution">Resolution</string>
     <string name="quick_output">Format</string>
     <string name="quick_color">Color</string>

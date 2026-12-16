@@ -324,25 +324,5 @@
                 app:layout_constraintTop_toTopOf="@id/layout_topbar"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent" />
-
-
-        <TextView
-                android:id="@+id/video_recording_info"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="68dp"
-                android:layout_marginEnd="12dp"
-                android:textColor="@android:color/white"
-                android:textSize="13sp"
-                android:fontFamily="monospace"
-                android:background="@drawable/cam_badge_background"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:paddingTop="3dp"
-                android:paddingBottom="3dp"
-                android:visibility="gone"
-                app:layout_constraintTop_toTopOf="parent"
-                app:layout_constraintEnd_toEndOf="parent" />
-
     </com.particlesdevs.photoncamera.ui.camera.CameraLayout>
 </layout>

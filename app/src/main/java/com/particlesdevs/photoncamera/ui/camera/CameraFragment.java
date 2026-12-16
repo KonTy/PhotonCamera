@@ -453,11 +453,13 @@ public class CameraFragment extends Fragment {
         };
     }
 
-    private void refreshLabBadge() {
-        if (labBadge == null) return;
+    void refreshLabBadge() {
+        if (labBadge == null || cameraFragmentBinding == null) return;
         boolean lab = PreferenceKeys.isVideoLab()
                 && PreferenceKeys.getCameraModeOrdinal() == CameraMode.VIDEO.ordinal();
-        labBadge.setVisibility(lab ? View.VISIBLE : View.GONE);
+        boolean recording = cameraFragmentBinding.layoutViewfinder.videoRecordingInfo.getVisibility()
+                == View.VISIBLE;
+        labBadge.setVisibility(lab && !recording ? View.VISIBLE : View.GONE);
         if (lapseBadge != null) {
             int pending = PreferenceKeys.isHyperlapse()
                     ? com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(requireContext()) : 0;

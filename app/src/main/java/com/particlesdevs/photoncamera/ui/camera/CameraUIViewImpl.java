@@ -1323,7 +1323,6 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     @Override
-    @android.annotation.SuppressLint("DefaultLocale")
     public void updateVideoRecordingInfo(long elapsedMs, long estimatedBytes, long availableBytes) {
         if (mVideoRecordingInfo == null) return;
         long generation = mShutterRecordingGeneration;
@@ -1331,23 +1330,36 @@ public class CameraUIViewImpl implements CameraUIView {
         long totalSeconds = elapsedMs / 1000;
         long minutes = totalSeconds / 60;
         long seconds = totalSeconds % 60;
-        double estimatedGB = estimatedBytes / 1_073_741_824.0;
-        double availableGB = availableBytes / 1_073_741_824.0;
-        String text = String.format("● REC %02d:%02d  %.2f/%.1f GB", minutes, seconds, estimatedGB, availableGB);
+        double estimatedGiB = estimatedBytes / 1_073_741_824.0;
+        double availableGiB = availableBytes / 1_073_741_824.0;
+        var resources = mVideoRecordingInfo.getResources();
+        String text = resources.getString(R.string.video_recording_badge, minutes, seconds,
+                estimatedGiB, availableGiB);
+        String description = resources.getString(R.string.video_recording_badge_description,
+                minutes, seconds, estimatedGiB, availableGiB);
         mVideoRecordingInfo.post(() -> {
             if (mDestroyed || generation != mShutterRecordingGeneration
                     || mode != PhotonCamera.getSettings().selectedMode
                     || (mode == CameraMode.RAWVIDEO && !mShutterRecording)) return;
             mVideoRecordingInfo.setText(text);
-            mVideoRecordingInfo.setVisibility(View.VISIBLE);
+            mVideoRecordingInfo.setContentDescription(description);
+            showRecordingBadge(true);
         });
     }
 
     @Override
     public void setVideoRecordingInfoVisible(boolean visible) {
         if (mVideoRecordingInfo == null) return;
-        mVideoRecordingInfo.post(() ->
-                mVideoRecordingInfo.setVisibility(visible ? View.VISIBLE : View.GONE));
+        mVideoRecordingInfo.post(() -> {
+            if (!mDestroyed) showRecordingBadge(visible);
+        });
+    }
+
+    private void showRecordingBadge(boolean visible) {
+        int visibility = visible ? View.VISIBLE : View.GONE;
+        if (mVideoRecordingInfo.getVisibility() == visibility) return;
+        mVideoRecordingInfo.setVisibility(visibility);
+        cameraFragment.refreshLabBadge();
     }
 
     @Override
