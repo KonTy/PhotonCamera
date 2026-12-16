@@ -75,11 +75,6 @@ final class CameraControlsController {
             return insets;
         });
         androidx.core.view.ViewCompat.requestApplyInsets(overlayHost);
-        overlayHost.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
-            CameraLayout host = root.findViewById(R.id.textureHolder) instanceof CameraLayout
-                    ? (CameraLayout) root.findViewById(R.id.textureHolder) : null;
-            if (host != null) host.setLandscapeTopClearance(v.getTop() + overlayRow.getBottom());
-        });
         // Landscape: the R4 column sits under the top row, so the scrolling chips stop at its left edge.
         r4Host.addOnLayoutChangeListener((v, l, t, r, bo, ol, ot, or, ob) -> {
             View rootView = fragment.cameraFragmentBinding.getRoot();

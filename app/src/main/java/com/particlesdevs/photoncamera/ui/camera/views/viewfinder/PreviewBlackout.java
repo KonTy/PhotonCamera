@@ -23,6 +23,8 @@ import android.view.View;
 public final class PreviewBlackout extends View {
     static final long TIMEOUT_MS = 1500L;
     private static final long FADE_OUT_MS = 160L;
+    // The first GL draw can precede SurfaceView's window geometry/compositor handoff.
+    private static final long SURFACE_SETTLE_MS = 220L;
     private static final long RECALL_TIMEOUT_MS = 12000L;
     private static final int FROZEN_LONG_EDGE = 96;
     private static final int DIM = 0x59000000;
@@ -170,14 +172,11 @@ public final class PreviewBlackout extends View {
     public void onFrame() {
         if (onWrongThread(this::onFrame)) return;
         if (!state.isActive() || holdingRecall) return;
-        long wait = PreviewBlackoutState.holdRemaining(beganAt, SystemClock.uptimeMillis());
-        if (wait > 0) {
-            deadline = SystemClock.uptimeMillis() + wait;
-            removeCallbacks(timeout);
-            postDelayed(timeout, wait);
-        } else {
-            end();
-        }
+        long now = SystemClock.uptimeMillis();
+        long wait = Math.max(SURFACE_SETTLE_MS, PreviewBlackoutState.holdRemaining(beganAt, now));
+        deadline = now + wait;
+        removeCallbacks(timeout);
+        postDelayed(timeout, wait);
     }
 
     /** The preview surface is gone; nothing to cover. */

@@ -100,6 +100,7 @@ public class LandscapeCameraLayoutTest {
         var badge = binding.layoutViewfinder.videoRecordingInfo;
         badge.setText("62:25  56.74/382.6 GiB");
         badge.setVisibility(View.VISIBLE);
+        binding.controlsOverlayHost.setMinimumHeight(48);
 
         for (int[] size : new int[][]{{640, 320}, {800, 360}, {360, 800}}) {
             layout(size[0], size[1]);
@@ -107,6 +108,12 @@ public class LandscapeCameraLayoutTest {
             assertFalse(recording.isEmpty());
             assertTrue(bounds(R.id.viewfinder_frame).contains(recording));
             assertFalse(Rect.intersects(recording, bounds(R.id.shutter_button)));
+            if (size[0] > size[1]) {
+                Rect chips = bounds(R.id.controls_overlay_host);
+                assertTrue(chips.height() >= 48);
+                assertTrue(bounds(R.id.viewfinder_frame).top >= chips.bottom);
+                assertFalse(Rect.intersects(chips, recording));
+            }
         }
     }
 
@@ -411,8 +418,8 @@ public class LandscapeCameraLayoutTest {
             org.robolectric.util.ReflectionHelpers.callInstanceMethod(ui, "toggleConstraints",
                     org.robolectric.util.ReflectionHelpers.ClassParameter.from(
                             com.particlesdevs.photoncamera.api.CameraMode.class, mode));
-            // Landscape pins the container to the top; the portrait anchor is only remembered for restoration.
-            assertEquals(-1,
+            // Landscape reserves the chip row; the portrait anchor is only remembered for restoration.
+            assertEquals(R.id.controls_overlay_host,
                     ((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)
                             binding.cameraContainer.getLayoutParams()).topToBottom);
             layout(360, 640);

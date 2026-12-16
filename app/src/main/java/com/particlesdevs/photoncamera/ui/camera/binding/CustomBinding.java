@@ -135,6 +135,7 @@ public class CustomBinding {
 
     @BindingAdapter("adjustCameraContainer")
     public static void adjustCameraContainer(ConstraintLayout cameraContainer, float displayAspectRatio) {
+        if (cameraContainer.getParent() instanceof CameraLayout layout && layout.isLandscapeLayout()) return;
         if (isLandscape(cameraContainer)) return;
         // Full-bleed: the preview starts at the top edge and the opaque top bar overlays it.
         ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) cameraContainer.getLayoutParams();

@@ -16,8 +16,7 @@
             android:id="@+id/textureHolder"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="?cameraFragmentBackground"
-            android:animateLayoutChanges="true">
+            android:background="?cameraFragmentBackground">
 
         <!--    Full-bleed preview surface, behind every control. ViewfinderEdgeBlurController
                 sizes it to the stable outer viewport (default) or the whole layout when

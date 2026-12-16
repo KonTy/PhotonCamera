@@ -171,7 +171,7 @@ public class CameraLayout extends ConstraintLayout {
     }
 
     private void applySafeInsets() {
-        // Edge to edge: the preview runs under cutouts and bars, only controls are inset.
+        // Keep the root edge-to-edge; individual controls account for system insets.
         setPadding(0, 0, 0, 0);
         if (!landscapeLayout) return;
         int right = Math.max(safeInsets.right, 0), bottom = Math.max(safeInsets.bottom, 0);
@@ -187,19 +187,6 @@ public class CameraLayout extends ConstraintLayout {
             LayoutParams params = (LayoutParams) column.getLayoutParams();
             params.bottomMargin = bottom;
             column.setLayoutParams(params);
-        }
-    }
-
-    /** Landscape: the chip row owns the top edge, every control column starts below it. */
-    void setLandscapeTopClearance(int top) {
-        if (!landscapeLayout) return;
-        for (int id : new int[]{R.id.layout_bottombar, R.id.lens_zoom_bar, R.id.controls_r4_host}) {
-            View view = findViewById(id);
-            if (view == null) continue;
-            LayoutParams params = (LayoutParams) view.getLayoutParams();
-            if (params.topMargin == top) continue;
-            params.topMargin = top;
-            view.setLayoutParams(params);
         }
     }
 
@@ -291,8 +278,9 @@ public class CameraLayout extends ConstraintLayout {
         LayoutParams top = edit(R.id.layout_topbar);
         top.topMargin = 0;
         LayoutParams container = edit(R.id.camera_container);
-        container.topToTop = LayoutParams.PARENT_ID;
-        container.topToBottom = UNSET;
+        // Fit the whole image in the space below the chips, rather than covering its top.
+        container.topToTop = UNSET;
+        container.topToBottom = R.id.controls_overlay_host;
         container.topMargin = 0;
         LayoutParams bar = edit(R.id.layout_bottombar);
         bar.width = barWidthPx();
