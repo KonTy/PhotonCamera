@@ -394,38 +394,13 @@ public class CameraFragment extends Fragment {
         mViewfinderHudView = cameraFragmentBinding.layoutViewfinder.viewfinderHudView;
     }
 
-    private android.widget.TextView nightPresetChip, labBadge, lapseBadge;
+    private android.widget.TextView nightPresetChip, lapseBadge;
 
-    private void installLabBadge() {
+    private void installLapseBadge() {
         if (mViewfinderHudView == null || !(mViewfinderHudView.getParent() instanceof androidx.constraintlayout.widget.ConstraintLayout)) return;
         androidx.constraintlayout.widget.ConstraintLayout parent =
                 (androidx.constraintlayout.widget.ConstraintLayout) mViewfinderHudView.getParent();
-        android.widget.TextView badge = new android.widget.TextView(requireContext());
         float d = getResources().getDisplayMetrics().density;
-        badge.setText("Lab");
-        badge.setTextColor(0xFFFFFFFF);
-        badge.setTextSize(11);
-        badge.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xFFB26A00);
-        bg.setCornerRadius(10 * d);
-        badge.setBackground(bg);
-        badge.setVisibility(View.GONE);
-        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
-                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT,
-                        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.WRAP_CONTENT);
-        lp.topToTop = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.topMargin = (int) (60 * d);
-        lp.setMarginStart((int) (16 * d));
-        badge.setId(View.generateViewId());
-        parent.addView(badge, lp);
-        labBadge = badge;
-        installLapseBadge(parent, d);
-    }
-
-    private void installLapseBadge(androidx.constraintlayout.widget.ConstraintLayout parent, float d) {
         android.widget.TextView badge = new android.widget.TextView(requireContext());
         badge.setTextColor(0xFFFFFFFF);
         badge.setTextSize(11);
@@ -449,23 +424,16 @@ public class CameraFragment extends Fragment {
         lapseBadge = badge;
         com.particlesdevs.photoncamera.app.LapseRenderService.onQueueChanged = () -> {
             android.app.Activity activity = getActivity();
-            if (activity != null && isAdded()) activity.runOnUiThread(this::refreshLabBadge);
+            if (activity != null && isAdded()) activity.runOnUiThread(this::refreshLapseBadge);
         };
     }
 
-    void refreshLabBadge() {
-        if (labBadge == null || cameraFragmentBinding == null) return;
-        boolean lab = PreferenceKeys.isVideoLab()
-                && PreferenceKeys.getCameraModeOrdinal() == CameraMode.VIDEO.ordinal();
-        boolean recording = cameraFragmentBinding.layoutViewfinder.videoRecordingInfo.getVisibility()
-                == View.VISIBLE;
-        labBadge.setVisibility(lab && !recording ? View.VISIBLE : View.GONE);
-        if (lapseBadge != null) {
-            int pending = PreferenceKeys.isHyperlapse()
-                    ? com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(requireContext()) : 0;
-            lapseBadge.setText(pending + " to process");
-            lapseBadge.setVisibility(pending > 0 ? View.VISIBLE : View.GONE);
-        }
+    private void refreshLapseBadge() {
+        if (lapseBadge == null || cameraFragmentBinding == null) return;
+        int pending = PreferenceKeys.isHyperlapse()
+                ? com.particlesdevs.photoncamera.app.LapseRenderService.pendingCount(requireContext()) : 0;
+        lapseBadge.setText(pending + " to process");
+        lapseBadge.setVisibility(pending > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void installNightPresetChip() {
@@ -735,15 +703,15 @@ public class CameraFragment extends Fragment {
 
     public void updateSettingsBar(){
         settingsBarEntryProvider.updateAllEntries();
-        if (labBadge == null) installLabBadge();
-        refreshLabBadge();
+        if (lapseBadge == null) installLapseBadge();
+        refreshLapseBadge();
         settingsBarEntryProvider.addEntries(cameraFragmentBinding.settingsBar);
         this.mCameraUIView.refresh(CaptureController.isProcessing);
     }
 
     void refreshCaptureSettingsEntries() {
-        if (labBadge == null) installLabBadge();
-        refreshLabBadge();
+        if (lapseBadge == null) installLapseBadge();
+        refreshLapseBadge();
         settingsBarEntryProvider.refreshEntries(cameraFragmentBinding.settingsBar);
         cameraFragmentBinding.invalidateAll();
     }

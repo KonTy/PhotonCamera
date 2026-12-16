@@ -128,6 +128,7 @@ final class CameraQuickSettings {
         Size auto = fragment.captureController == null ? null : fragment.captureController.getAutomaticRawSize();
         return PhotoResolutionOptions.build(binned,
                 mode() == CameraMode.PHOTO ? CaptureController.maxResJpegSizes(chars) : null,
+                mode() == CameraMode.PHOTO ? CaptureController.maxResRawSizes(chars) : null,
                 auto == null ? 0 : auto.getWidth(), auto == null ? 0 : auto.getHeight());
     }
     private void photoResolutionChoices(List<Choice> choices) {
@@ -185,7 +186,9 @@ final class CameraQuickSettings {
                 ledgerMode, lens)) return;
         if (ledgerMode.equals(PHOTO_LEDGER)) {
             if (camera.getAutomaticRawSize() == null) return;
-            String best = BestSpecDefaults.bestPhoto(photoResolutionOptions());
+            // Maximum-resolution streams use a different session and are selected explicitly.
+            String best = BestSpecDefaults.bestPhoto(photoResolutionOptions().stream()
+                    .filter(option -> !option.maxRes).collect(java.util.stream.Collectors.toList()));
             settleBestSpec();
             if (!best.equals(PreferenceKeys.getPhotoResolution())) select(Field.RESOLUTION, best);
             return;
@@ -789,6 +792,38 @@ final class CameraQuickSettings {
             return false;
         }
         if (value.equals(entry.value)) return true;
+        if (field == Field.RESOLUTION && mode() == CameraMode.PHOTO
+                && com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                        .hasKnownMaximumStillFailure(PreferenceKeys.getCameraID(), value)) {
+            new android.app.AlertDialog.Builder(context)
+                    .setMessage(R.string.photo_max_capture_provider_failure)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return false;
+        }
+        if (field == Field.RESOLUTION && PhotoResolutionOptions.requiresDng(value) && !confirmedConflict) {
+            SharedPreferences prefs = context.getSharedPreferences("photo_format_notices", Context.MODE_PRIVATE);
+            if (!prefs.getBoolean("skip_max_raw_notice", false)) {
+                var checkbox = new android.widget.CheckBox(context);
+                checkbox.setText(R.string.photo_max_raw_skip_notice);
+                new android.app.AlertDialog.Builder(context)
+                        .setTitle(R.string.photo_max_raw_title)
+                        .setMessage(R.string.photo_max_raw_message)
+                        .setView(checkbox)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok, (dialog, button) -> {
+                            confirmedConflict = true;
+                            try {
+                                if (select(field, pickedValue) && checkbox.isChecked()) {
+                                    prefs.edit().putBoolean("skip_max_raw_notice", true).apply();
+                                }
+                            } finally {
+                                confirmedConflict = false;
+                            }
+                        }).show();
+                return false;
+            }
+        }
         if (selected.conflict && !confirmedConflict && video() && !rawVideo()) return resolveVideoPick(camera, field, pickedValue);
         if (field == Field.PIPELINE) return owner.selectMoreMode(CameraMode.valueOf(value));
         Map<Key, String> changes = new LinkedHashMap<>();
@@ -814,6 +849,15 @@ final class CameraQuickSettings {
                 changes.put(Key.KEY_SUBJECT_FOCUS_RESPONSE, value);
                 break;
             case RESOLUTION:
+                if (PhotoResolutionOptions.requiresDng(value)) {
+                    changes.put(Key.KEY_SAVE_RAW, "2");
+                    changes.put(Key.KEY_SAVE_HEIC, "0");
+                } else if (PhotoResolutionOptions.parse(value).maxRes && !video()
+                        && (PreferenceKeys.isSaveRaw() != 0 || PreferenceKeys.isHeicSave())) {
+                    infoNotices.add(text(R.string.photo_max_jpeg_format));
+                    changes.put(Key.KEY_SAVE_RAW, "0");
+                    changes.put(Key.KEY_SAVE_HEIC, "0");
+                }
                 if (!rawVideo() && !video() && !panorama() && mode() != CameraMode.UNLIMITED) {
                     changes.put(Key.KEY_WIDE169, PhotoResolutionOptions.impliesWide169(value) ? "1" : "0");
                 }
@@ -834,6 +878,12 @@ final class CameraQuickSettings {
                     }
                 }
                 else {
+                    String resolution = PreferenceKeys.getPhotoResolution();
+                    if (mode() == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes
+                            && !(PhotoResolutionOptions.requiresDng(resolution) ? "jpeg2" : "jpeg0").equals(value)) {
+                        infoNotices.add(text(R.string.photo_max_format_exit));
+                        changes.put(Key.KEY_PHOTO_RESOLUTION, PhotoResolutionOptions.NATIVE);
+                    }
                     changes.put(Key.KEY_SAVE_HEIC, value.startsWith("heic") ? "1" : "0");
                     changes.put(Key.KEY_SAVE_RAW, value.substring(4));
                 }
@@ -1077,12 +1127,16 @@ final class CameraQuickSettings {
             else if (field == Field.SCREEN_OFF)
                 camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
             else if (field == Field.METERING) camera.applyAeMetering();
-            else if ((field == Field.RESOLUTION && !rawVideo()) || (field == Field.ASPECT && !video())) {
+            else if ((field == Field.RESOLUTION && !rawVideo()) || (field == Field.ASPECT && !video())
+                    || (field == Field.OUTPUT && changes.containsKey(Key.KEY_PHOTO_RESOLUTION))) {
                 camera.beginPreviewModeChange();
                 camera.restartCamera();
             }
             if (field == Field.BRACKET)
                 com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR = Integer.parseInt(value) > 0;
+            if (changes.containsKey(Key.KEY_PHOTO_RESOLUTION) || changes.containsKey(Key.KEY_WIDE169)) {
+                PreferenceKeys.rememberStillResolution();
+            }
             owner.refreshCaptureSettings();
             if (video() && (field == Field.COLOR || field == Field.RESOLUTION || field == Field.FPS)
                     && PreferenceKeys.isVideoLabRecordOnlyHdr()

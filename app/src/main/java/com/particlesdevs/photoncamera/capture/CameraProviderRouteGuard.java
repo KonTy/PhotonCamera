@@ -45,6 +45,13 @@ public final class CameraProviderRouteGuard {
                 || "4".equals(physicalCameraId(cameraId)));
     }
 
+    /** Main-camera maximum-resolution failures reproduced on the Lighthouse PMA110. */
+    public static boolean hasKnownMaximumStillFailure(String cameraId, String resolution) {
+        return isLineageRuntime() && CPH2841_FINGERPRINT.equals(Build.FINGERPRINT)
+                && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId))
+                && ("maxraw:16320x12256".equals(resolution) || "max:8160x6128".equals(resolution));
+    }
+
     @Nullable
     public static String safeColdOpenFallback(
             @Nullable String fingerprint, @Nullable String cameraId) {

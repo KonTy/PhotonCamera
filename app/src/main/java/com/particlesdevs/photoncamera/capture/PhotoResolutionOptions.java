@@ -14,6 +14,7 @@ public final class PhotoResolutionOptions {
     public static final String NATIVE = "native";
     public static final String WIDE_SUFFIX = "@16:9";
     public static final String MAX_PREFIX = "max:";
+    public static final String MAX_RAW_PREFIX = "maxraw:";
 
     private PhotoResolutionOptions() {
     }
@@ -58,8 +59,9 @@ public final class PhotoResolutionOptions {
         String s = id == null || id.isEmpty() ? NATIVE : id;
         boolean wide = s.endsWith(WIDE_SUFFIX);
         if (wide) s = s.substring(0, s.length() - WIDE_SUFFIX.length());
-        boolean max = s.startsWith(MAX_PREFIX);
-        if (max) s = s.substring(MAX_PREFIX.length());
+        boolean raw = requiresDng(s);
+        boolean max = raw || s.startsWith(MAX_PREFIX);
+        if (max) s = s.substring(raw ? MAX_RAW_PREFIX.length() : MAX_PREFIX.length());
         if (NATIVE.equals(s)) return new Parsed(NATIVE, wide, max, 0, 0);
         int x = s.indexOf('x');
         try {
@@ -71,10 +73,14 @@ public final class PhotoResolutionOptions {
         return new Parsed(NATIVE, wide, false, 0, 0);
     }
 
+    public static boolean requiresDng(String id) {
+        return id != null && id.startsWith(MAX_RAW_PREFIX);
+    }
+
     /** Folds the legacy separate 16:9 flag into a saved resolution value. */
     public static String combine(String savedResolution, boolean legacyWide169) {
         String base = savedResolution == null || savedResolution.isEmpty() ? NATIVE : savedResolution;
-        if (legacyWide169 && !base.endsWith(WIDE_SUFFIX) && !base.startsWith(MAX_PREFIX)) {
+        if (legacyWide169 && !base.endsWith(WIDE_SUFFIX) && !parse(base).maxRes) {
             return base + WIDE_SUFFIX;
         }
         return base;
@@ -115,10 +121,22 @@ public final class PhotoResolutionOptions {
      * @param defaultH  size "native" resolves to (0 if unknown)
      */
     public static List<Option> build(int[][] binned, int[][] maxRes, int defaultW, int defaultH) {
+        return build(binned, maxRes, null, defaultW, defaultH);
+    }
+
+    public static List<Option> build(int[][] binned, int[][] maxRes, int[][] maxRaw,
+                                     int defaultW, int defaultH) {
         List<int[]> normal = sortedUnique(binned, false);
         List<int[]> big = sortedUnique(maxRes, true);
         List<int[]> normalSet = normal;
         List<Option> out = new ArrayList<>();
+        for (int[] s : sortedUnique(maxRaw, true)) {
+            if (isFourThree(s[0], s[1]) && !contains(normal, s)) {
+                out.add(new Option(MAX_RAW_PREFIX + s[0] + "x" + s[1],
+                        label(s[0], s[1], "4:3", false) + " · DNG",
+                        s[0], s[1], false, true));
+            }
+        }
         for (int[] s : big) {
             if (!isFourThree(s[0], s[1])) continue;
             if (contains(normalSet, s)) continue;

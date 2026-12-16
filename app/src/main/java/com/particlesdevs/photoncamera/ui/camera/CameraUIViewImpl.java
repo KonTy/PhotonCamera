@@ -1367,7 +1367,6 @@ public class CameraUIViewImpl implements CameraUIView {
         int visibility = visible ? View.VISIBLE : View.GONE;
         if (mVideoRecordingInfo.getVisibility() == visibility) return;
         mVideoRecordingInfo.setVisibility(visibility);
-        cameraFragment.refreshLabBadge();
     }
 
     @Override

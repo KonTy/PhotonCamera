@@ -10,6 +10,19 @@ import java.util.List;
 import org.junit.Test;
 
 public class PhotoResolutionOptionsTest {
+    @Test public void showsFullResolutionRawSeparatelyWithoutMakingItTheDefault() {
+        var choices = PhotoResolutionOptions.build(new int[][]{{4080, 3060}},
+                new int[][]{{8160, 6128}}, new int[][]{{16320, 12256}}, 4080, 3060);
+        String rawId = "maxraw:16320x12256";
+        var raw = PhotoResolutionOptions.select(choices, rawId);
+        assertEquals(rawId, raw.id);
+        assertTrue(raw.label.contains("200 MP"));
+        assertTrue(raw.label.contains("DNG"));
+        assertTrue(PhotoResolutionOptions.requiresDng(rawId));
+        assertTrue(PhotoResolutionOptions.parse(rawId).maxRes);
+        assertEquals(rawId, PhotoResolutionOptions.combine(rawId, true));
+        assertEquals("max:8160x6128", BestSpecDefaults.bestPhoto(choices));
+    }
     private static final int[][] BINNED = {{4080, 3064}, {4080, 2296}, {2040, 1532}, {4080, 3064}};
     private static final int[][] MAX = {{16320, 12256}, {8160, 6128}, {4080, 3064}};
 

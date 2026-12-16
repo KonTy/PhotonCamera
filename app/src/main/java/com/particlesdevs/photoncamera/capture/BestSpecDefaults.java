@@ -22,7 +22,7 @@ public final class BestSpecDefaults {
     public static String bestPhoto(List<PhotoResolutionOptions.Option> options) {
         PhotoResolutionOptions.Option best = null;
         for (PhotoResolutionOptions.Option option : options) {
-            if (option.wide169) continue;
+            if (option.wide169 || PhotoResolutionOptions.requiresDng(option.id)) continue;
             long pixels = (long) option.width * option.height;
             if (pixels <= 0) continue;
             if (best == null || pixels > (long) best.width * best.height) best = option;

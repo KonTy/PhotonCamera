@@ -11,8 +11,10 @@ import androidx.annotation.StringRes;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.particlesdevs.photoncamera.R;
+import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
+import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 
 import java.util.Arrays;
@@ -102,8 +104,11 @@ public class PreferenceKeys {
     }
 
     private final SettingsManager settingsManager;
+    private final StillResolutionMemory stillResolutions;
 
     private PreferenceKeys(SettingsManager settingsManager) {
+        stillResolutions = new StillResolutionMemory(settingsManager.getContext()
+                .getSharedPreferences("still_resolution_by_mode_and_lens", Context.MODE_PRIVATE));
         this.settingsManager = settingsManager;
     }
 
@@ -193,6 +198,10 @@ public class PreferenceKeys {
         settingsManager.setDefaults(Key.TONEMAP, resources.getString(R.string.tonemap_default), new String[]{resources.getString(R.string.tonemap_default)});
         settingsManager.setDefaults(Key.GAMMA, resources.getString(R.string.gamma_default), new String[]{resources.getString(R.string.gamma_default)});
         settingsManager.setDefaults(Key.KEY_SHOW_AF_DATA, "0", new String[]{"0", "1", "2", "3"});
+
+        preferenceKeys.stillResolutions.migrateActiveChoice(CameraMode.valueOf(getCameraModeOrdinal()),
+                getCameraID(), settingsManager.getString(SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, null),
+                isAspect169On());
 
 
         settingsManager.addListener((settingsManager1, key) -> {
@@ -663,7 +672,11 @@ public class PreferenceKeys {
     }
 
     public static void setCameraID(String value) {
+        String old = getCameraID();
         preferenceKeys.settingsManager.set(Key.CAMERAS_PREFERENCE_FILE_NAME.mValue, Key.CAMERA_ID, value);
+        if (!java.util.Objects.equals(old, value)) {
+            restoreStillResolution(CameraMode.valueOf(getCameraModeOrdinal()), value);
+        }
     }
 
     public static int getAfMode() {
@@ -694,6 +707,48 @@ public class PreferenceKeys {
 
     public static String getPhotoResolution() {
         return preferenceKeys.settingsManager.getString(SCOPE_GLOBAL, Key.KEY_PHOTO_RESOLUTION, "native");
+    }
+
+    public static void rememberStillResolution() {
+        CameraMode mode = CameraMode.valueOf(getCameraModeOrdinal());
+        preferenceKeys.stillResolutions.remember(mode, getCameraID(), getPhotoResolution(), isAspect169On());
+    }
+
+    private static void restoreStillResolution(CameraMode mode, String lens) {
+        if (!StillResolutionMemory.supports(mode) || lens == null || lens.isEmpty()) return;
+        String resolution = preferenceKeys.stillResolutions.get(mode, lens, null);
+        if (resolution == null) {
+            resolution = legacyStillResolution(mode, lens);
+        }
+        var editor = preferenceKeys.settingsManager.getDefaultPreferences().edit()
+                .putString(Key.KEY_PHOTO_RESOLUTION.mValue, resolution)
+                .putString(Key.KEY_WIDE169.mValue,
+                        PhotoResolutionOptions.impliesWide169(resolution) ? "1" : "0");
+        if (mode == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes) {
+            editor.putString(Key.KEY_SAVE_RAW.mValue, PhotoResolutionOptions.requiresDng(resolution) ? "2" : "0");
+            editor.putString(Key.KEY_SAVE_HEIC.mValue, "0");
+        }
+        editor.apply();
+    }
+
+    private static String legacyStillResolution(CameraMode mode, String lens) {
+        if (mode == CameraMode.PHOTO && isPerLensSettingsOn()) {
+            String json = preferenceKeys.settingsManager.getString(
+                    Key.PER_LENS_FILE_NAME.mValue, PER_LENS_KEY_PREFIX + lens, null);
+            if (json != null) {
+                try {
+                    Map<?, ?> saved = GSON.fromJson(json, Map.class);
+                    if (saved != null && saved.get(Key.KEY_PHOTO_RESOLUTION.mValue) instanceof String size) {
+                        Object wide = saved.get(Key.KEY_WIDE169.mValue);
+                        return PhotoResolutionOptions.combine(
+                                size, "1".equals(wide) || Boolean.TRUE.equals(wide));
+                    }
+                } catch (com.google.gson.JsonParseException error) {
+                    Log.w(TAG, "Ignoring an unreadable legacy lens resolution", error);
+                }
+            }
+        }
+        return PhotoResolutionOptions.NATIVE;
     }
 
     public static boolean isTappedSubjectFocus() {
@@ -810,7 +865,10 @@ public class PreferenceKeys {
     }
 
     public static void setCameraModeOrdinal(int value) {
+        int previous = getCameraModeOrdinal();
         preferenceKeys.settingsManager.set(SCOPE_GLOBAL, Key.CAMERA_MODE, value);
+        if (previous != value) restoreStillResolution(
+                CameraMode.valueOf(value), getCameraID());
     }
 
     public static String getQuickModes() {

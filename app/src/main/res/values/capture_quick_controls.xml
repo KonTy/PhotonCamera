@@ -20,6 +20,12 @@
     <string name="video_recording_badge">%1$02d:%2$02d  %3$.2f/%4$.1f GiB</string>
     <string name="video_recording_badge_description">Recording %1$02d:%2$02d. %3$.2f GiB recorded, %4$.1f GiB available.</string>
     <string name="quick_resolution">Resolution</string>
+    <string name="photo_max_raw_title">Switch to maximum-resolution RAW?</string>
+    <string name="photo_max_raw_message">Output will switch to DNG only and the full 4:3 image. This uses a single exposure without the normal multi-frame processing and creates much larger files.</string>
+    <string name="photo_max_raw_skip_notice">Don’t show this again</string>
+    <string name="photo_max_jpeg_format">This maximum-resolution option saves JPEG only and uses the full 4:3 image.</string>
+    <string name="photo_max_format_exit">This format will switch the resolution back to the default.</string>
+    <string name="photo_max_capture_provider_failure">This resolution failed on the current camera firmware. The current resolution was kept.</string>
     <string name="quick_output">Format</string>
     <string name="quick_color">Color</string>
     <string name="quick_fps">Frame rate</string>

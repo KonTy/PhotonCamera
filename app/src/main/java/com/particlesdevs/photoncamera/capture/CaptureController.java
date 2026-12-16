@@ -5860,6 +5860,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     public boolean trySwitchIdlePreview(CameraMode previous, CameraMode targetMode) {
         if (!ordinaryIdleMode(previous) || !ordinaryIdleMode(targetMode) || previous == targetMode) return false;
         synchronized (mVideoLock) {
+            // A saved still resolution must be backed by the reader for that resolution.
+            if (mImageReaderHiRes != null) return false;
+            if (targetMode == CameraMode.PHOTO) {
+                var resolution = PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution());
+                Size expected = resolution.width > 0 && !resolution.maxRes
+                        ? new Size(resolution.width, resolution.height) : getAutomaticRawSize();
+                if (resolution.maxRes || !Objects.equals(expected, getConfiguredRawSize())) return false;
+            }
             if (!isCameraResumed || mSubjectClosing || mCameraDevice == null
                     || mCaptureSession == null || mCaptureSession != mIdleDualSession
                     || !mIdleDualHasResult || !mIdleBaselineReady
@@ -7521,6 +7529,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private boolean idleDualCandidate(boolean isBurstSession) {
+        if (mImageReaderHiRes != null) return false;
         if (safePreviewWithoutRaw || isBurstSession || mIsRecordingVideo || mVideoAttempt != null
                 || Build.VERSION.SDK_INT < 29 || mTextureView == null
                 || mTextureView.getSecondarySurfaceTexture() == null
@@ -8123,6 +8132,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     fallbackIdleDual(sessionToken, 4);
                     return;
                 }
+                if (hiResInSession && !mCameraDevice.isSessionConfigurationSupported(configuration)) {
+                    throw new IllegalStateException("Camera provider rejected the maximum-resolution stream combination");
+                }
                 if (recordingAttempt != null) recordingAttempt.configurationPending = true;
                 submittingVideoSession = recordingAttempt != null;
                 try (CameraBootTiming.Boundary boundary = CameraBootTiming.beginBoundary(
@@ -8357,6 +8369,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     @NotNull
     private List<Surface> configureSurfaces(boolean isBurstSession) throws IOException {
+        if (!isBurstSession && !mIsRecordingVideo && mImageReaderHiRes != null) {
+            // Do not require a second, binned still output alongside the maximum-resolution stream.
+            return Collections.singletonList(surface);
+        }
         boolean rawRequired = !safePreviewWithoutRaw || mBuildingIdleDual;
         if (mImageReaderPreview == null || (rawRequired && mImageReaderRaw == null)) {
             throw new IllegalStateException("Preview/RAW ImageReader not ready (preview="
@@ -8852,7 +8868,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 while ((stale = mImageReaderRaw.acquireNextImage()) != null) stale.close();
             } catch (Exception ignored) {}
         }
-        if (isZslMode() && !recordOnly && (!safePreviewWithoutRaw || rawCaptureSession)) {
+        if (mImageReaderHiRes == null && isZslMode() && !recordOnly
+                && (!safePreviewWithoutRaw || rawCaptureSession)) {
             addPreviewTarget(mImageReaderRaw.getSurface());
         }
         mInitialMeteringAF = mPreviewRequestBuilder.get(CONTROL_AF_REGIONS);
@@ -11176,8 +11193,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         if (intervalTicket != 0 && intervalSaver != null) return;
-        if (intervalTicket == 0 && mImageReaderHiRes != null && hiResWanted()
-                && captureHiResStill()) return;
+        if (intervalTicket == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
+                && PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes) {
+            if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
+                cameraEventsListener.onProcessingError("Maximum-resolution capture is unavailable on this route");
+            }
+            return;
+        }
         final boolean safeProviderCapture = safePreviewWithoutRaw;
         ImageReader requiredReader = safeProviderCapture ? mImageReaderPreview : mImageReaderRaw;
         if (mPreviewRequestBuilder == null || mCaptureSession == null || requiredReader == null) {
@@ -12427,15 +12449,26 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /** JPEG sizes the HAL offers in maximum-resolution mode (empty when unsupported). */
     public static int[][] maxResJpegSizes(CameraCharacteristics chars) {
+        return maxResSizes(chars, ImageFormat.JPEG);
+    }
+
+    public static int[][] maxResRawSizes(CameraCharacteristics chars) {
+        return maxResSizes(chars, ImageFormat.RAW_SENSOR);
+    }
+
+    private static int[][] maxResSizes(CameraCharacteristics chars, int format) {
         if (chars == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return new int[0][];
         try {
             StreamConfigurationMap map = chars.get(
                     CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION);
-            Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.JPEG);
-            if (sizes == null) return new int[0][];
-            int[][] out = new int[sizes.length][];
-            for (int i = 0; i < sizes.length; i++) out[i] = new int[]{sizes[i].getWidth(), sizes[i].getHeight()};
-            return out;
+            if (map == null) return new int[0][];
+            java.util.Set<Size> sizes = new java.util.LinkedHashSet<>();
+            Size[] regular = map.getOutputSizes(format);
+            Size[] slow = map.getHighResolutionOutputSizes(format);
+            if (regular != null) Collections.addAll(sizes, regular);
+            if (slow != null) Collections.addAll(sizes, slow);
+            return sizes.stream().map(size -> new int[]{size.getWidth(), size.getHeight()})
+                    .toArray(int[][]::new);
         } catch (RuntimeException e) {
             Log.w(TAG, "Maximum-resolution stream map unavailable", e);
             return new int[0][];
@@ -12447,15 +12480,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO) return false;
         if (isDualSession || safePreviewWithoutRaw || mIsRecordingVideo) return false;
         String saved = PreferenceKeys.getPhotoResolution();
-        return PhotoResolutionOptions.parse(saved).maxRes && !saved.equals(mHiResFailedFor);
+        return PhotoResolutionOptions.parse(saved).maxRes
+                && !CameraProviderRouteGuard.hasKnownMaximumStillFailure(PreferenceKeys.getCameraID(), saved)
+                && !(PreferenceKeys.getCameraID() + ':' + saved).equals(mHiResFailedFor);
     }
 
     private void setUpHiResReader(CameraCharacteristics chars) {
         closeHiResReader();
         if (!hiResWanted()) return;
-        PhotoResolutionOptions.Parsed wanted = PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution());
+        String selection = PreferenceKeys.getPhotoResolution();
+        PhotoResolutionOptions.Parsed wanted = PhotoResolutionOptions.parse(selection);
+        boolean raw = PhotoResolutionOptions.requiresDng(selection);
         boolean offered = false;
-        for (int[] s : maxResJpegSizes(chars)) {
+        for (int[] s : raw ? maxResRawSizes(chars) : maxResJpegSizes(chars)) {
             if (s[0] == wanted.width && s[1] == wanted.height) offered = true;
         }
         if (!offered) {
@@ -12465,7 +12502,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         try {
-            ImageReader reader = ImageReader.newInstance(wanted.width, wanted.height, ImageFormat.JPEG, 1);
+            ImageReader reader = ImageReader.newInstance(wanted.width, wanted.height,
+                    raw ? ImageFormat.RAW_SENSOR : ImageFormat.JPEG, 1);
             reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
             mImageReaderHiRes = reader;
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -12478,6 +12516,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ImageReader reader = mImageReaderHiRes;
         mImageReaderHiRes = null;
         mHiResSaver = null;
+        synchronized (mVideoLock) {
+            if (mHiResRawShot != null) {
+                if (mHiResRawShot.image != null) mHiResRawShot.image.close();
+                mHiResRawShot = null;
+                burst = false;
+            }
+        }
         if (reader != null) {
             try {
                 reader.close();
@@ -12490,12 +12535,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Drops the hi-res stream for the current selection, logs why, and tells the user. */
     private void disableHiRes(String reason) {
         Log.w(TAG, "HIRES_FALLBACK reason=" + reason + "; using the default binned resolution");
-        mHiResFailedFor = PreferenceKeys.getPhotoResolution();
+        mHiResFailedFor = PreferenceKeys.getCameraID() + ':' + PreferenceKeys.getPhotoResolution();
         closeHiResReader();
         showToast(PhotonCamera.getStringStatic(R.string.photo_hires_fallback));
     }
 
     private ImageSaver mHiResSaver;
+    private HiResRawShot mHiResRawShot;
+
+    private static final class HiResRawShot {
+        final CameraCharacteristics characteristics;
+        final int orientation;
+        Image image;
+        TotalCaptureResult result;
+
+        HiResRawShot(CameraCharacteristics characteristics, int orientation) {
+            this.characteristics = characteristics;
+            this.orientation = orientation;
+        }
+    }
     private volatile Size mAutomaticRawSize;
 
     /** Binned RAW size Photon picks when the resolution setting is the default. */
@@ -12504,6 +12562,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void onHiResImageAvailable(ImageReader reader) {
+        if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
+            synchronized (mVideoLock) {
+                Image image = reader.acquireNextImage();
+                if (image == null) return;
+                HiResRawShot shot = mHiResRawShot;
+                if (reader != mImageReaderHiRes || shot == null || shot.image != null) {
+                    image.close();
+                    return;
+                }
+                shot.image = image;
+                finishHiResRawShot(shot);
+            }
+            return;
+        }
         ImageSaver saver = mHiResSaver;
         mHiResSaver = null;
         if (saver == null) {
@@ -12525,7 +12597,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean captureHiResStill() {
         final ImageReader reader = mImageReaderHiRes;
         if (reader == null || mCameraDevice == null || mCaptureSession == null
-                || mPreviewRequestBuilder == null || mHiResSaver != null) return false;
+                || mPreviewRequestBuilder == null || mHiResSaver != null || mHiResRawShot != null) return false;
         try {
             CaptureRequest.Builder b = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(reader.getSurface());
@@ -12539,10 +12611,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             cameraRotation = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation);
             b.set(CaptureRequest.JPEG_ORIENTATION, cameraRotation);
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
-            ImageSaver saver = new ImageSaver(cameraEventsListener);
-            saver.setFrameCount(1);
-            mImageSaver = saver;
-            mHiResSaver = saver;
+            final HiResRawShot raw;
+            if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
+                raw = new HiResRawShot(mCameraCharacteristics, cameraRotation);
+                mHiResRawShot = raw;
+                mBackgroundHandler.postDelayed(() -> {
+                    synchronized (mVideoLock) {
+                        if (mHiResRawShot != raw) return;
+                        disableHiRes("RAW frame or metadata timed out");
+                        cameraEventsListener.onCaptureSequenceCompleted(null);
+                    }
+                }, 15_000);
+            } else {
+                raw = null;
+                ImageSaver saver = new ImageSaver(cameraEventsListener);
+                saver.setFrameCount(1);
+                mImageSaver = saver;
+                mHiResSaver = saver;
+            }
             mMeasuredFrameCnt = 1;
             final ImageReader shotReader = reader;
             cameraEventsListener.onCaptureStillPictureStarted("CaptureStarted!");
@@ -12553,8 +12639,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 public void onCaptureCompleted(@NonNull CameraCaptureSession session,
                                                @NonNull CaptureRequest request,
                                                @NonNull TotalCaptureResult result) {
-                    Log.d(TAG, "HIRES_CAPTURE completed " + shotReader.getWidth() + "x" + shotReader.getHeight());
-                    com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
+                     Log.d(TAG, "HIRES_CAPTURE completed " + shotReader.getWidth() + "x" + shotReader.getHeight());
+                     com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
+                     if (raw != null) {
+                         synchronized (mVideoLock) {
+                             if (mHiResRawShot == raw) {
+                                 raw.result = result;
+                                 finishHiResRawShot(raw);
+                             }
+                         }
+                         return;
+                     }
                     burst = false;
                     cameraEventsListener.onCaptureSequenceCompleted(null);
                 }
@@ -12579,6 +12674,55 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             mHiResSaver = null;
             disableHiRes("capture submission failed: " + e);
             return false;
+        }
+    }
+
+    /** Called under mVideoLock once either half of the single RAW capture arrives. */
+    private void finishHiResRawShot(HiResRawShot shot) {
+        if (shot.image == null || shot.result == null) return;
+        Image image = shot.image;
+        mHiResRawShot = null;
+        try {
+            Long timestamp = shot.result.get(CaptureResult.SENSOR_TIMESTAMP);
+            if (timestamp == null || timestamp != image.getTimestamp()) {
+                image.close();
+                throw new IllegalStateException("RAW image did not match capture metadata");
+            }
+            processExecutor.submit(() -> {
+                Path temporary = null;
+                try (Image owned = image;
+                     android.hardware.camera2.DngCreator creator =
+                             new android.hardware.camera2.DngCreator(shot.characteristics, shot.result)) {
+                    creator.setOrientation(switch (shot.orientation) {
+                        case 90 -> androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90;
+                        case 180 -> androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180;
+                        case 270 -> androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270;
+                        default -> androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL;
+                    });
+                    Path output = ImagePath.newDNGFilePath();
+                    temporary = SharedMediaOutput.createTemporary(output, ".dng");
+                    try (var stream = Files.newOutputStream(temporary)) {
+                        creator.writeImage(stream, owned);
+                    }
+                    SharedMediaOutput.publish(temporary, output);
+                    cameraEventsListener.notifyImageSavedStatus(true, output);
+                } catch (IOException | RuntimeException error) {
+                    Log.e(TAG, "Maximum-resolution DNG save failed", error);
+                    cameraEventsListener.onProcessingError("Maximum-resolution DNG could not be saved");
+                } finally {
+                    if (temporary != null) {
+                        try { Files.deleteIfExists(temporary); }
+                        catch (IOException error) { Log.w(TAG, "DNG temporary could not be removed", error); }
+                    }
+                    burst = false;
+                    cameraEventsListener.onCaptureSequenceCompleted(null);
+                }
+            });
+        } catch (RuntimeException error) {
+            image.close();
+            burst = false;
+            cameraEventsListener.onProcessingError(error.getMessage());
+            cameraEventsListener.onCaptureSequenceCompleted(null);
         }
     }
 
