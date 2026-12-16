@@ -5795,6 +5795,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    public void beginSavedModePreviewCover() {
+        if (previewBlackout != null) previewBlackout.beginSavedModeRecall();
+    }
+
+    public void finishSavedModePreviewCover() {
+        if (previewBlackout != null) previewBlackout.finishSavedModeRecall();
+    }
+
     public void beginPreviewModeChange() {
         blackoutNow();
         synchronized (mVideoLock) {

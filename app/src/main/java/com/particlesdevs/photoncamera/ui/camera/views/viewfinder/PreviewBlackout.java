@@ -23,6 +23,7 @@ import android.view.View;
 public final class PreviewBlackout extends View {
     static final long TIMEOUT_MS = 1500L;
     private static final long FADE_OUT_MS = 160L;
+    private static final long RECALL_TIMEOUT_MS = 12000L;
     private static final int FROZEN_LONG_EDGE = 96;
     private static final int DIM = 0x59000000;
     private static final String TAG = "PreviewBlackout";
@@ -30,6 +31,7 @@ public final class PreviewBlackout extends View {
     private final PreviewBlackoutState state = new PreviewBlackoutState();
     private final Runnable timeout = this::end;
     private boolean copyShown;
+    private boolean holdingRecall;
     private final Runnable copyTimeout = () -> {
         if (state.isActive() && PreviewBlackoutState.copyOverdue(this.beganAt, SystemClock.uptimeMillis(), copyShown)) {
             Log.d(TAG, "copy slow >" + PreviewBlackoutState.COPY_TIMEOUT_MS + "ms, opaque cover");
@@ -58,13 +60,29 @@ public final class PreviewBlackout extends View {
             beganAt = SystemClock.uptimeMillis();
             deadline = 0L;
             animate().cancel();
-            releaseFrozen();
-            setAlpha(0f);
+            // A second transition can start while the first cover is fading. Keep the
+            // image rather than copying a surface that may already be tearing down.
+            setAlpha(frozen == null ? 0f : 1f);
             setVisibility(VISIBLE);
-            freezeLastFrame();
+            if (frozen == null) freezeLastFrame();
             Log.d(TAG, "begin");
         }
         scheduleEnd(TIMEOUT_MS);
+    }
+
+    /** Keeps one preview-only cover across both session openings of a saved-mode recall. */
+    public void beginSavedModeRecall() {
+        if (onWrongThread(this::beginSavedModeRecall)) return;
+        holdingRecall = true;
+        begin();
+        scheduleEnd(RECALL_TIMEOUT_MS);
+    }
+
+    public void finishSavedModeRecall() {
+        if (onWrongThread(this::finishSavedModeRecall)) return;
+        if (!holdingRecall) return;
+        holdingRecall = false;
+        onFrame();
     }
 
     /** For live switches that emit no new-stream signal: uncover after a fixed delay. */
@@ -151,7 +169,7 @@ public final class PreviewBlackout extends View {
     /** A new preview frame arrived. */
     public void onFrame() {
         if (onWrongThread(this::onFrame)) return;
-        if (!state.isActive()) return;
+        if (!state.isActive() || holdingRecall) return;
         long wait = PreviewBlackoutState.holdRemaining(beganAt, SystemClock.uptimeMillis());
         if (wait > 0) {
             deadline = SystemClock.uptimeMillis() + wait;
@@ -165,6 +183,7 @@ public final class PreviewBlackout extends View {
     /** The preview surface is gone; nothing to cover. */
     public void reset() {
         if (onWrongThread(this::reset)) return;
+        holdingRecall = false;
         state.end();
         copyToken++;
         removeCallbacks(timeout);
@@ -177,6 +196,7 @@ public final class PreviewBlackout extends View {
     private void end() {
         removeCallbacks(timeout);
         deadline = 0L;
+        holdingRecall = false;
         if (!state.end()) return;
         copyToken++;
         Log.d(TAG, "end ms=" + (SystemClock.uptimeMillis() - beganAt));

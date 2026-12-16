@@ -332,6 +332,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 mRecallMode = mode;
                 mSavedModePreferences.preserve(values);
                 mRecallRouting = true;
+                camera.beginSavedModePreviewCover();
                 PreferenceKeys.setCameraID(mode.cameraId());
                 PreferenceKeys.setCameraModeOrdinal(mode.baseMode().ordinal());
                 PhotonCamera.getSettings().loadCache();
@@ -447,6 +448,7 @@ public class CameraUIViewImpl implements CameraUIView {
             mModePicker.setEnabled(true);
             rebuildModePicker();
             refreshCaptureSettings();
+            camera.finishSavedModePreviewCover();
         } catch (IllegalArgumentException | IllegalStateException | ClassCastException
                  | android.hardware.camera2.CameraAccessException error) {
             Log.e(TAG, "Rebound saved mode could not be applied", error);
@@ -536,6 +538,9 @@ public class CameraUIViewImpl implements CameraUIView {
         if (ticket != 0 && cameraFragment.captureController != null)
             cameraFragment.captureController.cancelSavedModeRecall(ticket);
         if (PhotonCamera.getSettings() != null) PhotonCamera.getSettings().loadCache();
+        if (routed && cameraFragment.captureController != null) {
+            cameraFragment.captureController.finishSavedModePreviewCover();
+        }
         if (!mDestroyed) {
             mModePicker.setEnabled(!externalImageCaptureSession());
             restoreModePickerSelection();
@@ -596,6 +601,7 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private void rebuildModePicker() {
+        if (mRecallMode != null) return;
         mDisplayedQuickModes = capabilityFilteredQuickModes();
         java.util.List<String> modes = displayedQuickModes();
         java.util.List<SavedCameraMode> saved = pinnedSavedModes();
@@ -624,6 +630,7 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     private void restoreModePickerSelection() {
+        if (mRecallMode != null) return;
         java.util.List<String> modes = displayedQuickModes();
         java.util.List<SavedCameraMode> pinned = pinnedSavedModes();
         String active = activeModeIdentity();
@@ -1195,6 +1202,7 @@ public class CameraUIViewImpl implements CameraUIView {
 
     @Override
     public void refresh(boolean processing) {
+        if (mRecallMode != null) return;
         TunableInjector.inject(this);
         if (!enableQuadRes) {
             PreferenceKeys.setQuadBayer(false);

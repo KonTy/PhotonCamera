@@ -193,12 +193,16 @@ public class SavedCameraModeRecallUiTest {
 
     @Test public void realUiStagesOnlyAfterRouteReadyAndReplaysOnlyAfterStructuralReady() {
         assertTrue(ui.selectSavedMode(mode.id()));
+        verify(camera).beginSavedModePreviewCover();
+        ui.onCaptureControllerReady();
+        ui.refresh(false);
         assertEquals("native", active.getString(PreferenceKeys.Key.KEY_PHOTO_RESOLUTION.mValue, null));
         ui.onPreviewSessionReady();
         assertEquals("1024x768", active.getString(PreferenceKeys.Key.KEY_PHOTO_RESOLUTION.mValue, null));
         assertEquals(0, manual.getCurrentISOValue(), 0);
         verify(camera).requestSavedModeRecallRebind(11);
         verify(camera, never()).completeSavedModeRecall(anyLong());
+        verify(camera, never()).finishSavedModePreviewCover();
         ui.onSavedModeRecallCancelled(999, "stale");
         ui.onPreviewSessionReady();
         assertEquals(400, manual.getCurrentISOValue(), 0);
@@ -207,6 +211,7 @@ public class SavedCameraModeRecallUiTest {
         assertEquals("1", active.getString(PreferenceKeys.Key.KEY_SAVE_PER_LENS_SETTINGS.mValue, null));
         assertFalse(new SavedCameraModePreferences(active, saved).recover());
         verify(camera).completeSavedModeRecall(11);
+        verify(camera).finishSavedModePreviewCover();
     }
 
     @Test public void deniedStructuralRebindRollsBackInsteadOfLeavingAnOwnedCaptureHang() {
@@ -218,6 +223,7 @@ public class SavedCameraModeRecallUiTest {
         assertFalse(pending);
         assertFalse(new SavedCameraModePreferences(active, saved).recover());
         verify(camera).cancelSavedModeRecall(11);
+        verify(camera).finishSavedModePreviewCover();
         verify(camera, never()).completeSavedModeRecall(anyLong());
     }
 

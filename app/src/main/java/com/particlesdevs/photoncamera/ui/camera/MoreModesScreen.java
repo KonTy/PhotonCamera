@@ -122,11 +122,12 @@ final class MoreModesScreen {
     }
 
     private void applyLayout() {
-        int columns = context.getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 6 : 4;
-        grid.setColumns(columns);
-        bar.setColumns(columns);
-        pool.setColumns(columns);
+        var config = context.getResources().getConfiguration();
+        boolean landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        // Fit more compact browse tiles without shrinking the edit and drag targets.
+        grid.setColumns(Math.max(3, Math.min(landscape ? 9 : 5, (config.screenWidthDp - 24) / 68)));
+        bar.setColumns(landscape ? 6 : 4);
+        pool.setColumns(landscape ? 6 : 4);
     }
 
     private Button pill(int id) {

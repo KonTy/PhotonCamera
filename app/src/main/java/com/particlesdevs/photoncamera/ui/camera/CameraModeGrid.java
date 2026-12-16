@@ -175,13 +175,14 @@ final class CameraModeGrid extends GridLayout {
         FrameLayout tile = new FrameLayout(getContext());
         tile.setTag(entry.id());
         tile.setBackground(editing ? rounded(0xff202124) : selectable());
-        tile.setMinimumHeight(dp(editing ? 88 : 80));
+        tile.setMinimumHeight(dp(editing ? 88 : 48));
         tile.setContentDescription(editing && entry.required()
                 ? entry.label() + ", " + getContext().getString(R.string.mode_fixed)
                 : entry.note() == null ? entry.label() : entry.label() + ", " + entry.note());
         
         tile.addView(content(entry, editing), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                editing ? Gravity.TOP : Gravity.CENTER));
 
         boolean addable = role == Role.AVAILABLE && entry.available();
         boolean removable = role == Role.BAR && !entry.required();
@@ -213,16 +214,17 @@ final class CameraModeGrid extends GridLayout {
         LinearLayout content = new LinearLayout(getContext());
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(2), dp(editing ? 20 : 10), dp(2), dp(8));
+        content.setPadding(dp(2), dp(editing ? 20 : 3), dp(2), dp(editing ? 8 : 3));
         content.setRotation(contentRotation);
         ImageView icon = new ImageView(getContext());
         icon.setImageResource(iconFor(entry.id()));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        content.addView(icon, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        int iconSize = dp(editing ? 30 : 18);
+        content.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
         TextView label = new TextView(getContext());
         label.setText(entry.label().toUpperCase(java.util.Locale.getDefault()));
         label.setTextSize(11);
-        label.setPadding(0, dp(6), 0, 0);
+        label.setPadding(0, dp(editing ? 6 : 2), 0, 0);
         label.setTextColor(Color.WHITE);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
