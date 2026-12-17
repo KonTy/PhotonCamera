@@ -795,10 +795,9 @@ final class CameraQuickSettings {
         if (field == Field.RESOLUTION && mode() == CameraMode.PHOTO
                 && com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
                         .hasKnownMaximumStillFailure(PreferenceKeys.getCameraID(), value)) {
-            new android.app.AlertDialog.Builder(context)
-                    .setMessage(R.string.photo_max_capture_provider_failure)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
+            ConflictConfirm.ask(text(R.string.photo_max_capture_provider_failure),
+                    text(R.string.photo_use_standard_resolution),
+                    () -> select(Field.RESOLUTION, PhotoResolutionOptions.NATIVE));
             return false;
         }
         if (field == Field.RESOLUTION && PhotoResolutionOptions.requiresDng(value) && !confirmedConflict) {
