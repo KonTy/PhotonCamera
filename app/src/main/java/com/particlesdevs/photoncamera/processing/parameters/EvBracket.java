@@ -2,21 +2,39 @@ package com.particlesdevs.photoncamera.processing.parameters;
 
 /**
  * EV ladder for bracketed (HDR) bursts: N frames centred on the metered exposure. Up to three
- * frames step 2 EV (-2, 0, +2); longer bursts step 1 EV, extending one stop further down than up
- * when N is even (N = 6: -3..+2). Exposure time changes first, ISO absorbs what the time limits
+ * frames step 2 EV (0, -2, +2); longer bursts step 1 EV, extending one stop further down than up
+ * when N is even (N = 6: 0, -1, +1, -2, +2, -3). Exposure time changes first, ISO absorbs what the time limits
  * cannot.
  */
 public final class EvBracket {
     private EvBracket() {
     }
 
+    /** Capture order: the metered frame first (merge reference), then alternating -1, +1, -2, ... */
     public static double[] ladder(int frames) {
         if (frames <= 1) return new double[]{0};
-        if (frames == 2) return new double[]{-2, 0};
-        if (frames == 3) return new double[]{-2, 0, 2};
+        if (frames == 2) return new double[]{0, -2};
+        if (frames == 3) return new double[]{0, -2, 2};
         double[] out = new double[frames];
-        int low = -(frames / 2);
-        for (int i = 0; i < frames; i++) out[i] = low + i;
+        int low = -(frames / 2), high = frames - 1 + low;
+        int i = 1;
+        out[0] = 0;
+        for (int k = 1; i < frames; k++) {
+            if (-k >= low) out[i++] = -k;
+            if (i < frames && k <= high) out[i++] = k;
+        }
+        return out;
+    }
+
+    /**
+     * Per-frame exposure multipliers for the merge. A bracket normalises to frame 0 (metered), so
+     * the merged output keeps the metered exposure; a plain burst normalises to its darkest frame.
+     */
+    public static double[] layerMultipliers(double[] exposureProducts, boolean bracketed) {
+        double base = exposureProducts[0];
+        if (!bracketed) for (double e : exposureProducts) base = Math.min(base, e);
+        double[] out = new double[exposureProducts.length];
+        for (int i = 0; i < out.length; i++) out[i] = exposureProducts[i] / base;
         return out;
     }
 

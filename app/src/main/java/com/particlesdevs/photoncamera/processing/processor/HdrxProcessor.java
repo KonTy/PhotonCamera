@@ -30,6 +30,7 @@ import com.particlesdevs.photoncamera.processing.opengl.postpipeline.PostPipelin
 import com.particlesdevs.photoncamera.processing.opengl.GLTexture;
 import com.particlesdevs.photoncamera.processing.ultrahdr.GainMapComputer;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
+import com.particlesdevs.photoncamera.processing.parameters.EvBracket;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
 import com.particlesdevs.photoncamera.processing.parameters.NightHandheldPolicy;
 import com.particlesdevs.photoncamera.processing.parameters.NightOutputCleanup;
@@ -403,10 +404,16 @@ public class HdrxProcessor extends ProcessorBase {
         long frameSelectT = System.currentTimeMillis();
         // sort by timestamp first
         mImageFramesToProcess.sort(Comparator.comparingLong(ImageFrame::getTimestamp));
-        double minExpo = exposures.get(mImageFramesToProcess.get(0).getTimestamp());
-        for (int i = 1; i < mImageFramesToProcess.size(); i++) {
-            minExpo = Math.min(minExpo, exposures.get(mImageFramesToProcess.get(i).getTimestamp()));
-        }
+        // EV bracket: frame 0 is the metered (0 EV) frame, so the merge and the development stay at
+        // the metered exposure; otherwise frames normalise to the darkest one.
+        final boolean evBracket = IsoExpoSelector.HDR && nightPolicy == null
+                && mImageFramesToProcess.size() > 1;
+        double[] frameExposures = new double[mImageFramesToProcess.size()];
+        for (int i = 0; i < frameExposures.length; i++)
+            frameExposures[i] = exposures.get(mImageFramesToProcess.get(i).getTimestamp());
+        double[] layerMultipliers = EvBracket.layerMultipliers(frameExposures, evBracket);
+        if (evBracket) Log.d(TAG, "EvBracket reference: metered frame 0 multipliers="
+                + java.util.Arrays.toString(layerMultipliers));
         Log.d(TAG, "Wrapper.init");
         ArrayList<ImageFrame> images = new ArrayList<>();
         int ISO = 0;
@@ -429,7 +436,7 @@ public class HdrxProcessor extends ProcessorBase {
                 frame.pair = IsoExpoSelector.fullpairs.get(i);
                 frame.number = i;
             }
-            frame.pair.layerMpy = (float) (exposures.get(mImageFramesToProcess.get(i).getTimestamp()) / minExpo);
+            frame.pair.layerMpy = (float) layerMultipliers[i];
             if (frame.pair.layerMpy > 1.0) {
                 frame.pair.curlayer = IsoExpoSelector.ExpoPair.exposureLayer.High;
             } else {
@@ -621,6 +628,8 @@ public class HdrxProcessor extends ProcessorBase {
                 minMpy = images.get(i).pair.layerMpy;
             }
         }
+        // EV bracket: the reference is the metered frame (multiplier 1) or the sharpest equal one.
+        if (evBracket) minMpy = 1.f;
         /*
         if (images.get(0).pair.layerMpy != minMpy) {
             Log.d(TAG,"Replace 0 with minMpy");

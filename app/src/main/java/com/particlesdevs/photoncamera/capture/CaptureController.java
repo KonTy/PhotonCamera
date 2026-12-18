@@ -11550,6 +11550,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             Log.d(TAG, "CaptureStarted!");
 
             final long[] baseFrameNumber = {0};
+            // EV bracket: develop with the metered (first) frame's metadata, not the last ladder step.
+            final boolean[] meteredResultKept = {false};
             final int[] maxFrameCount = {frameCount};
             submissionLog = ManualPhotoCaptureLog.create(
                     PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO,
@@ -11784,8 +11786,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     }
                     // Per-frame results feed the RAW video frame metadata.
                     if (onUnlimited) shotSaver.videoCaptureResult(result);
-                    //if(frameCount == 0)
-                        mCaptureResult = result;
+                    if (!IsoExpoSelector.HDR || !meteredResultKept[0]) mCaptureResult = result;
+                    meteredResultKept[0] = true;
                     if (maxFrameCount[0] != -1) PhotonCamera.getGyro().CaptureGyroBurst();
                 }
 
