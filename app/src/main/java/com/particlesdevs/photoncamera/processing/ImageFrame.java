@@ -67,6 +67,17 @@ public class ImageFrame {
         buffer = direct;
     }
 
+    /** Takes ownership of an {@link Allocator} buffer of tightly packed 16-bit samples without copying. */
+    public static ImageFrame wrap(ByteBuffer direct, int width, int height, long timestamp) {
+        ImageFrame frame = new ImageFrame();
+        direct.position(0);
+        frame.buffer = direct;
+        frame.width = width;
+        frame.height = height;
+        frame.timestamp = timestamp;
+        return frame;
+    }
+
     public ImageFrame(ByteBuffer in) {
         ByteBuffer direct = Allocator.allocateAndCopy(in.capacity(), in, 0);
         direct.position(0);

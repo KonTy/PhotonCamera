@@ -219,6 +219,20 @@ public class ImageSaver {
         this.implementation.frameCount = desiredFrameCount;
     }
 
+    /** Queues one RAW frame produced outside an ImageReader (e.g. binned 50 MP) as a single-frame shot. */
+    public synchronized void addPreparedRawFrame(ImageFrame frame) {
+        for (ImageFrame stale : SaverImplementation.IMAGE_BUFFER) {
+            if (stale != null) stale.close();
+        }
+        SaverImplementation.IMAGE_BUFFER.clear();
+        imageFormat = ImageFormat.RAW_SENSOR;
+        selectImplementation(ImageFormat.RAW_SENSOR);
+        SaverImplementation.IMAGE_BUFFER.add(frame);
+        frameCounter = 1;
+        updateFrameCount(1);
+        implementation.bufferLock = false;
+    }
+
     public synchronized int bufferSize(){
         return SaverImplementation.IMAGE_BUFFER.size();
     }
@@ -461,6 +475,32 @@ public class ImageSaver {
             Log.d(TAG, "activearr:" + characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE));
             Log.d(TAG, "precorr:" + characteristics.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE));
             return saveSingleRaw(dngFilePath, image.buffer, parameters);
+        }
+
+        /** Debug: writes a multi-cell RAW frame unchanged with its (2 cell)^2 CFARepeatPatternDim. */
+        public static boolean saveNativeCfaRaw(Path dngFilePath, ByteBuffer dense, int width, int height,
+                                               CameraCharacteristics characteristics,
+                                               CaptureResult captureResult, int cameraRotation, int cell) {
+            Parameters parameters = new Parameters();
+            parameters.FillConstParameters(characteristics, new Point(width, height));
+            Integer iso = captureResult.get(CaptureResult.SENSOR_SENSITIVITY);
+            parameters.FillDynamicParameters(captureResult, null, iso == null ? 100 : iso);
+            parameters.cameraRotation = cameraRotation;
+            DngCreator dngCreator = new DngCreator();
+            try {
+                dngCreator.setParameters(parameters);
+                dngCreator.setCFARepeatPattern(2 * cell, MultiCellCfa.pattern(cell));
+                dngCreator.setCompression(false);
+                try (OutputStream outputStream = Files.newOutputStream(dngFilePath)) {
+                    dngCreator.writeBuffer(outputStream, dense, width, height);
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.e(TAG, "Native CFA DNG failed", e);
+                return false;
+            } finally {
+                dngCreator.close();
+            }
+            return true;
         }
 
         public static boolean saveSingleRaw(Path dngFilePath,

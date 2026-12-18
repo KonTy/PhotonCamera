@@ -5,6 +5,9 @@ package com.particlesdevs.photoncamera.capture;
  * tripod or during continuous capture) or Off.
  */
 public final class PhotoStabilization {
+    // TODO(PMA110): OPPO's HAL keeps OIS on for every capture (NCSUpdate mode 1/3) and ignores both
+    // LENS_OPTICAL_STABILIZATION_MODE and com.oplus.ois.control.mode (not a request key). OIS is
+    // configured through the com.oplus.sois.custom.info byte blob; Auto/Off need that before they work.
     public static final String ON = "on";
     public static final String AUTO = "auto";
     public static final String OFF = "off";

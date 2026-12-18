@@ -771,7 +771,9 @@ public class PreferenceKeys {
                 .putString(Key.KEY_PHOTO_RESOLUTION.mValue, resolution)
                 .putString(Key.KEY_WIDE169.mValue,
                         PhotoResolutionOptions.impliesWide169(resolution) ? "1" : "0");
-        if (mode == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes) {
+        if (mode == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes
+                && !com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                        .binsMaximumStillFromFullRaw(lens, resolution)) {
             editor.putString(Key.KEY_SAVE_RAW.mValue, PhotoResolutionOptions.requiresDng(resolution) ? "2" : "0");
             editor.putString(Key.KEY_SAVE_HEIC.mValue, "0");
         }

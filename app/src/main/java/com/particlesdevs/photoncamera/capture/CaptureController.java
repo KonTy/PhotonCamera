@@ -181,6 +181,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import com.particlesdevs.photoncamera.processing.ImageFrame;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
+import com.particlesdevs.photoncamera.processing.MultiCellCfa;
 import com.particlesdevs.photoncamera.processing.ImageSaverSelector;
 import com.particlesdevs.photoncamera.processing.SaverImplementation;
 
@@ -12542,19 +12546,27 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             return;
         }
         PhotoResolutionOptions.Parsed wanted = PhotoResolutionOptions.parse(selection);
-        boolean raw = PhotoResolutionOptions.requiresDng(selection);
+        boolean binned = CameraProviderRouteGuard.binsMaximumStillFromFullRaw(
+                PreferenceKeys.getCameraID(), selection);
+        boolean raw = PhotoResolutionOptions.requiresDng(selection) || binned;
+        int readerWidth = binned ? wanted.width * 2 : wanted.width;
+        int readerHeight = binned ? wanted.height * 2 : wanted.height;
         boolean offered = false;
         for (int[] s : raw ? maxResRawSizes(chars) : maxResJpegSizes(chars)) {
-            if (s[0] == wanted.width && s[1] == wanted.height) offered = true;
+            if (s[0] == readerWidth && s[1] == readerHeight) offered = true;
         }
         if (!offered) {
-            Log.w(TAG, "Hi-res " + wanted.width + "x" + wanted.height
+            Log.w(TAG, "Hi-res " + readerWidth + "x" + readerHeight
                     + " is not offered by this lens in maximum-resolution mode");
             disableHiRes("size not offered by the selected lens");
             return;
         }
+        mHiResBinned = binned;
+        mHiResCell = raw ? CameraProviderRouteGuard.fullResolutionRawCell(PreferenceKeys.getCameraID()) : 1;
+        if (binned) Log.d(TAG, "HIRES_BINNED " + wanted.width + "x" + wanted.height
+                + " from RAW " + readerWidth + "x" + readerHeight);
         try {
-            ImageReader reader = ImageReader.newInstance(wanted.width, wanted.height,
+            ImageReader reader = ImageReader.newInstance(readerWidth, readerHeight,
                     raw ? ImageFormat.RAW_SENSOR : ImageFormat.JPEG, 1);
             reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
             mImageReaderHiRes = reader;
@@ -12568,6 +12580,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ImageReader reader = mImageReaderHiRes;
         mImageReaderHiRes = null;
         mHiResSaver = null;
+        mHiResBinned = false;
         synchronized (mVideoLock) {
             if (mHiResRawShot != null) {
                 if (mHiResRawShot.image != null) mHiResRawShot.image.close();
@@ -12595,16 +12608,24 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     private ImageSaver mHiResSaver;
     private HiResRawShot mHiResRawShot;
+    /** The hi-res RAW reader feeds a 2x2-binned frame into the normal RAW pipeline. */
+    private volatile boolean mHiResBinned;
+    /** Colour cell size of the hi-res RAW: 4 for the PMA110 16-cell CFA, 1 for Bayer. */
+    private volatile int mHiResCell = 1;
 
     private static final class HiResRawShot {
         final CameraCharacteristics characteristics;
         final int orientation;
+        final boolean binned;
+        final int cell;
         Image image;
         TotalCaptureResult result;
 
-        HiResRawShot(CameraCharacteristics characteristics, int orientation) {
+        HiResRawShot(CameraCharacteristics characteristics, int orientation, boolean binned, int cell) {
             this.characteristics = characteristics;
             this.orientation = orientation;
+            this.binned = binned;
+            this.cell = cell;
         }
     }
     private volatile Size mAutomaticRawSize;
@@ -12670,7 +12691,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
             final HiResRawShot raw;
             if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
-                raw = new HiResRawShot(mCameraCharacteristics, cameraRotation);
+                raw = new HiResRawShot(mCameraCharacteristics, cameraRotation, mHiResBinned, mHiResCell);
                 mHiResRawShot = raw;
                 mBackgroundHandler.postDelayed(() -> {
                     synchronized (mVideoLock) {
@@ -12745,6 +12766,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 image.close();
                 throw new IllegalStateException("RAW image did not match capture metadata");
             }
+            if (shot.binned) {
+                processExecutor.submit(() -> processBinnedRawShot(shot, image));
+                return;
+            }
             processExecutor.submit(() -> {
                 Path temporary = null;
                 try (Image owned = image;
@@ -12758,8 +12783,19 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     });
                     Path output = ImagePath.newDNGFilePath();
                     temporary = SharedMediaOutput.createTemporary(output, ".dng");
-                    try (var stream = Files.newOutputStream(temporary)) {
-                        creator.writeImage(stream, owned);
+                    if (shot.cell > 1) {
+                        // The DNG declares RGGB, so a multi-cell frame is remosaiced to Bayer first.
+                        ByteBuffer bayer = remosaicFullResolution(shot, owned);
+                        try (var stream = Files.newOutputStream(temporary)) {
+                            creator.writeByteBuffer(stream, new Size(owned.getWidth(), owned.getHeight()),
+                                    bayer, 0);
+                        } finally {
+                            Allocator.free(bayer);
+                        }
+                    } else {
+                        try (var stream = Files.newOutputStream(temporary)) {
+                            creator.writeImage(stream, owned);
+                        }
                     }
                     SharedMediaOutput.publish(temporary, output);
                     cameraEventsListener.notifyImageSavedStatus(true, output);
@@ -12780,6 +12816,159 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             burst = false;
             cameraEventsListener.onProcessingError(error.getMessage());
             cameraEventsListener.onCaptureSequenceCompleted(null);
+        }
+    }
+
+    /** Black and white levels of a hi-res RAW shot (dynamic values when the HAL reports them). */
+    private static int[] rawLevels(HiResRawShot shot) {
+        int black = 64, white = 1023;
+        float[] dynamicBlack = shot.result.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL);
+        android.hardware.camera2.params.BlackLevelPattern pattern =
+                shot.characteristics.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN);
+        if (dynamicBlack != null && dynamicBlack.length > 0) {
+            float sum = 0;
+            for (float v : dynamicBlack) sum += v;
+            black = Math.round(sum / dynamicBlack.length);
+        } else if (pattern != null) {
+            black = Math.round((pattern.getOffsetForIndex(0, 0) + pattern.getOffsetForIndex(1, 0)
+                    + pattern.getOffsetForIndex(0, 1) + pattern.getOffsetForIndex(1, 1)) / 4f);
+        }
+        Integer dynamicWhite = shot.result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL);
+        Integer staticWhite = shot.characteristics.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL);
+        if (dynamicWhite != null && dynamicWhite > black) white = dynamicWhite;
+        else if (staticWhite != null && staticWhite > black) white = staticWhite;
+        return new int[]{black, white};
+    }
+
+    private static boolean saveNativeCfaDebug() {
+        try {
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(
+                    PhotonCamera.getSettingsManagerStatic().getContext())
+                    .getBoolean("pref_native_cfa_dng", false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Debug copy of the multi-cell frame with its true CFA, when enabled in developer settings. */
+    private void maybeSaveNativeCfa(HiResRawShot shot, Image image, ShortBuffer samples, int stride) {
+        if (!saveNativeCfaDebug()) return;
+        int w = image.getWidth(), h = image.getHeight();
+        ByteBuffer dense = image.getPlanes()[0].getBuffer();
+        boolean copied = stride != w;
+        if (copied) {
+            dense = Allocator.allocate(w * h * 2);
+            ShortBuffer d = dense.order(ByteOrder.nativeOrder()).asShortBuffer();
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) d.put(y * w + x, samples.get(y * stride + x));
+        }
+        try {
+            Path path = ImagePath.newNativeCfaDngFilePath();
+            boolean saved = ImageSaver.Util.saveNativeCfaRaw(path, dense, w, h, shot.characteristics,
+                    shot.result, shot.orientation, shot.cell);
+            Log.d(TAG, "NATIVE_CFA_DNG saved=" + saved + " " + path);
+            if (saved) cameraEventsListener.notifyImageSavedStatus(true, path);
+        } finally {
+            if (copied) Allocator.free(dense);
+        }
+    }
+
+    /** 200 MP: flat-fields and remosaics the 16-cell frame into a new RGGB Allocator buffer. */
+    private ByteBuffer remosaicFullResolution(HiResRawShot shot, Image image) {
+        long start = SystemClock.elapsedRealtime();
+        int w = image.getWidth(), h = image.getHeight();
+        Image.Plane plane = image.getPlanes()[0];
+        int stride = plane.getRowStride() / 2;
+        ShortBuffer in = plane.getBuffer().order(ByteOrder.nativeOrder()).asShortBuffer();
+        int[] levels = rawLevels(shot);
+        MultiCellCfa.Stats stats = MultiCellCfa.measure(in, w, h, stride, shot.cell, levels[0], levels[1]);
+        maybeSaveNativeCfa(shot, image, in, stride);
+        ByteBuffer out = Allocator.allocate(w * h * 2);
+        try {
+            MultiCellCfa.remosaic(in, w, h, stride, stats, levels[0], levels[1],
+                    out.order(ByteOrder.nativeOrder()).asShortBuffer());
+        } catch (RuntimeException | Error e) {
+            Allocator.free(out);
+            throw e;
+        }
+        Log.d(TAG, "REMOSAIC " + w + "x" + h + " cell=" + shot.cell + " black=" + levels[0]
+                + " white=" + levels[1] + " means=" + Arrays.toString(stats.colorMean)
+                + " in " + (SystemClock.elapsedRealtime() - start) + " ms");
+        return out;
+    }
+
+    /**
+     * 50 MP: flat-fields the 16-cell 200 MP frame, bins each 2x2 sub-block (-> Quad-Bayer), frees
+     * the camera buffer, remosaics Quad-Bayer to RGGB and runs the normal single-frame RAW pipeline
+     * (JPEG/HEIC, plus the 50 MP DNG when FORMAT includes RAW).
+     */
+    private void processBinnedRawShot(HiResRawShot shot, Image image) {
+        ImageFrame frame = null;
+        boolean completed = false;
+        try {
+            long start = SystemClock.elapsedRealtime();
+            int inW = image.getWidth(), inH = image.getHeight();
+            Image.Plane plane = image.getPlanes()[0];
+            if (plane.getPixelStride() != 2) throw new IllegalStateException("Unexpected RAW pixel stride");
+            int stride = plane.getRowStride() / 2;
+            ShortBuffer in = plane.getBuffer().order(ByteOrder.nativeOrder()).asShortBuffer();
+            int[] levels = rawLevels(shot);
+            int cell = Math.max(2, shot.cell);
+            MultiCellCfa.Stats stats = MultiCellCfa.measure(in, inW, inH, stride, cell, levels[0], levels[1]);
+            maybeSaveNativeCfa(shot, image, in, stride);
+            int outW = (inW / 2) & ~(cell - 1), outH = (inH / 2) & ~(cell - 1);
+            ByteBuffer quad = Allocator.allocate(outW * outH * 2);
+            ByteBuffer out;
+            try {
+                ShortBuffer q = quad.order(ByteOrder.nativeOrder()).asShortBuffer();
+                MultiCellCfa.binCells(in, outW * 2, outH * 2, stride, stats, levels[0], levels[1], q);
+                image.close();
+                out = Allocator.allocate(outW * outH * 2);
+                try {
+                    MultiCellCfa.remosaic(q, outW, outH, outW, MultiCellCfa.binned(stats), levels[0], levels[1],
+                            out.order(ByteOrder.nativeOrder()).asShortBuffer());
+                } catch (RuntimeException | Error e) {
+                    Allocator.free(out);
+                    throw e;
+                }
+            } finally {
+                Allocator.free(quad);
+            }
+            long timestamp = shot.result.get(CaptureResult.SENSOR_TIMESTAMP);
+            frame = ImageFrame.wrap(out, outW, outH, timestamp);
+            Log.d(TAG, "HIRES_BINNED " + inW + "x" + inH + " -> " + outW + "x" + outH + " in "
+                    + (SystemClock.elapsedRealtime() - start) + " ms");
+            burst = false;
+            cameraEventsListener.onCaptureSequenceCompleted(null);
+            completed = true;
+
+            TotalCaptureResult result = shot.result;
+            Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+            Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+            long time = exposure == null ? 0 : exposure;
+            int sensitivity = iso == null ? 0 : iso;
+            IsoExpoSelector.fullpairs.clear();
+            IsoExpoSelector.fullpairs.add(new IsoExpoSelector.ExpoPair(time, time, time,
+                    sensitivity, sensitivity, sensitivity, sensitivity));
+            HashMap<Long, Double> exposures = new HashMap<>();
+            exposures.put(timestamp, Math.max(1e-9, time * (double) Math.max(1, sensitivity)));
+            ArrayList<GyroBurst> shakiness = new ArrayList<>();
+            shakiness.add(new GyroBurst(1));
+            ImageSaver saver = new ImageSaver(cameraEventsListener);
+            mImageSaver = saver;
+            saver.addPreparedRawFrame(frame);
+            frame = null;
+            saver.runRaw(shot.characteristics, result, result.getRequest(), shakiness,
+                    shot.orientation, exposures);
+        } catch (RuntimeException | OutOfMemoryError error) {
+            Log.e(TAG, "Binned 50 MP processing failed", error);
+            cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
+        } finally {
+            image.close();
+            if (frame != null) frame.close();
+            if (!completed) {
+                burst = false;
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+            }
         }
     }
 

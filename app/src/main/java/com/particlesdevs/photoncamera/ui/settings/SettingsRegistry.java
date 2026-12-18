@@ -209,6 +209,7 @@ public final class SettingsRegistry {
         s("pref_night_amaze_pedestal", Type.SWITCH, "true", "debug", Mode.STILL, Proc.ANY, true, 80),
         s("pref_night_ai_reinject", Type.SWITCH, "true", "night_tuning", Mode.STILL, Proc.ANY, false, 70),
         s("pref_night_debug_dump", Type.SWITCH, "false", "debug", Mode.STILL, Proc.ANY, true, 90),
+        s("pref_native_cfa_dng", Type.SWITCH, "false", "debug", Mode.STILL, Proc.ANY, true, 95),
         s("pref_night_tuning", Type.LIST, "experimental", "night_tuning", Mode.STILL, Proc.ANY, false, 80),
         s("pref_night_still_stab_off", Type.SWITCH, "true", "debug", Mode.STILL, Proc.ANY, true, 100),
         s("pref_night_use_dark", Type.SWITCH, "false", "night_tuning", Mode.STILL, Proc.ANY, false, 90),

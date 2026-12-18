@@ -49,6 +49,7 @@ public class DngCreator {
     private native void setIso(long nativePtr, short iso);
     private native void setExposureTime(long nativePtr, double exposureTime);
     private native void setCFAPattern(long nativePtr, int pattern);
+    private native void setCFARepeatPattern(long nativePtr, int dim, byte[] pattern);
     private native void setGainMap(long nativePtr, float[] gainMap, int xmin, int ymin, int xmax, int ymax,
                                    int width, int height, float originX, float originY,
                                    float scaleX, float scaleY, boolean cropped);
@@ -406,6 +407,14 @@ public class DngCreator {
             throw new IllegalArgumentException("Invalid CFA pattern. Use CFA_PATTERN_* constants.");
         }
         setCFAPattern(nativePtr, pattern);
+    }
+
+    /** Overrides the 2x2 CFA with a dim x dim repeat (0 = R, 1 = G, 2 = B), for native multi-cell frames. */
+    public void setCFARepeatPattern(int dim, byte[] pattern) {
+        if (dim < 2 || dim > 8 || pattern == null || pattern.length != dim * dim) {
+            throw new IllegalArgumentException("CFA repeat must be dim x dim with 2 <= dim <= 8");
+        }
+        setCFARepeatPattern(nativePtr, dim, pattern);
     }
 
     public void setGainMap(float[] gainMap, int xmin, int ymin, int xmax, int ymax, int width, int height) {

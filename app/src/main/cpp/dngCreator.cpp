@@ -471,6 +471,12 @@ public:
         dng_image0->SetFrameRate(frameRate);
     }
 
+    void setCFARepeatPattern(int dim, jbyteArray pattern, JNIEnv *env) {
+        env->GetByteArrayRegion(pattern, 0, dim * dim,
+                                reinterpret_cast<jbyte *>(metadata.cfa_repeat_pattern));
+        metadata.cfa_repeat_dim = static_cast<unsigned short>(dim);
+    }
+
     void setCFAPattern(int pattern) {
         // Define CFA patterns based on enum values
         metadata.cfa = pattern;
@@ -657,8 +663,14 @@ public:
         dng_image0->SetBlackLevelRepeatDim(2, 2);
 
         // Set CFA pattern
-        dng_image0->SetCFARepeatPatternDim(2, 2);
-        dng_image0->SetCFAPattern(4, metadata.cfa_pattern);
+        if (metadata.cfa_repeat_dim > 2) {
+            dng_image0->SetCFARepeatPatternDim(metadata.cfa_repeat_dim, metadata.cfa_repeat_dim);
+            dng_image0->SetCFAPattern(metadata.cfa_repeat_dim * metadata.cfa_repeat_dim,
+                                      metadata.cfa_repeat_pattern);
+        } else {
+            dng_image0->SetCFARepeatPatternDim(2, 2);
+            dng_image0->SetCFAPattern(4, metadata.cfa_pattern);
+        }
     
         // When input white level is >10-bit and we output 10-bit, use gamma compression + linearization table
         if (metadata.bps == 10 && metadata.white_level > 1023.0) {
@@ -1110,6 +1122,12 @@ public:
         if (creator) {
             creator->setFrameRate(frameRate);
         }
+    }
+
+    JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setCFARepeatPattern(JNIEnv *env, jobject obj, jlong creatorPtr, jint dim, jbyteArray pattern) {
+        DngCreator* creator = reinterpret_cast<DngCreator*>(creatorPtr);
+        if (!creator || !pattern || dim < 2 || dim > 8 || env->GetArrayLength(pattern) != dim * dim) return;
+        creator->setCFARepeatPattern(dim, pattern, env);
     }
 
     JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setCFAPattern(JNIEnv *env, jobject obj, jlong creatorPtr, jint pattern) {

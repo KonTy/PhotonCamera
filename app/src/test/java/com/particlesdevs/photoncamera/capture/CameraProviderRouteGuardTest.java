@@ -63,4 +63,13 @@ public class CameraProviderRouteGuardTest {
                     fingerprint, id, true));
         }
     }
+
+    @Test
+    public void fullResolutionRawPathClearsBoth200And50MpFailures() {
+        assertTrue(CameraProviderRouteGuard.knownMaximumStillFailure("maxraw:16320x12256", false));
+        assertTrue(CameraProviderRouteGuard.knownMaximumStillFailure("max:8160x6128", false));
+        assertFalse(CameraProviderRouteGuard.knownMaximumStillFailure("maxraw:16320x12256", true));
+        assertFalse(CameraProviderRouteGuard.knownMaximumStillFailure("max:8160x6128", true));
+        assertFalse(CameraProviderRouteGuard.knownMaximumStillFailure("native", false));
+    }
 }

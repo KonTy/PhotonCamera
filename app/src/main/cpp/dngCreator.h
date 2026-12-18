@@ -38,6 +38,9 @@ struct DngMetadata {
     // CFA pattern
     int cfa = 0;
     unsigned char cfa_pattern[4] = {1, 0, 2, 1}; // Default RGGB
+    // Optional larger CFA repeat (e.g. 8x8 for a 16-cell sensor's native frame); 0 = use cfa_pattern.
+    unsigned short cfa_repeat_dim = 0;
+    unsigned char cfa_repeat_pattern[64] = {0};
     unsigned short cfa_repeat_pattern_dim[2] = {2, 2};
     
     // Flags to track what has been set
@@ -115,6 +118,8 @@ JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator
 JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setUniqueCameraModel(
     JNIEnv *env, jobject obj, jlong creatorPtr, jstring model);
 
+JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setCFARepeatPattern(
+        JNIEnv *env, jobject obj, jlong creatorPtr, jint dim, jbyteArray pattern);
 JNIEXPORT void JNICALL Java_com_particlesdevs_photoncamera_processing_DngCreator_setCFAPattern(
     JNIEnv *env, jobject obj, jlong creatorPtr, jint pattern);
 

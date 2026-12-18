@@ -956,6 +956,8 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_SAVE_RAW, "2");
                     changes.put(Key.KEY_SAVE_HEIC, "0");
                 } else if (PhotoResolutionOptions.parse(value).maxRes && !video()
+                        && !com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                                .binsMaximumStillFromFullRaw(PreferenceKeys.getCameraID(), value)
                         && (PreferenceKeys.isSaveRaw() != 0 || PreferenceKeys.isHeicSave())) {
                     infoNotices.add(text(R.string.photo_max_jpeg_format));
                     changes.put(Key.KEY_SAVE_RAW, "0");
@@ -1006,6 +1008,8 @@ final class CameraQuickSettings {
                     changes.put(Key.KEY_SAVE_ULTRA_HDR, "0");
                     String resolution = PreferenceKeys.getPhotoResolution();
                     if (mode() == CameraMode.PHOTO && PhotoResolutionOptions.parse(resolution).maxRes
+                            && !com.particlesdevs.photoncamera.capture.CameraProviderRouteGuard
+                                    .binsMaximumStillFromFullRaw(PreferenceKeys.getCameraID(), resolution)
                             && !(PhotoResolutionOptions.requiresDng(resolution) ? "jpeg2" : "jpeg0").equals(value)) {
                         infoNotices.add(text(R.string.photo_max_format_exit));
                         changes.put(Key.KEY_PHOTO_RESOLUTION, PhotoResolutionOptions.NATIVE);

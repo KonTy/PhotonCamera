@@ -47,10 +47,34 @@ public final class CameraProviderRouteGuard {
 
     /** Main-camera maximum-resolution failures reproduced on the Lighthouse PMA110. */
     public static boolean hasKnownMaximumStillFailure(String cameraId, String resolution) {
+        return isLighthouseMain(cameraId)
+                && knownMaximumStillFailure(resolution, hasFullResolutionRawPath());
+    }
+
+    /**
+     * With the full-resolution RAW path, 200 MP DNG works and 50 MP is binned from it; the native
+     * 8160x6128 YUV/JPEG route still crashes CamX (libcamxtintlessalgo), so it is never requested.
+     */
+    static boolean knownMaximumStillFailure(String resolution, boolean fullResolutionRaw) {
+        return !fullResolutionRaw && (MAX_RAW_200MP.equals(resolution) || BINNED_50MP.equals(resolution));
+    }
+
+    /** 50 MP stills captured as one 200 MP RAW frame and 2x2 same-colour binned in the app. */
+    public static boolean binsMaximumStillFromFullRaw(String cameraId, String resolution) {
+        return isLighthouseMain(cameraId) && hasFullResolutionRawPath() && BINNED_50MP.equals(resolution);
+    }
+
+    /** Colour cell size of the full-resolution RAW (4 = 16-cell CFA, needs remosaic), 1 for Bayer. */
+    public static int fullResolutionRawCell(String cameraId) {
+        return isLighthouseMain(cameraId) && hasFullResolutionRawPath() ? 4 : 1;
+    }
+
+    static final String MAX_RAW_200MP = "maxraw:16320x12256";
+    static final String BINNED_50MP = "max:8160x6128";
+
+    private static boolean isLighthouseMain(String cameraId) {
         return isLineageRuntime() && CPH2841_FINGERPRINT.equals(Build.FINGERPRINT)
-                && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId))
-                && (("maxraw:16320x12256".equals(resolution) && !hasFullResolutionRawPath())
-                        || "max:8160x6128".equals(resolution));
+                && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId));
     }
 
     /** Lighthouse images whose CamX lets 16320-wide QCFA frames through the snapshot pipeline. */

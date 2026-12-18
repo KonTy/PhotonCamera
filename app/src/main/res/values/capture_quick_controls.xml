@@ -79,10 +79,10 @@
     <string name="quick_frames_bracket">EV bracket (HDR)</string>
     <string name="quick_frames_detail">Fixed burst length for this mode and lens. Auto lets the scene choose. Same-exposure merge averages equal frames; EV bracket mixes exposures for HDR.</string>
     <string name="quick_frames_over_cap">%1$d frames at %2$s is above the usual limit of %3$d. Capture and merging take longer and need more memory (estimated capture %4$s). Use %1$d frames?</string>
-    <string name="quick_steady_on">On</string>
-    <string name="quick_steady_auto">Auto (off on tripod/unlimited)</string>
-    <string name="quick_steady_off">Off</string>
-    <string name="quick_steady_detail">Optical stabilization for this mode. Auto turns it off on a tripod and during continuous capture.</string>
+    <string name="quick_steady_on">On (default)</string>
+    <string name="quick_steady_auto">Auto (requested, not yet honoured)</string>
+    <string name="quick_steady_off">Off (requested, not yet honoured)</string>
+    <string name="quick_steady_detail">Optical stabilization for this mode. On this phone the camera keeps OIS on for every shot: Auto and Off are requested but not yet honoured.</string>
     <string name="quick_ultra_hdr">Ultra HDR</string>
     <string name="quick_ultra_hdr_resolution">Ultra HDR is limited to %1$s: resolution switched to it</string>
     <string name="quick_ultra_hdr_off">%1$s is larger than Ultra HDR allows: format switched to JPEG</string>

@@ -497,6 +497,13 @@
                 android:title="Night stage dumps (debug)"
                 android:summary="Write PNGs of merge, cleanup and post-AI stages to DCIM/PhotonDebug"
                 />
+        <SwitchPreferenceCompat
+                android:key="pref_native_cfa_dng"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Native CFA DNG (debug)"
+                android:summary="With 200/50 MP stills, also save the un-remosaiced multi-cell frame with its 8x8 CFA pattern"
+                />
         <ListPreference
                 android:key="pref_night_tuning"
                 android:defaultValue="experimental"

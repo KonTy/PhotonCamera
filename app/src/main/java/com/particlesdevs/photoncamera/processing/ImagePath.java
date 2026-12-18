@@ -20,6 +20,11 @@ public class ImagePath {
         return getNewImageFilePath("dng");
     }
 
+    /** Debug copy of a multi-cell RAW frame with its native CFA. */
+    public static Path newNativeCfaDngFilePath() {
+        return getImageFilePath(generateNewFileName("IMG") + "_NATIVECFA", "dng");
+    }
+
     public static Path newImageFilePath() {
         return getNewImageFilePath("");
     }
