@@ -186,6 +186,28 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         mView.requestRender();
     }
 
+    /**
+     * Surface-pixel rect (top-left origin) holding only live camera pixels: the sharp viewfinder
+     * rect, inset past rounded corners. Panorama copies frames from it.
+     */
+    public synchronized Rect cameraContentRect() {
+        int left = mSharpRectSet ? Math.max(0, mSharpX) : 0;
+        int top = mSharpRectSet ? Math.max(0, mSharpY) : 0;
+        int right = mSharpRectSet ? Math.min(mViewW, mSharpX + mSharpW) : mViewW;
+        int bottom = mSharpRectSet ? Math.min(mViewH, mSharpY + mSharpH) : mViewH;
+        int inset = mRoundCorners ? (int) Math.ceil(mRoundCornerRadiusPx * 0.3f) + 1 : 0;
+        Rect rect = new Rect(left + inset, top + inset, right - inset, bottom - inset);
+        return rect.width() > 16 && rect.height() > 16 ? rect : null;
+    }
+
+    /** Panorama frames are copied from the screen: no focus-peaking overlay while true. */
+    private volatile boolean mSuppressPeaking;
+
+    public void setSuppressPeaking(boolean suppress) {
+        mSuppressPeaking = suppress;
+        mView.requestRender();
+    }
+
     public synchronized void setPreviewGeometry(Rect sharp, Rect viewport) {
         previewViewport = new Rect(viewport);
         setSharpRect(sharp);
@@ -670,7 +692,7 @@ public class MainRenderer implements GLSurfaceView.Renderer, SurfaceTexture.OnFr
         GLES20.glUniform1i(uFlipTexV, drawnFlipTexV ? 1 : 0);
         GLES20.glUniformMatrix4fv(uSurfaceTransform, 1, false, drawnSurfaceTransform, 0);
         GLES20.glUniform1i(uSharpTexture, 0);
-        GLES20.glUniform1i(enablePeak, getPeakEnabled());
+        GLES20.glUniform1i(enablePeak, mSuppressPeaking ? 0 : getPeakEnabled());
         GLES20.glUniform2f(resolution, sharpWidth, sharpHeight);
         GLES20.glUniform1f(uCornerRadius, mRoundCorners ? mRoundCornerRadiusPx : 0f);
         GLES20.glUniform2f(uSharpOrigin, sharpLeft, sharpBottom);

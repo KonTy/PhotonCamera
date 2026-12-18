@@ -20,7 +20,17 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 public final class PanoramaStitcher {
-    public record Result(Path output, int width, int height, int frames) {}
+    /** method: 0 feature registration, 1 gyro cameras, 2 gyro registered seam, 3 sensor paste. */
+    public record Result(Path output, int width, int height, int frames, int method) {
+        public Result(Path output, int width, int height, int frames) {
+            this(output, width, height, frames, 0);
+        }
+
+        /** True when feature registration failed and a gyro-placed fallback was saved. */
+        public boolean simplified() {
+            return method != 0;
+        }
+    }
 
     private PanoramaStitcher() {}
 
@@ -82,7 +92,7 @@ public final class PanoramaStitcher {
             PanoramaAxis axis = session.sweepAxis();
             int[] nativeProgress = {0};
             int[] cancel = {0};
-            int[] dimensions = new int[8];
+            int[] dimensions = new int[9];
             progress.accept(0);
             PanoramaCancelMonitor monitor = new PanoramaCancelMonitor(
                     cancelled, progress, nativeProgress, cancel);
@@ -109,7 +119,7 @@ public final class PanoramaStitcher {
                     dimensions[3] == 1 && axis == PanoramaAxis.HORIZONTAL, dimensions[4], dimensions[5], dimensions[6], dimensions[7]);
             progress.accept(100);
             SharedMediaOutput.publish(temporary, output);
-            return new Result(output, dimensions[0], dimensions[1], frames.size());
+            return new Result(output, dimensions[0], dimensions[1], frames.size(), dimensions[8]);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IOException("Panorama stitching was interrupted", error);

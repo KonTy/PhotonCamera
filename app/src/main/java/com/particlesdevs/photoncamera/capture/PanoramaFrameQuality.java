@@ -33,9 +33,18 @@ public final class PanoramaFrameQuality {
         return sumSquares / count - mean * mean;
     }
 
-    /** Returns "blurred" as a slow-down hint, otherwise null; unknown (NaN) sharpness gives no hint. */
-    public synchronized String hint(double sharpness) {
-        if (!valid(sharpness)) return null;
+    /**
+     * Below this sweep speed a preview grab is not motion blurred: low sharpness then means a
+     * flat scene (sky, wall), so no slow-down hint is given.
+     */
+    static final double BLUR_SPEED_DPS = 25d;
+
+    /**
+     * Returns "blurred" as a slow-down hint only when the phone was turning fast and the frame is
+     * clearly softer than the sweep so far; otherwise null.
+     */
+    public synchronized String hint(double sharpness, double angularSpeedDps) {
+        if (!valid(sharpness) || !(angularSpeedDps >= BLUR_SPEED_DPS)) return null;
         if (accepted.size() >= 2 && sharpness < MIN_RELATIVE_SHARPNESS * median()) return "blurred";
         return null;
     }

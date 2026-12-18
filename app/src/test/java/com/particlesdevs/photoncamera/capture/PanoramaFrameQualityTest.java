@@ -31,17 +31,17 @@ public class PanoramaFrameQualityTest {
         double blurScore = PanoramaFrameQuality.sharpness(boxBlur(sharp, 64), 64, 64);
         assertTrue(blurScore < sharpScore * 0.45);
         PanoramaFrameQuality quality = new PanoramaFrameQuality();
-        assertNull(quality.hint(sharpScore));
+        assertNull(quality.hint(sharpScore, 40d));
         quality.accepted(sharpScore);
         quality.accepted(sharpScore * 0.9);
-        assertEquals("blurred", quality.hint(blurScore));
+        assertEquals("blurred", quality.hint(blurScore, 40d));
     }
 
     @Test public void lowTextureSweepIsNotRejectedWhenAllFramesAreSimilar() {
         PanoramaFrameQuality quality = new PanoramaFrameQuality();
         quality.accepted(30d);
         quality.accepted(28d);
-        assertNull(quality.hint(26d));
+        assertNull(quality.hint(26d, 40d));
     }
 
     @Test public void undecodableFramesNeverPoisonTheMedianOrTriggerHints() {
@@ -50,9 +50,9 @@ public class PanoramaFrameQualityTest {
         quality.accepted(110d);
         quality.accepted(Double.NaN);
         quality.accepted(Double.MAX_VALUE * 2);
-        assertNull(quality.hint(Double.NaN));
-        assertEquals("blurred", quality.hint(10d));
-        assertNull(quality.hint(90d));
+        assertNull(quality.hint(Double.NaN, 40d));
+        assertEquals("blurred", quality.hint(10d, 40d));
+        assertNull(quality.hint(90d, 40d));
     }
 
     @Test public void blurHintNeverBlocksAdmissionAndLateMotionDoesNotMatter() throws Exception {
@@ -67,7 +67,7 @@ public class PanoramaFrameQualityTest {
             // Shutter-time pose is what is admitted; the phone has since panned 40 degrees while the
             // frame was saved, which is normal sweep motion and must not retry the frame.
             PanoramaMotion shutterPose = new PanoramaMotion(2_000, 45d, 0d, 0d, 1d);
-            assertEquals("blurred", quality.hint(5d));
+            assertEquals("blurred", quality.hint(5d, 40d));
             assertTrue(session.accept(b, shutterPose));
             // Distinct retry path: guidance (not save-time motion) refuses a frame that is too close.
             assertFalse(session.accept(a, new PanoramaMotion(3_000, 46d, 0d, 0d, 1d)));
@@ -76,5 +76,13 @@ public class PanoramaFrameQualityTest {
             java.nio.file.Files.deleteIfExists(a);
             java.nio.file.Files.deleteIfExists(b);
         }
+    }
+
+    @Test public void slowSweepNeverHintsBlurEvenOnAFlatFrame() {
+        PanoramaFrameQuality quality = new PanoramaFrameQuality();
+        quality.accepted(400d);
+        quality.accepted(380d);
+        assertNull(quality.hint(16d, 7d));
+        assertEquals("blurred", quality.hint(16d, 40d));
     }
 }

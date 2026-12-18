@@ -9099,6 +9099,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 throw new IllegalStateException("Panorama exposure lock could not be applied");
             }
             panoramaPreviousLensLock();
+            if (mTextureView != null) mTextureView.setSuppressPeaking(true);
             panoramaCapture = session;
             panoramaCaptureOpenToken = openToken.get();
             panoramaFinishRequested = false;
@@ -9112,7 +9113,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaGuideLogKey = null;
             panoramaLog("start fov=" + session.spec().fieldOfViewDegrees()
                     + " vfov=" + session.spec().verticalFieldOfViewDegrees()
-                    + " portrait=" + (PhotonCamera.getGravity().getCameraRotation(mSensorOrientation) % 180 == 90));
+                    + " longside_fov=" + panoramaLongSideFieldOfView()
+                    + " content=" + (mTextureView == null || mTextureView.cameraContentRect() == null
+                    ? "none" : mTextureView.cameraContentRect().toShortString())
+                    + " " + panoramaOrientationFacts());
             notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
             schedulePanoramaAdvance();
             return true;
@@ -9236,7 +9240,18 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private double panoramaFieldOfView(boolean horizontal) {
-        double fallback = horizontal ? 70d : PanoramaCaptureSpec.fourThirdsVerticalFieldOfView(70d);
+        double longSide = panoramaLongSideFieldOfView();
+        android.graphics.Rect content = mTextureView == null ? null : mTextureView.cameraContentRect();
+        if (content == null) return horizontal ? longSide
+                : PanoramaCaptureSpec.fourThirdsVerticalFieldOfView(longSide);
+        double[] fov = PanoramaFrameGeometry.fieldsOfView(longSide, content.width(), content.height());
+        double degrees = horizontal ? fov[0] : fov[1];
+        return Math.max(horizontal ? 20d : 10d, Math.min(120d, degrees));
+    }
+
+    /** Field of view across the sensor's long (active-array) side. */
+    private double panoramaLongSideFieldOfView() {
+        double fallback = 70d;
         CameraCharacteristics characteristics = mCameraCharacteristics;
         if (characteristics == null) return fallback;
         float[] focal = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
@@ -9247,23 +9262,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         Float active = mPreviewCaptureResult == null ? null
                 : mPreviewCaptureResult.get(android.hardware.camera2.CaptureResult.LENS_FOCAL_LENGTH);
         float focalMm = active != null && active > 0f && Float.isFinite(active) ? active : focal[0];
-        boolean portrait = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation) % 180 == 90;
-        // The sensor is landscape-native; the JPEG is rotated upright, so a portrait capture
-        // swaps which sensor side is horizontal.
-        boolean useWidth = horizontal != portrait;
-        double sensorDimension = useWidth ? physical.getWidth() : physical.getHeight();
+        double sensorDimension = Math.max(physical.getWidth(), physical.getHeight());
         // The physical size covers the whole pixel array; the image only spans the active array.
         android.util.Size pixels = characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
         Rect activeArray = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
-        if (pixels != null && activeArray != null && pixels.getWidth() > 0 && pixels.getHeight() > 0) {
-            double share = useWidth ? activeArray.width() / (double) pixels.getWidth()
-                    : activeArray.height() / (double) pixels.getHeight();
+        if (pixels != null && activeArray != null && pixels.getWidth() > 0) {
+            double share = activeArray.width() / (double) pixels.getWidth();
             if (share > 0.5d && share <= 1d) sensorDimension *= share;
         }
-        double degrees = Math.toDegrees(
-                2d * Math.atan(sensorDimension / (2d * focalMm)));
-        return Double.isFinite(degrees) && degrees >= (horizontal ? 20d : 10d) && degrees <= 120d
-                ? degrees : fallback;
+        double degrees = Math.toDegrees(2d * Math.atan(sensorDimension / (2d * focalMm)));
+        return Double.isFinite(degrees) && degrees >= 20d && degrees <= 120d ? degrees : fallback;
     }
 
     private float panoramaSmoothedSpeed = -1f;
@@ -9492,6 +9500,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private boolean unlockPanoramaExposure() {
+        if (mTextureView != null) mTextureView.setSuppressPeaking(false);
         boolean unlocked = lockPanoramaExposure(false);
         setLensSwitchLocked(panoramaLensSwitchWasLocked);
         return unlocked;
@@ -9536,6 +9545,27 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (session != null) session.cancel();
     }
 
+    private static final String[] PANORAMA_METHODS = {
+            "features", "gyro-cameras", "gyro-registered-seam", "gyro-paste"};
+
+    private Path panoramaDebugRoot() {
+        Context context = activity;
+        java.io.File base = context == null ? null : context.getExternalFilesDir(null);
+        return base == null ? null : base.toPath().resolve("panorama-debug");
+    }
+
+    /** Copies the sweep's frames and manifest out of the cache before the workspace is deleted. */
+    private void keepPanoramaDebug(PanoramaCaptureSession session, String status, String detail) {
+        Path root = panoramaDebugRoot();
+        if (root == null || session.frames().isEmpty()) return;
+        try {
+            Path kept = PanoramaDebugKeep.keep(root, session, status, detail, System.currentTimeMillis());
+            panoramaLog("debug frames kept in " + kept);
+        } catch (IOException | RuntimeException error) {
+            panoramaLog("debug keep failed: " + PanoramaDiagnostics.describe(error));
+        }
+    }
+
     private void renderPanorama(PanoramaCaptureSession session) {
         cameraEventsListener.onProcessingStarted("Rendering panorama");
         Runnable render = () -> {
@@ -9562,7 +9592,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         progress -> cameraEventsListener.onProcessingChanged(progress));
                 outputOwned = true;
                 panoramaLog("stitch ok " + result.width() + "x" + result.height() + " in "
-                        + (SystemClock.elapsedRealtime() - stitchStart) + "ms");
+                        + (SystemClock.elapsedRealtime() - stitchStart) + "ms method="
+                        + PANORAMA_METHODS[Math.max(0, Math.min(PANORAMA_METHODS.length - 1, result.method()))]);
+                if (result.simplified() || PanoramaDebugKeep.keepAlways(panoramaDebugRoot()))
+                    keepPanoramaDebug(session, result.simplified() ? "fallback" : "ok",
+                            PANORAMA_METHODS[Math.max(0, Math.min(PANORAMA_METHODS.length - 1, result.method()))]);
                 manifest = PanoramaManifest.write(session, result);
                 manifestOwned = true;
                 if (!session.finish())
@@ -9570,7 +9604,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 retirePanoramaSession(session);
                 cameraEventsListener.notifyImageSavedStatus(true, output);
                 cameraEventsListener.onProcessingFinished("Panorama saved");
-                showToast("Panorama saved (" + result.width() + "x" + result.height() + ")");
+                if (result.simplified()) UserMessages.info("Couldn't stitch \u2014 saved a simpler panorama");
+                else UserMessages.info("Panorama saved (" + result.width() + "x" + result.height() + ")");
             } catch (Throwable error) {
                 boolean cancelled = session.state().status()
                         == PanoramaCaptureSession.Status.CANCELLED;
@@ -9594,8 +9629,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     String reason = PanoramaDiagnostics.summary(error);
                     Log.e("Panorama", "stitch failed: " + reason, error);
                     panoramaLog("stitch FAILED: " + PanoramaDiagnostics.describe(error));
-                    cameraEventsListener.onProcessingError(
-                            "Panorama could not be stitched: " + reason);
+                    keepPanoramaDebug(session, "failed", PanoramaDiagnostics.describe(error));
+                    cameraEventsListener.onProcessingError("Couldn't stitch this panorama");
                 }
             } finally {
                 cleanupPanoramaWorkspace(session);
@@ -10036,22 +10071,26 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (view == null || handler == null || view.getWidth() <= 0 || view.getHeight() <= 0
                 || !view.getHolder().getSurface().isValid())
             throw new IllegalStateException("Preview surface is not ready");
-        int w = view.getWidth(), h = view.getHeight();
+        // Only the live camera pixels: no letterbox, blurred backdrop, rounded corners or UI.
+        // The viewfinder is drawn upright for the UI orientation, which is how the user holds
+        // the phone to frame the sweep, so the copy is stored as shown (no gravity rotation).
+        final android.graphics.Rect content = view.cameraContentRect();
+        if (content == null) throw new IllegalStateException("Preview content rect is unknown");
+        final int w = content.width(), h = content.height();
         if (panoramaGrabBitmap == null || panoramaGrabBitmap.getWidth() != w
                 || panoramaGrabBitmap.getHeight() != h)
             panoramaGrabBitmap = android.graphics.Bitmap.createBitmap(w, h,
                     android.graphics.Bitmap.Config.ARGB_8888);
         final android.graphics.Bitmap bitmap = panoramaGrabBitmap;
-        final int rotation = panoramaGrabRotation(view);
         final long started = SystemClock.elapsedRealtime();
         panoramaGrabPending = true;
-        android.view.PixelCopy.request(view, bitmap, result -> {
+        android.view.PixelCopy.request(view, content, bitmap, result -> {
             Path frame = null;
             String failure = null;
             if (result != android.view.PixelCopy.SUCCESS) failure = "preview copy failed (" + result + ")";
             else {
                 try {
-                    frame = writePanoramaGrab(session, bitmap, rotation);
+                    frame = writePanoramaGrab(session, bitmap);
                 } catch (IOException | RuntimeException error) {
                     failure = "preview frame not written: " + PanoramaDiagnostics.describe(error);
                 }
@@ -10062,7 +10101,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     pendingPanoramaMotion = null;
                     return;
                 }
-                panoramaLog("grab " + w + "x" + h + " rot=" + rotation + " in "
+                panoramaLog("grab " + w + "x" + h + " from " + content.toShortString()
+                        + " of " + view.getWidth() + "x" + view.getHeight() + " in "
                         + (SystemClock.elapsedRealtime() - started) + "ms");
                 pendingPanoramaMotion = null;
                 admitPanoramaFrame(session, motion, frame, failure);
@@ -10070,34 +10110,28 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }, handler);
     }
 
-    /** Clockwise degrees that turn the on-screen preview upright for how the phone is held. */
-    private static int panoramaGrabRotation(android.view.View view) {
-        int display = 90;
+    /** Display rotation and raw gravity, logged so a sideways hold can be diagnosed. */
+    private String panoramaOrientationFacts() {
+        int display = -1;
         try {
-            android.view.Display d = view.getDisplay();
-            if (d != null) display = com.particlesdevs.photoncamera.control.Gravity.rotationForDisplay(d.getRotation());
+            android.view.Display d = mTextureView == null ? null : mTextureView.getDisplay();
+            if (d != null) display = d.getRotation();
         } catch (RuntimeException ignored) {
         }
-        int held = PhotonCamera.getGravity() == null ? display : PhotonCamera.getGravity().getRotation();
-        return (display - held + 360) % 360;
+        var gravity = PhotonCamera.getGravity();
+        float[] g = gravity == null ? null : gravity.mGravity;
+        return "display_rotation=" + display + " gravity="
+                + (g == null || g.length < 3 ? "none" : String.format(Locale.ROOT,
+                "%.1f,%.1f,%.1f", g[0], g[1], g[2]));
     }
 
-    private Path writePanoramaGrab(PanoramaCaptureSession session, android.graphics.Bitmap bitmap,
-                                   int rotation) throws IOException {
+    private Path writePanoramaGrab(PanoramaCaptureSession session, android.graphics.Bitmap bitmap)
+            throws IOException {
         Path base = nextPanoramaFrameOutput(session);
         Path output = base.resolveSibling(base.getFileName() + ".jpg");
-        android.graphics.Bitmap upright = bitmap;
-        if (rotation != 0) {
-            android.graphics.Matrix matrix = new android.graphics.Matrix();
-            matrix.postRotate(rotation);
-            upright = android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(),
-                    bitmap.getHeight(), matrix, true);
-        }
         try (java.io.OutputStream out = Files.newOutputStream(output)) {
-            if (!upright.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out))
+            if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out))
                 throw new IOException("JPEG encode failed");
-        } finally {
-            if (upright != bitmap) upright.recycle();
         }
         return output;
     }
@@ -10500,7 +10534,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private static String panoramaQualityHint() {
-        return "Panorama: frame looks soft. Pan slower";
+        return "Pan a little slower for sharper panoramas";
     }
 
     private void completePanoramaIntervalFrame(PanoramaCaptureSession session, PanoramaMotion motion,
@@ -10525,9 +10559,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             else {
                 // Blur is a guide-only hint: the frame is admitted by the gyro guidance alone.
                 double sharpness = panoramaFrameSharpness(still);
-                if (panoramaQuality.hint(sharpness) != null) {
-                    panoramaLog("frame soft (sharpness=" + Math.round(sharpness) + ")");
-                    showToast(panoramaQualityHint());
+                if (panoramaQuality.hint(sharpness, motion.angularSpeedDps()) != null) {
+                    panoramaLog("frame soft (sharpness=" + Math.round(sharpness)
+                            + " speed=" + Math.round(motion.angularSpeedDps()) + "dps)");
+                    UserMessages.info(panoramaQualityHint());
+                } else {
+                    panoramaLog("frame sharpness=" + Math.round(sharpness));
                 }
                 if (!session.accept(still, motion))
                     rejected = "frame did not meet guidance: " + session.consider(motion).reason();

@@ -358,6 +358,15 @@ public class GLPreview extends GLSurfaceView {
         }
     }
 
+    /** Live camera pixels inside the surface (no letterbox, blur or rounded corners); null if unknown. */
+    public android.graphics.Rect cameraContentRect() {
+        return mRenderer == null ? null : mRenderer.cameraContentRect();
+    }
+
+    public void setSuppressPeaking(boolean suppress) {
+        if (mRenderer != null) mRenderer.setSuppressPeaking(suppress);
+    }
+
     public long beginPreviewImageChange() {
         return beginPreviewImageChange(0, 0);
     }
