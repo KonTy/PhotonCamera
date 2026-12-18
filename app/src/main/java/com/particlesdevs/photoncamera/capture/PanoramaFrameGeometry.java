@@ -22,4 +22,24 @@ public final class PanoramaFrameGeometry {
                 ? new double[]{longSideDegrees, shortDegrees}
                 : new double[]{shortDegrees, longSideDegrees};
     }
+
+    /**
+     * Clockwise degrees that turn a copied viewfinder frame world-upright. The copy follows the
+     * display rotation, so a phone held at another quarter turn than the UI (gravity says how it
+     * is held) sees the world sideways. heldRotation and displayRotation are Surface.ROTATION_*
+     * quarter turns. Device tests: held portrait (0) under the landscape UI (1) needs 90.
+     */
+    public static int uprightRotation(int heldRotation, int displayRotation) {
+        return ((displayRotation - heldRotation) % 4 + 4) % 4 * 90;
+    }
+
+    /**
+     * Surface.ROTATION_* quarter turn the phone is held at, from the gravity vector in device
+     * axes; -1 when the phone lies too flat to tell.
+     */
+    public static int heldRotation(float gx, float gy) {
+        if (Math.hypot(gx, gy) < 4d) return -1;
+        if (Math.abs(gy) >= Math.abs(gx)) return gy > 0f ? 0 : 2;
+        return gx > 0f ? 1 : 3;
+    }
 }

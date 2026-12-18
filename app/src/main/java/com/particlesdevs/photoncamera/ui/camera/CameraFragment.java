@@ -2505,9 +2505,11 @@ public class CameraFragment extends Fragment {
                         state.frames(), state.frameLimit(), getString(message));
                 guideView.setText(text);
                 guideView.setContentDescription(text);
-                boolean bad = !guide.ready() && !guide.reason().equals("overlap_not_ready")
-                        && !guide.reason().equals("first_frame")
-                        && !guide.reason().equals("detecting_direction");
+                // Only real handling problems are red; waiting for the next frame is progress.
+                boolean bad = switch (guide.reason()) {
+                    case "too_fast", "pitch_drift", "roll_drift", "wrong_direction", "yaw_drift" -> true;
+                    default -> false;
+                };
                 guideView.setTextColor(bad ? 0xFFFF4040 : 0xFFFFFFFF);
                 guideView.setVisibility(View.VISIBLE);
                 mCameraUIView.setShutterRecording(true);

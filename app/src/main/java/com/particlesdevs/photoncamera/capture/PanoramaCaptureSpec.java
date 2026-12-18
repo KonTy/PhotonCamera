@@ -9,7 +9,7 @@ public final class PanoramaCaptureSpec {
     public static final int MAX_OVERLAP_PERCENT = 60;
     /** Smallest overlap that still stitches without ghosting; the capture window ends here. */
     public static final double MIN_STITCH_OVERLAP = 0.18d;
-    public static final int SWEEP_OVERLAP_PERCENT = 40;
+    public static final int SWEEP_OVERLAP_PERCENT = 55;
     public static final double SWEEP_MAX_SPEED_DPS = 45d;
 
     private final double fieldOfViewDegrees;
@@ -66,7 +66,8 @@ public final class PanoramaCaptureSpec {
     }
 
     public static PanoramaCaptureSpec phoneSweep(double horizontalDegrees, double verticalDegrees) {
-        // 40% overlap: enough for feature matching and graph-cut seams on preview-sized frames.
+        // 55% overlap: a frame every ~0.45 FOV (~40 deg ultrawide, ~30 deg main) so short sweeps
+        // still get several frames and features always have a wide shared area.
         // 45 dps keeps preview grabs sharp at the locked exposure.
         return new PanoramaCaptureSpec(horizontalDegrees, verticalDegrees, SWEEP_OVERLAP_PERCENT,
                 MAX_FRAMES, 15d, 15d, SWEEP_MAX_SPEED_DPS);
