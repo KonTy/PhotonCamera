@@ -49,7 +49,22 @@ public final class CameraProviderRouteGuard {
     public static boolean hasKnownMaximumStillFailure(String cameraId, String resolution) {
         return isLineageRuntime() && CPH2841_FINGERPRINT.equals(Build.FINGERPRINT)
                 && "PMA110".equals(Build.MODEL) && "2".equals(physicalCameraId(cameraId))
-                && ("maxraw:16320x12256".equals(resolution) || "max:8160x6128".equals(resolution));
+                && (("maxraw:16320x12256".equals(resolution) && !hasFullResolutionRawPath())
+                        || "max:8160x6128".equals(resolution));
+    }
+
+    /** Lighthouse images whose CamX lets 16320-wide QCFA frames through the snapshot pipeline. */
+    static boolean hasFullResolutionRawPath() {
+        return "1".equals(systemProperty("vendor.camera.lighthouse.fullres_raw"));
+    }
+
+    private static String systemProperty(String key) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            return (String) sp.getMethod("get", String.class, String.class).invoke(null, key, "");
+        } catch (ReflectiveOperationException e) {
+            return "";
+        }
     }
 
     @Nullable
