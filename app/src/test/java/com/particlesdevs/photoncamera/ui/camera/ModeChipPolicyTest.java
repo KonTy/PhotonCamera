@@ -88,4 +88,17 @@ public class ModeChipPolicyTest {
         assertFalse(has(f, "stabilization"));
         assertFalse(has(f, "codec"));
     }
+
+    @Test public void framesChipOnlyInStillModesAndVideoKeepsItsChips() {
+        assertTrue(has(items(Mode.PHOTO), "frames"));
+        assertTrue(has(items(Mode.NIGHT), "frames"));
+        List<ControlDescriptor> video = ModeChipPolicy.filterOverlay(items(Mode.VIDEO), Mode.VIDEO, false, false);
+        assertFalse(has(video, "frames"));
+        for (String keep : new String[]{"codec", "bit_depth", "bitrate", "stabilization", "fps", "resolution"})
+            assertTrue(keep, has(video, keep));
+        assertEquals(Mode.VIDEO, CameraControlsController.toMode(CameraMode.VIDEO));
+        assertEquals(Mode.VIDEO, CameraControlsController.toMode(CameraMode.RAWVIDEO));
+        assertEquals(Mode.PHOTO, CameraControlsController.toMode(CameraMode.PHOTO));
+        assertEquals(Mode.NIGHT, CameraControlsController.toMode(CameraMode.NIGHT));
+    }
 }

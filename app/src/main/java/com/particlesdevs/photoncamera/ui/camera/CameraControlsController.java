@@ -34,6 +34,12 @@ final class CameraControlsController {
     private final Observer observer = (o, arg) -> refresh();
     private final Runnable allAuto;
     private Mode mode = Mode.PHOTO;
+    /** The capture mode the camera actually runs; the chip strips re-sync to it on every refresh. */
+    private java.util.function.Supplier<CameraMode> modeSource;
+
+    void setModeSource(java.util.function.Supplier<CameraMode> source) {
+        modeSource = source;
+    }
     private Orientation orientation = Orientation.PORTRAIT;
     private String openId;
     private boolean destroyed;
@@ -157,6 +163,24 @@ final class CameraControlsController {
             case VIDEO: case UNLIMITED: case RAWVIDEO: return Mode.VIDEO;
             case NIGHT: return Mode.NIGHT;
             default: return Mode.PHOTO;
+        }
+    }
+
+    /**
+     * Re-derives the chip mode from the running capture mode, so a saved-mode recall or restart that
+     * missed setMode cannot leave photo chips (FRAMES) on a video session or hide its video chips.
+     */
+    private void syncMode() {
+        if (modeSource == null) return;
+        CameraMode live = modeSource.get();
+        if (live == null) return;
+        Mode next = toMode(live);
+        if (next != mode) {
+            com.particlesdevs.photoncamera.util.Log.w("CameraControls", "Chip mode " + mode
+                    + " did not match capture mode " + live + "; resynced");
+            mode = next;
+            if (popup != null) popup.dismiss();
+            closeSlider();
         }
     }
 
@@ -446,6 +470,7 @@ final class CameraControlsController {
         if (destroyed) return;
         r4.post(() -> {
             if (destroyed) return;
+            syncMode();
             r4.bind(r4Items(), bindings);
             overlay.bind(ModeChipPolicy.filterOverlay(
                     ControlLayoutConfig.resolve(Slot.OVERLAY, mode, orientation), mode,

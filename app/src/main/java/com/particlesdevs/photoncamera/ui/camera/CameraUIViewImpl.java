@@ -184,6 +184,7 @@ public class CameraUIViewImpl implements CameraUIView {
                         cameraFragment.getManualModeConsole().getManualParamModel(), mQuickSettings,
                         () -> toggleQuick.onClick(null), this::selectAutoControls);
                 mControls.setOnAdjusterChanged(cameraFragment::onQuickControlsVisibilityChanged);
+                mControls.setModeSource(this::sessionMode);
                 mControls.setMode(sessionMode());
             }
             refreshQuickControls();
