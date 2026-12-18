@@ -18,7 +18,7 @@ public class PanoramaFlowTest {
         double yaw = 0d;
         long t = 1_000;
         // A still takes ~1 s, so the sweep overshoots the ideal step; frames must still be accepted.
-        double[] steps = {0d, 45d, 50d, 40d, 52d};
+        double[] steps = {0d, 45d, 50d, 44d, 52d};
         for (int i = 0; i < steps.length; i++) {
             yaw += steps[i];
             Path frame = temporary.newFile("f" + i + ".jpg").toPath();
