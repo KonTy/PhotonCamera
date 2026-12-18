@@ -183,6 +183,9 @@ android {
             if (variant.buildType.name == 'manualPhoto') {
                 versionCodeOverride = Math.max(versionBuild, 27181)
             }
+            // -PversionCodeOffset=N keeps a parallel topic build from colliding with dev builds.
+            def versionCodeOffset = providers.gradleProperty('versionCodeOffset').getOrElse('0').toInteger()
+            if (versionCodeOffset != 0) versionCodeOverride = versionBuild + versionCodeOffset
             outputFileName = unsignedVerification && variant.buildType.name == 'debug'
                     ? "PhotonCamera-${versionName}${versionBuild}-debug-unsigned-verification.apk"
                     : "PhotonCamera-${versionName}${versionBuild}-${variant.name}.apk"
