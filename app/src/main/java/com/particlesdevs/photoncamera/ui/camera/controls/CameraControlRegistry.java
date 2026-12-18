@@ -19,7 +19,7 @@ public final class CameraControlRegistry {
             Map.entry("ev", "EV"), Map.entry("iso", "ISO"), Map.entry("shutter", "SHUTTER"),
             Map.entry("wb", "WB"), Map.entry("focus", "FOCUS"), Map.entry("histogram", "HIST"),
             Map.entry("format", "FORMAT"), Map.entry("resolution", "RES"), Map.entry("aspect", "ASPECT"),
-            Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"),
+            Map.entry("focus_area", "AF AREA"), Map.entry("stabilization", "STEADY"), Map.entry("frames", "FRAMES"),
             Map.entry("color_profile", "COLOR"), Map.entry("timer", "TIMER"), Map.entry("grid", "GRID"),
             Map.entry("flash", "FLASH"), Map.entry("settings", "SETTINGS"), Map.entry("fps", "FPS"),
             Map.entry("quad", "QUAD"), Map.entry("night_preset", "NIGHT"),
@@ -51,7 +51,9 @@ public final class CameraControlRegistry {
         add("aspect", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.ASPECT, ALL, Slot.OVERLAY);
         add("focus_area", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FOCUS_AREA, ALL, Slot.OVERLAY);
         add("stabilization", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.STABILIZATION,
-                EnumSet.of(Mode.VIDEO), Slot.OVERLAY);
+                EnumSet.of(Mode.PHOTO, Mode.VIDEO, Mode.NIGHT), Slot.OVERLAY);
+        add("frames", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.FRAMES,
+                EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
         add("color_profile", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.COLOR_PROFILE, ALL, Slot.PINNED);
         add("timer", ControlDescriptor.plain("%.0f"), 0f, 0f, 0f, false, BindingKey.TIMER,
                 EnumSet.of(Mode.PHOTO, Mode.NIGHT), Slot.OVERLAY);
@@ -76,7 +78,7 @@ public final class CameraControlRegistry {
 
     /** Overlay chips that open the options popup. */
     private static final java.util.Set<String> PICKERS = java.util.Set.of(
-            "format", "resolution", "aspect", "focus_area", "stabilization", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
+            "format", "resolution", "aspect", "focus_area", "stabilization", "frames", "timer", "grid", "flash", "fps", "night_preset", "codec", "bitrate", "bit_depth", "aperture", "speed", "stealth");
     /** Chips with a single on/off meaning that stay one-tap toggles. */
     private static final java.util.Set<String> TOGGLES = java.util.Set.of("quad");
 

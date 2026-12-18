@@ -2,6 +2,7 @@ package com.particlesdevs.photoncamera.settings;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.os.Build;
 import com.particlesdevs.photoncamera.util.Log;
@@ -15,6 +16,8 @@ import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.app.PhotonCamera;
 import com.particlesdevs.photoncamera.capture.HyperlapseCaptureSpec;
 import com.particlesdevs.photoncamera.capture.PhotoResolutionOptions;
+import com.particlesdevs.photoncamera.capture.PhotoStabilization;
+import com.particlesdevs.photoncamera.capture.StillFrameOptions;
 import com.particlesdevs.photoncamera.capture.SuperSteadyCaptureSpec;
 
 import java.util.Arrays;
@@ -69,6 +72,7 @@ public class PreferenceKeys {
         COMMON_KEYS.add(Key.KEY_QUICK_MODES.mValue);
         COMMON_KEYS.add(Key.KEY_SAVE_RAW.mValue);
         COMMON_KEYS.add(Key.KEY_SAVE_HEIC.mValue);
+        COMMON_KEYS.add(Key.KEY_SAVE_ULTRA_HDR.mValue);
         COMMON_KEYS.add(Key.KEY_ZOOM_LOCK.mValue);
         COMMON_KEYS.add(Key.KEY_AUTO_ZOOM_SWITCH.mValue);
         // Video settings are global: per-lens copies would resurrect another
@@ -105,10 +109,14 @@ public class PreferenceKeys {
 
     private final SettingsManager settingsManager;
     private final StillResolutionMemory stillResolutions;
+    /** STEADY per still mode ("ois:MODE") and FRAMES per still mode and lens ("frames:MODE:lens"). */
+    private final SharedPreferences stillCapture;
 
     private PreferenceKeys(SettingsManager settingsManager) {
         stillResolutions = new StillResolutionMemory(settingsManager.getContext()
                 .getSharedPreferences("still_resolution_by_mode_and_lens", Context.MODE_PRIVATE));
+        stillCapture = settingsManager.getContext()
+                .getSharedPreferences("still_capture_by_mode_and_lens", Context.MODE_PRIVATE);
         this.settingsManager = settingsManager;
     }
 
@@ -125,6 +133,7 @@ public class PreferenceKeys {
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_NIGHT_RETAINED_AREA,
                 resources.getString(R.string.pref_night_retained_area_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_SAVE_HEIC, resources.getBoolean(R.bool.pref_save_heic_default));
+        settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_SAVE_ULTRA_HDR, false);
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_EIS_PHOTO, resources.getBoolean(R.bool.pref_eis_photo_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_ZOOM_LOCK, resources.getBoolean(R.bool.pref_zoom_lock_default));
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_AUTO_ZOOM_SWITCH, resources.getBoolean(R.bool.pref_auto_zoom_switch_default));
@@ -392,6 +401,44 @@ public class PreferenceKeys {
     /** True when the Save HEIC toggle is on: HEIC is used instead of JPEG. */
     public static boolean isHeicSave() {
         return getBool(Key.KEY_SAVE_HEIC);
+    }
+
+    /** True when PHOTO saves the HAL Ultra HDR (JPEG_R) still instead of the processed JPEG. */
+    public static boolean isUltraHdrSave() {
+        return getBool(Key.KEY_SAVE_ULTRA_HDR);
+    }
+
+    /** STEADY choice of a still mode: {@link PhotoStabilization#ON}, AUTO or OFF. */
+    public static String getPhotoStabilization(CameraMode mode) {
+        if (preferenceKeys == null) return PhotoStabilization.ON;
+        return PhotoStabilization.normalize(
+                preferenceKeys.stillCapture.getString("ois:" + mode.name(), PhotoStabilization.ON));
+    }
+
+    public static void setPhotoStabilization(CameraMode mode, String value) {
+        preferenceKeys.stillCapture.edit()
+                .putString("ois:" + mode.name(), PhotoStabilization.normalize(value)).apply();
+    }
+
+    /** FRAMES choice of the current still mode and lens: {@link StillFrameOptions#AUTO} or a count. */
+    public static String getStillFrames() {
+        if (preferenceKeys == null) return StillFrameOptions.AUTO;
+        CameraMode mode = CameraMode.valueOf(getCameraModeOrdinal());
+        if (!StillFrameOptions.supports(mode)) return StillFrameOptions.AUTO;
+        return preferenceKeys.stillCapture.getString(
+                "frames:" + mode.name() + ':' + getCameraID(), StillFrameOptions.AUTO);
+    }
+
+    public static void setStillFrames(String value) {
+        CameraMode mode = CameraMode.valueOf(getCameraModeOrdinal());
+        if (!StillFrameOptions.supports(mode)) return;
+        preferenceKeys.stillCapture.edit()
+                .putString("frames:" + mode.name() + ':' + getCameraID(), value).apply();
+    }
+
+    /** Fixed burst length of the current still mode and lens, or 0 for Auto. */
+    public static int getFixedStillFrames() {
+        return StillFrameOptions.parse(getStillFrames());
     }
 
     /** True when the current Save mode writes a DNG (RAW+JPEG, RAW). */
@@ -1354,6 +1401,7 @@ public class PreferenceKeys {
         KEY_SHOW_HORIZON(R.string.pref_horizon),
         KEY_SAVE_RAW(R.string.pref_save_raw_key),
         KEY_SAVE_HEIC(R.string.pref_save_heic_key),
+        KEY_SAVE_ULTRA_HDR(R.string.pref_save_ultra_hdr_key),
         KEY_CFA(R.string.pref_cfa_key),
         KEY_REMOSAIC(R.string.pref_remosaic_key),////TODO
 

@@ -53,6 +53,10 @@ final class ModeChipPolicy {
             fields = new ArrayList<>(Arrays.asList(Field.PIPELINE, Field.RESOLUTION, Field.OUTPUT,
                     Field.COLOR, Field.FPS, Field.FOCUS, Field.AF_AREA, Field.METERING,
                     Field.BRACKET));
+            if (mode == CameraMode.PHOTO || mode == CameraMode.NIGHT) {
+                fields.add(Field.FRAMES);
+                fields.add(Field.STABILIZATION);
+            }
             if (mode == CameraMode.PHOTO) {
                 fields.add(Field.SUBJECT);
                 fields.add(Field.RESPONSE);
@@ -76,6 +80,7 @@ final class ModeChipPolicy {
         OVERLAY_FIELD.put("codec", Field.OUTPUT);
         OVERLAY_FIELD.put("bit_depth", Field.COLOR);
         OVERLAY_FIELD.put("stabilization", Field.STABILIZATION);
+        OVERLAY_FIELD.put("frames", Field.FRAMES);
     }
 
     /** Overlay chips that the same table as {@link #visible} hides; only the lapse and slow-mo video sub-modes narrow it. */

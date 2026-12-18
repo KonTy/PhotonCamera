@@ -293,14 +293,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             description = "Camera capture session type (0 = regular)")
     public int sessionType = 0;
 
-    @SensorConfig(
-            title = "OIS Mode",
-            description = "Controls optical stabilization. Auto mode disables OIS on a tripod and in Unlimited to prevent drift",
-            entries = {"On", "Auto", "Off"},
-            entryValues = {"0", "1", "2"},
-            defaultValue = 0
-    )
-    public int oisMode = 0;
+    /** Legacy OIS code (0 on, 1 auto, 2 off) of the current still mode's STEADY chip, which replaces the per-sensor OIS config. */
+    public int getOisMode() {
+        return PhotoStabilization.legacyCode(
+                PreferenceKeys.getPhotoStabilization(PhotonCamera.getSettings().selectedMode));
+    }
 
     @SensorConfig(
             title = "Exposure Balance",
@@ -1976,7 +1973,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 }
                 synchronized (mZslBufferLock) {
                     mZslRingBuffer.addLast(img);
-                    int maxFrames = Math.min(PhotonCamera.getSettings().frameCount, 37);
+                    int maxFrames = Math.min(burstCapacity(), 37);
                     while (mZslRingBuffer.size() > maxFrames) {
                         Image old = mZslRingBuffer.pollFirst();
                         if (old != null) old.close();
@@ -7251,7 +7248,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         if (mTargetFormat == mPreviewTargetFormat && isDualSession)
             maxjpg = PhotonCamera.getSettings().frameCount + 3;
         if (isZslMode())
-            maxjpg = Math.min(PhotonCamera.getSettings().frameCount + 3, 40);
+            maxjpg = Math.min(burstCapacity() + 3, 40);
         Size target = getCameraOutputSize(allTargets.toArray(new Size[0]), preview);
         if (target == null) target = preview;
         CameraMode outputMode = PhotonCamera.getSettings().selectedMode;
@@ -7756,6 +7753,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     config.setPhysicalCameraId(streamPhysicalId);
                 }
                 if (hiResInSession && surfacei == hiResReader.getSurface()
+                        && !isUltraHdrReader(hiResReader)
                         && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     config.addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION);
                 }
@@ -11194,9 +11192,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         if (intervalTicket != 0 && intervalSaver != null) return;
         if (intervalTicket == 0 && PhotonCamera.getSettings().selectedMode == CameraMode.PHOTO
-                && PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes) {
+                && (PhotoResolutionOptions.parse(PreferenceKeys.getPhotoResolution()).maxRes
+                || ultraHdrWanted())) {
             if (mImageReaderHiRes == null || !hiResWanted() || !captureHiResStill()) {
-                cameraEventsListener.onProcessingError("Maximum-resolution capture is unavailable on this route");
+                cameraEventsListener.onProcessingError(ultraHdrWanted()
+                        ? "Ultra HDR capture is unavailable on this route"
+                        : "Maximum-resolution capture is unavailable on this route");
             }
             return;
         }
@@ -12475,7 +12476,35 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
     }
 
+    /** JPEG_R (Ultra HDR) output sizes of the regular stream map; empty before API 34. */
+    public static int[][] ultraHdrSizes(CameraCharacteristics chars) {
+        if (chars == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return new int[0][];
+        try {
+            StreamConfigurationMap map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size[] sizes = map == null || !map.isOutputSupportedFor(UltraHdrOutput.JPEG_R)
+                    ? null : map.getOutputSizes(UltraHdrOutput.JPEG_R);
+            if (sizes == null) return new int[0][];
+            return Arrays.stream(sizes).map(size -> new int[]{size.getWidth(), size.getHeight()})
+                    .toArray(int[][]::new);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Ultra HDR stream sizes unavailable", e);
+            return new int[0][];
+        }
+    }
+
+    /** Ultra HDR output: the HAL encodes a gain-map JPEG through the single-frame hi-res reader. */
+    private boolean ultraHdrWanted() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false;
+        if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO) return false;
+        if (isDualSession || safePreviewWithoutRaw || mIsRecordingVideo) return false;
+        String saved = PreferenceKeys.getPhotoResolution();
+        return PreferenceKeys.isUltraHdrSave()
+                && !PhotoResolutionOptions.parse(saved).maxRes
+                && !(PreferenceKeys.getCameraID() + ':' + saved + ":uhdr").equals(mHiResFailedFor);
+    }
+
     private boolean hiResWanted() {
+        if (ultraHdrWanted()) return true;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
         if (PhotonCamera.getSettings().selectedMode != CameraMode.PHOTO) return false;
         if (isDualSession || safePreviewWithoutRaw || mIsRecordingVideo) return false;
@@ -12485,10 +12514,33 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 && !(PreferenceKeys.getCameraID() + ':' + saved).equals(mHiResFailedFor);
     }
 
+    private static boolean isUltraHdrReader(ImageReader reader) {
+        return reader != null && reader.getImageFormat() == UltraHdrOutput.JPEG_R;
+    }
+
     private void setUpHiResReader(CameraCharacteristics chars) {
         closeHiResReader();
         if (!hiResWanted()) return;
         String selection = PreferenceKeys.getPhotoResolution();
+        if (ultraHdrWanted()) {
+            Size auto = getAutomaticRawSize();
+            int[] size = UltraHdrOutput.readerSize(selection, ultraHdrSizes(chars),
+                    auto == null ? 0 : auto.getWidth(), auto == null ? 0 : auto.getHeight());
+            if (size == null) {
+                disableHiRes("Ultra HDR (JPEG_R) is not offered by the selected lens");
+                return;
+            }
+            try {
+                ImageReader reader = ImageReader.newInstance(size[0], size[1], UltraHdrOutput.JPEG_R, 1);
+                reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
+                mImageReaderHiRes = reader;
+                Log.d(TAG, "ULTRA_HDR reader " + size[0] + "x" + size[1]);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                Log.e(TAG, "Ultra HDR reader allocation failed", e);
+                disableHiRes("Ultra HDR reader allocation failed: " + e);
+            }
+            return;
+        }
         PhotoResolutionOptions.Parsed wanted = PhotoResolutionOptions.parse(selection);
         boolean raw = PhotoResolutionOptions.requiresDng(selection);
         boolean offered = false;
@@ -12535,7 +12587,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Drops the hi-res stream for the current selection, logs why, and tells the user. */
     private void disableHiRes(String reason) {
         Log.w(TAG, "HIRES_FALLBACK reason=" + reason + "; using the default binned resolution");
-        mHiResFailedFor = PreferenceKeys.getCameraID() + ':' + PreferenceKeys.getPhotoResolution();
+        mHiResFailedFor = PreferenceKeys.getCameraID() + ':' + PreferenceKeys.getPhotoResolution()
+                + (ultraHdrWanted() ? ":uhdr" : "");
         closeHiResReader();
         showToast(PhotonCamera.getStringStatic(R.string.photo_hires_fallback));
     }
@@ -12601,7 +12654,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         try {
             CaptureRequest.Builder b = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(reader.getSurface());
-            b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION);
+            if (!isUltraHdrReader(reader)) {
+                b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION);
+            } else {
+                applyOisMode(b, true);
+            }
             CaptureRequest.Key<?>[] copied = {
                     CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_AE_MODE,
                     CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AWB_MODE,
@@ -14507,7 +14564,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /**
      * Applies Optical Image Stabilization (OIS) to a request. Video mode uses
      * the global Video OIS toggle (default on) and keeps OIS enabled alongside
-     * EIS; photo modes keep the per-sensor OIS Mode. This is the single
+     * EIS; still modes use their STEADY chip choice. This is the single
      * authority for OIS: support detection no longer gates the key, so a HAL
      * that hides its OIS characteristics still gets the setting attempted,
      * and unsupported devices simply reject it.
@@ -14526,33 +14583,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                         : CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
                 source = "video-toggle";
             } else {
-                int sensorMode = this.oisMode;
-                if (sensorMode == 2) {
-                    // Always Off
-                    mode = CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
-                    source = "sensor=off";
-                } else if (sensorMode == 1) {
-                    // Smart Auto: off on a tripod / continuous capture, else on.
-                    boolean isTripod = PhotonCamera.getGyro() != null
-                            && PhotonCamera.getGyro().getTripod();
-                    boolean isContinuousCapture =
-                            PhotonCamera.getSettings().selectedMode == CameraMode.UNLIMITED;
-                    mode = (isTripod || isContinuousCapture)
-                            ? CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
-                            : CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON;
-                    source = "sensor=auto";
-                } else {
-                    // "On" (legacy default): explicitly ON now that
-                    // applyPrev no longer forces OIS for the preview stream.
-                    mode = CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON;
-                    source = "sensor=on";
-                }
+                CameraMode still = PhotonCamera.getSettings().selectedMode;
+                String choice = PreferenceKeys.getPhotoStabilization(still);
+                boolean isTripod = PhotonCamera.getGyro() != null
+                        && PhotonCamera.getGyro().getTripod();
+                boolean isContinuousCapture = still == CameraMode.UNLIMITED;
+                mode = PhotoStabilization.opticalOn(choice, isTripod, isContinuousCapture)
+                        ? CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                        : CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
+                source = "steady=" + choice + "/" + still;
             }
             String memberId = getTunablePhysicalId();
-            if (setOisMode(builder, mode, memberId) && !isStillCapture) {
+            boolean standard = setOisMode(builder, mode, memberId);
+            boolean vendor = setOplusOisMode(builder,
+                    mode == CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON);
+            if ((standard || vendor) && !isStillCapture) {
                 Log.d(TAG, "OIS mode="
                         + (mode == CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON ? "ON" : "OFF")
-                        + " source=" + source + " member=" + memberId);
+                        + " source=" + source + " member=" + memberId
+                        + " standard=" + standard + " oplus=" + vendor);
             }
         } catch (Exception e) {
             Log.w(TAG, "applyOisMode failed", e);
@@ -14564,6 +14613,58 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * active physical member on logical sessions so the right lens is
      * targeted. Returns true when the plain set succeeded.
      */
+    private CameraCharacteristics mOplusOisChars;
+    private CaptureRequest.Key<Integer> mOplusOisKey;
+
+    /** Vendor OIS request key when the open camera advertises it, else null. */
+    private CaptureRequest.Key<Integer> oplusOisKey() {
+        CameraCharacteristics chars = mCameraCharacteristics;
+        if (chars == null) return null;
+        if (chars != mOplusOisChars) {
+            mOplusOisChars = chars;
+            mOplusOisKey = null;
+            try {
+                for (CaptureRequest.Key<?> key : chars.getAvailableCaptureRequestKeys()) {
+                    if (PhotoStabilization.OPLUS_OIS_CONTROL_MODE.equals(key.getName())) {
+                        mOplusOisKey = new CaptureRequest.Key<>(
+                                PhotoStabilization.OPLUS_OIS_CONTROL_MODE, Integer.class);
+                        break;
+                    }
+                }
+                Log.d(TAG, "OPLUS_OIS key " + PhotoStabilization.OPLUS_OIS_CONTROL_MODE
+                        + (mOplusOisKey != null ? " advertised" : " not advertised"));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "OPLUS_OIS key lookup failed", e);
+            }
+        }
+        return mOplusOisKey;
+    }
+
+    /** Mirrors the OIS choice to the OPPO vendor key (see PhotoStabilization for the TODO on its values). */
+    private boolean setOplusOisMode(CaptureRequest.Builder builder, boolean on) {
+        CaptureRequest.Key<Integer> key = oplusOisKey();
+        if (key == null) return false;
+        try {
+            builder.set(key, PhotoStabilization.oplusValue(on));
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "OPLUS_OIS key not accepted: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Frames a burst may need: the Settings count or a larger fixed FRAMES choice. */
+    private static int burstCapacity() {
+        return Math.max(PhotonCamera.getSettings().frameCount, PreferenceKeys.getFixedStillFrames());
+    }
+
+    /** Applies the STEADY choice of a still mode to the live preview. */
+    public void applyPhotoStabilization() {
+        if (mPreviewRequestBuilder == null || isVideoMode()) return;
+        applyOisMode(mPreviewRequestBuilder, false);
+        rebuildPreviewBuilder();
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private boolean setOisMode(CaptureRequest.Builder builder, int mode, String memberId) {
         try {

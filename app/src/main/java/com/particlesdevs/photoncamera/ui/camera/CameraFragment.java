@@ -1796,7 +1796,7 @@ public class CameraFragment extends Fragment {
             int[] stabModes = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
             oisSupported = (stabModes != null && stabModes.length > 1);
             if (oisSupported && captureController != null) {
-                int oisMode = captureController.oisMode;
+                int oisMode = captureController.getOisMode();
                 if (oisMode == 2) {
                     oisActive = false;
                 } else if (oisMode == 1) {

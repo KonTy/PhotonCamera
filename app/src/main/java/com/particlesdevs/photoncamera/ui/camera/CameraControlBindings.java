@@ -126,6 +126,7 @@ final class CameraControlBindings {
             map.put(BindingKey.ASPECT, new Quick(quick, CameraQuickSettings.Field.ASPECT, null));
             map.put(BindingKey.FOCUS_AREA, new Quick(quick, CameraQuickSettings.Field.AF_AREA, null));
             map.put(BindingKey.STABILIZATION, new Quick(quick, CameraQuickSettings.Field.STABILIZATION, null));
+            map.put(BindingKey.FRAMES, new Quick(quick, CameraQuickSettings.Field.FRAMES, null));
             map.put(BindingKey.COLOR_PROFILE, new Quick(quick, CameraQuickSettings.Field.COLOR, openQuick));
         }
         return map;

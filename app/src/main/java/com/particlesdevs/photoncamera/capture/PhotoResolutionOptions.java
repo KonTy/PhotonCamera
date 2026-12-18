@@ -105,6 +105,10 @@ public final class PhotoResolutionOptions {
         return h > 0 && Math.abs((double) w / h - 4.0 / 3.0) < 0.01;
     }
 
+    public static String megapixelsLabel(long pixels) {
+        return megapixels(pixels);
+    }
+
     static String megapixels(long pixels) {
         double mp = pixels / 1_000_000.0;
         return mp >= 20 ? String.format(Locale.US, "%.0f MP", mp) : String.format(Locale.US, "%.1f MP", mp);

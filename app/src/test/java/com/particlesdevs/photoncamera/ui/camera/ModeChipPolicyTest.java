@@ -52,6 +52,11 @@ public class ModeChipPolicyTest {
         assertTrue(v(CameraMode.NIGHT, false, false, false).contains(Field.ASTRO));
         assertFalse(v(CameraMode.PHOTO, false, false, false).contains(Field.ASTRO));
         assertTrue(v(CameraMode.VIDEO, false, false, false).contains(Field.STABILIZATION));
+        for (CameraMode m : new CameraMode[]{CameraMode.PHOTO, CameraMode.NIGHT}) {
+            assertTrue(m + " steady", v(m, false, false, false).contains(Field.STABILIZATION));
+            assertTrue(m + " frames", v(m, false, false, false).contains(Field.FRAMES));
+        }
+        assertFalse(v(CameraMode.UNLIMITED, false, false, false).contains(Field.FRAMES));
     }
 
     private static List<ControlDescriptor> items(Mode m) {

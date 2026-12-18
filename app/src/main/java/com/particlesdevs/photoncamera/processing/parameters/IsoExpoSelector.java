@@ -469,7 +469,7 @@ public class IsoExpoSelector {
             boolean hasHardwareOis = VendorTagUtils.isOisSupported(context, characteristics, physicalId);
 
             if (hasHardwareOis) {
-                oisActive = (captureController == null || captureController.oisMode != 2);
+                oisActive = (captureController == null || captureController.getOisMode() != 2);
             }
         }
 

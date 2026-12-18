@@ -50,7 +50,11 @@ public class CameraControlRegistryTest {
     @Test
     public void resolveHonoursModeVisibility() {
         assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.PHOTO, Orientation.PORTRAIT)
-                .stream().noneMatch(d -> d.id.equals("stabilization")));
+                .stream().anyMatch(d -> d.id.equals("stabilization")));
+        assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.NIGHT, Orientation.PORTRAIT)
+                .stream().anyMatch(d -> d.id.equals("frames")));
+        assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.VIDEO, Orientation.PORTRAIT)
+                .stream().noneMatch(d -> d.id.equals("frames")));
         assertTrue(ControlLayoutConfig.resolve(Slot.OVERLAY, Mode.VIDEO, Orientation.LANDSCAPE)
                 .stream().anyMatch(d -> d.id.equals("stabilization")));
     }

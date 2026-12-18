@@ -19,6 +19,7 @@ public class ImageSaverSelector {
     public SaverImplementation getImageSaver(int format, SaverImplementation saverImplementation) {
         switch (format) {
             case ImageFormat.JPEG:
+            case com.particlesdevs.photoncamera.capture.UltraHdrOutput.JPEG_R:
                 saverImplementation = JPEGSaver;
                 //saverImplementation = new JPEGSaver(saverImplementation.processingEventsListener);
                 break;
