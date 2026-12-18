@@ -149,4 +149,11 @@ public class HdrRawMergeTest {
         assertEquals(600, m[0], 0);
         assertEquals(100, m[1], 0);
     }
+
+    @Test public void noiseProfileBecomesDnModel() {
+        double[] m = HdrRawMerge.noiseModelDn(new double[]{0.004, 0.00001, 0.006, 0.00003}, 64, 1064);
+        assertEquals(0.005 * 1000, m[0], 1e-9);
+        assertEquals(0.00002 * 1000 * 1000, m[1], 1e-9);
+        assertEquals(null, HdrRawMerge.noiseModelDn(null, 64, 1023));
+    }
 }

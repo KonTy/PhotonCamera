@@ -25,6 +25,15 @@ public class ImagePath {
         return getImageFilePath(generateNewFileName("IMG") + "_NATIVECFA", "dng");
     }
 
+    /** Debug copy of one remosaiced bracket frame. */
+    public static Path newBracketFrameDngFilePath(String base, int index) {
+        return getImageFilePath(base + "_BRK" + index, "dng");
+    }
+
+    public static String newImageBaseName() {
+        return generateNewFileName("IMG");
+    }
+
     public static Path newImageFilePath() {
         return getNewImageFilePath("");
     }

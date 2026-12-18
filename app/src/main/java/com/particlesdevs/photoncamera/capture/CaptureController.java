@@ -13077,6 +13077,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         /** Under mVideoLock: images acquired and not yet closed, and arrivals waiting for a slot. */
         int held, deferredArrivals;
         ImageReader reader;
+        String debugBase;
         // Worker-thread state.
         final ArrayList<ImageFrame> binnedFrames = new ArrayList<>();
         final ArrayList<TotalCaptureResult> ordered = new ArrayList<>();
@@ -13274,12 +13275,21 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             double[] edge = HdrRawMerge.edgeMeans(bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), w, h, 300);
             Log.d(TAG, "HIRES_BRACKET frame " + index + " right300 mean=" + Math.round(edge[0])
                     + " left-of-it mean=" + Math.round(edge[1]));
+            if (developerSwitch("pref_bracket_frame_dngs")) {
+                if (index == 0) bracket.debugBase = ImagePath.newImageBaseName();
+                saveBracketFrameDng(shot, bayer, w, h, bracket.debugBase, index);
+            }
             if (index == 0) {
                 bracket.width = w;
                 bracket.height = h;
                 bracket.reference = bayer;
                 bracket.ordered.add(shot.result);
                 bracket.plan = new HdrRawMerge.Plan(levels[0], levels[1], bracket.planned);
+                double[] noise = HdrRawMerge.noiseModelDn(noiseProfile(shot.result), levels[0], levels[1]);
+                boolean ghost = developerSwitch("pref_hdr_ghost_reject");
+                if (ghost && noise != null) bracket.plan.withNoise(noise[0], noise[1]);
+                Log.d(TAG, "HIRES_BRACKET noise model a=" + (noise == null ? "n/a" : noise[0])
+                        + " b=" + (noise == null ? "n/a" : noise[1]) + " ghostReject=" + (ghost && noise != null));
                 bracket.weights = Allocator.allocate(count);
                 HdrRawMerge.initReference(bracket.plan,
                         bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), bracket.weights, w, h);
@@ -13306,6 +13316,51 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } finally {
             image.close();
             releaseBracketSlot(bracket, shot);
+        }
+    }
+
+    private static boolean developerSwitch(String key) {
+        try {
+            return androidx.preference.PreferenceManager.getDefaultSharedPreferences(
+                    PhotonCamera.getSettingsManagerStatic().getContext()).getBoolean(key, false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Flattened Camera2 SENSOR_NOISE_PROFILE (S, O per CFA channel), or null. */
+    private static double[] noiseProfile(CaptureResult result) {
+        android.util.Pair<Double, Double>[] pairs = result.get(CaptureResult.SENSOR_NOISE_PROFILE);
+        if (pairs == null || pairs.length == 0) return null;
+        double[] out = new double[pairs.length * 2];
+        for (int i = 0; i < pairs.length; i++) {
+            out[2 * i] = pairs[i].first;
+            out[2 * i + 1] = pairs[i].second;
+        }
+        return out;
+    }
+
+    /** Developer option: one remosaiced bracket frame as its own DNG (frame metadata, RGGB). */
+    private void saveBracketFrameDng(HiResRawShot shot, ByteBuffer bayer, int w, int h, String base, int index) {
+        Path temporary = null;
+        try (android.hardware.camera2.DngCreator creator =
+                     new android.hardware.camera2.DngCreator(shot.characteristics, shot.result)) {
+            Path output = ImagePath.newBracketFrameDngFilePath(base, index);
+            temporary = SharedMediaOutput.createTemporary(output, ".dng");
+            bayer.position(0);
+            try (var stream = Files.newOutputStream(temporary)) {
+                creator.writeByteBuffer(stream, new Size(w, h), bayer, 0);
+            }
+            bayer.position(0);
+            SharedMediaOutput.publish(temporary, output);
+            Log.d(TAG, "HIRES_BRACKET frame " + index + " DNG " + output);
+            cameraEventsListener.notifyImageSavedStatus(true, output);
+        } catch (IOException | RuntimeException error) {
+            Log.e(TAG, "Bracket frame DNG failed", error);
+        } finally {
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+            }
         }
     }
 

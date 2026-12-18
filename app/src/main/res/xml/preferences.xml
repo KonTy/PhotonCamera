@@ -504,6 +504,20 @@
                 android:title="Native CFA DNG (debug)"
                 android:summary="With 200/50 MP stills, also save the un-remosaiced multi-cell frame with its 8x8 CFA pattern"
                 />
+        <SwitchPreferenceCompat
+                android:key="pref_bracket_frame_dngs"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="Bracket frame DNGs (debug)"
+                android:summary="With a 200 MP EV bracket, also save every remosaiced frame as its own DNG (~400 MB each)"
+                />
+        <SwitchPreferenceCompat
+                android:key="pref_hdr_ghost_reject"
+                android:defaultValue="false"
+                android:layout="@layout/preference_with_margin"
+                android:title="200 MP HDR ghost rejection (debug)"
+                android:summary="Drop bracket samples that disagree with the merge beyond the sensor noise profile"
+                />
         <ListPreference
                 android:key="pref_night_tuning"
                 android:defaultValue="experimental"

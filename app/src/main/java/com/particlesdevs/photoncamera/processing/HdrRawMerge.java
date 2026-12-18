@@ -84,6 +84,23 @@ public final class HdrRawMerge {
         }
     }
 
+    /**
+     * Sensor noise model in DN above black from the DNG / Camera2 noise profile (per CFA channel
+     * S, O pairs on signal normalised to [0, 1] of white - black): variance = a * dn + b.
+     * Channels are averaged; returns null without a profile.
+     */
+    public static double[] noiseModelDn(double[] profile, int black, int white) {
+        if (profile == null || profile.length < 2) return null;
+        double s = 0, o = 0;
+        int n = profile.length / 2;
+        for (int c = 0; c < n; c++) {
+            s += profile[2 * c];
+            o += profile[2 * c + 1];
+        }
+        double range = white - black;
+        return new double[]{s / n * range, o / n * range * range};
+    }
+
     /** Smooth hat weight of a sample at fraction t of its white level: 0 when clipped or near black. */
     public static float hat(float t) {
         if (t >= CLIP || t <= FLOOR) return 0;
