@@ -88,8 +88,9 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
         return fail(env, error);
     }
     jint outputSize[] = {width, height, geometry.canvasWidth, geometry.gpanoValid ? 1 : 0,
-                         geometry.fullWidth, geometry.fullHeight, geometry.cropLeft, geometry.cropTop};
-    const jsize room = std::min<jsize>(8, env->GetArrayLength(dimensions));
+                         geometry.fullWidth, geometry.fullHeight, geometry.cropLeft, geometry.cropTop,
+                         geometry.method};
+    const jsize room = std::min<jsize>(9, env->GetArrayLength(dimensions));
     env->SetIntArrayRegion(dimensions, 0, room, outputSize);
     return nullptr;
 }

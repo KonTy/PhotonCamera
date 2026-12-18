@@ -1,6 +1,9 @@
 // Host harness: runs the exact production stitcher (panorama_core.cpp) without a phone.
 //
-//   harness synth <outdir> [frames=6] [fov=70] [overlap=0.38] [source.jpg]
+//   harness synth <outdir> [frames=6] [fov=70] [overlap=0.38] [source.jpg|-] [screen|screen-rot270]
+//       screen: each frame is rendered as the 3168x1440 landscape screen (4:3 viewfinder,
+//       rounded corners, blurred letterbox) and cropped with the app's content-rect rule.
+//       screen-rot270: additionally rotated 270 degrees like the first broken build.
 //       Renders a horizontal sweep of pinhole frames (1440x1080, like the preview grab) from a
 //       procedural scene or from source.jpg treated as a 360x90 degree equirectangular image,
 //       adds gyro noise, stitches them and checks size, aspect and black borders.
@@ -63,6 +66,51 @@ cv::Mat render(const cv::Mat& scene, double yawDegrees, double fovDegrees, int w
     return out;
 }
 
+// Emulates the on-device grab: the 4:3 viewfinder is letterboxed into a 3168x1440 screen with a
+// blurred backdrop and rounded corners; GLPreview.cameraContentRect() keeps the sharp rect inset
+// by ceil(0.3 * radius) + 1 so neither the letterbox nor the corner cut-outs reach a frame.
+constexpr int kScreenW = 3168, kScreenH = 1440, kCornerRadius = 40;
+cv::Rect sharpRect() { return {(kScreenW - 1920) / 2, 0, 1920, kScreenH}; }
+cv::Rect contentRectRule() {
+    const int inset = static_cast<int>(std::ceil(kCornerRadius * 0.3)) + 1;
+    const cv::Rect r = sharpRect();
+    return {r.x + inset, r.y + inset, r.width - 2 * inset, r.height - 2 * inset};
+}
+double contentWidth() { return contentRectRule().width; }
+double contentHeight() { return contentRectRule().height; }
+
+cv::Mat screenGrab(const cv::Mat& cameraFrame) {
+    cv::Mat screen(kScreenH, kScreenW, CV_8UC3);
+    cv::Mat backdrop;
+    cv::resize(cameraFrame, backdrop, screen.size());
+    cv::GaussianBlur(backdrop, backdrop, cv::Size(0, 0), 25);
+    backdrop.copyTo(screen);
+    const cv::Rect sharp = sharpRect();
+    cv::Mat viewfinder;
+    cv::resize(cameraFrame, viewfinder, sharp.size(), 0, 0, cv::INTER_LINEAR);
+    cv::Mat mask(sharp.size(), CV_8U, cv::Scalar(255));
+    for (int cy : {kCornerRadius, sharp.height - kCornerRadius - 1})
+        for (int cx : {kCornerRadius, sharp.width - kCornerRadius - 1})
+            for (int y = 0; y < sharp.height; ++y)
+                for (int x = 0; x < sharp.width; ++x)
+                    if ((x < kCornerRadius || x >= sharp.width - kCornerRadius)
+                            && (y < kCornerRadius || y >= sharp.height - kCornerRadius)
+                            && std::abs(x - cx) <= kCornerRadius && std::abs(y - cy) <= kCornerRadius
+                            && std::hypot(x - cx, y - cy) > kCornerRadius)
+                        mask.at<uchar>(y, x) = 0;
+    for (int y = 0; y < sharp.height; ++y)  // corner cut-outs show pure magenta so leaks are obvious
+        for (int x = 0; x < sharp.width; ++x)
+            if (!mask.at<uchar>(y, x)) viewfinder.at<cv::Vec3b>(y, x) = cv::Vec3b(255, 0, 255);
+    viewfinder.copyTo(screen(sharp));
+    return screen(contentRectRule()).clone();
+}
+
+bool letterboxed(const cv::Mat& frame) {
+    cv::Mat magenta;
+    cv::inRange(frame, cv::Scalar(250, 0, 250), cv::Scalar(255, 5, 255), magenta);
+    return cv::countNonZero(magenta) > 0;
+}
+
 int stitch(const std::vector<std::string>& frames, const std::vector<double>& yaws, double fov,
            const std::string& out, int& w, int& h) {
     std::string note;
@@ -87,7 +135,9 @@ int main(int argc, char** argv) {
         const int count = argc > 3 ? std::atoi(argv[3]) : 6;
         const double fov = argc > 4 ? std::atof(argv[4]) : 70.0;
         const double overlap = argc > 5 ? std::atof(argv[5]) : 0.38;
-        cv::Mat scene = argc > 6 ? cv::imread(argv[6]) : proceduralScene(7200, 1800);
+        cv::Mat scene = argc > 6 && std::string(argv[6]) != "-" ? cv::imread(argv[6])
+                                                                : proceduralScene(7200, 1800);
+        const std::string screen = argc > 7 ? argv[7] : "";
         if (scene.empty()) return 2;
         const double step = fov * (1.0 - overlap);
         std::mt19937 rng(11);
@@ -97,7 +147,17 @@ int main(int argc, char** argv) {
         for (int i = 0; i < count; ++i) {
             const double truth = 20.0 + i * step;
             const std::string path = dir + "/f" + std::to_string(i) + ".jpg";
-            cv::imwrite(path, render(scene, truth, fov, 1440, 1080), {cv::IMWRITE_JPEG_QUALITY, 92});
+            cv::Mat frame = render(scene, truth, fov, 1440, 1080);
+            if (!screen.empty()) {
+                frame = screenGrab(frame);
+                if (screen == "screen-rot270") cv::rotate(frame, frame, cv::ROTATE_90_COUNTERCLOCKWISE);
+                if (screen == "screen" && (frame.cols <= frame.rows || letterboxed(frame))) {
+                    std::printf("FAIL frame %d is %dx%d or contains letterbox pixels\n", i,
+                                frame.cols, frame.rows);
+                    return 1;
+                }
+            }
+            cv::imwrite(path, frame, {cv::IMWRITE_JPEG_QUALITY, 92});
             frames.push_back(path);
             yaws.push_back(truth + gyroNoise(rng));
         }
@@ -107,12 +167,19 @@ int main(int argc, char** argv) {
         // A good sweep is wide, keeps most of the frame height and has no black borders.
         const double sweep = step * (count - 1) + fov;
         const double focal = 720.0 / std::tan(fov * kPi / 360.0);
-        const double expectedWidth = focal * sweep * kPi / 180.0;
+        const double frameWidth = screen.empty() ? 1440.0 : contentWidth();
+        const double expectedWidth = (frameWidth / 2.0) / std::tan(fov * kPi / 360.0) * sweep * kPi / 180.0;
+        (void) focal;
         cv::Mat result = cv::imread(out, cv::IMREAD_GRAYSCALE);
         cv::Mat dark = result <= 2;
         const double darkShare = cv::countNonZero(dark) / static_cast<double>(result.total());
-        const bool ok = w > expectedWidth * 0.6 && w < expectedWidth * 1.6 && h > 1080 * 0.6
-                && h < 1080 * 1.6 && darkShare < 0.01;
+        if (screen == "screen-rot270") {  // only robustness: must not throw, must write an image
+            std::printf("PASS (robustness) %dx%d\n", w, h);
+            return 0;
+        }
+        const double frameHeight = screen.empty() ? 1080.0 : contentHeight();
+        const bool ok = w > expectedWidth * 0.6 && w < expectedWidth * 1.6 && h > frameHeight * 0.6
+                && h < frameHeight * 1.6 && darkShare < 0.01;
         std::printf("%s width %d (expected ~%.0f), height %d, black %.2f%%\n", ok ? "PASS" : "FAIL",
                     w, expectedWidth, h, darkShare * 100.0);
         return ok ? 0 : 1;

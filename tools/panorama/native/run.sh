@@ -14,9 +14,17 @@ fi
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 g++ -std=c++17 -O2 -I"$INC" "$H/harness.cpp" "$R/app/src/main/cpp/panorama_core.cpp" -o "$D/harness" -L"$LIB" $LIBS
 status=0
-for args in "3 70 0.38" "6 70 0.38" "5 86 0.35" "7 70 0.40" "2 86 0.40"; do
-  mkdir -p "$D/s"; rm -f "$D"/s/*
-  echo "== sweep frames/fov/overlap: $args"
-  "$D/harness" synth "$D/s" $args ${1:-} || status=1
+run() { mkdir -p "$D/s"; rm -f "$D"/s/*; echo "== $*"; "$@" || status=1; }
+SRC=${1:--}
+for args in "3 70 0.38" "6 70 0.38" "4 86 0.35" "7 70 0.40" "2 86 0.40"; do
+  run "$D/harness" synth "$D/s" $args "$SRC"
+done
+# The on-device grab: landscape screen, letterbox and rounded corners cropped away.
+run "$D/harness" synth "$D/s" 4 76 0.39 "$SRC" screen
+# The first device build's portrait-rotated frames: must still yield an image, never throw.
+run "$D/harness" synth "$D/s" 4 58 0.39 "$SRC" screen-rot270
+# Every fallback on its own.
+for method in seam gyro; do
+  PANORAMA_FORCE_METHOD=$method run "$D/harness" synth "$D/s" 4 76 0.39 "$SRC" screen
 done
 exit $status

@@ -11,6 +11,7 @@
 #include <opencv2/stitching/detail/util.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <opencv2/imgproc.hpp>
 #if CV_VERSION_MAJOR >= 5
@@ -174,20 +175,49 @@ bool sphericalCanvas(const cv::Ptr<cv::Stitcher>& stitcher, const cv::Size& imag
 // equirectangular sphere bows every horizontal line and reads as stacked fisheye frames.
 constexpr double kCylindricalMaxSpanDegrees = 400.0;
 
-cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPairs, bool cylindrical) {
+enum class Finder { Sift, Orb, Akaze };
+
+struct FeatureAttempt {
+    const char* name;
+    double confidence;
+    Finder finder;
+    int features;
+    int range;        // 0 = match all pairs
+    bool wave;
+    double registrationMp;
+};
+
+// Strict first, then progressively more tolerant: lower confidence, other detectors, no wave
+// correction (its assertion fails on near-degenerate rotations).
+const FeatureAttempt kFeatureAttempts[] = {
+        {"sift", 0.5, Finder::Sift, 4000, 2, true, 0.6},
+        {"sift-nowave", 0.4, Finder::Sift, 6000, 2, false, 0.6},
+        {"orb", 0.3, Finder::Orb, 8000, 2, false, 0.8},
+        {"akaze", 0.3, Finder::Akaze, 0, 0, false, 0.6},
+};
+
+cv::Ptr<cv::Stitcher> makeStitcher(const FeatureAttempt& attempt, bool cylindrical) {
     auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
-    stitcher->setRegistrationResol(allPairs ? 1.0 : 0.6);
+    stitcher->setRegistrationResol(attempt.registrationMp);
     stitcher->setSeamEstimationResol(0.1);
     // Up to ~4 MP per frame keeps the output detailed but bounded (a 16-frame sweep stays < 60 MP).
     stitcher->setCompositingResol(4.0);
-    stitcher->setPanoConfidenceThresh(confidence);
-    stitcher->setWaveCorrection(true);
-    stitcher->setFeaturesFinder(cv::SIFT::create(features));
-    if (allPairs)
-        stitcher->setFeaturesMatcher(cv::makePtr<cv::detail::BestOf2NearestMatcher>(false, 0.2f));
+    stitcher->setPanoConfidenceThresh(attempt.confidence);
+    stitcher->setWaveCorrection(attempt.wave);
+    switch (attempt.finder) {
+        case Finder::Sift: stitcher->setFeaturesFinder(cv::SIFT::create(attempt.features)); break;
+        case Finder::Orb: stitcher->setFeaturesFinder(cv::ORB::create(attempt.features)); break;
+#if CV_VERSION_MAJOR < 5
+        case Finder::Akaze: stitcher->setFeaturesFinder(cv::AKAZE::create()); break;
+#else  // OpenCV 5 (host harness) moved AKAZE to contrib
+        case Finder::Akaze: stitcher->setFeaturesFinder(cv::SIFT::create(8000)); break;
+#endif
+    }
+    if (attempt.range <= 0)
+        stitcher->setFeaturesMatcher(cv::makePtr<cv::detail::BestOf2NearestMatcher>(false, 0.3f));
     else
-        stitcher->setFeaturesMatcher(
-                cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(2, false, 0.3f, 6, 6));
+        stitcher->setFeaturesMatcher(cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(
+                attempt.range, false, 0.3f, 6, 6));
     stitcher->setBundleAdjuster(cv::makePtr<cv::detail::BundleAdjusterRay>());
     if (cylindrical) stitcher->setWarper(cv::makePtr<cv::CylindricalWarper>());
     else stitcher->setWarper(cv::makePtr<cv::SphericalWarper>());
@@ -196,6 +226,54 @@ cv::Ptr<cv::Stitcher> makeStitcher(double confidence, int features, bool allPair
             cv::detail::GraphCutSeamFinder::COST_COLOR_GRAD));
     stitcher->setBlender(cv::makePtr<cv::detail::MultiBandBlender>());
     return stitcher;
+}
+
+// Cameras straight from the gyro: focal from the field of view, rotation about the vertical
+// axis by the recorded yaw. Composed with the same cylinder, exposure compensation, seams and
+// multiband blend as the feature path; used when no feature registration holds.
+cv::Mat gyroComposeStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
+                          double fieldOfViewDegrees, double sign, cv::Mat& validityOut) {
+    const size_t count = images.size();
+    const double longSide = std::max(images[0].cols, images[0].rows);
+    const double scale = std::min(1.0, 2000.0 / longSide);
+    std::vector<cv::Mat> small(count);
+    for (size_t i = 0; i < count; ++i)
+        cv::resize(images[i], small[i], cv::Size(), scale, scale, cv::INTER_AREA);
+    const double focal = (small[0].cols / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
+    std::vector<cv::detail::CameraParams> cameras(count);
+    std::vector<int> component(count);
+    for (size_t i = 0; i < count; ++i) {
+        double rel = yawDegrees[i] - yawDegrees[0];
+        while (rel > 180.0) rel -= 360.0;
+        while (rel < -180.0) rel += 360.0;
+        const double angle = sign * rel * kPi / 180.0;
+        cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
+        R.at<float>(0, 0) = static_cast<float>(std::cos(angle));
+        R.at<float>(0, 2) = static_cast<float>(std::sin(angle));
+        R.at<float>(2, 0) = static_cast<float>(-std::sin(angle));
+        R.at<float>(2, 2) = static_cast<float>(std::cos(angle));
+        cameras[i].focal = focal;
+        cameras[i].aspect = 1.0;
+        cameras[i].ppx = small[i].cols / 2.0;
+        cameras[i].ppy = small[i].rows / 2.0;
+        cameras[i].R = R;
+        component[i] = static_cast<int>(i);
+    }
+    auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
+    stitcher->setWarper(cv::makePtr<cv::CylindricalWarper>());
+    stitcher->setExposureCompensator(cv::makePtr<BoundedGainCompensator>());
+    stitcher->setSeamFinder(cv::makePtr<cv::detail::VoronoiSeamFinder>());
+    stitcher->setBlender(cv::makePtr<cv::detail::MultiBandBlender>());
+    stitcher->setWaveCorrection(false);
+    // The cameras are given at the frames' own scale: no registration or compositing rescale.
+    stitcher->setRegistrationResol(cv::Stitcher::ORIG_RESOL);
+    stitcher->setSeamEstimationResol(0.1);
+    stitcher->setCompositingResol(cv::Stitcher::ORIG_RESOL);
+    cv::Mat panorama;
+    if (stitcher->setTransform(small, cameras, component) != cv::Stitcher::OK) return {};
+    if (stitcher->composePanorama(panorama) != cv::Stitcher::OK) return {};
+    validityOut = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
+    return panorama;
 }
 
 // Per-frame brightness gains for the sensor fallback, matched on the real overlap of neighbouring
@@ -898,91 +976,129 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         std::string reasons;
         bool placed = false;
         bool gyroUsed = false;
-        struct Attempt { double confidence; int features; bool allPairs; };
-        const Attempt attempts[] = {{0.8, 5000, false}, {0.3, 8000, true}};
         progress(30);
         double spanLow = 1e9, spanHigh = -1e9;
         for (double yaw : yawDegrees) { spanLow = std::min(spanLow, yaw); spanHigh = std::max(spanHigh, yaw); }
         const double span = spanHigh - spanLow;
         const bool cylindrical = yawDegrees.size() == images.size() && !yawDegrees.empty()
                 && span + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
-        // Expected sweep width at registration scale, from the gyro. A feature result far from it
-        // is a mis-registration (repeated texture, sky), so the gyro-seeded stitch is used instead.
+        // Expected sweep width from the gyro. A feature result far from it is a mis-registration
+        // (repeated texture, sky), so the gyro-seeded stitch is used instead.
         const double expectedSpanDegrees = span + fieldOfViewDegrees;
         const bool haveGyro = yawDegrees.size() == images.size() && span > 1.0;
-        // Feature registration (bundle adjusted, wave corrected, graph-cut seams, multiband blend)
-        // gives the clean result; the gyro-seeded registered seam is the fallback.
-        for (size_t attempt = 0; attempt < 2 && panorama.empty(); ++attempt) {
-            auto stitcher = makeStitcher(attempts[attempt].confidence,
-                    attempts[attempt].features, attempts[attempt].allPairs, cylindrical);
-            bool partial = false;
-            cv::Stitcher::Status status = stitcher->estimateTransform(images);
-            if (status == cv::Stitcher::OK
-                    && stitcher->component().size() < images.size()) {
-                reasons += "feature stitch " + std::to_string(attempt + 1) + " registered only "
-                        + std::to_string(stitcher->component().size()) + " of "
-                        + std::to_string(images.size()) + " frames; ";
-                partial = true;
-            } else if (status == cv::Stitcher::OK) {
+        const char* forced = std::getenv("PANORAMA_FORCE_METHOD");  // host harness only
+        const std::string force = forced == nullptr ? "" : forced;
+        // Feature registration (bundle adjusted, graph-cut seams, multiband blend) gives the
+        // clean result. Every OpenCV failure is caught: the gyro paths below always follow.
+        const size_t attemptCount = sizeof(kFeatureAttempts) / sizeof(kFeatureAttempts[0]);
+        // Tolerant retries stop once the sweep has cost this long; the gyro paths are fast.
+        constexpr double kFeatureBudgetSeconds = 20.0;
+        const int64 featureStart = cv::getTickCount();
+        for (size_t attempt = 0; attempt < attemptCount && panorama.empty()
+                && (force.empty() || force == "features"); ++attempt) {
+            const FeatureAttempt& spec = kFeatureAttempts[attempt];
+            const std::string label = std::string("feature ") + spec.name;
+            const double spent = (cv::getTickCount() - featureStart) / cv::getTickFrequency();
+            if (attempt > 0 && spent > kFeatureBudgetSeconds) {
+                reasons += label + " skipped (" + std::to_string(static_cast<int>(spent)) + "s spent); ";
+                break;
+            }
+            if (isCancelled()) return std::string("Panorama stitching cancelled");
+            progress(30 + static_cast<int>(10 * attempt));
+            try {
+                auto stitcher = makeStitcher(spec, cylindrical);
+                cv::Stitcher::Status status = stitcher->estimateTransform(images);
+                if (status != cv::Stitcher::OK) {
+                    reasons += label + " failed (" + std::to_string(static_cast<int>(status)) + "); ";
+                    continue;
+                }
+                if (stitcher->component().size() < images.size()) {
+                    reasons += label + " registered only " + std::to_string(stitcher->component().size())
+                            + " of " + std::to_string(images.size()) + " frames; ";
+                    continue;
+                }
                 if (isCancelled()) return std::string("Panorama stitching cancelled");
                 progress(65);
-                status = stitcher->composePanorama(panorama);
-                if (status != cv::Stitcher::OK) panorama.release();
-                else if (panorama.cols < images[0].cols / 2 || panorama.rows < images[0].rows / 2) {
-                    reasons += "feature stitch " + std::to_string(attempt + 1)
-                            + " degenerate result " + std::to_string(panorama.cols) + "x"
-                            + std::to_string(panorama.rows) + "; ";
-                    panorama.release();
-                    partial = true;
-                } else if (haveGyro && [&] {
-                        // Output width in frame widths vs. the gyro-predicted span in fields of view.
-                        const double measured = static_cast<double>(panorama.cols) / images[0].cols;
-                        const double predicted = expectedSpanDegrees / fieldOfViewDegrees;
-                        return measured > predicted * 1.8 || measured < predicted * 0.55;
-                    }()) {
-                    reasons += "feature stitch " + std::to_string(attempt + 1)
-                            + " disagrees with gyro (" + std::to_string(panorama.cols) + "px for "
-                            + std::to_string(static_cast<int>(expectedSpanDegrees)) + "deg); ";
-                    panorama.release();
-                    partial = true;
-                } else {
-                    note += "feature stitch " + std::to_string(attempt + 1) + " ("
-                            + (cylindrical ? "cylindrical" : "spherical")
-                            + ", graph-cut seams, multiband); ";
-                    validity = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
-                    placed = !cylindrical
-                            && sphericalCanvas(stitcher, images[0].size(), panorama.size(), geometry);
+                cv::Mat result;
+                status = stitcher->composePanorama(result);
+                if (status != cv::Stitcher::OK) {
+                    reasons += label + " compose failed (" + std::to_string(static_cast<int>(status)) + "); ";
+                    continue;
                 }
+                if (result.cols < images[0].cols / 2 || result.rows < images[0].rows / 2) {
+                    reasons += label + " degenerate " + std::to_string(result.cols) + "x"
+                            + std::to_string(result.rows) + "; ";
+                    continue;
+                }
+                const double measured = static_cast<double>(result.cols) / images[0].cols;
+                const double predicted = expectedSpanDegrees / fieldOfViewDegrees;
+                if (haveGyro && (measured > predicted * 1.8 || measured < predicted * 0.55)) {
+                    reasons += label + " disagrees with gyro (" + std::to_string(result.cols)
+                            + "px for " + std::to_string(static_cast<int>(expectedSpanDegrees)) + "deg); ";
+                    continue;
+                }
+                panorama = result;
+                note += label + " (" + (cylindrical ? "cylindrical" : "spherical")
+                        + ", graph-cut seams, multiband); ";
+                validity = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
+                placed = !cylindrical
+                        && sphericalCanvas(stitcher, images[0].size(), panorama.size(), geometry);
+                geometry.method = 0;
+            } catch (const cv::Exception& error) {
+                panorama.release();
+                reasons += label + " threw: " + error.err + "; ";
             }
-            if (panorama.empty() && !partial)
-                reasons += "feature stitch " + std::to_string(attempt + 1) + " failed ("
-                        + std::to_string(static_cast<int>(status)) + "); ";
         }
-        if (panorama.empty() && yawDegrees.size() == images.size()) {
+        const bool gyroFrames = yawDegrees.size() == images.size();
+        if (panorama.empty() && gyroFrames && (force.empty() || force == "seam")) {
             if (isCancelled()) return std::string("Panorama stitching cancelled");
             progress(70);
             std::string gyroNote;
             panorama = gyroCylinderStitch(images, yawDegrees, fieldOfViewDegrees, validity, gyroNote);
             if (!panorama.empty()) {
-                note = reasons + gyroNote + "no gpano; ";
-                geometry.reprojected = false;
-                geometry.gpanoValid = false;
-                panorama = autoCrop(panorama, validity, geometry, note);
+                note = reasons + gyroNote;
+                geometry.method = 2;
                 gyroUsed = true;
+            } else {
+                reasons += gyroNote.empty() ? "registered seam empty; " : gyroNote + "; ";
             }
         }
-        if (gyroUsed) {
-            // Already cropped and tagged. Do not reinterpret it as a feature-stitch canvas.
-        } else if (panorama.empty()) {
+        if (panorama.empty() && gyroFrames && (force.empty() || force == "gyro")) {
             if (isCancelled()) return std::string("Panorama stitching cancelled");
-            if (yawDegrees.size() != images.size())
-                return std::string("Panorama registration failed: ") + reasons;
-            progress(70);
-            panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, false);
-            if (panorama.empty())
-                return std::string("Panorama failed: ") + reasons + "sensor stitch empty";
-            note = reasons + "sensor-guided stitch used";
+            progress(75);
+            try {
+                panorama = gyroComposeStitch(images, yawDegrees, fieldOfViewDegrees, 1.0, validity);
+                if (!panorama.empty()) {
+                    note = reasons + "gyro cameras (cylindrical, multiband); ";
+                    geometry.method = 1;
+                    gyroUsed = true;
+                } else reasons += "gyro compose failed; ";
+            } catch (const cv::Exception& error) {
+                panorama.release();
+                reasons += std::string("gyro compose threw: ") + error.err + "; ";
+            }
+        }
+        if (panorama.empty() && gyroFrames) {
+            if (isCancelled()) return std::string("Panorama stitching cancelled");
+            progress(80);
+            try {
+                panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, false);
+                if (!panorama.empty()) {
+                    note = reasons + "sensor-guided stitch; ";
+                    geometry.method = 3;
+                    gyroUsed = true;
+                }
+            } catch (const std::exception& error) {
+                panorama.release();
+                reasons += std::string("sensor stitch threw: ") + error.what() + "; ";
+            }
+        }
+        if (panorama.empty())
+            return std::string("Panorama failed: ") + reasons;
+        if (gyroUsed) {
+            note += "no gpano; ";
             geometry.reprojected = false;
+            geometry.gpanoValid = false;
             panorama = autoCrop(panorama, validity, geometry, note);
         } else {
             geometry.reprojected = !cylindrical;

@@ -22,6 +22,8 @@ struct PanoramaGeometry {
     int fullHeight = 0;
     int cropLeft = 0;
     int cropTop = 0;
+    // 0 feature registration, 1 gyro cameras, 2 gyro registered seam, 3 sensor paste.
+    int method = 0;
 };
 
 // Stitches JPEG files into one panorama JPEG. Returns an empty string on success,
