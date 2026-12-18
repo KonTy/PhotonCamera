@@ -33,4 +33,6 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            const std::function<void(int)>& progress,
                            const std::function<bool()>& isCancelled,
                            int& width, int& height, std::string& note,
-                           PanoramaGeometry& geometry, int sweepAxis = 0);
+                           PanoramaGeometry& geometry, int sweepAxis = 0,
+                           const std::vector<double>& pitchDegrees = {},
+                           const std::vector<double>& rollDegrees = {});

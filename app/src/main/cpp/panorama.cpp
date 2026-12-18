@@ -75,13 +75,16 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
     }
     std::vector<jdouble> yaw(static_cast<size_t>(frameCount));
     env->GetDoubleArrayRegion(yawDegrees, 0, frameCount, yaw.data());
+    std::vector<jdouble> pitch(static_cast<size_t>(frameCount)), roll(static_cast<size_t>(frameCount));
+    env->GetDoubleArrayRegion(pitchDegrees, 0, frameCount, pitch.data());
+    env->GetDoubleArrayRegion(rollDegrees, 0, frameCount, roll.data());
     int width = 0, height = 0;
     std::string note;
     PanoramaGeometry geometry;
     const std::string error = panoramaStitch(sources, yaw, fieldOfViewDegrees,
             jstringValue(env, outputPath),
             [&](int value) { reportProgress(env, progress, value); },
-            [&]() { return cancelled(env, cancel); }, width, height, note, geometry, sweepAxis);
+            [&]() { return cancelled(env, cancel); }, width, height, note, geometry, sweepAxis, pitch, roll);
     if (!note.empty()) __android_log_print(ANDROID_LOG_WARN, "Panorama", "%s", note.c_str());
     if (!error.empty()) {
         __android_log_print(ANDROID_LOG_ERROR, "Panorama", "%s", error.c_str());

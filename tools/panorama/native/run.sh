@@ -27,4 +27,8 @@ run "$D/harness" synth "$D/s" 4 58 0.39 "$SRC" screen-rot270
 for method in seam gyro; do
   PANORAMA_FORCE_METHOD=$method run "$D/harness" synth "$D/s" 4 76 0.39 "$SRC" screen
 done
+# Hand-held dips and roll: features (wave correction) and the levelled gyro cameras.
+run "$D/harness" synth "$D/s" 5 70 0.55 "$SRC" - tilt
+PANORAMA_FORCE_METHOD=gyro run "$D/harness" synth "$D/s" 5 70 0.55 "$SRC" - tilt
+PANORAMA_FORCE_METHOD=gyro run "$D/harness" synth "$D/s" 4 76 0.55 "$SRC" screen tilt
 exit $status

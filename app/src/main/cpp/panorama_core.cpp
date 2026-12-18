@@ -14,6 +14,9 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <opencv2/imgproc.hpp>
+#if CV_VERSION_MAJOR < 5
+#include <opencv2/calib3d.hpp>  // Rodrigues
+#endif
 #if CV_VERSION_MAJOR >= 5
 #include <opencv2/geometry.hpp>  // host harness builds against OpenCV 5
 #endif
@@ -114,7 +117,9 @@ cv::Mat autoCrop(const cv::Mat& panorama, const cv::Mat& validity, PanoramaGeome
         geometry.cropY = content.y;
         return panorama(content).clone();
     }
-    if (rect.width < content.width * 0.8 || rect.height < content.height * 0.5) {
+    // The result is always the largest fully covered rectangle: no dips, steps or black wedges.
+    // Only a crop that would throw away most of the sweep is refused.
+    if (rect.width < content.width * 0.5 || rect.height < content.height * 0.35) {
         note += "auto-crop skipped (would keep " + std::to_string(rect.width) + "x"
                 + std::to_string(rect.height) + " of " + std::to_string(content.width) + "x"
                 + std::to_string(content.height) + "); ";
@@ -228,6 +233,111 @@ cv::Ptr<cv::Stitcher> makeStitcher(const FeatureAttempt& attempt, bool cylindric
     return stitcher;
 }
 
+cv::Mat composeCameras(const std::vector<cv::Mat>& images, std::vector<cv::detail::CameraParams> cameras,
+                       bool graphCut, cv::Mat& validityOut);
+bool levelPanAxis(std::vector<cv::detail::CameraParams>& cameras, std::string& note);
+
+cv::Mat axisRotation(int axis, double radians) {
+    cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
+    const float c = static_cast<float>(std::cos(radians)), sn = static_cast<float>(std::sin(radians));
+    const int i = axis == 0 ? 1 : 0, j = axis == 2 ? 1 : 2;  // x: (y,z), y: (x,z), z: (x,y)
+    R.at<float>(i, i) = c;
+    R.at<float>(j, j) = c;
+    R.at<float>(i, j) = axis == 1 ? sn : -sn;
+    R.at<float>(j, i) = axis == 1 ? -sn : sn;
+    return R;
+}
+
+// How the gyro's pitch and roll map onto the upright frame: which sensor angle tilts the
+// optical axis up/down (pitch) and which turns the frame about it (roll), and their signs.
+// The phone's axes depend on how it is held relative to the UI, so the mapping is chosen per
+// sweep by how well the overlaps line up.
+struct TiltMap { bool use; bool swap; double pitchSign, rollSign; };
+
+std::vector<cv::Mat> gyroRotations(const std::vector<double>& yaw, const std::vector<double>& pitch,
+                                   const std::vector<double>& roll, double yawSign, const TiltMap& tilt) {
+    std::vector<cv::Mat> rotations;
+    for (size_t i = 0; i < yaw.size(); ++i) {
+        double rel = yaw[i] - yaw[0];
+        while (rel > 180.0) rel -= 360.0;
+        while (rel < -180.0) rel += 360.0;
+        cv::Mat R = axisRotation(1, yawSign * rel * kPi / 180.0);
+        if (tilt.use) {
+            const double p = (tilt.swap ? roll[i] : pitch[i]) * tilt.pitchSign;
+            const double r = (tilt.swap ? pitch[i] : roll[i]) * tilt.rollSign;
+            R = R * axisRotation(0, p * kPi / 180.0) * axisRotation(2, r * kPi / 180.0);
+        }
+        rotations.push_back(R);
+    }
+    return rotations;
+}
+
+// Mean absolute difference over the overlaps of neighbours on a small cylinder.
+double cylinderOverlapError(const std::vector<cv::Mat>& gray, double focal,
+                            const std::vector<cv::Mat>& rotations) {
+    cv::detail::CylindricalWarper warper(static_cast<float>(focal));
+    cv::Mat K = cv::Mat::eye(3, 3, CV_32F);
+    K.at<float>(0, 0) = K.at<float>(1, 1) = static_cast<float>(focal);
+    K.at<float>(0, 2) = gray[0].cols / 2.f;
+    K.at<float>(1, 2) = gray[0].rows / 2.f;
+    std::vector<cv::Mat> warped(gray.size()), masks(gray.size());
+    std::vector<cv::Point> corners(gray.size());
+    for (size_t i = 0; i < gray.size(); ++i) {
+        corners[i] = warper.warp(gray[i], K, rotations[i], cv::INTER_LINEAR, cv::BORDER_CONSTANT, warped[i]);
+        warper.warp(cv::Mat(gray[i].size(), CV_8U, cv::Scalar(255)), K, rotations[i], cv::INTER_NEAREST,
+                    cv::BORDER_CONSTANT, masks[i]);
+    }
+    double total = 0;
+    int pairs = 0;
+    for (size_t i = 1; i < gray.size(); ++i) {
+        const cv::Rect overlap = cv::Rect(corners[i - 1], warped[i - 1].size())
+                & cv::Rect(corners[i], warped[i].size());
+        if (overlap.area() < 64) return 1e9;
+        const cv::Rect a = overlap - corners[i - 1], b = overlap - corners[i];
+        cv::Mat both = (masks[i - 1](a) > 0) & (masks[i](b) > 0);
+        cv::erode(both, both, cv::Mat::ones(5, 5, CV_8U));
+        if (cv::countNonZero(both) < 200) return 1e9;
+        cv::Mat diff;
+        cv::absdiff(warped[i - 1](a), warped[i](b), diff);
+        total += cv::mean(diff, both)[0];
+        ++pairs;
+    }
+    return pairs ? total / pairs : 1e9;
+}
+
+TiltMap chooseTilt(const std::vector<cv::Mat>& images, const std::vector<double>& yaw,
+                   const std::vector<double>& pitch, const std::vector<double>& roll,
+                   double fieldOfViewDegrees, std::string& note) {
+    TiltMap none{false, false, 1, 1};
+    if (pitch.size() != images.size() || roll.size() != images.size()) return none;
+    const double scale = std::min(1.0, 480.0 / images[0].cols);
+    std::vector<cv::Mat> gray(images.size());
+    for (size_t i = 0; i < images.size(); ++i) {
+        cv::resize(images[i], gray[i], cv::Size(), scale, scale, cv::INTER_AREA);
+        cv::cvtColor(gray[i], gray[i], cv::COLOR_BGR2GRAY);
+    }
+    const double focal = (gray[0].cols / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
+    double bestError = cylinderOverlapError(gray, focal, gyroRotations(yaw, pitch, roll, 1.0, none));
+    const double noneError = bestError;
+    TiltMap best = none;
+    for (int swap = 0; swap < 2; ++swap)
+        for (double ps : {1.0, -1.0})
+            for (double rs : {1.0, -1.0}) {
+                TiltMap candidate{true, swap == 1, ps, rs};
+                const double error = cylinderOverlapError(gray, focal,
+                        gyroRotations(yaw, pitch, roll, 1.0, candidate));
+                if (error < bestError) { bestError = error; best = candidate; }
+            }
+    // A tilt mapping must clearly beat no tilt; otherwise a wrong sign would bend the horizon.
+    if (best.use && bestError > noneError * 0.97) best = none;
+    note += std::string("tilt ") + (best.use ? (best.swap ? "swapped " : "direct ") : "off ")
+            + (best.use ? std::to_string(static_cast<int>(best.pitchSign)) + "/"
+                    + std::to_string(static_cast<int>(best.rollSign)) + " " : "")
+            + "(err " + std::to_string(static_cast<int>(noneError)) + "->"
+            + std::to_string(static_cast<int>(bestError)) + "); ";
+    return best;
+}
+
 // The preview may be cropped (zoom, distortion correction), so the lens field of view can
 // overstate the frame's. Matched points between gyro-separated neighbours fix it: under a pure
 // rotation, atan(x1/f) - atan(x0/f) equals the yaw step only at the true focal length.
@@ -235,13 +345,13 @@ cv::Ptr<cv::Stitcher> makeStitcher(const FeatureAttempt& attempt, bool cylindric
 double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
                          double fieldOfViewDegrees, std::string& note) {
     if (images.size() < 2 || yawDegrees.size() != images.size()) return fieldOfViewDegrees;
-    const double scale = std::min(1.0, 900.0 / images[0].cols);
+    const double scale = std::min(1.0, 1200.0 / images[0].cols);
     struct Pair { double x0, x1, step; };
     std::vector<Pair> samples;
     std::vector<cv::Mat> gray(images.size());
     std::vector<std::vector<cv::KeyPoint>> keys(images.size());
     std::vector<cv::Mat> descriptors(images.size());
-    auto finder = cv::SIFT::create(3000);
+    auto finder = cv::SIFT::create(6000);
     double width = 0;
     for (size_t i = 0; i < images.size(); ++i) {
         cv::resize(images[i], gray[i], cv::Size(), scale, scale, cv::INTER_AREA);
@@ -258,7 +368,7 @@ double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<d
         std::vector<std::vector<cv::DMatch>> matches;
         matcher.knnMatch(descriptors[i - 1], descriptors[i], matches, 2);
         for (const auto& m : matches) {
-            if (m.size() < 2 || m[0].distance >= 0.7f * m[1].distance) continue;
+            if (m.size() < 2 || m[0].distance >= 0.75f * m[1].distance) continue;
             const cv::Point2f a = keys[i - 1][m[0].queryIdx].pt, b = keys[i][m[0].trainIdx].pt;
             if (std::abs(a.y - b.y) > gray[i].rows * 0.1) continue;
             samples.push_back({a.x - width / 2.0, b.x - width / 2.0, std::abs(step)});
@@ -266,7 +376,10 @@ double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<d
     }
     int bestInliers = 0;
     double bestFov = fieldOfViewDegrees;
-    for (double fov = 30.0; fov <= 120.0; fov += 0.5) {
+    // The lens figure is an upper bound (the preview is cropped, never widened); a stray match
+    // set must not pull the fit far outside that.
+    const double low = std::max(20.0, fieldOfViewDegrees * 0.6), high = std::min(120.0, fieldOfViewDegrees * 1.05);
+    for (double fov = low; fov <= high; fov += 0.5) {
         const double f = (width / 2.0) / std::tan(fov * kPi / 360.0);
         int inliers = 0;
         for (const auto& p : samples) {
@@ -275,7 +388,29 @@ double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<d
         }
         if (inliers > bestInliers) { bestInliers = inliers; bestFov = fov; }
     }
-    if (bestInliers < 12 || std::abs(bestFov - fieldOfViewDegrees) < 1.0) return fieldOfViewDegrees;
+    if (bestInliers < 8) {
+        // Too few matches (thin overlap): pick the field of view whose gyro placement lines the
+        // overlaps up best, photometrically.
+        std::vector<cv::Mat> small(images.size());
+        for (size_t i = 0; i < images.size(); ++i) {
+            cv::resize(images[i], small[i], cv::Size(), 480.0 / images[i].cols, 480.0 / images[i].cols,
+                       cv::INTER_AREA);
+            cv::cvtColor(small[i], small[i], cv::COLOR_BGR2GRAY);
+        }
+        const TiltMap none{false, false, 1, 1};
+        const std::vector<cv::Mat> rotations = gyroRotations(yawDegrees, {}, {}, 1.0, none);
+        double bestError = 1e9;
+        for (double fov = low; fov <= high; fov += 1.0) {
+            const double f = (small[0].cols / 2.0) / std::tan(fov * kPi / 360.0);
+            const double error = cylinderOverlapError(small, f, rotations);
+            if (error < bestError) { bestError = error; bestFov = fov; }
+        }
+        if (bestError >= 1e8) return fieldOfViewDegrees;
+        note += "fov photometric " + std::to_string(static_cast<int>(fieldOfViewDegrees)) + "->"
+                + std::to_string(static_cast<int>(bestFov)) + "; ";
+        return bestFov;
+    }
+    if (std::abs(bestFov - fieldOfViewDegrees) < 1.0) return fieldOfViewDegrees;
     note += "fov refined " + std::to_string(static_cast<int>(fieldOfViewDegrees)) + "->"
             + std::to_string(static_cast<int>(bestFov)) + " (" + std::to_string(bestInliers)
             + " matches); ";
@@ -285,8 +420,13 @@ double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<d
 // Cameras straight from the gyro: focal from the field of view, rotation about the vertical
 // axis by the recorded yaw. Composed with the same cylinder, exposure compensation, seams and
 // multiband blend as the feature path; used when no feature registration holds.
+// Cameras straight from the gyro: focal from the field of view, yaw relative to the first frame,
+// pitch and roll absolute to gravity so the cylinder is level (horizon straight, no steps).
+// Composed with the same cylinder, exposure compensation, seams and multiband blend as the
+// feature path; used when no feature registration holds.
 cv::Mat gyroComposeStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
-                          double fieldOfViewDegrees, double sign, cv::Mat& validityOut) {
+                          const std::vector<double>& pitchDegrees, const std::vector<double>& rollDegrees,
+                          double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note) {
     const size_t count = images.size();
     const double longSide = std::max(images[0].cols, images[0].rows);
     const double scale = std::min(1.0, 2000.0 / longSide);
@@ -294,29 +434,203 @@ cv::Mat gyroComposeStitch(const std::vector<cv::Mat>& images, const std::vector<
     for (size_t i = 0; i < count; ++i)
         cv::resize(images[i], small[i], cv::Size(), scale, scale, cv::INTER_AREA);
     const double focal = (small[0].cols / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
+    // Pitch and roll by direct alignment: the phone's pitch/roll axes map onto the upright frame
+    // differently for each way it is held, so the attitude is searched photometrically on the
+    // overlaps (a common tilt first, which also bends the cylinder, then each frame's own dip and
+    // roll), starting from the gyro read directly (pitch = lens up, roll about the lens; real
+    // sweeps 20261218_1502 and _1515 converged there). A small penalty on the departure from
+    // the gyro keeps flat walls from pulling frames around.
+    const bool haveTilt = pitchDegrees.size() == count && rollDegrees.size() == count;
+    std::vector<double> pitch = haveTilt ? pitchDegrees : std::vector<double>(count, 0.0);
+    std::vector<double> roll = haveTilt ? rollDegrees : std::vector<double>(count, 0.0);
+    const std::vector<double> gyroPitch = pitch, gyroRoll = roll;
+    {
+        const double s2 = std::min(1.0, 360.0 / images[0].cols);
+        std::vector<cv::Mat> gray(count);
+        for (size_t i = 0; i < count; ++i) {
+            cv::resize(images[i], gray[i], cv::Size(), s2, s2, cv::INTER_AREA);
+            cv::cvtColor(gray[i], gray[i], cv::COLOR_BGR2GRAY);
+        }
+        const double f2 = (gray[0].cols / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
+        const TiltMap direct{true, false, 1, 1};
+        auto error = [&](const std::vector<double>& p, const std::vector<double>& r) {
+            double penalty = 0;
+            for (size_t i = 0; i < count; ++i)
+                penalty += 0.15 * (std::abs(p[i] - gyroPitch[i]) + std::abs(r[i] - gyroRoll[i]));
+            return cylinderOverlapError(gray, f2, gyroRotations(yawDegrees, p, r, 1.0, direct)) + penalty;
+        };
+        const double start = error(pitch, roll);
+        double best = start;
+        auto common = [&](double range, double step) {
+            const std::vector<double> p0 = pitch, r0 = roll;
+            double bp = 0, br = 0;
+            for (double dp = -range; dp <= range + 1e-9; dp += step)
+                for (double dr = -range / 2; dr <= range / 2 + 1e-9; dr += step) {
+                    std::vector<double> p = p0, r = r0;
+                    for (size_t i = 0; i < count; ++i) { p[i] += dp; r[i] += dr; }
+                    const double e = error(p, r);
+                    if (e < best) { best = e; bp = dp; br = dr; }
+                }
+            for (size_t i = 0; i < count; ++i) { pitch[i] = p0[i] + bp; roll[i] = r0[i] + br; }
+        };
+        common(4.0, 1.0);
+        for (int pass = 0; pass < 1; ++pass)
+            for (size_t k = 1; k < count; ++k) {
+                const double p0 = pitch[k], r0 = roll[k];
+                double bp = p0, br = r0;
+                for (double dp = -1.5; dp <= 1.5 + 1e-9; dp += 0.5)
+                    for (double dr = -1.5; dr <= 1.5 + 1e-9; dr += 0.5) {
+                        pitch[k] = p0 + dp;
+                        roll[k] = r0 + dr;
+                        const double e = error(pitch, roll);
+                        if (e < best) { best = e; bp = pitch[k]; br = roll[k]; }
+                    }
+                pitch[k] = bp;
+                roll[k] = br;
+            }
+        common(1.0, 0.25);
+        char text[160];
+        std::snprintf(text, sizeof(text), "attitude pitch %.1f..%.1f roll %.1f..%.1f (err %.0f->%.0f); ",
+                      *std::min_element(pitch.begin(), pitch.end()), *std::max_element(pitch.begin(), pitch.end()),
+                      *std::min_element(roll.begin(), roll.end()), *std::max_element(roll.begin(), roll.end()),
+                      start, best);
+        note += text;
+    }
+    const TiltMap tilt{true, false, 1, 1};
+    const std::vector<cv::Mat> rotations = gyroRotations(yawDegrees, pitch, roll, 1.0, tilt);
     std::vector<cv::detail::CameraParams> cameras(count);
+    for (size_t i = 0; i < count; ++i) {
+        cameras[i].focal = focal / scale;
+        cameras[i].aspect = 1.0;
+        cameras[i].ppx = images[i].cols / 2.0;
+        cameras[i].ppy = images[i].rows / 2.0;
+        cameras[i].R = rotations[i];
+    }
+    (void) small;
+    return composeCameras(images, cameras, false, validityOut);
+}
+
+bool rotateUpTo(std::vector<cv::detail::CameraParams>& cameras, cv::Vec3d up, const char* how,
+                std::string& note) {
+    if (up[1] < 0) up = -up;
+    const cv::Vec3d target(0, 1, 0);
+    cv::Vec3d axis = up.cross(target);
+    const double sine = cv::norm(axis), cosine = up.dot(target);
+    const double angle = std::atan2(sine, cosine);
+    if (angle < 1e-4) return true;
+    if (angle > 35.0 * kPi / 180.0) {  // not a pan: leave the solution alone
+        note += std::string(how) + " " + std::to_string(static_cast<int>(angle * 180.0 / kPi))
+                + "deg off, not levelled; ";
+        return false;
+    }
+    cv::Mat G;
+    cv::Rodrigues(cv::Vec3d(axis / sine * angle), G);
+    for (auto& camera : cameras) {
+        cv::Mat R;
+        camera.R.convertTo(R, CV_64F);
+        R = G * R;
+        R.convertTo(camera.R, CV_32F);
+    }
+    note += std::string("levelled by ") + how + " " + std::to_string(angle * 180.0 / kPi).substr(0, 4) + "deg; ";
+    return true;
+}
+
+// Levels a feature solution with the gyro: each frame's world-up seen from the camera (from
+// its pitch and roll, under the sweep's axis mapping) pins the solution's up vector w by least
+// squares. Only used when one mapping explains the frames clearly better than the others; a
+// sweep at constant pitch and roll cannot tell the signs apart, and then the pan axis is used.
+bool levelWithGravity(std::vector<cv::detail::CameraParams>& cameras, const std::vector<double>& pitch,
+                      const std::vector<double>& roll, std::string& note) {
+    if (pitch.size() != cameras.size() || roll.size() != cameras.size() || cameras.size() < 2) return false;
+    struct Fit { double residual; cv::Vec3d up; };
+    std::vector<Fit> fits;
+    for (int swap = 0; swap < 2; ++swap)
+        for (double ps : {1.0, -1.0})
+            for (double rs : {1.0, -1.0}) {
+                const TiltMap map{true, swap == 1, ps, rs};
+                const std::vector<double> zero(cameras.size(), 0.0);
+                const std::vector<cv::Mat> tilts = gyroRotations(zero, pitch, roll, 1.0, map);
+                std::vector<cv::Vec3d> seen;
+                cv::Vec3d w(0, 0, 0);
+                for (size_t i = 0; i < cameras.size(); ++i) {
+                    cv::Mat T, R;
+                    tilts[i].convertTo(T, CV_64F);
+                    cameras[i].R.convertTo(R, CV_64F);
+                    cv::Mat u = T.t() * cv::Mat(cv::Vec3d(0, 1, 0));
+                    seen.emplace_back(u.at<double>(0), u.at<double>(1), u.at<double>(2));
+                    cv::Mat world = R * u;
+                    w += cv::Vec3d(world.at<double>(0), world.at<double>(1), world.at<double>(2));
+                }
+                w *= 1.0 / cv::norm(w);
+                double residual = 0;
+                for (size_t i = 0; i < cameras.size(); ++i) {
+                    cv::Mat R;
+                    cameras[i].R.convertTo(R, CV_64F);
+                    cv::Mat local = R.t() * cv::Mat(w);
+                    residual += cv::norm(cv::Vec3d(local.at<double>(0), local.at<double>(1),
+                                                   local.at<double>(2)) - seen[i]);
+                }
+                fits.push_back({residual / cameras.size(), w});
+            }
+    std::sort(fits.begin(), fits.end(), [](const Fit& a, const Fit& b) { return a.residual < b.residual; });
+    // Residual is in radians of up-vector disagreement: 0.02 ~ 1.1 deg.
+    if (!(fits[0].residual < 0.03 && fits[1].residual > fits[0].residual * 2.0)) return false;
+    return rotateUpTo(cameras, fits[0].up, "gravity", note);
+}
+
+// Rotates the whole solution so the pan axis is vertical. A hand-held sweep turns about the
+// vertical while pitched up or down; wave correction instead lays the cameras on a great circle,
+// which bends a pitched sweep's horizon into an arc. The pan axis is the rotation axis between
+// neighbouring cameras (world frame), averaged and weighted by angle.
+// Rotates the whole solution so the pan axis is vertical. A hand-held sweep turns about the
+// vertical while pitched up or down; wave correction instead lays the cameras on a great circle,
+// which bends a pitched sweep's horizon into an arc. The pan axis is the rotation axis between
+// neighbouring cameras (world frame), averaged and weighted by angle.
+bool levelPanAxis(std::vector<cv::detail::CameraParams>& cameras, std::string& note) {
+    if (cameras.size() < 2) return false;
+    cv::Vec3d sum(0, 0, 0);
+    for (size_t i = 1; i < cameras.size(); ++i) {
+        cv::Mat a, b;
+        cameras[i - 1].R.convertTo(a, CV_64F);
+        cameras[i].R.convertTo(b, CV_64F);
+        cv::Mat relative = b * a.t();
+        cv::Vec3d axis;
+        cv::Rodrigues(relative, axis);
+        const double angle = cv::norm(axis);
+        if (angle < 1e-3) continue;
+        if (!(sum == cv::Vec3d(0, 0, 0)) && axis.dot(sum) < 0) axis = -axis;
+        sum += axis;  // length = angle: larger turns weigh more
+    }
+    const double length = cv::norm(sum);
+    if (length < 1e-3) return false;
+    return rotateUpTo(cameras, sum / length, "pan axis", note);
+}
+
+// Cylindrical compose of full-resolution cameras: frames are reduced to <= 2000 px (cameras
+// scaled to match), then exposure compensation, seams and a multiband blend.
+cv::Mat composeCameras(const std::vector<cv::Mat>& images, std::vector<cv::detail::CameraParams> cameras,
+                       bool graphCut, cv::Mat& validityOut) {
+    const size_t count = images.size();
+    const double longSide = std::max(images[0].cols, images[0].rows);
+    const double scale = std::min(1.0, 2000.0 / longSide);
+    std::vector<cv::Mat> small(count);
     std::vector<int> component(count);
     for (size_t i = 0; i < count; ++i) {
-        double rel = yawDegrees[i] - yawDegrees[0];
-        while (rel > 180.0) rel -= 360.0;
-        while (rel < -180.0) rel += 360.0;
-        const double angle = sign * rel * kPi / 180.0;
-        cv::Mat R = cv::Mat::eye(3, 3, CV_32F);
-        R.at<float>(0, 0) = static_cast<float>(std::cos(angle));
-        R.at<float>(0, 2) = static_cast<float>(std::sin(angle));
-        R.at<float>(2, 0) = static_cast<float>(-std::sin(angle));
-        R.at<float>(2, 2) = static_cast<float>(std::cos(angle));
-        cameras[i].focal = focal;
-        cameras[i].aspect = 1.0;
-        cameras[i].ppx = small[i].cols / 2.0;
-        cameras[i].ppy = small[i].rows / 2.0;
-        cameras[i].R = R;
+        cv::resize(images[i], small[i], cv::Size(), scale, scale, cv::INTER_AREA);
+        cameras[i].focal *= scale;
+        cameras[i].ppx *= scale;
+        cameras[i].ppy *= scale;
+        cameras[i].R.convertTo(cameras[i].R, CV_32F);
         component[i] = static_cast<int>(i);
     }
     auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
     stitcher->setWarper(cv::makePtr<cv::CylindricalWarper>());
     stitcher->setExposureCompensator(cv::makePtr<BoundedGainCompensator>());
-    stitcher->setSeamFinder(cv::makePtr<cv::detail::VoronoiSeamFinder>());
+    if (graphCut)
+        stitcher->setSeamFinder(cv::makePtr<cv::detail::GraphCutSeamFinder>(
+                cv::detail::GraphCutSeamFinder::COST_COLOR_GRAD));
+    else
+        stitcher->setSeamFinder(cv::makePtr<cv::detail::VoronoiSeamFinder>());
     stitcher->setBlender(cv::makePtr<cv::detail::MultiBandBlender>());
     stitcher->setWaveCorrection(false);
     // The cameras are given at the frames' own scale: no registration or compositing rescale.
@@ -988,7 +1302,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                            const std::function<void(int)>& progress,
                            const std::function<bool()>& isCancelled,
                            int& width, int& height, std::string& note,
-                           PanoramaGeometry& geometry, int sweepAxis) {
+                           PanoramaGeometry& geometry, int sweepAxis,
+                           const std::vector<double>& pitchDegrees,
+                           const std::vector<double>& rollDegrees) {
     if (sweepAxis != 0 && sweepAxis != 1) return "Panorama sweep axis is invalid";
     geometry.sweepAxis = sweepAxis;
     // Field of view along the sweep axis: the short image side may be as narrow as 10 degrees.
@@ -1074,10 +1390,46 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                 if (isCancelled()) return std::string("Panorama stitching cancelled");
                 progress(65);
                 cv::Mat result;
-                status = stitcher->composePanorama(result);
-                if (status != cv::Stitcher::OK) {
-                    reasons += label + " compose failed (" + std::to_string(static_cast<int>(status)) + "); ";
-                    continue;
+                cv::Mat resultMask;
+                std::vector<cv::detail::CameraParams> cameras = stitcher->cameras();
+                if (haveGyro && cameras.size() == images.size()) {
+                    // Turn between neighbouring optical axes vs the gyro, before an expensive
+                    // compose of a wrong registration.
+                    double turned = 0;
+                    for (size_t i = 1; i < cameras.size(); ++i) {
+                        cv::Mat a, b;
+                        cameras[i - 1].R.convertTo(a, CV_64F);
+                        cameras[i].R.convertTo(b, CV_64F);
+                        const cv::Vec3d za(a.at<double>(0, 2), a.at<double>(1, 2), a.at<double>(2, 2));
+                        const cv::Vec3d zb(b.at<double>(0, 2), b.at<double>(1, 2), b.at<double>(2, 2));
+                        turned += std::acos(std::max(-1.0, std::min(1.0, za.dot(zb)))) * 180.0 / kPi;
+                    }
+                    if (turned > span * 1.6 + 3.0 || turned < span * 0.6 - 3.0) {
+                        reasons += label + " turn " + std::to_string(static_cast<int>(turned))
+                                + "deg disagrees with gyro " + std::to_string(static_cast<int>(span)) + "deg; ";
+                        continue;
+                    }
+                }
+                const double workScale = stitcher->workScale();
+                std::string levelNote;
+                if (cylindrical && cameras.size() == images.size() && workScale > 0
+                        && ((sweepAxis == 0 && levelWithGravity(cameras, pitchDegrees, rollDegrees, levelNote))
+                            || levelPanAxis(cameras, levelNote))) {
+                    for (auto& camera : cameras) {
+                        camera.focal /= workScale;
+                        camera.ppx /= workScale;
+                        camera.ppy /= workScale;
+                    }
+                    result = composeCameras(images, cameras, true, resultMask);
+                    if (!result.empty()) note += levelNote;
+                }
+                if (result.empty()) {
+                    status = stitcher->composePanorama(result);
+                    if (status != cv::Stitcher::OK) {
+                        reasons += label + " compose failed (" + std::to_string(static_cast<int>(status)) + "); ";
+                        continue;
+                    }
+                    resultMask = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
                 }
                 if (result.cols < images[0].cols / 2 || result.rows < images[0].rows / 2) {
                     reasons += label + " degenerate " + std::to_string(result.cols) + "x"
@@ -1094,7 +1446,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                 panorama = result;
                 note += label + " (" + (cylindrical ? "cylindrical" : "spherical")
                         + ", graph-cut seams, multiband); ";
-                validity = stitcher->resultMask().getMat(cv::ACCESS_READ).clone();
+                validity = resultMask;
                 placed = !cylindrical
                         && sphericalCanvas(stitcher, images[0].size(), panorama.size(), geometry);
                 geometry.method = 0;
@@ -1118,9 +1470,13 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             if (isCancelled()) return std::string("Panorama stitching cancelled");
             progress(70);
             try {
-                panorama = gyroComposeStitch(images, yawDegrees, gyroFov, 1.0, validity);
+                std::string tiltNote;
+                const bool level = sweepAxis == 0;
+                panorama = gyroComposeStitch(images, yawDegrees,
+                        level ? pitchDegrees : std::vector<double>(),
+                        level ? rollDegrees : std::vector<double>(), gyroFov, validity, tiltNote);
                 if (!panorama.empty()) {
-                    note = reasons + "gyro cameras (cylindrical, multiband); ";
+                    note = reasons + tiltNote + "gyro cameras (cylindrical, multiband); ";
                     geometry.method = 1;
                     gyroUsed = true;
                 } else reasons += "gyro compose failed; ";
