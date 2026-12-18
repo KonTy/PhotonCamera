@@ -221,15 +221,20 @@ public class ImageSaver {
 
     /** Queues one RAW frame produced outside an ImageReader (e.g. binned 50 MP) as a single-frame shot. */
     public synchronized void addPreparedRawFrame(ImageFrame frame) {
+        addPreparedRawFrames(java.util.Collections.singletonList(frame));
+    }
+
+    /** Queues RAW frames produced outside an ImageReader (e.g. a binned 50 MP bracket) as one shot. */
+    public synchronized void addPreparedRawFrames(java.util.List<ImageFrame> frames) {
         for (ImageFrame stale : SaverImplementation.IMAGE_BUFFER) {
             if (stale != null) stale.close();
         }
         SaverImplementation.IMAGE_BUFFER.clear();
         imageFormat = ImageFormat.RAW_SENSOR;
         selectImplementation(ImageFormat.RAW_SENSOR);
-        SaverImplementation.IMAGE_BUFFER.add(frame);
-        frameCounter = 1;
-        updateFrameCount(1);
+        SaverImplementation.IMAGE_BUFFER.addAll(frames);
+        frameCounter = frames.size();
+        updateFrameCount(frames.size());
         implementation.bufferLock = false;
     }
 

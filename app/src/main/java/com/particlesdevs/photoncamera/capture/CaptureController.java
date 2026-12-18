@@ -106,6 +106,7 @@ import com.particlesdevs.photoncamera.debugclient.DebugSender;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import com.particlesdevs.photoncamera.manual.FocusDistance;
 import com.particlesdevs.photoncamera.processing.ImagePath;
+import com.particlesdevs.photoncamera.processing.HdrRawMerge;
 import com.particlesdevs.photoncamera.processing.ImageSaver;
 import com.particlesdevs.photoncamera.processing.PanoramaStitcher;
 import com.particlesdevs.photoncamera.processing.SharedMediaOutput;
@@ -127,6 +128,7 @@ import com.particlesdevs.photoncamera.processing.encoder.VideoCodecSupport;
 import com.particlesdevs.photoncamera.processing.encoder.VideoLab;
 import com.particlesdevs.photoncamera.processing.encoder.VideoModeSupport;
 import com.particlesdevs.photoncamera.processing.processor.RawVideoProcessor;
+import com.particlesdevs.photoncamera.processing.parameters.EvBracket;
 import com.particlesdevs.photoncamera.processing.parameters.ExposureIndex;
 import com.particlesdevs.photoncamera.processing.parameters.FrameNumberSelector;
 import com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector;
@@ -12575,7 +12577,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 + " from RAW " + readerWidth + "x" + readerHeight);
         try {
             ImageReader reader = ImageReader.newInstance(readerWidth, readerHeight,
-                    raw ? ImageFormat.RAW_SENSOR : ImageFormat.JPEG, 1);
+                    raw ? ImageFormat.RAW_SENSOR : ImageFormat.JPEG, raw ? 2 : 1);
             reader.setOnImageAvailableListener(this::onHiResImageAvailable, mBackgroundHandler);
             mImageReaderHiRes = reader;
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -12590,6 +12592,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         mHiResSaver = null;
         mHiResBinned = false;
         synchronized (mVideoLock) {
+            if (mHiResBracket != null) abortHiResBracket(mHiResBracket, "reader closed");
             if (mHiResRawShot != null) {
                 if (mHiResRawShot.image != null) mHiResRawShot.image.close();
                 mHiResRawShot = null;
@@ -12648,6 +12651,13 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             synchronized (mVideoLock) {
                 Image image = reader.acquireNextImage();
                 if (image == null) return;
+                HiResBracket bracket = mHiResBracket;
+                if (bracket != null && reader == mImageReaderHiRes) {
+                    TotalCaptureResult result = bracket.results.remove(image.getTimestamp());
+                    if (result == null) bracket.images.put(image.getTimestamp(), image);
+                    else deliverBracketFrame(bracket, image, result);
+                    return;
+                }
                 HiResRawShot shot = mHiResRawShot;
                 if (reader != mImageReaderHiRes || shot == null || shot.image != null) {
                     image.close();
@@ -12679,7 +12689,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private boolean captureHiResStill() {
         final ImageReader reader = mImageReaderHiRes;
         if (reader == null || mCameraDevice == null || mCaptureSession == null
-                || mPreviewRequestBuilder == null || mHiResSaver != null || mHiResRawShot != null) return false;
+                || mPreviewRequestBuilder == null || mHiResSaver != null || mHiResRawShot != null
+                || mHiResBracket != null || mHiResBracketBusy) return false;
         try {
             CaptureRequest.Builder b = mCameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(reader.getSurface());
@@ -12696,6 +12707,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             cameraRotation = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation);
             b.set(CaptureRequest.JPEG_ORIENTATION, cameraRotation);
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
+            if (reader.getImageFormat() == ImageFormat.RAW_SENSOR && IsoExpoSelector.HDR) {
+                if (mPreviewExposureTime > 0 && mPreviewIso > 0) return captureHiResBracket(reader, b);
+                Log.w(TAG, "HIRES_BRACKET no metered exposure yet; capturing a single frame");
+            }
             final HiResRawShot raw;
             if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
                 raw = new HiResRawShot(mCameraCharacteristics, cameraRotation, mHiResBinned, mHiResCell);
@@ -12915,67 +12930,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         ImageFrame frame = null;
         boolean completed = false;
         try {
-            long start = SystemClock.elapsedRealtime();
-            int inW = image.getWidth(), inH = image.getHeight();
-            Image.Plane plane = image.getPlanes()[0];
-            if (plane.getPixelStride() != 2) throw new IllegalStateException("Unexpected RAW pixel stride");
-            int stride = plane.getRowStride() / 2;
-            ShortBuffer in = plane.getBuffer().order(ByteOrder.nativeOrder()).asShortBuffer();
-            int[] levels = rawLevels(shot);
-            int cell = Math.max(2, shot.cell);
-            MultiCellCfa.Stats stats = MultiCellCfa.measure(in, inW, inH, stride, cell, levels[0], levels[1]);
-            maybeSaveNativeCfa(shot, image, in, stride);
-            int outW = (inW / 2) & ~(cell - 1), outH = (inH / 2) & ~(cell - 1);
-            ByteBuffer quad = Allocator.allocate(outW * outH * 2);
-            ByteBuffer out;
-            String binEngine, remosaicEngine;
-            long binMs, remosaicMs;
-            try {
-                ShortBuffer q = quad.order(ByteOrder.nativeOrder()).asShortBuffer();
-                long t0 = SystemClock.elapsedRealtime();
-                binEngine = RemosaicEngine.binCells(in, outW * 2, outH * 2, stride, stats, levels[0], levels[1], q);
-                binMs = SystemClock.elapsedRealtime() - t0;
-                image.close();
-                out = Allocator.allocate(outW * outH * 2);
-                try {
-                    t0 = SystemClock.elapsedRealtime();
-                    remosaicEngine = RemosaicEngine.remosaic(q, outW, outH, outW, MultiCellCfa.binned(stats), levels[0], levels[1],
-                            out.order(ByteOrder.nativeOrder()).asShortBuffer());
-                    remosaicMs = SystemClock.elapsedRealtime() - t0;
-                } catch (RuntimeException | Error e) {
-                    Allocator.free(out);
-                    throw e;
-                }
-            } finally {
-                Allocator.free(quad);
-            }
-            long timestamp = shot.result.get(CaptureResult.SENSOR_TIMESTAMP);
-            frame = ImageFrame.wrap(out, outW, outH, timestamp);
-            Log.d(TAG, "HIRES_BINNED " + inW + "x" + inH + " -> " + outW + "x" + outH
-                    + " bin=" + binEngine + " " + binMs + " ms remosaic=" + remosaicEngine + " " + remosaicMs + " ms in "
-                    + (SystemClock.elapsedRealtime() - start) + " ms");
+            frame = binnedFrame(shot, image);
             burst = false;
             cameraEventsListener.onCaptureSequenceCompleted(null);
             completed = true;
 
-            TotalCaptureResult result = shot.result;
-            Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
-            Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
-            long time = exposure == null ? 0 : exposure;
-            int sensitivity = iso == null ? 0 : iso;
-            IsoExpoSelector.fullpairs.clear();
-            IsoExpoSelector.fullpairs.add(new IsoExpoSelector.ExpoPair(time, time, time,
-                    sensitivity, sensitivity, sensitivity, sensitivity));
-            HashMap<Long, Double> exposures = new HashMap<>();
-            exposures.put(timestamp, Math.max(1e-9, time * (double) Math.max(1, sensitivity)));
-            ArrayList<GyroBurst> shakiness = new ArrayList<>();
-            shakiness.add(new GyroBurst(1));
-            ImageSaver saver = new ImageSaver(cameraEventsListener);
-            mImageSaver = saver;
-            saver.addPreparedRawFrame(frame);
+            ArrayList<ImageFrame> frames = new ArrayList<>();
+            frames.add(frame);
+            ArrayList<TotalCaptureResult> results = new ArrayList<>();
+            results.add(shot.result);
             frame = null;
-            saver.runRaw(shot.characteristics, result, result.getRequest(), shakiness,
-                    shot.orientation, exposures);
+            runPreparedRawFrames(shot, frames, results);
         } catch (RuntimeException | OutOfMemoryError error) {
             Log.e(TAG, "Binned 50 MP processing failed", error);
             cameraEventsListener.onProcessingError("50 MP processing failed: " + error);
@@ -12987,6 +12952,381 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 cameraEventsListener.onCaptureSequenceCompleted(null);
             }
         }
+    }
+
+    /** Bins the 16-cell 200 MP frame to Quad-Bayer, closes the image, and remosaics to a 50 MP RGGB frame. */
+    private ImageFrame binnedFrame(HiResRawShot shot, Image image) {
+        long start = SystemClock.elapsedRealtime();
+        int inW = image.getWidth(), inH = image.getHeight();
+        Image.Plane plane = image.getPlanes()[0];
+        if (plane.getPixelStride() != 2) throw new IllegalStateException("Unexpected RAW pixel stride");
+        int stride = plane.getRowStride() / 2;
+        ShortBuffer in = plane.getBuffer().order(ByteOrder.nativeOrder()).asShortBuffer();
+        int[] levels = rawLevels(shot);
+        int cell = Math.max(2, shot.cell);
+        MultiCellCfa.Stats stats = MultiCellCfa.measure(in, inW, inH, stride, cell, levels[0], levels[1]);
+        maybeSaveNativeCfa(shot, image, in, stride);
+        int outW = (inW / 2) & ~(cell - 1), outH = (inH / 2) & ~(cell - 1);
+        ByteBuffer quad = Allocator.allocate(outW * outH * 2);
+        ByteBuffer out;
+        String binEngine, remosaicEngine;
+        long binMs, remosaicMs;
+        try {
+            ShortBuffer q = quad.order(ByteOrder.nativeOrder()).asShortBuffer();
+            long t0 = SystemClock.elapsedRealtime();
+            binEngine = RemosaicEngine.binCells(in, outW * 2, outH * 2, stride, stats, levels[0], levels[1], q);
+            binMs = SystemClock.elapsedRealtime() - t0;
+            image.close();
+            out = Allocator.allocate(outW * outH * 2);
+            try {
+                t0 = SystemClock.elapsedRealtime();
+                remosaicEngine = RemosaicEngine.remosaic(q, outW, outH, outW, MultiCellCfa.binned(stats), levels[0], levels[1],
+                        out.order(ByteOrder.nativeOrder()).asShortBuffer());
+                remosaicMs = SystemClock.elapsedRealtime() - t0;
+            } catch (RuntimeException | Error e) {
+                Allocator.free(out);
+                throw e;
+            }
+        } finally {
+            Allocator.free(quad);
+        }
+        long timestamp = shot.result.get(CaptureResult.SENSOR_TIMESTAMP);
+        Log.d(TAG, "HIRES_BINNED " + inW + "x" + inH + " -> " + outW + "x" + outH
+                + " bin=" + binEngine + " " + binMs + " ms remosaic=" + remosaicEngine + " " + remosaicMs + " ms in "
+                + (SystemClock.elapsedRealtime() - start) + " ms");
+        return ImageFrame.wrap(out, outW, outH, timestamp);
+    }
+
+    /** Runs prepared 50 MP frames (capture order, frame 0 metered) through the normal RAW pipeline. */
+    private void runPreparedRawFrames(HiResRawShot shot, ArrayList<ImageFrame> frames,
+                                      ArrayList<TotalCaptureResult> results) {
+        IsoExpoSelector.fullpairs.clear();
+        HashMap<Long, Double> exposures = new HashMap<>();
+        ArrayList<GyroBurst> shakiness = new ArrayList<>();
+        for (int i = 0; i < frames.size(); i++) {
+            TotalCaptureResult result = results.get(i);
+            Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+            Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+            long time = exposure == null ? 0 : exposure;
+            int sensitivity = iso == null ? 0 : iso;
+            IsoExpoSelector.fullpairs.add(new IsoExpoSelector.ExpoPair(time, time, time,
+                    sensitivity, sensitivity, sensitivity, sensitivity));
+            exposures.put(frames.get(i).getTimestamp(), Math.max(1e-9, time * (double) Math.max(1, sensitivity)));
+            shakiness.add(new GyroBurst(1));
+        }
+        TotalCaptureResult reference = results.get(0);
+        ImageSaver saver = new ImageSaver(cameraEventsListener);
+        mImageSaver = saver;
+        saver.addPreparedRawFrames(frames);
+        saver.runRaw(shot.characteristics, reference, reference.getRequest(), shakiness,
+                shot.orientation, exposures);
+    }
+
+    private HiResBracket mHiResBracket;
+    /** Set while a bracket is still being merged, so a second one cannot double the memory peak. */
+    private volatile boolean mHiResBracketBusy;
+
+    /**
+     * 50/200 MP EV bracket. Frames are processed one at a time as they arrive (the camera buffer is
+     * released after binning or remosaic) on a private serial worker, so frame 0 (metered) is the
+     * merge reference.
+     */
+    private static final class HiResBracket {
+        final CameraCharacteristics characteristics;
+        final int orientation;
+        final boolean binned;
+        final int cell;
+        final int frames;
+        final double[] planned;
+        final HashMap<Long, TotalCaptureResult> results = new HashMap<>();
+        final HashMap<Long, Image> images = new HashMap<>();
+        final ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        int delivered;
+        volatile boolean failed;
+        // Worker-thread state.
+        final ArrayList<ImageFrame> binnedFrames = new ArrayList<>();
+        final ArrayList<TotalCaptureResult> ordered = new ArrayList<>();
+        HdrRawMerge.Plan plan;
+        ByteBuffer reference;
+        ByteBuffer weights;
+        double meteredProduct;
+        int width, height;
+
+        HiResBracket(CameraCharacteristics characteristics, int orientation, boolean binned, int cell,
+                     double[] planned) {
+            this.characteristics = characteristics;
+            this.orientation = orientation;
+            this.binned = binned;
+            this.cell = cell;
+            this.frames = planned.length;
+            this.planned = planned;
+        }
+
+        HiResRawShot shot(Image image, TotalCaptureResult result) {
+            HiResRawShot shot = new HiResRawShot(characteristics, orientation, binned, cell);
+            shot.image = image;
+            shot.result = result;
+            return shot;
+        }
+
+        void release() {
+            for (ImageFrame f : binnedFrames) f.close();
+            binnedFrames.clear();
+            if (reference != null) Allocator.free(reference);
+            if (weights != null) Allocator.free(weights);
+            reference = null;
+            weights = null;
+        }
+    }
+
+    private static double exposureProduct(CaptureResult result) {
+        Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);
+        return Math.max(1e-9, (exposure == null ? 0 : exposure) * (double) (iso == null ? 0 : iso));
+    }
+
+    /** Submits the EV-bracketed burst on the hi-res RAW reader; b is the prepared still request. */
+    private boolean captureHiResBracket(ImageReader reader, CaptureRequest.Builder b) throws CameraAccessException {
+        CameraCharacteristics chars = mCameraCharacteristics;
+        Range<Long> expRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+        Range<Integer> isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+        Long maxFrameDuration = chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION);
+        int n = EvBracket.hiResFrames(PreferenceKeys.getFixedStillFrames());
+        long[][] plan = EvBracket.plan(n, mPreviewExposureTime, mPreviewIso,
+                expRange == null ? 1 : expRange.getLower(), expRange == null ? Long.MAX_VALUE : expRange.getUpper(),
+                isoRange == null ? 1 : isoRange.getLower(), isoRange == null ? Integer.MAX_VALUE : isoRange.getUpper());
+        double[] planned = new double[n];
+        List<CaptureRequest> requests = new ArrayList<>();
+        b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF);
+        for (int i = 0; i < n; i++) {
+            planned[i] = (plan[i][0] * (double) plan[i][1]) / (plan[0][0] * (double) plan[0][1]);
+            b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, plan[i][0]);
+            b.set(CaptureRequest.SENSOR_SENSITIVITY, (int) plan[i][1]);
+            long duration = Math.max(100_000_000L, plan[i][0]);
+            if (maxFrameDuration == null || duration <= maxFrameDuration) {
+                b.set(CaptureRequest.SENSOR_FRAME_DURATION, duration);
+            }
+            requests.add(b.build());
+        }
+        final HiResBracket bracket = new HiResBracket(chars, cameraRotation, mHiResBinned, mHiResCell, planned);
+        Log.d(TAG, "HIRES_BRACKET frames=" + n + " binned=" + bracket.binned + " plan=" + Arrays.deepToString(plan));
+        final ImageReader shotReader = reader;
+        synchronized (mVideoLock) {
+            mHiResBracket = bracket;
+            mHiResBracketBusy = true;
+            scheduleBracketTimeout(bracket);
+        }
+        mMeasuredFrameCnt = n;
+        cameraEventsListener.onCaptureStillPictureStarted("CaptureStarted!");
+        cameraEventsListener.onBurstPrepared(null);
+        burst = true;
+        mCaptureSession.captureBurst(requests, new CameraCaptureSession.CaptureCallback() {
+            @Override
+            public void onCaptureStarted(@NonNull CameraCaptureSession session, @NonNull CaptureRequest request,
+                                         long timestamp, long frameNumber) {
+                cameraEventsListener.onFrameCaptureStarted(null);
+            }
+
+            @Override
+            public void onCaptureCompleted(@NonNull CameraCaptureSession session,
+                                           @NonNull CaptureRequest request,
+                                           @NonNull TotalCaptureResult result) {
+                com.particlesdevs.photoncamera.util.ShutterTimeline.STILL.mark("sensor", android.os.SystemClock.elapsedRealtime());
+                synchronized (mVideoLock) {
+                    if (mHiResBracket != bracket) return;
+                    Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+                    if (timestamp == null) {
+                        abortHiResBracket(bracket, "RAW bracket result without timestamp");
+                        return;
+                    }
+                    Image image = bracket.images.remove(timestamp);
+                    if (image == null) bracket.results.put(timestamp, result);
+                    else deliverBracketFrame(bracket, image, result);
+                }
+            }
+
+            @Override
+            public void onCaptureFailed(@NonNull CameraCaptureSession session,
+                                        @NonNull CaptureRequest request,
+                                        @NonNull CaptureFailure failure) {
+                synchronized (mVideoLock) {
+                    if (mHiResBracket != bracket) return;
+                    abortHiResBracket(bracket, "bracket capture failed: " + failure.getReason());
+                    if (mImageReaderHiRes == shotReader) disableHiRes("capture failed: " + failure.getReason());
+                }
+                cameraEventsListener.onProcessingError("Hi-res capture failed: " + failure.getReason());
+            }
+        }, mBackgroundHandler);
+        return true;
+    }
+
+    private void scheduleBracketTimeout(HiResBracket bracket) {
+        final int delivered = bracket.delivered;
+        mBackgroundHandler.postDelayed(() -> {
+            synchronized (mVideoLock) {
+                if (mHiResBracket != bracket || bracket.delivered != delivered) return;
+                abortHiResBracket(bracket, "RAW bracket frame or metadata timed out");
+                disableHiRes("RAW frame or metadata timed out");
+            }
+        }, 15_000);
+    }
+
+    /** Under mVideoLock: one image matched its result; hands it to the bracket worker. */
+    private void deliverBracketFrame(HiResBracket bracket, Image image, TotalCaptureResult result) {
+        int index = bracket.delivered++;
+        HiResRawShot shot = bracket.shot(image, result);
+        Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        cameraEventsListener.onFrameCaptureCompleted(new TimerFrameCountViewModel.FrameCntTime(
+                bracket.delivered, bracket.frames, exposure == null ? 100 : exposure));
+        try {
+            bracket.worker.submit(() -> processBracketFrame(bracket, shot, index));
+        } catch (RuntimeException e) {
+            image.close();
+            abortHiResBracket(bracket, "bracket worker rejected frame: " + e);
+            return;
+        }
+        if (bracket.delivered < bracket.frames) {
+            scheduleBracketTimeout(bracket);
+            return;
+        }
+        mHiResBracket = null;
+        bracket.worker.submit(() -> finishHiResBracket(bracket));
+        bracket.worker.shutdown();
+    }
+
+    /** Under mVideoLock: drops the bracket, closes held images and frees buffers on the worker. */
+    private void abortHiResBracket(HiResBracket bracket, String reason) {
+        Log.w(TAG, "HIRES_BRACKET aborted: " + reason);
+        bracket.failed = true;
+        if (mHiResBracket == bracket) mHiResBracket = null;
+        for (Image image : bracket.images.values()) image.close();
+        bracket.images.clear();
+        bracket.results.clear();
+        try {
+            bracket.worker.submit(() -> {
+                bracket.release();
+                mHiResBracketBusy = false;
+                burst = false;
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+            });
+            bracket.worker.shutdown();
+        } catch (RuntimeException alreadyFinishing) {
+            Log.w(TAG, "HIRES_BRACKET worker already shut down");
+        }
+    }
+
+    /** Worker: bins (50 MP) or remosaics and merges (200 MP) one frame and releases its image. */
+    private void processBracketFrame(HiResBracket bracket, HiResRawShot shot, int index) {
+        Image image = shot.image;
+        try {
+            if (bracket.failed) return;
+            long start = SystemClock.elapsedRealtime();
+            if (index == 0) bracket.meteredProduct = exposureProduct(shot.result);
+            if (bracket.binned) {
+                bracket.binnedFrames.add(binnedFrame(shot, image));
+                bracket.ordered.add(shot.result);
+                return;
+            }
+            int[] levels = rawLevels(shot);
+            int w = image.getWidth(), h = image.getHeight();
+            ByteBuffer bayer = denseBayer(shot, image);
+            image.close();
+            int count = w * h;
+            if (index == 0) {
+                bracket.width = w;
+                bracket.height = h;
+                bracket.reference = bayer;
+                bracket.ordered.add(shot.result);
+                bracket.plan = new HdrRawMerge.Plan(levels[0], levels[1], bracket.planned);
+                bracket.weights = Allocator.allocate(count);
+                HdrRawMerge.initReference(bracket.plan,
+                        bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), bracket.weights, count);
+            } else {
+                try {
+                    if (w != bracket.width || h != bracket.height || bracket.reference == null) {
+                        throw new IllegalStateException("Bracket frame size changed");
+                    }
+                    double multiplier = exposureProduct(shot.result) / bracket.meteredProduct;
+                    HdrRawMerge.merge(bracket.plan, bracket.reference.order(ByteOrder.nativeOrder()).asShortBuffer(),
+                            bracket.weights, bayer.order(ByteOrder.nativeOrder()).asShortBuffer(),
+                            levels[0], levels[1], multiplier, count);
+                    Log.d(TAG, "HIRES_BRACKET merged frame " + index + " x" + multiplier);
+                } finally {
+                    Allocator.free(bayer);
+                }
+            }
+            Log.d(TAG, "HIRES_BRACKET frame " + index + " in " + (SystemClock.elapsedRealtime() - start) + " ms");
+        } catch (RuntimeException | OutOfMemoryError error) {
+            Log.e(TAG, "Hi-res bracket frame failed", error);
+            bracket.failed = true;
+            cameraEventsListener.onProcessingError("Hi-res bracket failed: " + error);
+        } finally {
+            image.close();
+        }
+    }
+
+    /** Worker: all frames are in; writes the 200 MP merged DNG or runs the 50 MP HDRX merge. */
+    private void finishHiResBracket(HiResBracket bracket) {
+        boolean completed = false;
+        Path temporary = null;
+        try {
+            if (bracket.failed) return;
+            HiResRawShot shot = bracket.shot(null, bracket.ordered.get(0));
+            if (bracket.binned) {
+                ArrayList<ImageFrame> frames = new ArrayList<>(bracket.binnedFrames);
+                bracket.binnedFrames.clear();
+                mHiResBracketBusy = false;
+                burst = false;
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+                completed = true;
+                runPreparedRawFrames(shot, frames, bracket.ordered);
+                return;
+            }
+            com.particlesdevs.photoncamera.processing.render.Parameters parameters =
+                    new com.particlesdevs.photoncamera.processing.render.Parameters();
+            parameters.FillConstParameters(bracket.characteristics, new Point(bracket.width, bracket.height));
+            Integer iso = shot.result.get(CaptureResult.SENSOR_SENSITIVITY);
+            parameters.FillDynamicParameters(shot.result, null, iso == null ? 100 : iso);
+            parameters.cameraRotation = bracket.orientation;
+            parameters.whiteLevel = bracket.plan.outWhite;
+            for (int i = 0; i < parameters.blackLevel.length; i++) parameters.blackLevel[i] = bracket.plan.outBlack;
+            Path output = ImagePath.newDNGFilePath();
+            temporary = SharedMediaOutput.createTemporary(output, ".dng");
+            if (!ImageSaver.Util.saveSingleRaw(temporary, bracket.reference, parameters)) {
+                throw new IOException("DNG writer failed");
+            }
+            SharedMediaOutput.publish(temporary, output);
+            Log.d(TAG, "HIRES_BRACKET DNG " + bracket.width + "x" + bracket.height + " black=" + bracket.plan.outBlack
+                    + " white=" + bracket.plan.outWhite + " scale=" + bracket.plan.scale);
+            cameraEventsListener.notifyImageSavedStatus(true, output);
+        } catch (IOException | RuntimeException | OutOfMemoryError error) {
+            Log.e(TAG, "Hi-res bracket save failed", error);
+            cameraEventsListener.onProcessingError("Hi-res bracket could not be saved: " + error);
+        } finally {
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); }
+                catch (IOException error) { Log.w(TAG, "DNG temporary could not be removed", error); }
+            }
+            bracket.release();
+            mHiResBracketBusy = false;
+            if (!completed) {
+                burst = false;
+                cameraEventsListener.onCaptureSequenceCompleted(null);
+            }
+        }
+    }
+
+    /** 200 MP frame as a dense RGGB Allocator buffer (remosaiced when multi-cell). */
+    private ByteBuffer denseBayer(HiResRawShot shot, Image image) {
+        if (shot.cell > 1) return remosaicFullResolution(shot, image);
+        int w = image.getWidth(), h = image.getHeight();
+        Image.Plane plane = image.getPlanes()[0];
+        int stride = plane.getRowStride() / 2;
+        ShortBuffer in = plane.getBuffer().order(ByteOrder.nativeOrder()).asShortBuffer();
+        ByteBuffer out = Allocator.allocate(w * h * 2);
+        ShortBuffer o = out.order(ByteOrder.nativeOrder()).asShortBuffer();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) o.put(y * w + x, in.get(y * stride + x));
+        return out;
     }
 
     @SuppressWarnings("unchecked")

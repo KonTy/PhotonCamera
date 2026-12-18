@@ -44,6 +44,22 @@ public final class EvBracket {
         return step >= 0 && step < l.length ? l[step] : 0;
     }
 
+    /** Hi-res (50/200 MP) bracket length: the fixed FRAMES count clamped to 3..5, 3 for Auto. */
+    public static int hiResFrames(int fixedFrames) {
+        return fixedFrames <= 0 ? 3 : Math.max(3, Math.min(5, fixedFrames));
+    }
+
+    /** {exposureNs, iso} per frame in ladder (capture) order around the metered exposure. */
+    public static long[][] plan(int frames, long exposureNs, long iso, long minExposureNs, long maxExposureNs,
+                                long minIso, long maxIso) {
+        double[] l = ladder(frames);
+        long[][] out = new long[l.length][];
+        for (int i = 0; i < l.length; i++) {
+            out[i] = apply(exposureNs, iso, l[i], minExposureNs, maxExposureNs, minIso, maxIso);
+        }
+        return out;
+    }
+
     /**
      * @return {exposureNs, iso} giving 2^ev times the metered exposure where the ranges allow
      */
