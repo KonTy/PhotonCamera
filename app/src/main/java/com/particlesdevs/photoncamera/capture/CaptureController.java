@@ -11353,6 +11353,11 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     : safeProviderCapture ? 1 : FrameNumberSelector.getFrames();
             if (intervalTicket != 0 && (frameCount < 1 || frameCount > 32))
                 throw new IllegalStateException("Interval capture requires 1..32 RAW frames");
+            if (safeProviderCapture && !panoramaShot
+                    && (PreferenceKeys.getFixedStillFrames() > 1 || IsoExpoSelector.HDR)) {
+                Log.w(TAG, "RAW-less provider recovery: FRAMES/EV bracket ignored, single JPEG");
+                showToast("RAW-less camera recovery: single JPEG, frames and bracketing unavailable");
+            }
             //if (frameCount == 1) frameCount++;
             cameraEventsListener.onFrameCountSet(frameCount);
             Log.d(TAG, "HDRFact1:" + paramController.isManualMode() + " HDRFact2:" + PhotonCamera.getSettings().alignAlgorithm);

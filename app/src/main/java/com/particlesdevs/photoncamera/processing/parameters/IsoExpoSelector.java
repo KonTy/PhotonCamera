@@ -268,27 +268,21 @@ public class IsoExpoSelector {
             pair.ExpoCompensateLowerExpo(2.f);
             pair.ExpoCompensateLower(1.f/2.f);
         }*/
-        if (step % patternSize == 0 && HDR) {
-            // Set multiplier based on bracketing mode (0=Off, 1=Normal, 2=High)
-            int bracketingMode = PreferenceKeys.getBracketingMode();
-            pair.layerMpy = 1.f;
-            if (bracketingMode == 1) {
-                // Normal bracketing (1x, 4x)
-                pair.layerMpy = 4.f;
-            } else if (bracketingMode == 2) {
-                // High bracketing (1x, 8x)
-                pair.layerMpy = 8.f;
-            }
-
-            if (pair.layerMpy > 1.f) {
-                pair.curlayer = ExpoPair.exposureLayer.High;
-                if (pair.ExpoCompensateLowerExpo2(1.0 / pair.layerMpy)) {
-                    pair.layerMpy = 1.f;
-                    pair.curlayer = ExpoPair.exposureLayer.Normal;
-                }
-            } else {
-                pair.curlayer = ExpoPair.exposureLayer.Normal;
-            }
+        int bracketFrames = FrameNumberSelector.frameCount;
+        if (HDR && step >= 0 && bracketFrames > 1) {
+            // EV ladder over the whole burst; HdrxProcessor normalises each frame by its measured
+            // exposure (layerMpy relative to the darkest frame).
+            double ev = EvBracket.ev(step, bracketFrames);
+            long maxExposure = useTripod ? pair.exposurehigh : Math.max(pair.exposure, capEnd);
+            long[] laddered = EvBracket.apply(pair.exposure, pair.iso, ev, pair.exposurelow,
+                    Math.min(pair.exposurehigh, maxExposure), 100, Math.round(pair.normalizedIsoHigh()));
+            pair.exposure = laddered[0];
+            pair.iso = (int) laddered[1];
+            pair.layerMpy = (float) Math.pow(2, ev);
+            pair.curlayer = ev > 0 ? ExpoPair.exposureLayer.High
+                    : ev < 0 ? ExpoPair.exposureLayer.Low : ExpoPair.exposureLayer.Normal;
+            Log.d(TAG, "EvBracket step=" + step + "/" + bracketFrames + " ev=" + ev
+                    + " exposureNs=" + pair.exposure + " isoNorm=" + pair.iso);
         } else if (HDR) {
             pair.layerMpy = 1.f;
             pair.curlayer = ExpoPair.exposureLayer.Normal;
