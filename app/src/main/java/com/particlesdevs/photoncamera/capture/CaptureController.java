@@ -185,6 +185,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import com.particlesdevs.photoncamera.processing.MultiCellCfa;
+import com.particlesdevs.photoncamera.processing.opengl.remosaic.RemosaicEngine;
 import com.particlesdevs.photoncamera.processing.ImageSaverSelector;
 import com.particlesdevs.photoncamera.processing.SaverImplementation;
 
@@ -12889,8 +12890,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         MultiCellCfa.Stats stats = MultiCellCfa.measure(in, w, h, stride, shot.cell, levels[0], levels[1]);
         maybeSaveNativeCfa(shot, image, in, stride);
         ByteBuffer out = Allocator.allocate(w * h * 2);
+        long remosaicStart = SystemClock.elapsedRealtime();
+        String engine;
         try {
-            MultiCellCfa.remosaic(in, w, h, stride, stats, levels[0], levels[1],
+            engine = RemosaicEngine.remosaic(in, w, h, stride, stats, levels[0], levels[1],
                     out.order(ByteOrder.nativeOrder()).asShortBuffer());
         } catch (RuntimeException | Error e) {
             Allocator.free(out);
@@ -12898,6 +12901,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         Log.d(TAG, "REMOSAIC " + w + "x" + h + " cell=" + shot.cell + " black=" + levels[0]
                 + " white=" + levels[1] + " means=" + Arrays.toString(stats.colorMean)
+                + " engine=" + engine + " remosaic=" + (SystemClock.elapsedRealtime() - remosaicStart) + " ms"
                 + " in " + (SystemClock.elapsedRealtime() - start) + " ms");
         return out;
     }
@@ -12924,14 +12928,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             int outW = (inW / 2) & ~(cell - 1), outH = (inH / 2) & ~(cell - 1);
             ByteBuffer quad = Allocator.allocate(outW * outH * 2);
             ByteBuffer out;
+            String binEngine, remosaicEngine;
+            long binMs, remosaicMs;
             try {
                 ShortBuffer q = quad.order(ByteOrder.nativeOrder()).asShortBuffer();
-                MultiCellCfa.binCells(in, outW * 2, outH * 2, stride, stats, levels[0], levels[1], q);
+                long t0 = SystemClock.elapsedRealtime();
+                binEngine = RemosaicEngine.binCells(in, outW * 2, outH * 2, stride, stats, levels[0], levels[1], q);
+                binMs = SystemClock.elapsedRealtime() - t0;
                 image.close();
                 out = Allocator.allocate(outW * outH * 2);
                 try {
-                    MultiCellCfa.remosaic(q, outW, outH, outW, MultiCellCfa.binned(stats), levels[0], levels[1],
+                    t0 = SystemClock.elapsedRealtime();
+                    remosaicEngine = RemosaicEngine.remosaic(q, outW, outH, outW, MultiCellCfa.binned(stats), levels[0], levels[1],
                             out.order(ByteOrder.nativeOrder()).asShortBuffer());
+                    remosaicMs = SystemClock.elapsedRealtime() - t0;
                 } catch (RuntimeException | Error e) {
                     Allocator.free(out);
                     throw e;
@@ -12941,7 +12951,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             long timestamp = shot.result.get(CaptureResult.SENSOR_TIMESTAMP);
             frame = ImageFrame.wrap(out, outW, outH, timestamp);
-            Log.d(TAG, "HIRES_BINNED " + inW + "x" + inH + " -> " + outW + "x" + outH + " in "
+            Log.d(TAG, "HIRES_BINNED " + inW + "x" + inH + " -> " + outW + "x" + outH
+                    + " bin=" + binEngine + " " + binMs + " ms remosaic=" + remosaicEngine + " " + remosaicMs + " ms in "
                     + (SystemClock.elapsedRealtime() - start) + " ms");
             burst = false;
             cameraEventsListener.onCaptureSequenceCompleted(null);
