@@ -12629,6 +12629,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final int orientation;
         final boolean binned;
         final int cell;
+        /** Bracket frames: the reader slot of this image has been given back. */
+        boolean slotReleased;
         Image image;
         TotalCaptureResult result;
 
@@ -12647,12 +12649,38 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void onHiResImageAvailable(ImageReader reader) {
+        try {
+            onHiResImageAvailableOwned(reader);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Hi-res image handling failed", error);
+            synchronized (mVideoLock) {
+                HiResBracket bracket = mHiResBracket;
+                if (bracket != null) abortHiResBracket(bracket, "image handling failed: " + error);
+            }
+            showToast("Hi-res capture failed: " + error.getMessage());
+            cameraEventsListener.onProcessingError("Hi-res capture failed: " + error.getMessage());
+        }
+    }
+
+    /**
+     * A bracket holds every acquired image until its worker has copied it out, so an image is only
+     * acquired while a reader slot is free; otherwise the arrival is remembered and replayed when
+     * the worker releases a slot (releaseBracketSlot).
+     */
+    private void onHiResImageAvailableOwned(ImageReader reader) {
         if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
             synchronized (mVideoLock) {
+                HiResBracket waiting = mHiResBracket;
+                if (waiting != null && reader == mImageReaderHiRes
+                        && waiting.held >= reader.getMaxImages()) {
+                    waiting.deferredArrivals++;
+                    return;
+                }
                 Image image = reader.acquireNextImage();
                 if (image == null) return;
                 HiResBracket bracket = mHiResBracket;
                 if (bracket != null && reader == mImageReaderHiRes) {
+                    bracket.held++;
                     TotalCaptureResult result = bracket.results.remove(image.getTimestamp());
                     if (result == null) bracket.images.put(image.getTimestamp(), image);
                     else deliverBracketFrame(bracket, image, result);
@@ -13043,6 +13071,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         final ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
         int delivered;
         volatile boolean failed;
+        /** Under mVideoLock: images acquired and not yet closed, and arrivals waiting for a slot. */
+        int held, deferredArrivals;
+        ImageReader reader;
         // Worker-thread state.
         final ArrayList<ImageFrame> binnedFrames = new ArrayList<>();
         final ArrayList<TotalCaptureResult> ordered = new ArrayList<>();
@@ -13109,6 +13140,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             requests.add(b.build());
         }
         final HiResBracket bracket = new HiResBracket(chars, cameraRotation, mHiResBinned, mHiResCell, planned);
+        bracket.reader = reader;
         Log.d(TAG, "HIRES_BRACKET frames=" + n + " binned=" + bracket.binned + " plan=" + Arrays.deepToString(plan));
         final ImageReader shotReader = reader;
         synchronized (mVideoLock) {
@@ -13160,6 +13192,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         return true;
     }
 
+    /** Per-frame wait; a 200 MP frame may wait behind the previous frame's remosaic and merge. */
+    private static final long BRACKET_FRAME_TIMEOUT_MS = 45_000;
+
     private void scheduleBracketTimeout(HiResBracket bracket) {
         final int delivered = bracket.delivered;
         mBackgroundHandler.postDelayed(() -> {
@@ -13168,7 +13203,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 abortHiResBracket(bracket, "RAW bracket frame or metadata timed out");
                 disableHiRes("RAW frame or metadata timed out");
             }
-        }, 15_000);
+        }, BRACKET_FRAME_TIMEOUT_MS);
     }
 
     /** Under mVideoLock: one image matched its result; hands it to the bracket worker. */
@@ -13231,6 +13266,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             int w = image.getWidth(), h = image.getHeight();
             ByteBuffer bayer = denseBayer(shot, image);
             image.close();
+            releaseBracketSlot(bracket, shot);
             int count = w * h;
             if (index == 0) {
                 bracket.width = w;
@@ -13259,9 +13295,25 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         } catch (RuntimeException | OutOfMemoryError error) {
             Log.e(TAG, "Hi-res bracket frame failed", error);
             bracket.failed = true;
+            showToast("Hi-res bracket failed: " + error.getMessage());
             cameraEventsListener.onProcessingError("Hi-res bracket failed: " + error);
         } finally {
             image.close();
+            releaseBracketSlot(bracket, shot);
+        }
+    }
+
+    /** Worker: the frame's camera image is closed; frees its reader slot and replays a waiting arrival. */
+    private void releaseBracketSlot(HiResBracket bracket, HiResRawShot shot) {
+        synchronized (mVideoLock) {
+            if (shot.slotReleased) return;
+            shot.slotReleased = true;
+            bracket.held = Math.max(0, bracket.held - 1);
+            if (bracket.deferredArrivals > 0 && mBackgroundHandler != null) {
+                bracket.deferredArrivals--;
+                ImageReader reader = bracket.reader;
+                mBackgroundHandler.post(() -> onHiResImageAvailable(reader));
+            }
         }
     }
 
