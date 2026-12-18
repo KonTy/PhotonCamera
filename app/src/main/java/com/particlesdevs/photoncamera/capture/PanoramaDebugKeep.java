@@ -62,7 +62,8 @@ public final class PanoramaDebugKeep {
             entry.addProperty("capture_timestamp_ns", frame.captureTimestampNs());
             list.add(entry);
             if (i > 0) yaws.append(',');
-            yaws.append(String.format(Locale.ROOT, "%.3f", angles[i]));
+            yaws.append(String.format(Locale.ROOT, "%.3f:%.3f:%.3f", angles[i],
+                    frame.pitchDegrees(), frame.rollDegrees()));
             names.append(' ').append(name);
         }
         manifest.add("frames", list);

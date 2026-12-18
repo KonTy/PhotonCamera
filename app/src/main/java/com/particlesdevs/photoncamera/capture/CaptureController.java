@@ -9615,8 +9615,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 retirePanoramaSession(session);
                 cameraEventsListener.notifyImageSavedStatus(true, output);
                 cameraEventsListener.onProcessingFinished("Panorama saved");
-                if (result.simplified()) UserMessages.info("Couldn't stitch \u2014 saved a simpler panorama");
-                else UserMessages.info("Panorama saved (" + result.width() + "x" + result.height() + ")");
+                // A gyro fallback is still a saved panorama: same message, the method is logged.
+                UserMessages.info("Panorama saved (" + result.width() + "x" + result.height() + ")");
             } catch (Throwable error) {
                 boolean cancelled = session.state().status()
                         == PanoramaCaptureSession.Status.CANCELLED;

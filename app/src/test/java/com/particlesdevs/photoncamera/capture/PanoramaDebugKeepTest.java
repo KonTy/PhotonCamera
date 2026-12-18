@@ -33,7 +33,7 @@ public class PanoramaDebugKeepTest {
         assertTrue(Files.isRegularFile(kept.resolve("frame-02.jpg")));
         String manifest = new String(Files.readAllBytes(kept.resolve("manifest.json")), StandardCharsets.UTF_8);
         assertTrue(manifest, manifest.contains("\"status\":\"failed\""));
-        assertTrue(manifest, manifest.contains("harness stitch out.jpg 70.000 20.000,65.000,110.000 frame-00.jpg frame-01.jpg frame-02.jpg"));
+        assertTrue(manifest, manifest.contains("harness stitch out.jpg 70.000 20.000:0.000:0.000,65.000:0.000:0.000,110.000:0.000:0.000 frame-00.jpg frame-01.jpg frame-02.jpg"));
     }
 
     @Test public void prunesToTheNewestSweeps() throws Exception {
