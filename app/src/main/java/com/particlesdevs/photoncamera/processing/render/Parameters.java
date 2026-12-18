@@ -253,6 +253,10 @@ public class Parameters {
         sensorPix = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
         if (sensorPix == null) {
             sensorPix = new Rect(0, 0, rawSize.x, rawSize.y);
+        } else {
+            int[] scaled = activeArrayForRaw(new int[]{sensorPix.left, sensorPix.top,
+                    sensorPix.right, sensorPix.bottom}, rawSize.x, rawSize.y);
+            sensorPix = new Rect(scaled[0], scaled[1], scaled[2], scaled[3]);
         }
         var facing = characteristics.get(CameraCharacteristics.LENS_FACING);
         if (facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT) {
@@ -262,6 +266,32 @@ public class Parameters {
             mirror = false;
         }
         //hotPixels = PhotonCamera.getCameraFragment().mHotPixelMap;
+    }
+
+    /**
+     * The active array is reported in the default (binned) pixel mode. A RAW frame of another
+     * scale (e.g. 50 MP binned in the app from a maximum-resolution frame) gets the array scaled
+     * to its own size, else the shaders' activeSize mirrors everything outside the binned area.
+     * Sizes within 10% keep the reported array.
+     *
+     * @param active {left, top, right, bottom}
+     */
+    public static int[] activeArrayForRaw(int[] active, int rawWidth, int rawHeight) {
+        int aw = active[2] - active[0], ah = active[3] - active[1];
+        if (aw <= 0 || ah <= 0 || rawWidth <= 0 || rawHeight <= 0) return new int[]{0, 0, rawWidth, rawHeight};
+        double sx = (double) rawWidth / active[2], sy = (double) rawHeight / active[3];
+        if (Math.abs(sx - 1) <= 0.1 && Math.abs(sy - 1) <= 0.1) return active.clone();
+        sx = snapPowerOfTwo(sx);
+        sy = snapPowerOfTwo(sy);
+        return new int[]{(int) Math.round(active[0] * sx), (int) Math.round(active[1] * sy),
+                Math.min(rawWidth, (int) Math.round(active[2] * sx)),
+                Math.min(rawHeight, (int) Math.round(active[3] * sy))};
+    }
+
+    /** Pixel-mode scales are powers of two; the array's border makes the measured ratio slightly off. */
+    private static double snapPowerOfTwo(double scale) {
+        double p = Math.pow(2, Math.round(Math.log(scale) / Math.log(2)));
+        return Math.abs(scale / p - 1) <= 0.03 ? p : scale;
     }
 
     /**
