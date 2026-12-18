@@ -17,8 +17,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedList;
-import java.util.Queue;
 
 import com.particlesdevs.photoncamera.util.SimpleStorageHelper;
 
@@ -116,13 +114,18 @@ public class Gyro {
     private static final int MOVING_AVERAGE_SIZE = 10;
     private final Sensor mRotationVectorSensor;
     private final float[] mRotationVector = new float[5]; // Use 5 for compatibility
-    private final Queue<Float> mYawHistory = new LinkedList<>();
-    private final Queue<Float> mPitchHistory = new LinkedList<>();
-    private final Queue<Float> mRollHistory = new LinkedList<>();
+    // The sensor callback runs on the main thread: it must not allocate (a pending GC under a
+    // 200 MP capture would otherwise stall it into an ANR). Fixed scratch arrays and rings only.
+    private final float[] mRotationMatrix = new float[9];
+    private final float[] mRemappedRotationMatrix = new float[9];
+    private final float[] mOrientationAngles = new float[3];
+    private final float[] mYawHistory = new float[MOVING_AVERAGE_SIZE];
+    private final float[] mPitchHistory = new float[MOVING_AVERAGE_SIZE];
+    private final float[] mRollHistory = new float[MOVING_AVERAGE_SIZE];
+    private int historyCount, historyNext;
     private final Object orientationHistoryLock = new Object();
-    private float mPitchSum = 0f;
-    private volatile OrientationSnapshot orientationSnapshot =
-            OrientationSnapshot.empty();
+    private long snapTimestampNs;
+    private float snapYaw, snapPitch, snapRoll;
 
     public static final class OrientationSnapshot {
         public final long timestampNs;
@@ -136,10 +139,6 @@ public class Gyro {
             this.yawDeg = yawDeg;
             this.pitchDeg = pitchDeg;
             this.rollDeg = rollDeg;
-        }
-
-        private static OrientationSnapshot empty() {
-            return new OrientationSnapshot(0L, 0f, 0f, 0f);
         }
     }
 
@@ -227,11 +226,10 @@ public class Gyro {
             mSensorManager.registerListener(mRotationVectorListener, mRotationVectorSensor, SensorManager.SENSOR_DELAY_FASTEST);
         }
         synchronized (orientationHistoryLock) {
-            mYawHistory.clear();
-            mPitchHistory.clear();
-            mRollHistory.clear();
-            mPitchSum = 0f;
-            orientationSnapshot = OrientationSnapshot.empty();
+            historyCount = 0;
+            historyNext = 0;
+            snapTimestampNs = 0;
+            snapYaw = snapPitch = snapRoll = 0f;
         }
     }
 
@@ -408,20 +406,15 @@ public class Gyro {
     }
 
     private void updateOrientationHistory() {
-        float[] rotationMatrix = new float[9];
-        SensorManager.getRotationMatrixFromVector(rotationMatrix, mRotationVector);
-
-        float[] remappedRotationMatrix = new float[9];
-        SensorManager.remapCoordinateSystem(rotationMatrix,
+        SensorManager.getRotationMatrixFromVector(mRotationMatrix, mRotationVector);
+        SensorManager.remapCoordinateSystem(mRotationMatrix,
                 SensorManager.AXIS_X, SensorManager.AXIS_Z,
-                remappedRotationMatrix);
+                mRemappedRotationMatrix);
+        SensorManager.getOrientation(mRemappedRotationMatrix, mOrientationAngles);
 
-        float[] orientationAngles = new float[3];
-        SensorManager.getOrientation(remappedRotationMatrix, orientationAngles);
-
-        float currentYaw = (float) Math.toDegrees(orientationAngles[0]);
-        float currentPitch = (float) Math.toDegrees(orientationAngles[1]);
-        float currentRoll = (float) Math.toDegrees(orientationAngles[2]);
+        float currentYaw = (float) Math.toDegrees(mOrientationAngles[0]);
+        float currentPitch = (float) Math.toDegrees(mOrientationAngles[1]);
+        float currentRoll = (float) Math.toDegrees(mOrientationAngles[2]);
         SuperSteadyMotionCapture steady = superSteadyMotionCapture;
         if (steady != null) {
             steady.addRotation(mRotationTimestampNs,
@@ -429,38 +422,49 @@ public class Gyro {
                     Math.toRadians(currentPitch),
                     Math.toRadians(currentRoll));
         }
+        recordOrientation(mRotationTimestampNs, currentYaw, currentPitch, currentRoll);
+    }
 
+    /** Adds one sample to the moving averages and publishes the damped angles (allocation-free). */
+    void recordOrientation(long timestampNs, float yaw, float pitch, float roll) {
         synchronized (orientationHistoryLock) {
-            mYawHistory.add(currentYaw);
-            if (mYawHistory.size() > MOVING_AVERAGE_SIZE) {
-                mYawHistory.poll();
-            }
-
-            mPitchHistory.add(currentPitch);
-            mPitchSum += currentPitch;
-            if (mPitchHistory.size() > MOVING_AVERAGE_SIZE) {
-                mPitchSum -= mPitchHistory.poll();
-            }
-
-            mRollHistory.add(currentRoll);
-            if (mRollHistory.size() > MOVING_AVERAGE_SIZE) {
-                mRollHistory.poll();
-            }
-            orientationSnapshot = new OrientationSnapshot(
-                    mRotationTimestampNs,
-                    circularMeanYaw(mYawHistory),
-                    mPitchHistory.isEmpty() ? 0f
-                            : mPitchSum / mPitchHistory.size(),
-                    // Roll wraps at +-180 when the phone is upright (portrait).
-                    circularMeanYaw(mRollHistory));
+            mYawHistory[historyNext] = yaw;
+            mPitchHistory[historyNext] = pitch;
+            mRollHistory[historyNext] = roll;
+            historyNext = (historyNext + 1) % MOVING_AVERAGE_SIZE;
+            if (historyCount < MOVING_AVERAGE_SIZE) historyCount++;
+            float pitchSum = 0f;
+            for (int i = 0; i < historyCount; i++) pitchSum += mPitchHistory[i];
+            snapTimestampNs = timestampNs;
+            snapYaw = circularMeanDegrees(mYawHistory, historyCount);
+            snapPitch = pitchSum / historyCount;
+            // Roll wraps at +-180 when the phone is upright (portrait).
+            snapRoll = circularMeanDegrees(mRollHistory, historyCount);
         }
+    }
+
+    static float circularMeanDegrees(float[] values, int count) {
+        double sine = 0d;
+        double cosine = 0d;
+        int used = 0;
+        for (int i = 0; i < count; i++) {
+            float value = values[i];
+            if (!Float.isFinite(value)) continue;
+            double radians = Math.toRadians(value);
+            sine += Math.sin(radians);
+            cosine += Math.cos(radians);
+            used++;
+        }
+        return used == 0 ? 0f : (float) Math.toDegrees(Math.atan2(sine, cosine));
     }
 
     /**
      * @return The damped Yaw angle (azimuth/compass) in DEGREES.
      */
     public float getYaw() {
-        return orientationSnapshot.yawDeg;
+        synchronized (orientationHistoryLock) {
+            return snapYaw;
+        }
     }
 
     static float circularMeanYaw(Iterable<Float> yawDegrees) {
@@ -481,24 +485,33 @@ public class Gyro {
      * @return The damped Pitch angle (sky/ground tilt) in DEGREES.
      */
     public float getPitch() {
-        return orientationSnapshot.pitchDeg;
+        synchronized (orientationHistoryLock) {
+            return snapPitch;
+        }
     }
 
     /**
      * @return The damped Roll angle (steering wheel motion) in DEGREES.
      */
     public float getRoll() {
-        return orientationSnapshot.rollDeg;
+        synchronized (orientationHistoryLock) {
+            return snapRoll;
+        }
     }
 
+    /** A consistent copy of the damped angles; allocates on the caller's thread, not the sensor's. */
     public OrientationSnapshot getOrientationSnapshot() {
-        return orientationSnapshot;
+        synchronized (orientationHistoryLock) {
+            return new OrientationSnapshot(snapTimestampNs, snapYaw, snapPitch, snapRoll);
+        }
     }
 
     private volatile long mRotationTimestampNs;
 
     public long getRotationTimestampNs() {
-        return orientationSnapshot.timestampNs;
+        synchronized (orientationHistoryLock) {
+            return snapTimestampNs;
+        }
     }
 
     public void startSuperSteadyMotionCapture(

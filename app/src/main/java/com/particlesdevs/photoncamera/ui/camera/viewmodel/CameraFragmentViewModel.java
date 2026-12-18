@@ -53,7 +53,23 @@ public class CameraFragmentViewModel extends AndroidViewModel {
         quickGate.begin();
     }
 
+    /** Above this a saved DNG keeps the preview quick thumb: decoding 200 MP RAW churns the heap into GC stalls. */
+    static final long MAX_DNG_THUMB_BYTES = 64L * 1024 * 1024;
+
+    static boolean keepsQuickThumb(@Nullable String path, long bytes) {
+        return path != null && path.toLowerCase(java.util.Locale.US).endsWith(".dng") && bytes > MAX_DNG_THUMB_BYTES;
+    }
+
     public void updateGalleryThumb(@Nullable Uri uri) {
+        if (uri != null && "file".equals(uri.getScheme()) && uri.getPath() != null) {
+            long bytes = new java.io.File(uri.getPath()).length();
+            if (keepsQuickThumb(uri.getPath(), bytes)) {
+                com.particlesdevs.photoncamera.util.Log.d("CameraFragmentViewModel",
+                        "Keeping quick thumb for " + (bytes >> 20) + " MB DNG");
+                quickGate.finalRequested();
+                return;
+            }
+        }
         quickGate.finalRequested();
         Uri lastImageUri = uri;
         if (lastImageUri == null) {
