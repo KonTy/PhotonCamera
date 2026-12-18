@@ -228,6 +228,60 @@ cv::Ptr<cv::Stitcher> makeStitcher(const FeatureAttempt& attempt, bool cylindric
     return stitcher;
 }
 
+// The preview may be cropped (zoom, distortion correction), so the lens field of view can
+// overstate the frame's. Matched points between gyro-separated neighbours fix it: under a pure
+// rotation, atan(x1/f) - atan(x0/f) equals the yaw step only at the true focal length.
+// Returns the best-supported horizontal field of view, or the given one when evidence is thin.
+double refineFieldOfView(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
+                         double fieldOfViewDegrees, std::string& note) {
+    if (images.size() < 2 || yawDegrees.size() != images.size()) return fieldOfViewDegrees;
+    const double scale = std::min(1.0, 900.0 / images[0].cols);
+    struct Pair { double x0, x1, step; };
+    std::vector<Pair> samples;
+    std::vector<cv::Mat> gray(images.size());
+    std::vector<std::vector<cv::KeyPoint>> keys(images.size());
+    std::vector<cv::Mat> descriptors(images.size());
+    auto finder = cv::SIFT::create(3000);
+    double width = 0;
+    for (size_t i = 0; i < images.size(); ++i) {
+        cv::resize(images[i], gray[i], cv::Size(), scale, scale, cv::INTER_AREA);
+        cv::cvtColor(gray[i], gray[i], cv::COLOR_BGR2GRAY);
+        finder->detectAndCompute(gray[i], cv::noArray(), keys[i], descriptors[i]);
+        width = gray[i].cols;
+    }
+    cv::BFMatcher matcher(cv::NORM_L2);
+    for (size_t i = 1; i < images.size(); ++i) {
+        if (descriptors[i - 1].empty() || descriptors[i].empty()) continue;
+        double step = yawDegrees[i] - yawDegrees[i - 1];
+        while (step > 180.0) step -= 360.0;
+        while (step < -180.0) step += 360.0;
+        std::vector<std::vector<cv::DMatch>> matches;
+        matcher.knnMatch(descriptors[i - 1], descriptors[i], matches, 2);
+        for (const auto& m : matches) {
+            if (m.size() < 2 || m[0].distance >= 0.7f * m[1].distance) continue;
+            const cv::Point2f a = keys[i - 1][m[0].queryIdx].pt, b = keys[i][m[0].trainIdx].pt;
+            if (std::abs(a.y - b.y) > gray[i].rows * 0.1) continue;
+            samples.push_back({a.x - width / 2.0, b.x - width / 2.0, std::abs(step)});
+        }
+    }
+    int bestInliers = 0;
+    double bestFov = fieldOfViewDegrees;
+    for (double fov = 30.0; fov <= 120.0; fov += 0.5) {
+        const double f = (width / 2.0) / std::tan(fov * kPi / 360.0);
+        int inliers = 0;
+        for (const auto& p : samples) {
+            const double moved = std::abs(std::atan(p.x0 / f) - std::atan(p.x1 / f)) * 180.0 / kPi;
+            if (std::abs(moved - p.step) < 2.0) ++inliers;
+        }
+        if (inliers > bestInliers) { bestInliers = inliers; bestFov = fov; }
+    }
+    if (bestInliers < 12 || std::abs(bestFov - fieldOfViewDegrees) < 1.0) return fieldOfViewDegrees;
+    note += "fov refined " + std::to_string(static_cast<int>(fieldOfViewDegrees)) + "->"
+            + std::to_string(static_cast<int>(bestFov)) + " (" + std::to_string(bestInliers)
+            + " matches); ";
+    return bestFov;
+}
+
 // Cameras straight from the gyro: focal from the field of view, rotation about the vertical
 // axis by the recorded yaw. Composed with the same cylinder, exposure compensation, seams and
 // multiband blend as the feature path; used when no feature registration holds.
@@ -1050,24 +1104,21 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             }
         }
         const bool gyroFrames = yawDegrees.size() == images.size();
-        if (panorama.empty() && gyroFrames && (force.empty() || force == "seam")) {
-            if (isCancelled()) return std::string("Panorama stitching cancelled");
-            progress(70);
-            std::string gyroNote;
-            panorama = gyroCylinderStitch(images, yawDegrees, fieldOfViewDegrees, validity, gyroNote);
-            if (!panorama.empty()) {
-                note = reasons + gyroNote;
-                geometry.method = 2;
-                gyroUsed = true;
-            } else {
-                reasons += gyroNote.empty() ? "registered seam empty; " : gyroNote + "; ";
+        double gyroFov = fieldOfViewDegrees;
+        if (panorama.empty() && gyroFrames) {
+            try {
+                gyroFov = refineFieldOfView(images, yawDegrees, fieldOfViewDegrees, reasons);
+            } catch (const cv::Exception&) {
+                gyroFov = fieldOfViewDegrees;
             }
         }
+        // Gyro cameras with the refined field of view keep the scene's geometry; the registered
+        // seam can shear a close desk into a mosaic, so it comes after.
         if (panorama.empty() && gyroFrames && (force.empty() || force == "gyro")) {
             if (isCancelled()) return std::string("Panorama stitching cancelled");
-            progress(75);
+            progress(70);
             try {
-                panorama = gyroComposeStitch(images, yawDegrees, fieldOfViewDegrees, 1.0, validity);
+                panorama = gyroComposeStitch(images, yawDegrees, gyroFov, 1.0, validity);
                 if (!panorama.empty()) {
                     note = reasons + "gyro cameras (cylindrical, multiband); ";
                     geometry.method = 1;
@@ -1078,11 +1129,24 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                 reasons += std::string("gyro compose threw: ") + error.err + "; ";
             }
         }
+        if (panorama.empty() && gyroFrames && (force.empty() || force == "seam")) {
+            if (isCancelled()) return std::string("Panorama stitching cancelled");
+            progress(75);
+            std::string gyroNote;
+            panorama = gyroCylinderStitch(images, yawDegrees, gyroFov, validity, gyroNote);
+            if (!panorama.empty()) {
+                note = reasons + gyroNote;
+                geometry.method = 2;
+                gyroUsed = true;
+            } else {
+                reasons += gyroNote.empty() ? "registered seam empty; " : gyroNote + "; ";
+            }
+        }
         if (panorama.empty() && gyroFrames) {
             if (isCancelled()) return std::string("Panorama stitching cancelled");
             progress(80);
             try {
-                panorama = sensorStitch(images, yawDegrees, fieldOfViewDegrees, validity, false);
+                panorama = sensorStitch(images, yawDegrees, gyroFov, validity, false);
                 if (!panorama.empty()) {
                     note = reasons + "sensor-guided stitch; ";
                     geometry.method = 3;
