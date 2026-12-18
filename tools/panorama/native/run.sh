@@ -31,4 +31,12 @@ done
 run "$D/harness" synth "$D/s" 5 70 0.55 "$SRC" - tilt
 PANORAMA_FORCE_METHOD=gyro run "$D/harness" synth "$D/s" 5 70 0.55 "$SRC" - tilt
 PANORAMA_FORCE_METHOD=gyro run "$D/harness" synth "$D/s" 4 76 0.55 "$SRC" screen tilt
+# Real kept sweeps (not in the repository: they show the tester's room). Each directory holds a
+# kept files/panorama-debug/<ts>/ sweep, upright frames, and optionally expect.txt.
+REGRESS=${PANORAMA_REGRESS:-/tmp/opencode/pano-regress}
+if [ -d "$REGRESS" ]; then
+  for dir in "$REGRESS"/*/; do
+    [ -f "$dir/manifest.json" ] && run "$D/harness" replay "${dir%/}"
+  done
+fi
 exit $status

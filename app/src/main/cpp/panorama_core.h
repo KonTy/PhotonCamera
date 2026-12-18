@@ -24,6 +24,11 @@ struct PanoramaGeometry {
     int cropTop = 0;
     // 0 feature registration, 1 gyro cameras, 2 gyro registered seam, 3 sensor paste.
     int method = 0;
+    // Per neighbouring pair (rotation stitch): turn in degrees, RMS ray residual in pixels
+    // (-1 when the gyro was used) and RANSAC inliers.
+    std::vector<double> pairDegrees;
+    std::vector<double> pairResidualPx;
+    std::vector<int> pairInliers;
 };
 
 // Stitches JPEG files into one panorama JPEG. Returns an empty string on success,

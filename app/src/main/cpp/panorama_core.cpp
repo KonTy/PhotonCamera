@@ -1294,6 +1294,422 @@ cv::Mat gyroCylinderStitch(const std::vector<cv::Mat>& originals, const std::vec
     return registeredSeamStitch(originals, yawDegrees, fieldOfViewDegrees, validityOut, note);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Rotation pipeline (primary). Every neighbouring pair's rotation is measured from the images:
+// SIFT matches turned into viewing rays at the calibrated focal, a RANSAC rotation-only fit
+// (a phone turned in the hand is a rotation, not a homography), checked against the gyro so a
+// repeated pattern cannot win. Pairs without enough matches take the gyro's relative rotation.
+// The chain is bundle adjusted (rays), levelled, and composed on a cylinder from the central
+// strip of each frame only, with gain compensation, bisector seams and a multiband blend.
+
+struct PairFit {
+    bool fromImages = false;
+    cv::Matx33d rotation = cv::Matx33d::eye();  // maps rays of frame i-1 into frame i
+    int inliers = 0;
+    double residualPx = 0;
+    double degrees = 0;
+    std::vector<cv::DMatch> matches;
+    std::vector<uchar> mask;
+};
+
+cv::Matx33d kabsch(const std::vector<cv::Vec3d>& a, const std::vector<cv::Vec3d>& b) {
+    cv::Matx33d h = cv::Matx33d::zeros();
+    for (size_t i = 0; i < a.size(); ++i) h += cv::Matx33d(b[i] * a[i].t());
+    cv::Mat w, u, vt;
+    cv::SVD::compute(cv::Mat(h), w, u, vt);
+    cv::Mat d = cv::Mat::eye(3, 3, CV_64F);
+    if (cv::determinant(u * vt) < 0) d.at<double>(2, 2) = -1;
+    cv::Mat r = u * d * vt;
+    return cv::Matx33d(reinterpret_cast<double*>(r.data));
+}
+
+double rotationDegrees(const cv::Matx33d& r) {
+    const double c = std::max(-1.0, std::min(1.0, (cv::trace(r) - 1.0) / 2.0));
+    return std::acos(c) * 180.0 / kPi;
+}
+
+cv::Vec3d ray(const cv::Point2f& p, double cx, double cy, double f) {
+    cv::Vec3d v((p.x - cx) / f, (p.y - cy) / f, 1.0);
+    return v / cv::norm(v);
+}
+
+PairFit fitPair(const std::vector<cv::KeyPoint>& ka, const cv::Mat& da, const std::vector<cv::KeyPoint>& kb,
+                const cv::Mat& db, cv::Size size, double f, const cv::Matx33d& gyro) {
+    PairFit fit;
+    if (da.empty() || db.empty()) return fit;
+    cv::BFMatcher matcher(cv::NORM_L2);
+    std::vector<std::vector<cv::DMatch>> knn;
+    matcher.knnMatch(da, db, knn, 2);
+    std::vector<cv::DMatch> good;
+    std::vector<cv::Vec3d> ra, rb;
+    const double cx = size.width / 2.0, cy = size.height / 2.0;
+    for (const auto& m : knn) {
+        if (m.size() < 2 || m[0].distance >= 0.75f * m[1].distance) continue;
+        const cv::Vec3d a = ray(ka[m[0].queryIdx].pt, cx, cy, f), b = ray(kb[m[0].trainIdx].pt, cx, cy, f);
+        // The gyro seeds the search: a match must agree with the gyro turn within ~25 deg.
+        if (std::acos(std::max(-1.0, std::min(1.0, (gyro * a).dot(b)))) > 25.0 * kPi / 180.0) continue;
+        good.push_back(m[0]);
+        ra.push_back(a);
+        rb.push_back(b);
+    }
+    if (good.size() < 8) return fit;
+    const double threshold = 2.5 / f;  // ~2.5 px
+    cv::RNG rng(1234);
+    int bestCount = 0;
+    cv::Matx33d best = cv::Matx33d::eye();
+    for (int iteration = 0; iteration < 600; ++iteration) {
+        const int i = rng.uniform(0, static_cast<int>(good.size()));
+        const int j = rng.uniform(0, static_cast<int>(good.size()));
+        if (i == j) continue;
+        const cv::Vec3d ci = ra[i].cross(ra[j]), cj = rb[i].cross(rb[j]);
+        if (cv::norm(ci) < 1e-3) continue;
+        const cv::Matx33d r = kabsch({ra[i], ra[j], ci / cv::norm(ci)}, {rb[i], rb[j], cj / cv::norm(cj)});
+        int count = 0;
+        for (size_t k = 0; k < good.size(); ++k)
+            if (cv::norm(r * ra[k] - rb[k]) < threshold) ++count;
+        if (count > bestCount) { bestCount = count; best = r; }
+    }
+    std::vector<cv::Vec3d> ia, ib;
+    fit.mask.assign(good.size(), 0);
+    for (int pass = 0; pass < 2; ++pass) {
+        ia.clear();
+        ib.clear();
+        for (size_t k = 0; k < good.size(); ++k) {
+            fit.mask[k] = cv::norm(best * ra[k] - rb[k]) < threshold ? 1 : 0;
+            if (fit.mask[k]) { ia.push_back(ra[k]); ib.push_back(rb[k]); }
+        }
+        if (ia.size() >= 3) best = kabsch(ia, ib);
+    }
+    double sum = 0;
+    for (size_t k = 0; k < ia.size(); ++k) sum += std::pow(cv::norm(best * ia[k] - ib[k]) * f, 2);
+    fit.rotation = best;
+    fit.inliers = static_cast<int>(ia.size());
+    fit.residualPx = ia.empty() ? 0 : std::sqrt(sum / ia.size());
+    fit.degrees = rotationDegrees(best);
+    fit.matches = good;
+    // A strong match set may correct the gyro by up to 15 deg (a fused heading under-read ~11 deg
+    // per step on real sweeps); a thin one must agree with it within 8 deg.
+    const double offGyro = rotationDegrees(best * gyro.t());
+    fit.fromImages = (fit.inliers >= 15 && offGyro < 15.0)
+            || (fit.inliers >= 10 && fit.residualPx < 2.0 && offGyro < 8.0);
+    return fit;
+}
+
+// Keeps only the central strip of each frame: from the bisector with one neighbour to the
+// bisector with the other plus a blend band; the outer frames keep a little more outward.
+cv::Mat stripMask(cv::Size size, double f, const cv::Matx33d* toPrevious, const cv::Matx33d* toNext) {
+    const double cx = size.width / 2.0, band = size.width * 0.06;
+    auto centreX = [&](const cv::Matx33d& toOther) {
+        // Where the neighbour's optical axis falls in this frame.
+        const cv::Vec3d axis = toOther.t() * cv::Vec3d(0, 0, 1);
+        return axis[2] > 0.1 ? cx + f * axis[0] / axis[2] : (axis[0] > 0 ? 1e9 : -1e9);
+    };
+    double left = cx - size.width * 0.45, right = cx + size.width * 0.45;
+    for (const cv::Matx33d* other : {toPrevious, toNext}) {
+        if (other == nullptr) continue;
+        const double x = centreX(*other);
+        if (x > cx) right = std::min(right, (cx + x) / 2.0 + band);
+        else left = std::max(left, (cx + x) / 2.0 - band);
+    }
+    cv::Mat mask(size, CV_8U, cv::Scalar(0));
+    const int x0 = std::max(0, static_cast<int>(left)), x1 = std::min(size.width, static_cast<int>(right));
+    if (x1 > x0) mask(cv::Rect(x0, 0, x1 - x0, size.height)).setTo(255);
+    return mask;
+}
+
+cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
+                       const std::vector<double>& pitchDegrees, const std::vector<double>& rollDegrees,
+                       double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note,
+                       PanoramaGeometry& geometry, const std::function<bool()>& isCancelled) {
+    const size_t count = images.size();
+    if (count < 2 || yawDegrees.size() != count) return {};
+    const int64 started = cv::getTickCount();
+    auto stamp = [&](const char* what) {
+        char text[64];
+        std::snprintf(text, sizeof(text), "%s@%.1fs ", what,
+                      (cv::getTickCount() - started) / cv::getTickFrequency());
+        note += text;
+    };
+    // Matching scale: ~900 px wide.
+    const double ms = std::min(1.0, 900.0 / images[0].cols);
+    const cv::Size msize(static_cast<int>(std::lround(images[0].cols * ms)),
+                         static_cast<int>(std::lround(images[0].rows * ms)));
+    double f = (msize.width / 2.0) / std::tan(fieldOfViewDegrees * kPi / 360.0);
+    auto sift = cv::SIFT::create(4000);
+    std::vector<cv::detail::ImageFeatures> features(count);
+    for (size_t i = 0; i < count; ++i) {
+        if (isCancelled()) return {};
+        cv::Mat gray;
+        cv::resize(images[i], gray, msize, 0, 0, cv::INTER_AREA);
+        cv::cvtColor(gray, gray, cv::COLOR_BGR2GRAY);
+        features[i].img_idx = static_cast<int>(i);
+        features[i].img_size = msize;
+        cv::Mat descriptors;
+        sift->detectAndCompute(gray, cv::noArray(), features[i].keypoints, descriptors);
+        features[i].descriptors = descriptors.getUMat(cv::ACCESS_READ);
+    }
+    stamp("features");
+    const bool haveTilt = pitchDegrees.size() == count && rollDegrees.size() == count;
+    const std::vector<double> zero(count, 0.0);
+    const TiltMap direct{true, false, 1, 1};
+    const std::vector<cv::Mat> gyroCams = gyroRotations(yawDegrees, haveTilt ? pitchDegrees : zero,
+                                                        haveTilt ? rollDegrees : zero, 1.0, direct);
+    std::vector<PairFit> pairs(count);
+    std::vector<cv::Matx33d> world(count, cv::Matx33d::eye());
+    {
+        cv::Mat g0;
+        gyroCams[0].convertTo(g0, CV_64F);
+        world[0] = cv::Matx33d(reinterpret_cast<double*>(g0.data));
+    }
+    // Focal check: the calibrated focal is tried against nearby ones (the preview path can crop
+    // the view, which the lens figures do not show); the focal the pair matches agree with most wins.
+    {
+        auto turnFor = [&](size_t i) {
+            double step = yawDegrees[i] - yawDegrees[i - 1];
+            while (step > 180.0) step -= 360.0;
+            while (step < -180.0) step += 360.0;
+            cv::Mat m;
+            axisRotation(1, -step * kPi / 180.0).convertTo(m, CV_64F);
+            return cv::Matx33d(reinterpret_cast<double*>(m.data));
+        };
+        double bestScore = -1, bestF = f;
+        for (double fov = fieldOfViewDegrees * 0.6; fov <= fieldOfViewDegrees * 1.08; fov += 1.0) {
+            const double candidate = (msize.width / 2.0) / std::tan(fov * kPi / 360.0);
+            double score = 0;
+            for (size_t i = 1; i < count; ++i) {
+                const PairFit fit = fitPair(features[i - 1].keypoints, features[i - 1].descriptors.getMat(cv::ACCESS_READ),
+                                            features[i].keypoints, features[i].descriptors.getMat(cv::ACCESS_READ),
+                                            msize, candidate, turnFor(i));
+                if (fit.fromImages && fit.inliers >= 15) score += fit.inliers;
+            }
+            // Prefer the calibrated value on ties.
+            if (score > bestScore * 1.05 || (score >= bestScore && std::abs(candidate - f) < std::abs(bestF - f))) {
+                bestScore = score;
+                bestF = candidate;
+            }
+        }
+        if (bestScore > 0 && std::abs(bestF / f - 1.0) > 0.02) {
+            char text[96];
+            std::snprintf(text, sizeof(text), "focal %.0f->%.0f (fov %.1f->%.1f); ", f, bestF, fieldOfViewDegrees,
+                          2.0 * std::atan(msize.width / 2.0 / bestF) * 180.0 / kPi);
+            note += text;
+            f = bestF;
+        }
+    }
+    int imagePairs = 0;
+    std::vector<cv::Matx33d> gyroRels(count, cv::Matx33d::eye());
+    std::vector<double> gyroSteps(count, 0.0);
+    for (size_t i = 1; i < count; ++i) {
+        if (isCancelled()) return {};
+        cv::Mat a, b;
+        gyroCams[i - 1].convertTo(a, CV_64F);
+        gyroCams[i].convertTo(b, CV_64F);
+        gyroRels[i] = cv::Matx33d(reinterpret_cast<double*>(b.data)).t()
+                * cv::Matx33d(reinterpret_cast<double*>(a.data));
+        // The seed/check uses the gyro turn alone: its pitch/roll axes are uncertain per hold.
+        double yawStep = yawDegrees[i] - yawDegrees[i - 1];
+        while (yawStep > 180.0) yawStep -= 360.0;
+        while (yawStep < -180.0) yawStep += 360.0;
+        gyroSteps[i] = yawStep;
+        cv::Mat yawOnly;
+        axisRotation(1, -yawStep * kPi / 180.0).convertTo(yawOnly, CV_64F);
+        const cv::Matx33d gyroTurn(reinterpret_cast<double*>(yawOnly.data));
+        cv::Mat da = features[i - 1].descriptors.getMat(cv::ACCESS_READ);
+        cv::Mat db = features[i].descriptors.getMat(cv::ACCESS_READ);
+        pairs[i] = fitPair(features[i - 1].keypoints, da, features[i].keypoints, db, msize, f, gyroTurn);
+        if (pairs[i].fromImages) ++imagePairs;
+    }
+    stamp("pairs");
+    // The gyro's turn scale is checked against the image pairs (a fused heading near monitors
+    // under-read ~30% on real sweeps); gyro-only pairs use the measured scale.
+    std::vector<double> ratios;
+    for (size_t i = 1; i < count; ++i)
+        if (pairs[i].fromImages && std::abs(gyroSteps[i]) > 3.0)
+            ratios.push_back(pairs[i].degrees / std::abs(gyroSteps[i]));
+    double gyroScale = 1.0;
+    if (!ratios.empty()) {
+        std::sort(ratios.begin(), ratios.end());
+        gyroScale = std::max(0.7, std::min(1.8, ratios[ratios.size() / 2]));
+    }
+    for (size_t i = 1; i < count; ++i) {
+        cv::Matx33d rel = pairs[i].rotation;
+        if (!pairs[i].fromImages) {
+            cv::Mat yawOnly;
+            axisRotation(1, -gyroSteps[i] * gyroScale * kPi / 180.0).convertTo(yawOnly, CV_64F);
+            rel = cv::Matx33d(reinterpret_cast<double*>(yawOnly.data));
+        }
+        world[i] = world[i - 1] * rel.t();
+        char text[160];
+        std::snprintf(text, sizeof(text), "pair %zu-%zu %s %.1fdeg (gyro %.1f) %d inliers %.1fpx; ",
+                      i - 1, i, pairs[i].fromImages ? "image" : "GYRO", rotationDegrees(rel),
+                      std::abs(gyroSteps[i]), pairs[i].inliers, pairs[i].residualPx);
+        note += text;
+        geometry.pairDegrees.push_back(rotationDegrees(rel));
+        geometry.pairResidualPx.push_back(pairs[i].fromImages ? pairs[i].residualPx : -1.0);
+        geometry.pairInliers.push_back(pairs[i].inliers);
+    }
+    if (imagePairs == 0) {
+        note += "rotation stitch: no pair matched by images; ";
+        return {};  // the gyro chain (FOV and attitude fitted on the overlaps) handles it
+    }
+    if (std::abs(gyroScale - 1.0) > 0.05) {
+        char text[64];
+        std::snprintf(text, sizeof(text), "gyro scale %.2f; ", gyroScale);
+        note += text;
+    }
+    std::vector<cv::detail::CameraParams> cameras(count);
+    for (size_t i = 0; i < count; ++i) {
+        cameras[i].focal = f;
+        cameras[i].aspect = 1.0;
+        cameras[i].ppx = msize.width / 2.0;
+        cameras[i].ppy = msize.height / 2.0;
+        cv::Mat(world[i]).convertTo(cameras[i].R, CV_32F);
+    }
+    // Bundle adjustment over the image pairs (rays), focal shared; skipped when it wanders.
+    if (imagePairs >= 2 && std::getenv("PANORAMA_NO_BA") == nullptr) {
+        try {
+            std::vector<cv::detail::MatchesInfo> matches(count * count);
+            for (size_t i = 1; i < count; ++i) {
+                if (!pairs[i].fromImages) continue;
+                for (int dir = 0; dir < 2; ++dir) {
+                    cv::detail::MatchesInfo& m = matches[dir == 0 ? (i - 1) * count + i : i * count + i - 1];
+                    m.src_img_idx = static_cast<int>(dir == 0 ? i - 1 : i);
+                    m.dst_img_idx = static_cast<int>(dir == 0 ? i : i - 1);
+                    for (size_t k = 0; k < pairs[i].matches.size(); ++k) {
+                        cv::DMatch d = pairs[i].matches[k];
+                        if (dir == 1) std::swap(d.queryIdx, d.trainIdx);
+                        m.matches.push_back(d);
+                    }
+                    m.inliers_mask = pairs[i].mask;
+                    m.num_inliers = pairs[i].inliers;
+                    m.confidence = 2.0;
+                    m.H = cv::Mat::eye(3, 3, CV_64F);
+                }
+            }
+            std::vector<cv::detail::CameraParams> adjusted = cameras;
+            cv::detail::BundleAdjusterRay adjuster;
+            adjuster.setConfThresh(1.0);
+            if (adjuster(features, matches, adjusted)) {
+                bool sane = true;
+                for (size_t i = 0; i < count && sane; ++i) {
+                    cv::Mat x, y;
+                    adjusted[i].R.convertTo(x, CV_64F);
+                    cameras[i].R.convertTo(y, CV_64F);
+                    // BA may rotate the whole set; compare relative turns only.
+                    if (i > 0) {
+                        cv::Mat px, py;
+                        adjusted[i - 1].R.convertTo(px, CV_64F);
+                        cameras[i - 1].R.convertTo(py, CV_64F);
+                        const double before = rotationDegrees(cv::Matx33d(reinterpret_cast<double*>(cv::Mat(py.t() * y).data)));
+                        const double after = rotationDegrees(cv::Matx33d(reinterpret_cast<double*>(cv::Mat(px.t() * x).data)));
+                        sane = std::abs(before - after) < 3.0;
+                    }
+                }
+                sane = sane && std::abs(adjusted[0].focal / f - 1.0) < 0.2;
+                if (sane) {
+                    char text[96];
+                    std::snprintf(text, sizeof(text), "bundle adjusted (focal %.0f->%.0f); ", f, adjusted[0].focal);
+                    note += text;
+                    cameras = adjusted;
+                } else note += "bundle adjustment rejected; ";
+            }
+        } catch (const cv::Exception& error) {
+            note += std::string("bundle adjustment threw: ") + error.err + "; ";
+        }
+    }
+    stamp("adjust");
+    if (!(haveTilt && count >= 3 && levelWithGravity(cameras, pitchDegrees, rollDegrees, note)))
+        levelPanAxis(cameras, note);
+    // Relative rotations after adjustment, for the strip masks.
+    std::vector<cv::Matx33d> R(count);
+    for (size_t i = 0; i < count; ++i) {
+        cv::Mat r;
+        cameras[i].R.convertTo(r, CV_64F);
+        R[i] = cv::Matx33d(reinterpret_cast<double*>(r.data));
+    }
+    // Compose at <= 2000 px.
+    const double cs = std::min(1.0, 2000.0 / std::max(images[0].cols, images[0].rows));
+    const double toCompose = cs / ms;
+    const double focal = cameras[0].focal * toCompose;
+    cv::detail::CylindricalWarper warper(static_cast<float>(focal));
+    std::vector<cv::UMat> warped(count), warpedMasks(count);
+    std::vector<cv::Point> corners(count);
+    std::vector<cv::Size> sizes(count);
+    for (size_t i = 0; i < count; ++i) {
+        if (isCancelled()) return {};
+        cv::Mat image;
+        cv::resize(images[i], image, cv::Size(), cs, cs, cv::INTER_AREA);
+        cv::Mat K = cv::Mat::eye(3, 3, CV_32F);
+        K.at<float>(0, 0) = K.at<float>(1, 1) = static_cast<float>(focal);
+        K.at<float>(0, 2) = image.cols / 2.f;
+        K.at<float>(1, 2) = image.rows / 2.f;
+        const cv::Matx33d previous = i > 0 ? R[i].t() * R[i - 1] : cv::Matx33d::eye();
+        const cv::Matx33d next = i + 1 < count ? R[i].t() * R[i + 1] : cv::Matx33d::eye();
+        // toOther maps this frame's rays into the other's: R_other^T R_this.
+        const cv::Matx33d toPrevious = previous.t(), toNext = next.t();
+        cv::Mat mask = stripMask(image.size(), focal, i > 0 ? &toPrevious : nullptr,
+                                 i + 1 < count ? &toNext : nullptr);
+        cv::Mat Rf;
+        cameras[i].R.convertTo(Rf, CV_32F);
+        cv::Mat w, wm;
+        corners[i] = warper.warp(image, K, Rf, cv::INTER_LINEAR, cv::BORDER_REFLECT, w);
+        warper.warp(mask, K, Rf, cv::INTER_NEAREST, cv::BORDER_CONSTANT, wm);
+        warped[i] = w.getUMat(cv::ACCESS_READ).clone();
+        warpedMasks[i] = wm.getUMat(cv::ACCESS_READ).clone();
+        sizes[i] = w.size();
+    }
+    stamp("warp");
+    BoundedGainCompensator gains;
+    // Gains are estimated on quarter-size warps (as stitching_detailed does at seam scale) and
+    // applied at full size; full-size estimation cost ~10 s for four frames.
+    std::vector<std::pair<cv::UMat, uchar>> gainMasks;
+    std::vector<cv::UMat> gainImages(count);
+    std::vector<cv::Point> gainCorners(count);
+    for (size_t i = 0; i < count; ++i) {
+        cv::UMat small, smallMask;
+        cv::resize(warped[i], small, cv::Size(), 0.25, 0.25, cv::INTER_AREA);
+        cv::resize(warpedMasks[i], smallMask, small.size(), 0, 0, cv::INTER_NEAREST);
+        gainImages[i] = small;
+        gainMasks.emplace_back(smallMask, 255);
+        gainCorners[i] = cv::Point(corners[i].x / 4, corners[i].y / 4);
+    }
+    gains.feed(gainCorners, gainImages, gainMasks);
+    std::vector<cv::UMat> seamImages(count), seamMasks(count);
+    for (size_t i = 0; i < count; ++i) {
+        gains.apply(static_cast<int>(i), corners[i], warped[i], warpedMasks[i]);
+        warped[i].convertTo(seamImages[i], CV_32F);
+        seamMasks[i] = warpedMasks[i].clone();
+    }
+    stamp("gain");
+    cv::detail::VoronoiSeamFinder seams;
+    seams.find(seamImages, corners, seamMasks);
+    stamp("seam");
+    cv::detail::MultiBandBlender blender(false, 5);
+    blender.prepare(cv::detail::resultRoi(corners, sizes));
+    for (size_t i = 0; i < count; ++i) {
+        cv::Mat s;
+        warped[i].convertTo(s, CV_16S);
+        cv::Mat seamMask;
+        seamMasks[i].copyTo(seamMask);
+        cv::Mat dilated;
+        cv::dilate(seamMask, dilated, cv::Mat());  // standard stitching_detailed treatment
+        cv::Mat full;
+        warpedMasks[i].copyTo(full);
+        blender.feed(s, dilated & full, corners[i]);
+    }
+    cv::Mat result, resultMask;
+    blender.blend(result, resultMask);
+    result.convertTo(result, CV_8U);
+    stamp("blend");
+    validityOut = resultMask;
+    char text[96];
+    std::snprintf(text, sizeof(text), "rotation stitch %d/%zu image pairs, centre strips; ",
+                  imagePairs, count - 1);
+    note += text;
+    geometry.method = imagePairs == static_cast<int>(count - 1) ? 0 : 1;
+    return result;
+}
+
 }  // namespace
 
 // Returns an empty string on success, otherwise the failure reason.
@@ -1358,6 +1774,22 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         const bool haveGyro = yawDegrees.size() == images.size() && span > 1.0;
         const char* forced = std::getenv("PANORAMA_FORCE_METHOD");  // host harness only
         const std::string force = forced == nullptr ? "" : forced;
+        // Primary: image-measured pair rotations seeded by the gyro, centre strips, levelled.
+        if (yawDegrees.size() == images.size() && sweepAxis == 0
+                && (force.empty() || force == "rotation")) {
+            try {
+                std::string rotationNote;
+                panorama = rotationStitch(images, yawDegrees, pitchDegrees, rollDegrees,
+                                          fieldOfViewDegrees, validity, rotationNote, geometry, isCancelled);
+                if (!panorama.empty()) {
+                    note += rotationNote;
+                    gyroUsed = true;  // already a cylinder; crop below, no GPano
+                } else reasons += rotationNote + "rotation stitch empty; ";
+            } catch (const cv::Exception& error) {
+                panorama.release();
+                reasons += std::string("rotation stitch threw: ") + error.err + "; ";
+            }
+        }
         // Feature registration (bundle adjusted, graph-cut seams, multiband blend) gives the
         // clean result. Every OpenCV failure is caught: the gyro paths below always follow.
         const size_t attemptCount = sizeof(kFeatureAttempts) / sizeof(kFeatureAttempts[0]);

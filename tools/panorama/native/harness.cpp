@@ -8,6 +8,9 @@
 //       Renders a horizontal sweep of pinhole frames (1440x1080, like the preview grab) from a
 //       procedural scene or from source.jpg treated as a 360x90 degree equirectangular image,
 //       adds gyro noise, stitches them and checks size, aspect and black borders.
+//   harness replay <dir>
+//       Re-stitches a kept sweep (files/panorama-debug/<ts>/ with manifest.json) and checks
+//       optional expect.txt lines "pair minDeg maxDeg maxResidualPx" (pair k = frames k-1..k).
 //   harness stitch <out.jpg> <fov> <yaw[:pitch:roll],...> <frame1.jpg> ...
 //       Stitches real frames (for example pulled from a sweep workspace) with their yaw angles.
 #include "../../../app/src/main/cpp/panorama_core.h"
@@ -21,6 +24,8 @@
 #include <cstdio>
 #include <algorithm>
 #include <random>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 
 namespace {
@@ -159,9 +164,10 @@ bool letterboxed(const cv::Mat& frame) {
 
 int stitch(const std::vector<std::string>& frames, const std::vector<double>& yaws, double fov,
            const std::string& out, int& w, int& h, const std::vector<double>& pitch = {},
-           const std::vector<double>& roll = {}) {
+           const std::vector<double>& roll = {}, PanoramaGeometry* geometryOut = nullptr) {
     std::string note;
-    PanoramaGeometry geometry;
+    PanoramaGeometry local;
+    PanoramaGeometry& geometry = geometryOut ? *geometryOut : local;
     const auto t0 = std::chrono::steady_clock::now();
     const std::string error = panoramaStitch(frames, yaws, fov, out, [](int) {},
             [] { return false; }, w, h, note, geometry, 0, pitch, roll);
@@ -240,6 +246,57 @@ int main(int argc, char** argv) {
                 && h < frameHeight * 1.6 && darkShare < 0.01 && spread >= 0 && spread < h * 0.025;  // 2.5% of the height
         std::printf("%s width %d (expected ~%.0f), height %d, black %.2f%%, horizon spread %dpx\n",
                     ok ? "PASS" : "FAIL", w, expectedWidth, h, darkShare * 100.0, spread);
+        return ok ? 0 : 1;
+    }
+    if (argc >= 3 && std::string(argv[1]) == "replay") {
+        // replay <dir>: runs the kept sweep's manifest "harness" line on its frames, writes
+        // <dir>/out.jpg and checks <dir>/expect.txt lines "pair minDeg maxDeg maxResidualPx".
+        const std::string dir = argv[2];
+        std::ifstream in(dir + "/manifest.json");
+        std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t key = json.find("\"harness\"");
+        const size_t colon = key == std::string::npos ? key : json.find(':', key);
+        const size_t quote = colon == std::string::npos ? colon : json.find('"', colon);
+        if (quote == std::string::npos) { std::printf("FAIL no harness line in %s\n", dir.c_str()); return 1; }
+        const size_t start = quote + 1, end = json.find('"', start);
+        std::stringstream line(json.substr(start, end - start));
+        std::vector<std::string> words;
+        for (std::string word; line >> word;) words.push_back(word);
+        if (words.size() < 6) return 1;
+        std::vector<double> yaws, pitches, rolls;
+        std::stringstream list(words[4]);
+        for (std::string item; std::getline(list, item, ',');) {
+            double v[3] = {0, 0, 0};
+            std::stringstream parts(item);
+            std::string part;
+            for (int k = 0; k < 3 && std::getline(parts, part, ':'); ++k) v[k] = std::atof(part.c_str());
+            yaws.push_back(v[0]);
+            pitches.push_back(v[1]);
+            rolls.push_back(v[2]);
+        }
+        std::vector<std::string> frames;
+        for (size_t k = 5; k < words.size(); ++k) frames.push_back(dir + "/" + words[k]);
+        int w = 0, h = 0;
+        PanoramaGeometry geometry;
+        if (stitch(frames, yaws, std::atof(words[3].c_str()), dir + "/out.jpg", w, h, pitches, rolls,
+                   &geometry) != 0) return 1;
+        cv::Mat result = cv::imread(dir + "/out.jpg", cv::IMREAD_GRAYSCALE);
+        const double darkShare = cv::countNonZero(result <= 2) / static_cast<double>(result.total());
+        bool ok = darkShare < 0.01;
+        std::ifstream expect(dir + "/expect.txt");
+        for (int pair; expect >> pair;) {
+            double lo, hi, residual;
+            expect >> lo >> hi >> residual;
+            const size_t k = static_cast<size_t>(pair - 1);
+            const bool have = k < geometry.pairDegrees.size();
+            const double deg = have ? geometry.pairDegrees[k] : -1, res = have ? geometry.pairResidualPx[k] : -1;
+            const bool pass = have && deg >= lo && deg <= hi && res >= 0 && res <= residual;
+            std::printf("  pair %d-%d %.1fdeg residual %.1fpx (want %.0f..%.0f, <%.1f) %s\n", pair - 1, pair,
+                        deg, res, lo, hi, residual, pass ? "ok" : "BAD");
+            ok = ok && pass;
+        }
+        std::printf("%s replay %s -> %dx%d, black %.2f%%\n", ok ? "PASS" : "FAIL", dir.c_str(), w, h,
+                    darkShare * 100.0);
         return ok ? 0 : 1;
     }
     if (argc >= 6 && std::string(argv[1]) == "stitch") {
