@@ -12677,9 +12677,8 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             b.addTarget(reader.getSurface());
             if (!isUltraHdrReader(reader)) {
                 b.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION);
-            } else {
-                applyOisMode(b, true);
             }
+            applyOisMode(b, true);
             CaptureRequest.Key<?>[] copied = {
                     CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_AE_MODE,
                     CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AWB_MODE,
@@ -14802,49 +14801,29 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * active physical member on logical sessions so the right lens is
      * targeted. Returns true when the plain set succeeded.
      */
-    private CameraCharacteristics mOplusOisChars;
-    private CaptureRequest.Key<Integer> mOplusOisKey;
+    private static final CaptureRequest.Key<Integer> OPLUS_OIS_KEY =
+            new CaptureRequest.Key<>(PhotoStabilization.OPLUS_OIS_CONTROL_MODE, Integer.class);
+    /** Cleared once the HAL rejects the vendor tag; the key is set without being advertised. */
+    private volatile boolean mOplusOisTagUsable = true;
 
-    /** Vendor OIS request key when the open camera advertises it, else null. */
-    private CaptureRequest.Key<Integer> oplusOisKey() {
-        CameraCharacteristics chars = mCameraCharacteristics;
-        if (chars == null) return null;
-        if (chars != mOplusOisChars) {
-            mOplusOisChars = chars;
-            mOplusOisKey = null;
-            try {
-                for (CaptureRequest.Key<?> key : chars.getAvailableCaptureRequestKeys()) {
-                    if (PhotoStabilization.OPLUS_OIS_CONTROL_MODE.equals(key.getName())) {
-                        mOplusOisKey = new CaptureRequest.Key<>(
-                                PhotoStabilization.OPLUS_OIS_CONTROL_MODE, Integer.class);
-                        break;
-                    }
-                }
-                Log.d(TAG, "OPLUS_OIS key " + PhotoStabilization.OPLUS_OIS_CONTROL_MODE
-                        + (mOplusOisKey != null ? " advertised" : " not advertised"));
-            } catch (RuntimeException e) {
-                Log.w(TAG, "OPLUS_OIS key lookup failed", e);
-            }
-        }
-        return mOplusOisKey;
-    }
-
-    /** Mirrors the OIS choice to the OPPO vendor key (see PhotoStabilization for the TODO on its values). */
+    /**
+     * Mirrors the OIS choice to the OPPO vendor key on every preview and still request. The key is
+     * not in getAvailableCaptureRequestKeys, so it is gated on the vendor tag existing (set throws
+     * IllegalArgumentException otherwise). 0 = normal OIS (CamX mode 3), 1 = OIS off (mode 5).
+     */
     private boolean setOplusOisMode(CaptureRequest.Builder builder, boolean on) {
-        CaptureRequest.Key<Integer> key = oplusOisKey();
-        if (key == null) return false;
+        if (!mOplusOisTagUsable) return false;
         try {
-            builder.set(key, PhotoStabilization.oplusValue(on));
+            builder.set(OPLUS_OIS_KEY, PhotoStabilization.oplusValue(on));
             return true;
+        } catch (IllegalArgumentException e) {
+            mOplusOisTagUsable = false;
+            Log.d(TAG, "OPLUS_OIS vendor tag unavailable: " + e.getMessage());
+            return false;
         } catch (RuntimeException e) {
             Log.w(TAG, "OPLUS_OIS key not accepted: " + e.getMessage());
             return false;
         }
-    }
-
-    /** Frames a burst may need: the Settings count or a larger fixed FRAMES choice. */
-    private static int burstCapacity() {
-        return Math.max(PhotonCamera.getSettings().frameCount, PreferenceKeys.getFixedStillFrames());
     }
 
     /** Applies the STEADY choice of a still mode to the live preview. */
@@ -14853,6 +14832,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         applyOisMode(mPreviewRequestBuilder, false);
         rebuildPreviewBuilder();
     }
+
+    /** Frames a burst may need: the Settings count or a larger fixed FRAMES choice. */
+    private static int burstCapacity() {
+        return Math.max(PhotonCamera.getSettings().frameCount, PreferenceKeys.getFixedStillFrames());
+    }
+
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private boolean setOisMode(CaptureRequest.Builder builder, int mode, String memberId) {

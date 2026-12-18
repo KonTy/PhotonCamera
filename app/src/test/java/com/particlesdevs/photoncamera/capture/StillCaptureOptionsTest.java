@@ -26,7 +26,8 @@ public class StillCaptureOptionsTest {
         assertEquals(0, PhotoStabilization.legacyCode("on"));
         assertEquals(1, PhotoStabilization.legacyCode("auto"));
         assertEquals(2, PhotoStabilization.legacyCode("off"));
-        assertEquals(1, PhotoStabilization.oplusValue(true));
+        assertEquals(0, PhotoStabilization.oplusValue(true));
+        assertEquals(1, PhotoStabilization.oplusValue(false));
         assertEquals(0x811900fc, PhotoStabilization.OPLUS_OIS_CONTROL_MODE_TAG);
     }
 
