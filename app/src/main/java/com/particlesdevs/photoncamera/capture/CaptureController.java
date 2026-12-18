@@ -13271,6 +13271,9 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             image.close();
             releaseBracketSlot(bracket, shot);
             int count = w * h;
+            double[] edge = HdrRawMerge.edgeMeans(bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), w, h, 300);
+            Log.d(TAG, "HIRES_BRACKET frame " + index + " right300 mean=" + Math.round(edge[0])
+                    + " left-of-it mean=" + Math.round(edge[1]));
             if (index == 0) {
                 bracket.width = w;
                 bracket.height = h;
@@ -13279,7 +13282,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 bracket.plan = new HdrRawMerge.Plan(levels[0], levels[1], bracket.planned);
                 bracket.weights = Allocator.allocate(count);
                 HdrRawMerge.initReference(bracket.plan,
-                        bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), bracket.weights, count);
+                        bayer.order(ByteOrder.nativeOrder()).asShortBuffer(), bracket.weights, w, h);
             } else {
                 try {
                     if (w != bracket.width || h != bracket.height || bracket.reference == null) {
@@ -13288,7 +13291,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                     double multiplier = exposureProduct(shot.result) / bracket.meteredProduct;
                     HdrRawMerge.merge(bracket.plan, bracket.reference.order(ByteOrder.nativeOrder()).asShortBuffer(),
                             bracket.weights, bayer.order(ByteOrder.nativeOrder()).asShortBuffer(),
-                            levels[0], levels[1], multiplier, count);
+                            levels[0], levels[1], multiplier, w, h);
                     Log.d(TAG, "HIRES_BRACKET merged frame " + index + " x" + multiplier);
                 } finally {
                     Allocator.free(bayer);
