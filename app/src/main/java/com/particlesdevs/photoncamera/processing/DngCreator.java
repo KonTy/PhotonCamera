@@ -3,6 +3,8 @@ package com.particlesdevs.photoncamera.processing;
 import android.media.Image;
 import android.os.Build;
 
+import com.particlesdevs.photoncamera.util.Log;
+
 import com.particlesdevs.photoncamera.processing.render.Parameters;
 
 import java.io.OutputStream;
@@ -368,7 +370,10 @@ public class DngCreator {
      * Set the compression type for the DNG image
      * @param useCompression true to use compression, false to store uncompressed
      */
+    private boolean compressed;
+
     public void setCompression(boolean useCompression) {
+        compressed = useCompression;
         setCompression(nativePtr, useCompression);
     }
 
@@ -440,6 +445,13 @@ public class DngCreator {
         ByteBuffer dngData = createDNG(nativePtr, width, height, buffer);
         if (dngData == null) {
             throw new RuntimeException("Failed to create DNG data");
+        }
+        long minimum = DngSize.minimumBytes(width, height, compressed);
+        Log.d(TAG, "DNG " + width + "x" + height + " bytes=" + dngData.remaining());
+        if (dngData.remaining() < minimum) {
+            freeDNG(dngData);
+            throw new RuntimeException("DNG has no image data: " + dngData.remaining()
+                    + " bytes for " + width + "x" + height);
         }
 
         // Stream directly out of the native buffer: a full-size heap copy of

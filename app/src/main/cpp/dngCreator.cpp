@@ -750,8 +750,12 @@ public:
                         encoding_table_size);
                 dng_image0->SetImageData(reinterpret_cast<const unsigned char*>(dataToProcess), packed_size);
             } else {
-                dng_image0->SetImageData(reinterpret_cast<const unsigned char*>(dataToProcess),
-                                         actualWidth * actualHeight * metadata.bps / 8);
+                // size_t: 16320 x 12256 x 16 bits overflows int and left the DNG without pixels.
+                const size_t bytes = static_cast<size_t>(actualWidth) * static_cast<size_t>(actualHeight)
+                        * static_cast<size_t>(metadata.bps) / 8;
+                if (!dng_image0->SetImageData(reinterpret_cast<const unsigned char*>(dataToProcess), bytes)) {
+                    LOGE("SetImageData failed for %zu bytes", bytes);
+                }
             }
         }
         dng_writer.AddImage(dng_image0);
