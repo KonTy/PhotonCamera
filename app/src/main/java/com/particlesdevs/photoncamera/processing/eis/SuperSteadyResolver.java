@@ -72,6 +72,22 @@ public final class SuperSteadyResolver {
         return new Result(new Settings(resolution, fps, false, false), changes);
     }
 
+    /** Short label of a video size: 8K, 4K, 1080p, 720p, else WxH. */
+    public static String resolutionLabel(String resolution) {
+        int[] size = parse(resolution);
+        if (size == null) return String.valueOf(resolution);
+        int h = Math.min(size[0], size[1]);
+        if (h == 4320) return "8K";
+        if (h == 2160) return "4K";
+        if (h == 1080 || h == 720) return h + "p";
+        return size[0] + "x" + size[1];
+    }
+
+    /** Neutral confirmation of the resulting mode, e.g. "Super Steady on \u00b7 4K30". */
+    public static String summary(String name, String resolution, int fps) {
+        return name + " on \u00b7 " + resolutionLabel(resolution) + fps;
+    }
+
     private static int[] parse(String resolution) {
         if (resolution == null) return null;
         String[] p = resolution.split("x");

@@ -27,4 +27,14 @@ public class SuperSteadyResolverTest {
         assertFalse(SuperSteadyResolver.fits(new SuperSteadyResolver.Settings("3840x2160", 30, false, true)));
         assertTrue(SuperSteadyResolver.fits(new SuperSteadyResolver.Settings("3840x2160", 30, false, false)));
     }
+
+    @Test public void neutralSummaryNamesTheResultingMode() {
+        SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(
+                new SuperSteadyResolver.Settings("7680x4320", 60, false, true));
+        assertEquals("Super Steady on \u00b7 4K30",
+                SuperSteadyResolver.summary("Super Steady", r.settings.resolution, r.settings.fps));
+        assertEquals("8K", SuperSteadyResolver.resolutionLabel("7680x4320"));
+        assertEquals("1080p", SuperSteadyResolver.resolutionLabel("1920x1080"));
+        assertEquals("2560x1440", SuperSteadyResolver.resolutionLabel("2560x1440"));
+    }
 }

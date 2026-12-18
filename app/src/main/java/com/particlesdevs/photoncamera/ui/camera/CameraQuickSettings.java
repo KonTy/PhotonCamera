@@ -1160,11 +1160,15 @@ final class CameraQuickSettings {
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;
             case BRACKET: changes.put(Key.KEY_BRACKETING_MODE, value); break;
             case STABILIZATION:
+                // Stabilization picks never ask: the required settings follow silently and a
+                // neutral toast states the resulting mode (user rule, overrides confirm-on-conflict).
                 changes.put(Key.KEY_EIS_PHOTO, value);
                 int stab = Integer.parseInt(value);
                 if (stab == PreferenceKeys.STABILIZATION_SUPER || stab == PreferenceKeys.STABILIZATION_HORIZON)
                     resolveSuperSteady(changes);
                 if (stab == PreferenceKeys.STABILIZATION_AUTO_FRAME) resolveAutoFrame(changes);
+                infoNotices.clear();
+                stabilizationToast = stabilizationSummary(stab, changes);
                 break;
             case BITRATE: changes.put(PreferenceKeys.isVideoLab() ? Key.KEY_VIDEO_BITRATE : Key.KEY_VIDEO_BITRATE, value); break;
             case SCREEN_OFF:
@@ -1215,6 +1219,7 @@ final class CameraQuickSettings {
             changes.put(Key.KEY_EIS_PHOTO, Integer.toString(PreferenceKeys.STABILIZATION_STANDARD));
             infoNotices.add("Super steady needs 4K30 or lower SDR: steadiness switched to Standard.");
         }
+        if (field == Field.STABILIZATION) infoNotices.clear();
         if (!infoNotices.isEmpty()) {
             String body = android.text.TextUtils.join("\n- ", infoNotices);
             infoNotices.clear();
@@ -1253,6 +1258,12 @@ final class CameraQuickSettings {
                 camera.restartCamera();
             }
             else if (field == Field.FPS && !(video() && PreferenceKeys.isVideoLab())) camera.applyFpsRange();
+            else if (field == Field.STABILIZATION && (changes.containsKey(Key.KEY_VIDEO_RESOLUTION)
+                    || changes.containsKey(Key.KEY_FPS_PREVIEW) || changes.containsKey(Key.KEY_VIDEO_LAB)
+                    || changes.containsKey(Key.KEY_VIDEO_HDR) || changes.containsKey(Key.KEY_VIDEO_APV))) {
+                camera.beginPreviewModeChange();
+                camera.restartCamera();
+            }
             else if (field == Field.STABILIZATION) camera.applyVideoStabilization();
             else if (field == Field.SCREEN_OFF)
                 camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
@@ -1270,6 +1281,10 @@ final class CameraQuickSettings {
                 PreferenceKeys.rememberStillResolution();
             }
             owner.refreshCaptureSettings();
+            if (field == Field.STABILIZATION && stabilizationToast != null) {
+                com.particlesdevs.photoncamera.util.UserMessages.info(stabilizationToast);
+                stabilizationToast = null;
+            }
             if (video() && (field == Field.COLOR || field == Field.RESOLUTION || field == Field.FPS)
                     && PreferenceKeys.isVideoLabRecordOnlyHdr()
                     && "7680x4320".equals(PreferenceKeys.getVideoResolution())
@@ -1456,14 +1471,19 @@ final class CameraQuickSettings {
         SuperSteadyResolver.Settings now = resultingVideoSettings(changes);
         SuperSteadyResolver.Result r = SuperSteadyResolver.toSuperSteady(now);
         if (r.changes.isEmpty()) return;
+        if (!r.settings.resolution.equals(now.resolution)) {
+            // Leaving 8K restores the pre-8K codec/bitrate; Super steady's own limits are applied after.
+            resolveEightK(changes, r.settings.resolution);
+            changes.put(Key.KEY_VIDEO_RESOLUTION, r.settings.resolution);
+        }
         changes.put(Key.KEY_VIDEO_HDR, "0");
-        if (now.lab) {
+        if (now.lab || "1".equals(changes.get(Key.KEY_VIDEO_LAB))) {
             changes.put(Key.KEY_VIDEO_LAB, "0");
             changes.put(Key.KEY_VIDEO_LAB_SLOW_MOTION, "0");
             changes.put(Key.KEY_VIDEO_LAB_REGULAR_SLOW_MOTION, "0");
             changes.put(Key.KEY_VIDEO_LAB_RECORD_ONLY_HDR, "0");
         }
-        if (now.lab || now.fps != r.settings.fps) {
+        if (now.lab || now.fps != r.settings.fps || changes.containsKey(Key.KEY_FPS_PREVIEW)) {
             int mode;
             try {
                 mode = VideoModeSupport.modeForFps(r.settings.fps);
@@ -1472,7 +1492,27 @@ final class CameraQuickSettings {
             }
             changes.put(Key.KEY_FPS_PREVIEW, Integer.toString(mode));
         }
-        PhotonCamera.showToast("Super steady: " + android.text.TextUtils.join(", ", r.changes));
+        Log.d("CameraQuickSettings", "Super steady adjusted: " + android.text.TextUtils.join(", ", r.changes));
+    }
+
+    /** Pending neutral toast for the last stabilization pick, shown once the settings are applied. */
+    private String stabilizationToast;
+
+    private String stabilizationSummary(int stab, Map<Key, String> changes) {
+        String resolution = changes.getOrDefault(Key.KEY_VIDEO_RESOLUTION, PreferenceKeys.getVideoResolution());
+        int fps = resultingVideoSettings(changes).fps;
+        switch (stab) {
+            case PreferenceKeys.STABILIZATION_SUPER:
+                return SuperSteadyResolver.summary("Super Steady", resolution, fps);
+            case PreferenceKeys.STABILIZATION_HORIZON:
+                return SuperSteadyResolver.summary("Horizon lock", resolution, fps);
+            case PreferenceKeys.STABILIZATION_AUTO_FRAME:
+                return "Auto framing on \u00b7 4K window from 8K";
+            case PreferenceKeys.STABILIZATION_STANDARD:
+                return SuperSteadyResolver.summary("Standard stabilization", resolution, fps);
+            default:
+                return "Stabilization off";
+        }
     }
 
     private static final String EIGHT_K_SAVED = "pref_8k_saved_settings", EIGHT_K_ENTERED = "pref_8k_entered_settings";
