@@ -17,13 +17,16 @@ import java.nio.ShortBuffer;
 /**
  * OpenGL ES 3 port of {@link MultiCellCfa#binCells} and {@link MultiCellCfa#remosaic} with the
  * same math. Owns a private EGL context on the calling thread (restoring any previously current
- * one on close); not thread safe. Remosaic runs two passes per tile: per-colour horizontal p-tap
- * sums of the white-balanced samples (alpha = the sample itself) into RGBA32F, then the final
- * edge-directed pass summing p rows of those per window. Outputs pack two 16-bit pixels per
- * RGBA8 texel so readback is always GL_RGBA/GL_UNSIGNED_BYTE.
+ * one on close); not thread safe. Remosaic runs three passes per tile: per-colour horizontal
+ * p-tap sums of the white-balanced samples (alpha = the sample itself) into RGBA32F, vertical
+ * p-row sums of those (one texel = one p x p window), then the edge-directed pass that reads
+ * one texel per window. Outputs pack two 16-bit pixels per
+ * RGBA8 texel so readback is always GL_RGBA/GL_UNSIGNED_BYTE. Tiles are pipelined: inputs and
+ * outputs are double buffered and read back asynchronously through two pixel-pack buffers, so
+ * the GPU renders tile k while the CPU uploads tile k+1 and copies tile k-1 out.
  */
 public final class GpuMultiCellCfa implements AutoCloseable {
-    static final int CORE_W = 2048, CORE_H = 1024;
+    static final int CORE_W = 4096, CORE_H = 1024;
     private static final int MAX_GAINS = 64;
 
     private static final String VERTEX = "#version 300 es\n"
@@ -87,6 +90,21 @@ public final class GpuMultiCellCfa implements AutoCloseable {
             + "  oColor = r;\n"
             + "}\n";
 
+    /** Vertical p-row sums of the horizontal sums: rgb = per-colour p x p window sums, a = luminance. */
+    private static final String VSUM = COMMON
+            + "uniform sampler2D uH;\n"
+            + "uniform ivec2 uTexSize;\nuniform int uCell;\n"
+            + "void main() {\n"
+            + "  ivec2 o = ivec2(gl_FragCoord.xy);\n"
+            + "  int p = 2 * uCell;\n"
+            + "  vec3 s = vec3(0.0);\n"
+            + "  for (int i = 0; i < p; i++) {\n"
+            + "    int y = o.y + i;\n"
+            + "    if (y < uTexSize.y) s += texelFetch(uH, ivec2(o.x, y), 0).rgb;\n"
+            + "  }\n"
+            + "  oColor = vec4(s, texelFetch(uH, o, 0).a);\n"
+            + "}\n";
+
     private static final String FINAL = COMMON
             + "uniform sampler2D uH;\n"
             + "uniform ivec2 uHOrg;\nuniform ivec2 uOutOrg;\nuniform ivec2 uSize;\n"
@@ -114,8 +132,7 @@ public final class GpuMultiCellCfa implements AutoCloseable {
             + "  float nt = colorCount(x0, x1, y0, y1, t);\n"
             + "  float na = colorCount(x0, x1, y0, y1, c);\n"
             + "  if (nt == 0.0 || na == 0.0) return 1.0;\n"
-            + "  vec3 s = vec3(0.0);\n"
-            + "  for (int y = y0; y < y1; y++) s += texelFetch(uH, ivec2(wx, y) - uHOrg, 0).rgb;\n"
+            + "  vec3 s = texelFetch(uH, ivec2(wx, wy) - uHOrg, 0).rgb;\n"
             + "  float sa = s[c], st = s[t];\n"
             + "  if (sa <= 1e-6 * na) return 1.0;\n"
             + "  return max(0.0, (st / nt) / (sa / na));\n"
@@ -154,7 +171,14 @@ public final class GpuMultiCellCfa implements AutoCloseable {
     private EGLSurface surface = EGL14.EGL_NO_SURFACE;
     private final int maxTexture;
     private final int[] vao = new int[1];
-    private int binProg, hProg, finalProg;
+    private int binProg, hProg, vProg, finalProg;
+    /** Upload / wait-for-GPU+readback / copy-out times of the last call, for the logs. */
+    private long uploadNs, waitNs, copyNs;
+
+    public String lastTimings() {
+        return String.format(java.util.Locale.US, "upload=%d wait=%d copy=%d ms",
+                uploadNs / 1_000_000, waitNs / 1_000_000, copyNs / 1_000_000);
+    }
 
     public GpuMultiCellCfa() {
         prevDisplay = EGL14.eglGetCurrentDisplay();
@@ -217,10 +241,11 @@ public final class GpuMultiCellCfa implements AutoCloseable {
         if (stats.gains.length > MAX_GAINS) throw new UnsupportedOperationException("cell " + stats.cell);
         if (binProg == 0) binProg = program(BIN);
         int tw = TilePlan.coreSize(CORE_W, maxTexture / 2, 0), th = TilePlan.coreSize(CORE_H, maxTexture / 2, 0);
-        int texIn = texture(GLES30.GL_R16UI, 2 * tw, 2 * th);
-        int texOut = texture(GLES30.GL_RGBA8, (tw + 1) / 2, th);
-        int fbo = framebuffer(texOut);
-        ByteBuffer rb = ByteBuffer.allocateDirect((tw + 1) / 2 * 4 * th).order(ByteOrder.nativeOrder());
+        int[] texIn = {texture(GLES30.GL_R16UI, 2 * tw, 2 * th), texture(GLES30.GL_R16UI, 2 * tw, 2 * th)};
+        int[] texOut = {texture(GLES30.GL_RGBA8, (tw + 1) / 2, th), texture(GLES30.GL_RGBA8, (tw + 1) / 2, th)};
+        int[] fbo = {framebuffer(texOut[0]), framebuffer(texOut[1])};
+        Readback rb = new Readback((tw + 1) / 2 * 4 * th);
+        resetTimings();
         try {
             GLES30.glUseProgram(binProg);
             GLES30.glUniform1i(loc(binProg, "uIn"), 0);
@@ -229,17 +254,22 @@ public final class GpuMultiCellCfa implements AutoCloseable {
             GLES30.glUniform1f(loc(binProg, "uBlack"), black);
             GLES30.glUniform1i(loc(binProg, "uWhite"), white);
             GLES30.glUniform1fv(loc(binProg, "uGain"), stats.gains.length, stats.gains, 0);
+            int k = 0;
             for (int[] t : TilePlan.tiles(ow, oh, tw, th)) {
+                int b = k++ & 1;
                 int cw = t[2] - t[0], ch = t[3] - t[1];
-                upload(texIn, in, stride, 2 * t[0], 2 * t[1], 2 * cw, 2 * ch);
+                upload(texIn[b], in, stride, 2 * t[0], 2 * t[1], 2 * cw, 2 * ch);
                 GLES30.glUseProgram(binProg);
                 GLES30.glUniform2i(loc(binProg, "uInOrg"), 2 * t[0], 2 * t[1]);
                 GLES30.glUniform2i(loc(binProg, "uOutOrg"), t[0], t[1]);
-                draw(fbo, (cw + 1) / 2, ch);
-                readBack(rb, (cw + 1) / 2, ch, out, ow, t[0], t[1], cw);
+                draw(fbo[b], (cw + 1) / 2, ch);
+                rb.read(b, (cw + 1) / 2, ch, out, ow, t[0], t[1], cw);
             }
+            rb.drain();
+            check("binCells");
         } finally {
-            release(new int[]{texIn, texOut}, fbo);
+            rb.close();
+            release(new int[]{texIn[0], texIn[1], texOut[0], texOut[1]}, fbo[0], fbo[1]);
         }
     }
 
@@ -249,17 +279,24 @@ public final class GpuMultiCellCfa implements AutoCloseable {
         if (stats.gains.length > MAX_GAINS) throw new UnsupportedOperationException("cell " + stats.cell);
         int cell = stats.cell, p = 2 * cell, m = p + 3;
         if (hProg == 0) hProg = program(HSUM);
+        if (vProg == 0) vProg = program(VSUM);
         if (finalProg == 0) finalProg = program(FINAL);
         int tw = TilePlan.coreSize(CORE_W, maxTexture, 2 * m + p), th = TilePlan.coreSize(CORE_H, maxTexture, 2 * m);
-        int texIn = texture(GLES30.GL_R16UI, tw + 2 * m + p, th + 2 * m);
+        int[] texIn = {texture(GLES30.GL_R16UI, tw + 2 * m + p, th + 2 * m),
+                texture(GLES30.GL_R16UI, tw + 2 * m + p, th + 2 * m)};
         int texH = texture(GLES30.GL_RGBA32F, tw + 2 * m, th + 2 * m);
-        int texOut = texture(GLES30.GL_RGBA8, (tw + 1) / 2, th);
-        int fboH = 0, fboOut = 0;
-        ByteBuffer rb = ByteBuffer.allocateDirect((tw + 1) / 2 * 4 * th).order(ByteOrder.nativeOrder());
+        int texV = texture(GLES30.GL_RGBA32F, tw + 2 * m, th + 2 * m);
+        int[] texOut = {texture(GLES30.GL_RGBA8, (tw + 1) / 2, th), texture(GLES30.GL_RGBA8, (tw + 1) / 2, th)};
+        int fboH = 0, fboV = 0;
+        int[] fboOut = new int[2];
+        Readback rb = new Readback((tw + 1) / 2 * 4 * th);
+        resetTimings();
         float[] mean = stats.colorMean;
         try {
             fboH = framebuffer(texH);
-            fboOut = framebuffer(texOut);
+            fboV = framebuffer(texV);
+            fboOut[0] = framebuffer(texOut[0]);
+            fboOut[1] = framebuffer(texOut[1]);
             GLES30.glUseProgram(hProg);
             GLES30.glUniform1i(loc(hProg, "uIn"), 0);
             GLES30.glUniform2i(loc(hProg, "uSize"), width, height);
@@ -268,6 +305,9 @@ public final class GpuMultiCellCfa implements AutoCloseable {
             GLES30.glUniform3f(loc(hProg, "uInv"), 1f / Math.max(1e-3f, mean[0]),
                     1f / Math.max(1e-3f, mean[1]), 1f / Math.max(1e-3f, mean[2]));
             GLES30.glUniform1fv(loc(hProg, "uGain"), stats.gains.length, stats.gains, 0);
+            GLES30.glUseProgram(vProg);
+            GLES30.glUniform1i(loc(vProg, "uH"), 0);
+            GLES30.glUniform1i(loc(vProg, "uCell"), cell);
             GLES30.glUseProgram(finalProg);
             GLES30.glUniform1i(loc(finalProg, "uH"), 0);
             GLES30.glUniform2i(loc(finalProg, "uSize"), width, height);
@@ -275,31 +315,45 @@ public final class GpuMultiCellCfa implements AutoCloseable {
             GLES30.glUniform1f(loc(finalProg, "uBlack"), black);
             GLES30.glUniform1i(loc(finalProg, "uWhite"), white);
             GLES30.glUniform3f(loc(finalProg, "uMean"), mean[0], mean[1], mean[2]);
+            int k = 0;
             for (int[] t : TilePlan.tiles(width, height, tw, th)) {
+                int b = k++ & 1;
                 int hx0 = t[0] - m, hy0 = t[1] - m, hx1 = t[2] + m, hy1 = t[3] + m;
                 int ix0 = Math.max(0, hx0), iy0 = Math.max(0, hy0);
                 int ix1 = Math.min(width, hx1 + p), iy1 = Math.min(height, hy1);
-                upload(texIn, in, stride, ix0, iy0, ix1 - ix0, iy1 - iy0);
+                upload(texIn[b], in, stride, ix0, iy0, ix1 - ix0, iy1 - iy0);
                 GLES30.glUseProgram(hProg);
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIn);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIn[b]);
                 GLES30.glUniform2i(loc(hProg, "uInOrg"), ix0, iy0);
                 GLES30.glUniform2i(loc(hProg, "uHOrg"), hx0, hy0);
                 draw(fboH, hx1 - hx0, hy1 - hy0);
-                GLES30.glUseProgram(finalProg);
+                GLES30.glUseProgram(vProg);
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texH);
+                GLES30.glUniform2i(loc(vProg, "uTexSize"), hx1 - hx0, hy1 - hy0);
+                draw(fboV, hx1 - hx0, hy1 - hy0);
+                GLES30.glUseProgram(finalProg);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texV);
                 GLES30.glUniform2i(loc(finalProg, "uHOrg"), hx0, hy0);
                 GLES30.glUniform2i(loc(finalProg, "uOutOrg"), t[0], t[1]);
                 int cw = t[2] - t[0], ch = t[3] - t[1];
-                draw(fboOut, (cw + 1) / 2, ch);
-                readBack(rb, (cw + 1) / 2, ch, out, width, t[0], t[1], cw);
+                draw(fboOut[b], (cw + 1) / 2, ch);
+                rb.read(b, (cw + 1) / 2, ch, out, width, t[0], t[1], cw);
             }
+            rb.drain();
+            check("remosaic");
         } finally {
-            release(new int[]{texIn, texH, texOut}, fboH, fboOut);
+            rb.close();
+            release(new int[]{texIn[0], texIn[1], texH, texV, texOut[0], texOut[1]}, fboH, fboV, fboOut[0], fboOut[1]);
         }
     }
 
+    private void resetTimings() {
+        uploadNs = waitNs = copyNs = 0;
+    }
+
     private void upload(int tex, ShortBuffer in, int stride, int x, int y, int w, int h) {
+        long t0 = System.nanoTime();
         ShortBuffer src = in.duplicate();
         src.clear();
         src.position(y * stride + x);
@@ -310,31 +364,79 @@ public final class GpuMultiCellCfa implements AutoCloseable {
         GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, w, h,
                 GLES30.GL_RED_INTEGER, GLES30.GL_UNSIGNED_SHORT, src);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
-        check("upload");
+        uploadNs += System.nanoTime() - t0;
     }
 
     private void draw(int fbo, int w, int h) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
         GLES30.glViewport(0, 0, w, h);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
-        check("draw");
     }
 
-    /** Reads {@code texels} x {@code rows} packed texels and stores {@code cols} pixels per row into out. */
-    private void readBack(ByteBuffer rb, int texels, int rows, ShortBuffer out, int outStride,
-                          int x0, int y0, int cols) {
-        rb.clear();
-        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4);
-        GLES30.glReadPixels(0, 0, texels, rows, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rb);
-        check("readback");
-        ShortBuffer s = rb.asShortBuffer();
-        ShortBuffer o = out.duplicate();
-        o.clear();
-        for (int r = 0; r < rows; r++) {
-            s.clear();
-            s.position(r * texels * 2).limit(r * texels * 2 + cols);
-            o.position((y0 + r) * outStride + x0);
-            o.put(s);
+    /**
+     * Two pixel-pack buffers: read(k) starts an asynchronous glReadPixels of the current framebuffer
+     * into buffer k and then copies the previous tile out of the other buffer, so the CPU only waits
+     * for a tile the GPU finished one step earlier.
+     */
+    private final class Readback {
+        private final int[] pbo = new int[2];
+        private int[] pending;
+        private ShortBuffer previousTarget;
+
+        Readback(int bytes) {
+            GLES30.glGenBuffers(2, pbo, 0);
+            for (int b : pbo) {
+                GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, b);
+                GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, bytes, null, GLES30.GL_STREAM_READ);
+            }
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0);
+        }
+
+        void read(int b, int texels, int rows, ShortBuffer out, int outStride, int x0, int y0, int cols) {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo[b]);
+            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4);
+            GLES30.glReadPixels(0, 0, texels, rows, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 0);
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0);
+            int[] previous = pending;
+            ShortBuffer previousOut = previousTarget;
+            pending = new int[]{b, texels, rows, outStride, x0, y0, cols};
+            previousTarget = out;
+            if (previous != null) copy(previous, previousOut);
+        }
+
+        void drain() {
+            if (pending != null) copy(pending, previousTarget);
+            pending = null;
+        }
+
+        private void copy(int[] j, ShortBuffer out) {
+            int b = j[0], texels = j[1], rows = j[2], outStride = j[3], x0 = j[4], y0 = j[5], cols = j[6];
+            long t0 = System.nanoTime();
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo[b]);
+            ByteBuffer mapped = (ByteBuffer) GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0,
+                    texels * 4 * rows, GLES30.GL_MAP_READ_BIT);
+            long t1 = System.nanoTime();
+            waitNs += t1 - t0;
+            if (mapped == null) {
+                GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0);
+                throw new IllegalStateException("readback map failed: glError 0x"
+                        + Integer.toHexString(GLES30.glGetError()));
+            }
+            ShortBuffer s = mapped.order(ByteOrder.nativeOrder()).asShortBuffer();
+            ShortBuffer o = out.duplicate();
+            o.clear();
+            for (int r = 0; r < rows; r++) {
+                s.limit(r * texels * 2 + cols).position(r * texels * 2);
+                o.position((y0 + r) * outStride + x0);
+                o.put(s);
+            }
+            GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER);
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0);
+            copyNs += System.nanoTime() - t1;
+        }
+
+        void close() {
+            GLES30.glDeleteBuffers(2, pbo, 0);
         }
     }
 
@@ -430,7 +532,7 @@ public final class GpuMultiCellCfa implements AutoCloseable {
     public void close() {
         if (display == EGL14.EGL_NO_DISPLAY) return;
         if (context != EGL14.EGL_NO_CONTEXT && EGL14.eglGetCurrentContext().equals(context)) {
-            for (int prog : new int[]{binProg, hProg, finalProg}) if (prog != 0) GLES30.glDeleteProgram(prog);
+            for (int prog : new int[]{binProg, hProg, vProg, finalProg}) if (prog != 0) GLES30.glDeleteProgram(prog);
             if (vao[0] != 0) GLES30.glDeleteVertexArrays(1, vao, 0);
         }
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);

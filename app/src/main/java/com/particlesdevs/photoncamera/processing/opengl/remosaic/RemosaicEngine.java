@@ -18,6 +18,7 @@ public final class RemosaicEngine {
                                   int black, int white, ShortBuffer out) {
         try (GpuMultiCellCfa gpu = new GpuMultiCellCfa()) {
             gpu.remosaic(in, width, height, stride, stats, black, white, out);
+            Log.d(TAG, "REMOSAIC gpu " + width + "x" + height + " " + gpu.lastTimings());
             return GPU;
         } catch (Throwable e) {
             Log.w(TAG, "GPU remosaic failed, using CPU", e);
@@ -31,6 +32,7 @@ public final class RemosaicEngine {
                                   int black, int white, ShortBuffer out) {
         try (GpuMultiCellCfa gpu = new GpuMultiCellCfa()) {
             gpu.binCells(in, width, height, stride, stats, black, white, out);
+            Log.d(TAG, "HIRES_BINNED gpu bin " + width + "x" + height + " " + gpu.lastTimings());
             return GPU;
         } catch (Throwable e) {
             Log.w(TAG, "GPU binCells failed, using CPU", e);
