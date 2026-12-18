@@ -157,7 +157,7 @@ public final class SettingsRegistry {
         s("pref_astrophotography", Type.SWITCH, "false", "shooting_mode", Mode.STILL, Proc.ANY, false, 20),
         s("pref_binning_key", Type.SWITCH, "false", "image_quality", Mode.STILL, Proc.ANY, false, 10),
         s("pref_energy_safe_key", Type.SWITCH, "false", "power", Mode.BOTH, Proc.ANY, false, 10),
-        s("pref_camera_sounds_key", Type.SWITCH, "true", "shutter_silent", Mode.BOTH, Proc.ANY, false, 10),
+        s("pref_camera_sounds_key", Type.SWITCH, "false", "shutter_silent", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_hide_gallery_icon_key", Type.SWITCH, "false", "playback_options", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_lens_bar_position_key", Type.LIST, "right", "zoom", Mode.BOTH, Proc.ANY, false, 10),
         s("pref_viewfinder_brightness_key", Type.LIST, "keep", "finder_monitor", Mode.BOTH, Proc.ANY, false, 10),

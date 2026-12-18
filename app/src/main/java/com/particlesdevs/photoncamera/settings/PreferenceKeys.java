@@ -202,6 +202,13 @@ public class PreferenceKeys {
                             ? CONTAINER_ZIP : CONTAINER_DNG);
         }
         settingsManager.setInitial(SCOPE_GLOBAL, Key.KEY_RAWVIDEO_CONTAINER, CONTAINER_ZIP);
+        // Shutter sounds are off by default; turn them off once on installs that
+        // still carry the old default so multi-frame captures stay quiet.
+        android.content.SharedPreferences sp = settingsManager.getDefaultPreferences();
+        if (!sp.getBoolean("camera_sounds_default_off_applied", false)) {
+            settingsManager.set(SCOPE_GLOBAL, Key.KEY_CAMERA_SOUNDS, false);
+            sp.edit().putBoolean("camera_sounds_default_off_applied", true).apply();
+        }
 
         settingsManager.setDefaults(Key.CAMERA_ID, resources.getString(R.string.camera_id_default), new String[]{"0", "1"});
         settingsManager.setDefaults(Key.TONEMAP, resources.getString(R.string.tonemap_default), new String[]{resources.getString(R.string.tonemap_default)});

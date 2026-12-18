@@ -2629,12 +2629,6 @@ public class CameraFragment extends Fragment {
         public void onFrameCaptureCompleted(Object o) {
             if (PhotonCamera.getSettings().selectedMode != CameraMode.RAWVIDEO) {
                 mCameraUIView.incrementCaptureProgressBar(1);
-                if (PreferenceKeys.isCameraSoundsOn()) {
-                    MediaPlayer player = burstPlayer;
-                    if (player != null) {
-                        player.start();
-                    }
-                }
                 if (o instanceof TimerFrameCountViewModel.FrameCntTime) {
                     timerFrameCountViewModel.setFrameTimeCnt((TimerFrameCountViewModel.FrameCntTime) o);
                 }
