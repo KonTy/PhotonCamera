@@ -55,6 +55,9 @@ public class Settings {
     public void loadCache() {
         noiseReduction = PreferenceKeys.isSystemNrOn();
         frameCount = PreferenceKeys.getFrameCountValue();
+        // The bracket flag is a cache of the saved FRAMES/BRACKET choice; restore it on every start.
+        com.particlesdevs.photoncamera.processing.parameters.IsoExpoSelector.HDR =
+                PreferenceKeys.getBracketingMode() > 0;
         align = PreferenceKeys.isDisableAligningOn();
         lumenCount = PreferenceKeys.getLumaNrValue();
         chromaCount = PreferenceKeys.getChromaNrValue();

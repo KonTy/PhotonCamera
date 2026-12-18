@@ -12735,9 +12735,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             cameraRotation = PhotonCamera.getGravity().getCameraRotation(mSensorOrientation);
             b.set(CaptureRequest.JPEG_ORIENTATION, cameraRotation);
             b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
-            if (reader.getImageFormat() == ImageFormat.RAW_SENSOR && IsoExpoSelector.HDR) {
-                if (mPreviewExposureTime > 0 && mPreviewIso > 0) return captureHiResBracket(reader, b);
-                Log.w(TAG, "HIRES_BRACKET no metered exposure yet; capturing a single frame");
+            if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
+                boolean bracketOn = PreferenceKeys.getBracketingMode() > 0;
+                IsoExpoSelector.HDR = bracketOn;
+                if (bracketOn && mPreviewExposureTime > 0 && mPreviewIso > 0) return captureHiResBracket(reader, b);
+                Log.d(TAG, "HIRES_BRACKET single frame: bracket=" + bracketOn
+                        + " meteredExposure=" + mPreviewExposureTime + " meteredIso=" + mPreviewIso);
             }
             final HiResRawShot raw;
             if (reader.getImageFormat() == ImageFormat.RAW_SENSOR) {
