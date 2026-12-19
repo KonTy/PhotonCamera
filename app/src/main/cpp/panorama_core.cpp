@@ -1489,10 +1489,13 @@ void alignOverlap(cv::UMat& a, cv::UMat& b, const cv::UMat& ma, const cv::UMat& 
     correct(b, cb, 1.f);
 }
 
+void straightenCylinder(cv::Mat& image, double focal, std::string& note);
+
 cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<double>& yawDegrees,
                        const std::vector<double>& pitchDegrees, const std::vector<double>& rollDegrees,
                        double fieldOfViewDegrees, cv::Mat& validityOut, std::string& note,
-                       PanoramaGeometry& geometry, const std::function<bool()>& isCancelled) {
+                       PanoramaGeometry& geometry, const std::function<bool()>& isCancelled,
+                       double& cylinderFocal) {
     const size_t count = images.size();
     if (count < 2 || yawDegrees.size() != count) return {};
     const int64 started = cv::getTickCount();
@@ -1787,7 +1790,122 @@ cv::Mat rotationStitch(const std::vector<cv::Mat>& images, const std::vector<dou
                   imagePairs, count - 1);
     note += text;
     geometry.method = imagePairs == static_cast<int>(count - 1) ? 0 : 1;
+    cylinderFocal = focal;
     return result;
+}
+
+// On a level cylinder, straight scene lines project to y = a cos(x/f) + b sin(x/f)
+// relative to the horizon. Correct only long edges consistent with that curvature;
+// a global rectilinear projection would stretch the ends of a wide sweep.
+void straightenCylinder(cv::Mat& image, double focal, std::string& note) {
+    if (image.cols >= 32767 || image.rows >= 32767) return;
+    const double scale = std::min(1., 900. / image.rows);
+    const double f = focal * scale;
+    if (f < 100) return;
+    cv::Mat gray, edges;
+    cv::resize(image, gray, {}, scale, scale, cv::INTER_AREA);
+    cv::cvtColor(gray, gray, cv::COLOR_BGR2GRAY);
+    cv::GaussianBlur(gray, gray, {5,5}, 1.2);
+    cv::Sobel(gray, edges, CV_16S, 0, 1);
+    struct Arc { int left; double slope; std::vector<int> heights; };
+    std::vector<Arc> arcs;
+    // Follow vertical gradient peaks rather than connected contours: at a stitch
+    // boundary the same long edge can jump several pixels. Allow isolated gaps,
+    // but require consistent contrast polarity and a good fit over the whole run.
+    cv::Mat used = cv::Mat::zeros(gray.size(), CV_8U);
+    for (int x = 0; x < gray.cols; ++x) for (int y = 2; y < gray.rows-2; ++y) {
+        const int sign = edges.at<short>(y,x) > 0 ? 1 : -1;
+        auto peak = [&](int col, int row) {
+            if (row < 1 || row >= gray.rows-1 || used.at<uchar>(row,col)) return false;
+            int g = sign * edges.at<short>(row,col);
+            return g >= 95 && g > sign * edges.at<short>(row-1,col)
+                    && g >= sign * edges.at<short>(row+1,col);
+        };
+        if (!peak(x,y)) continue;
+        std::vector<int> heights;
+        int row = y, lastJump = -100;
+        for (int col = x; col < gray.cols; ++col) {
+            int limit = col - lastJump > 80 ? 7 : 1;
+            int dy = 0;
+            while (dy <= limit && !peak(col,row+dy) && !peak(col,row-dy)) ++dy;
+            if (dy > limit) {
+                // A blended seam can erase the gradient for several columns.
+                if (heights.size() < 24 || limit == 1) break;
+                int gap = 1;
+                for (; gap <= 10 && col + gap < gray.cols; ++gap) {
+                    dy = 0;
+                    while (dy <= limit && !peak(col+gap,row+dy) && !peak(col+gap,row-dy)) ++dy;
+                    if (dy <= limit) break;
+                }
+                if (dy > limit) break;
+                heights.insert(heights.end(), gap, row);
+                col += gap;
+                lastJump = col;
+            }
+            if (dy > 1) lastJump = col;
+            row += peak(col,row+dy) ? dy : -dy;
+            heights.push_back(row);
+            used.at<uchar>(row,col) = 1;
+        }
+        int n = static_cast<int>(heights.size());
+        if (n < gray.rows / 4 || n > f * 1.7) continue;
+        double slope = (heights.back() - y) / double(n-1);
+        if (std::abs(slope) > .4) continue;
+        double expected = (gray.rows * .5 - heights[n/2]) * (1 - std::cos(n / (2*f)));
+        if (std::abs(expected) < 2 || std::abs(expected) > .065 * gray.rows) continue;
+        double error = 0, bow = 0;
+        for (int k = 0; k < n; ++k) {
+            double t = 2. * k / (n-1) - 1;
+            double residual = y + slope * k - heights[k];
+            error += std::abs(residual - expected * (1 - t*t));
+            bow += residual;
+        }
+        if (error / n < 2 + .45 * std::abs(expected) && bow / n / expected > .16)
+            arcs.push_back({x, slope, std::move(heights)});
+    }
+    if (arcs.empty()) return;
+    note += "straightened " + std::to_string(arcs.size()) + " arcs; ";
+    // Interpolate offsets on a coarse mesh. Keep the slope of each edge, pin the
+    // canvas boundaries, and taper corrections in regions with no line evidence.
+    cv::Mat grid(gray.rows / 8 + 1, gray.cols / 8 + 1, CV_32F);
+    for (int j = 0; j < grid.rows; ++j) for (int i = 0; i < grid.cols; ++i) {
+        double x = (i + .5) * gray.cols / grid.cols, y = (j + .5) * gray.rows / grid.rows;
+        double sum = 0, weight = .015;
+        for (const auto& a : arcs) {
+            int k = static_cast<int>(x) - a.left;
+            int length = static_cast<int>(a.heights.size());
+            if (k < 0 || k >= length) continue;
+            double line = a.heights.front() + a.slope * k;
+            double dy = (y - line) / (.15 * gray.rows);
+            double w = std::exp(-dy * dy) * std::pow(double(length) / gray.rows, 3);
+            int radius = std::min({k, length-1-k, 8});
+            double height = 0;
+            for (int r = -radius; r <= radius; ++r) height += a.heights[k+r];
+            sum += w * (height / (2*radius+1) - line);
+            weight += w;
+        }
+        double fade = std::min(1., std::min(y, gray.rows-y) / (.16 * gray.rows));
+        grid.at<float>(j,i) = static_cast<float>(fade * sum / (weight * scale));
+    }
+    // Remap in strips to limit scratch space on long sweeps.
+    cv::GaussianBlur(grid, grid, {}, 1.5, 1.0);
+    cv::Mat result(image.size(), image.type());
+    for (int x = 0; x < image.cols; x += 256) {
+        cv::Rect strip(x, 0, std::min(256, image.cols - x), image.rows);
+        cv::Mat mx(strip.size(), CV_32F), my(strip.size(), CV_32F);
+        for (int y = 0; y < strip.height; ++y) for (int u = 0; u < strip.width; ++u) {
+            mx.at<float>(y,u) = (x+u+.5) * grid.cols / image.cols - .5;
+            my.at<float>(y,u) = (y+.5) * grid.rows / image.rows - .5;
+        }
+        cv::Mat offset;
+        cv::remap(grid, offset, mx, my, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+        for (int y = 0; y < strip.height; ++y) for (int u = 0; u < strip.width; ++u) {
+            mx.at<float>(y,u) = x+u;
+            my.at<float>(y,u) = y + offset.at<float>(y,u);
+        }
+        cv::remap(image, result(strip), mx, my, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+    }
+    image = result;
 }
 
 }  // namespace
@@ -1841,6 +1959,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         cv::Mat panorama, validity;
         std::string reasons;
         bool placed = false;
+        double cylinderFocal = 0;
         bool gyroUsed = false;
         progress(30);
         double spanLow = 1e9, spanHigh = -1e9;
@@ -1860,7 +1979,7 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
             try {
                 std::string rotationNote;
                 panorama = rotationStitch(images, yawDegrees, pitchDegrees, rollDegrees,
-                                          fieldOfViewDegrees, validity, rotationNote, geometry, isCancelled);
+                                          fieldOfViewDegrees, validity, rotationNote, geometry, isCancelled, cylinderFocal);
                 if (!panorama.empty()) {
                     note += rotationNote;
                     gyroUsed = true;  // already a cylinder; crop below, no GPano
@@ -2045,6 +2164,8 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
                 if (!geometry.gpanoValid) note += "gpano placement outside sphere; ";
             } else note += "gpano canvas not reproducible; ";
         }
+        if (sweepAxis == 0 && cylinderFocal > 0 && !isCancelled())
+            straightenCylinder(panorama, cylinderFocal, note);
         geometry.framesUsed = static_cast<int>(images.size());
         if (sweepAxis == 1) {
             // The rotated canvas is not an upright equirectangular projection: no GPano.
