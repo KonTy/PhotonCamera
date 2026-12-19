@@ -5,6 +5,27 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class PanoramaFrameQualityTest {
+    @Test public void nativePlanePrefersSharpEdgesOverBlurAndIgnoresPadding() {
+        int width = 256, height = 192, stride = 544;
+        java.nio.ByteBuffer sharp = java.nio.ByteBuffer.allocateDirect(stride * height + 5);
+        java.nio.ByteBuffer blurred = java.nio.ByteBuffer.allocateDirect(sharp.capacity());
+        sharp.position(5);
+        blurred.position(5);
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+            int offset = 5 + y * stride + 2 * x;
+            int sum = 0;
+            for (int k = -3; k <= 3; k++) sum += ((x+k) & 16) == 0 ? 25 : 225;
+            sharp.put(offset, (byte) ((x & 16) == 0 ? 25 : 225));
+            blurred.put(offset, (byte) (sum / 7));
+        }
+        double crisp = PanoramaFrameQuality.detail(sharp, width, height, stride, 2);
+        double soft = PanoramaFrameQuality.detail(blurred, width, height, stride, 2);
+        assertTrue(soft > 0 && crisp > 2 * soft);
+        assertEquals(5, sharp.position());
+        assertEquals(0, PanoramaFrameQuality.detail(java.nio.ByteBuffer.allocate(stride*height),
+                width, height, stride, 2), 0);
+    }
+
     private static byte[] checker(int size, int cell) {
         byte[] luma = new byte[size * size];
         for (int y = 0; y < size; y++)

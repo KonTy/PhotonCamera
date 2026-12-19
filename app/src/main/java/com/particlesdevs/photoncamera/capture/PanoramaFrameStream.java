@@ -40,7 +40,8 @@ public final class PanoramaFrameStream implements ImageReader.OnImageAvailableLi
     public PanoramaFrameStream(Size size) {
         thread = new android.os.HandlerThread("PanoramaStream");
         thread.start();
-        reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
+        // One candidate, one current frame, one queued frame and two acquisition slots.
+        reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 5);
         reader.setOnImageAvailableListener(this, new Handler(thread.getLooper()));
     }
 

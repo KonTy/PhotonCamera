@@ -4,11 +4,29 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Guide-only blur signal for sweep frames. It never rejects a frame: post-save motion and
- * sharpness compared across different scene content are not trustworthy evidence of blur.
- */
+/** Compare nearby frames of the same scene; cross-scene scores are only a hint. */
 public final class PanoramaFrameQuality {
+    // Sample high-contrast edges on the native Y plane. Compare the one-pixel gradient
+    // with the wider step so broad blurred edges score below crisp ones. Ignore weak
+    // gradients (ISO noise), padded rows and the outer edges of the lens.
+    static double detail(java.nio.ByteBuffer y, int width, int height, int stride, int pixel) {
+        double energy = 0, contrast = 0;
+        for (int row = Math.max(3, height / 8); row < height - Math.max(3, height / 8); row += 7) {
+            int base = y.position() + row * stride;
+            for (int col = Math.max(3, width / 8); col < width - Math.max(3, width / 8); col += 7) {
+                int p = base + col * pixel;
+                for (int axis = 0; axis < 2; axis++) {
+                    int d = axis == 0 ? pixel : stride;
+                    int step = Math.abs((y.get(p + 3*d) & 255) - (y.get(p - 3*d) & 255));
+                    if (step < 32) continue;
+                    int edge = Math.abs((y.get(p + d) & 255) - (y.get(p - d) & 255));
+                    energy += Math.min(edge, step) * Math.min(edge, step);
+                    contrast += step * step;
+                }
+            }
+        }
+        return contrast > 0 ? energy / contrast : 0;
+    }
     /** A frame sharper than this share of the sweep's median sharpness is kept. */
     static final double MIN_RELATIVE_SHARPNESS = 0.45d;
 

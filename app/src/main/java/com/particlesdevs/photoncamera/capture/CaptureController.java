@@ -1866,6 +1866,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private int panoramaRetakes;
     private final PanoramaStreamWatchdog panoramaWatchdog = new PanoramaStreamWatchdog();
     private final SweepTracker panoramaTracker = new SweepTracker();
+    private record SweepCandidate(android.media.Image image, PanoramaMotion pose, double travel,
+                                  double detail) {}
+    private SweepCandidate sweepCandidate;
+    private long sweepDeadlineNs;
+    private int sweepSamples;
+
+    private void discardSweepCandidate() {
+        if (sweepCandidate != null) sweepCandidate.image().close();
+        sweepCandidate = null;
+        sweepSamples = 0;
+    }
 
     /**
      * True when this session is panorama's: preview plus the YUV frame stream. The stream is
@@ -9146,6 +9157,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaRotation = -1;
             panoramaRotation = panoramaUprightRotation();
             panoramaWatchdog.start(SystemClock.elapsedRealtimeNanos());
+            discardSweepCandidate();
             panoramaTracker.reset();
             panoramaStreamTarget = false;
             if (panoramaStream != null && mPreviewRequestBuilder != null) {
@@ -9204,7 +9216,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaCaptureSession session = panoramaCapture;
             if (session == null) return false;
             panoramaFinishRequested = true;
-            if (intervalShot != 0 || intervalCapture.pending() || panoramaGrabPending) {
+            if (intervalShot != 0 || intervalCapture.pending() || panoramaGrabPending || sweepCandidate != null) {
                 notifyPanoramaGuide(session.consider(currentPanoramaMotion()));
                 return true;
             }
@@ -9630,6 +9642,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     }
 
     private void dropPanoramaStreamTarget() {
+        discardSweepCandidate();
         if (!panoramaStreamTarget || panoramaStream == null) return;
         panoramaStreamTarget = false;
         try {
@@ -10204,8 +10217,12 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
      * capture spacing refined by the actual movement in the image.
      */
     private void takePanoramaStreamFrame(PanoramaCaptureSession session) {
-        android.media.Image image = panoramaStream.take();
         long nowNs = SystemClock.elapsedRealtimeNanos();
+        if (sweepCandidate != null && (panoramaFinishRequested || nowNs >= sweepDeadlineNs)) {
+            saveSweepCandidate(session);
+            return;
+        }
+        android.media.Image image = panoramaStream.take();
         if (image != null && !panoramaWatchdog.fresh(image.getTimestamp(), nowNs)) {
             panoramaLog("discard stale stream frame ageMs=" + (nowNs - image.getTimestamp()) / 1_000_000L);
             image.close();
@@ -10219,13 +10236,10 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             schedulePanoramaAdvance();
             return;
         }
-        Path frame = null;
-        PanoramaMotion pose;
         double travel = Double.NaN;
-        String failure = null;
         try {
             long timestamp = image.getTimestamp();
-            pose = panoramaOrientation.at(timestamp);
+            PanoramaMotion pose = panoramaOrientation.at(timestamp);
             if (pose == null && panoramaOrientation.active()) {
                 // Do not mix in a later pose or a compass heading from another coordinate system.
                 panoramaWatchdog.missed(SystemClock.elapsedRealtime());
@@ -10246,22 +10260,50 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 schedulePanoramaAdvance();
                 return;
             }
+            double detail = PanoramaFrameQuality.detail(luma.getBuffer(), image.getWidth(),
+                    image.getHeight(), luma.getRowStride(), luma.getPixelStride());
+            if (sweepCandidate == null) sweepDeadlineNs = nowNs + 110_000_000L;
+            sweepSamples++;
+            if (sweepCandidate == null || detail > sweepCandidate.detail()) {
+                if (sweepCandidate != null) sweepCandidate.image().close();
+                sweepCandidate = new SweepCandidate(image, pose, travel, detail);
+                image = null; // ownership transferred until the deadline, finish or cancel
+            }
+        } finally {
+            if (image != null) image.close();
+        }
+        // Preserve immediate first-frame feedback and avoid overshoot on fast sweeps.
+        if (session.state().frames() == 0 || sweepSamples >= 3 || sweepCandidate.pose().angularSpeedDps() > 25)
+            saveSweepCandidate(session);
+        else schedulePanoramaAdvance();
+    }
+
+    private void saveSweepCandidate(PanoramaCaptureSession session) {
+        SweepCandidate best = sweepCandidate;
+        Path frame = null;
+        String failure = null;
+        try {
+            android.media.Image image = best.image();
+            // The next displacement must be measured from the winner, not the last sample.
+            android.media.Image.Plane y = image.getPlanes()[0];
+            panoramaTracker.sample(y.getBuffer(), image.getWidth(), image.getHeight(),
+                    y.getRowStride(), y.getPixelStride());
             Path base = nextPanoramaFrameOutput(session);
             frame = base.resolveSibling(base.getFileName() + ".jpg");
             long started = SystemClock.elapsedRealtime();
             PanoramaFrameStream.writeJpeg(image, panoramaStreamRotation, frame);
             panoramaLog("stream frame " + image.getWidth() + "x" + image.getHeight() + " rot="
-                    + panoramaStreamRotation + " age=" + (SystemClock.elapsedRealtimeNanos() - timestamp) / 1_000_000
-                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms travel=" + travel
+                    + panoramaStreamRotation + " age=" + (SystemClock.elapsedRealtimeNanos() - image.getTimestamp()) / 1_000_000
+                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms travel=" + best.travel()
+                    + " samples=" + sweepSamples + " detail=" + best.detail()
                     + " previewNs=" + mPreviewExposureTime + " iso=" + mPreviewIso + " focus=" + mFocus);
         } catch (IOException | RuntimeException error) {
             failure = "stream frame not written: " + PanoramaDiagnostics.describe(error);
-            pose = currentPanoramaMotion();
         } finally {
-            image.close();
+            discardSweepCandidate();
         }
         int before = session.state().frames();
-        admitPanoramaFrame(session, pose, frame, failure, travel);
+        admitPanoramaFrame(session, best.pose(), frame, failure, best.travel(), best.detail());
         if (session.state().frames() > before) panoramaTracker.keep();
     }
 
@@ -10789,19 +10831,20 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Admits one sweep frame (preview grab or still) and decides whether to continue or stitch. */
     private void admitPanoramaFrame(PanoramaCaptureSession session, PanoramaMotion motion,
                                     Path still, String failure) {
-        admitPanoramaFrame(session, motion, still, failure, Double.NaN);
+        admitPanoramaFrame(session, motion, still, failure, Double.NaN, Double.NaN);
     }
 
     private void admitPanoramaFrame(PanoramaCaptureSession session, PanoramaMotion motion,
-                                    Path still, String failure, double travel) {
+                                    Path still, String failure, double travel, double detail) {
         String rejected = failure;
         try {
             if (still == null) {
                 if (rejected == null) rejected = "frame missing";
             }
             else {
-                double sharpness = panoramaFrameSharpness(still);
-                if (panoramaRetakes < 2 && panoramaQuality.retake(sharpness)) {
+                boolean selected = Double.isFinite(detail);
+                double sharpness = selected ? detail * 1000 : panoramaFrameSharpness(still);
+                if (!selected && !panoramaFinishRequested && panoramaRetakes < 2 && panoramaQuality.retake(sharpness)) {
                     panoramaRetakes++;
                     panoramaLog("frame blurred (sharpness=" + Math.round(sharpness) + "), retaking");
                     try {
