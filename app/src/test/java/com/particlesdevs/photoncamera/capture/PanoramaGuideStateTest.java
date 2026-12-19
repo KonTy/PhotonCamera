@@ -67,7 +67,7 @@ public class PanoramaGuideStateTest {
         assertEquals(0d, first.targetOffset(), 1e-9);
         assertFalse(first.aligned());
         PanoramaCaptureSession one = started();
-        assertEquals(1d / 16d, one.guideState(
+        assertEquals(1d / one.spec().frameLimit(), one.guideState(
                 new PanoramaCaptureSession.Guide(false, "x", 0, 0, 0, 0, 0, 0)).progress(), 1e-9);
     }
 }

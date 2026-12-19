@@ -72,6 +72,10 @@ public final class PanoramaCaptureSession {
     static final double FIRST_FRAME_SPEED_DPS = 25d;
 
     public synchronized Guide consider(PanoramaMotion motion) {
+        return consider(motion, Double.NaN);
+    }
+
+    synchronized Guide consider(PanoramaMotion motion, double travel) {
         Objects.requireNonNull(motion);
         if (status != Status.CAPTURING)
             return guide(false, "not_capturing", motion, 0d);
@@ -108,7 +112,12 @@ public final class PanoramaCaptureSession {
         if (signedStep * sweepDirection < -BACKWARD_JITTER_DEGREES)
             return guide(false, "wrong_direction", motion, Math.abs(signedStep));
         double step = Math.max(0d, signedStep * sweepDirection);
-        if (step < spec.minimumAngularStepDegrees(sweepAxis))
+        // Measured motion wins within a bounded range. Gyro alone covers blank
+        // regions, poor matches and frames skipped while the JPEG was written.
+        double minimum = spec.minimumAngularStepDegrees(sweepAxis);
+        if (Double.isFinite(travel))
+            minimum = spec.fieldOfViewDegrees(sweepAxis) * (travel >= .10 ? .065 : .16);
+        if (step < minimum)
             return guide(false, "overlap_not_ready", motion, step);
         if (step > spec.maximumAngularStepDegrees(sweepAxis))
             return guide(false, "overlap_exceeded", motion, step);
@@ -126,10 +135,14 @@ public final class PanoramaCaptureSession {
     }
 
     public synchronized boolean accept(Path source, PanoramaMotion motion) {
+        return accept(source, motion, Double.NaN);
+    }
+
+    synchronized boolean accept(Path source, PanoramaMotion motion, double travel) {
         Objects.requireNonNull(source);
         if (!Files.isRegularFile(source))
             throw new IllegalArgumentException("Panorama frame source is missing");
-        Guide guide = consider(motion);
+        Guide guide = consider(motion, travel);
         if (!guide.ready()) return false;
         if (frames.size() >= spec.frameLimit()) return false;
         frames.add(new Frame(source.toAbsolutePath(), frames.size(), motion.timestampNs(),

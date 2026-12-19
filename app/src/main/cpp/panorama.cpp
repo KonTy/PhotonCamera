@@ -50,8 +50,8 @@ Java_com_particlesdevs_photoncamera_processing_PanoramaNative_stitch(
         jdouble fieldOfViewDegrees, jint sweepAxis, jstring outputPath,
         jintArray progress, jintArray cancel, jintArray dimensions) {
     const jsize frameCount = env->GetArrayLength(sourcePaths);
-    if (frameCount < 2 || frameCount > 16)
-        return fail(env, "Panorama frame count is outside 2-16");
+    if (frameCount < 2 || frameCount > 36)
+        return fail(env, "Panorama frame count is outside 2-36");
     if (frameCount != env->GetArrayLength(timestampsNs)
             || frameCount != env->GetArrayLength(yawDegrees)
             || frameCount != env->GetArrayLength(pitchDegrees)

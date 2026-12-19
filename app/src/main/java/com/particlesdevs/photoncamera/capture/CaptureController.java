@@ -1865,6 +1865,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     private int panoramaStreamRotation;
     private int panoramaRetakes;
     private final PanoramaStreamWatchdog panoramaWatchdog = new PanoramaStreamWatchdog();
+    private final SweepTracker panoramaTracker = new SweepTracker();
 
     /**
      * True when this session is panorama's: preview plus the YUV frame stream. The stream is
@@ -9145,6 +9146,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             panoramaRotation = -1;
             panoramaRotation = panoramaUprightRotation();
             panoramaWatchdog.start(SystemClock.elapsedRealtimeNanos());
+            panoramaTracker.reset();
             panoramaStreamTarget = false;
             if (panoramaStream != null && mPreviewRequestBuilder != null) {
                 try {
@@ -9159,7 +9161,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             boolean gameVector = sensorContext != null && panoramaOrientation.start(
                     (android.hardware.SensorManager) sensorContext.getSystemService(Context.SENSOR_SERVICE));
             PanoramaCaptureSession session = new PanoramaCaptureSession(
-                    PanoramaCaptureSpec.phoneSweep(panoramaFieldOfViewDegrees(),
+                    PanoramaCaptureSpec.continuous(panoramaFieldOfViewDegrees(),
                             panoramaVerticalFieldOfViewDegrees()));
             createPanoramaWorkspace(session);
             if (!lockPanoramaExposure(true)) {
@@ -10178,7 +10180,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
 
     /**
      * Stream frame: the newest YUV image, its pose read at its own SENSOR_TIMESTAMP and the
-     * capture spacing decided from that pose alone.
+     * capture spacing refined by the actual movement in the image.
      */
     private void takePanoramaStreamFrame(PanoramaCaptureSession session) {
         android.media.Image image = panoramaStream.take();
@@ -10198,6 +10200,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
         }
         Path frame = null;
         PanoramaMotion pose;
+        double travel = Double.NaN;
         String failure = null;
         try {
             long timestamp = image.getTimestamp();
@@ -10210,7 +10213,14 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             }
             if (pose == null) pose = currentPanoramaMotion();
             panoramaWatchdog.delivered();
-            PanoramaCaptureSession.Guide guide = session.consider(pose);
+            android.media.Image.Plane luma = image.getPlanes()[0];
+            panoramaTracker.sample(luma.getBuffer(), image.getWidth(), image.getHeight(),
+                    luma.getRowStride(), luma.getPixelStride());
+            if (session.sweepLatched()) {
+                boolean vertical = session.sweepAxis() == PanoramaAxis.VERTICAL;
+                travel = panoramaTracker.travel(vertical ^ (panoramaStreamRotation % 180 != 0));
+            }
+            PanoramaCaptureSession.Guide guide = session.consider(pose, travel);
             if (!guide.ready()) {
                 schedulePanoramaAdvance();
                 return;
@@ -10221,14 +10231,16 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
             PanoramaFrameStream.writeJpeg(image, panoramaStreamRotation, frame);
             panoramaLog("stream frame " + image.getWidth() + "x" + image.getHeight() + " rot="
                     + panoramaStreamRotation + " age=" + (SystemClock.elapsedRealtimeNanos() - timestamp) / 1_000_000
-                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms");
+                    + "ms written in " + (SystemClock.elapsedRealtime() - started) + "ms travel=" + travel);
         } catch (IOException | RuntimeException error) {
             failure = "stream frame not written: " + PanoramaDiagnostics.describe(error);
             pose = currentPanoramaMotion();
         } finally {
             image.close();
         }
-        admitPanoramaFrame(session, pose, frame, failure);
+        int before = session.state().frames();
+        admitPanoramaFrame(session, pose, frame, failure, travel);
+        if (session.state().frames() > before) panoramaTracker.keep();
     }
 
     /** Gyro poll interval: at the 45 dps limit a frame overshoots its yaw step by under 2 degrees. */
@@ -10755,13 +10767,17 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
     /** Admits one sweep frame (preview grab or still) and decides whether to continue or stitch. */
     private void admitPanoramaFrame(PanoramaCaptureSession session, PanoramaMotion motion,
                                     Path still, String failure) {
+        admitPanoramaFrame(session, motion, still, failure, Double.NaN);
+    }
+
+    private void admitPanoramaFrame(PanoramaCaptureSession session, PanoramaMotion motion,
+                                    Path still, String failure, double travel) {
         String rejected = failure;
         try {
             if (still == null) {
                 if (rejected == null) rejected = "frame missing";
             }
             else {
-                // Blur is a guide-only hint: the frame is admitted by the gyro guidance alone.
                 double sharpness = panoramaFrameSharpness(still);
                 if (panoramaRetakes < 2 && panoramaQuality.retake(sharpness)) {
                     panoramaRetakes++;
@@ -10781,7 +10797,7 @@ public class CaptureController implements MediaRecorder.OnInfoListener {
                 } else {
                     panoramaLog("frame sharpness=" + Math.round(sharpness));
                 }
-                if (!session.accept(still, motion))
+                if (!session.accept(still, motion, travel))
                     rejected = "frame did not meet guidance: " + session.consider(motion).reason();
                 else {
                     panoramaQuality.accepted(sharpness);

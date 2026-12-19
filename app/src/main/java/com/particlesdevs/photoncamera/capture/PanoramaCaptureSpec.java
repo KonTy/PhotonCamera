@@ -4,9 +4,9 @@ import com.particlesdevs.photoncamera.processing.panorama.PanoramaGuidance;
 
 public final class PanoramaCaptureSpec {
     public static final int MIN_FRAMES = 2;
-    public static final int MAX_FRAMES = 16;
+    public static final int MAX_FRAMES = 36;
     public static final int MIN_OVERLAP_PERCENT = 15;
-    public static final int MAX_OVERLAP_PERCENT = 75;
+    public static final int MAX_OVERLAP_PERCENT = 90;
     /** Smallest overlap that still stitches without ghosting; the capture window ends here. */
     public static final double MIN_STITCH_OVERLAP = 0.18d;
     public static final int SWEEP_OVERLAP_PERCENT = 66;
@@ -46,9 +46,9 @@ public final class PanoramaCaptureSpec {
                 || verticalFieldOfViewDegrees < 10d || verticalFieldOfViewDegrees > 120d)
             throw new IllegalArgumentException("Panorama vertical field of view must be 10-120 degrees");
         if (overlapPercent < MIN_OVERLAP_PERCENT || overlapPercent > MAX_OVERLAP_PERCENT)
-            throw new IllegalArgumentException("Panorama overlap must be 15-75 percent");
+            throw new IllegalArgumentException("Panorama overlap must be 15-90 percent");
         if (frameLimit < MIN_FRAMES || frameLimit > MAX_FRAMES)
-            throw new IllegalArgumentException("Panorama frame limit must be 2-16");
+            throw new IllegalArgumentException("Panorama frame limit must be 2-36");
         if (!Double.isFinite(maxPitchDriftDegrees) || maxPitchDriftDegrees <= 0d
                 || !Double.isFinite(maxRollDriftDegrees) || maxRollDriftDegrees <= 0d
                 || !Double.isFinite(maxAngularSpeedDps) || maxAngularSpeedDps <= 0d)
@@ -60,6 +60,10 @@ public final class PanoramaCaptureSpec {
         this.maxPitchDriftDegrees = maxPitchDriftDegrees;
         this.maxRollDriftDegrees = maxRollDriftDegrees;
         this.maxAngularSpeedDps = maxAngularSpeedDps;
+    }
+
+    public static PanoramaCaptureSpec continuous(double horizontal, double vertical) {
+        return new PanoramaCaptureSpec(horizontal, vertical, 86, MAX_FRAMES, 15d, 15d, SWEEP_MAX_SPEED_DPS);
     }
 
     public static PanoramaCaptureSpec phoneSweep(double fieldOfViewDegrees) {

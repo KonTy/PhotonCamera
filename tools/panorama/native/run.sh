@@ -16,6 +16,7 @@ g++ -std=c++17 -O2 -I"$INC" "$H/harness.cpp" "$R/app/src/main/cpp/panorama_core.
 status=0
 run() { mkdir -p "$D/s"; rm -f "$D"/s/*; echo "== $*"; "$@" || status=1; }
 SRC=${1:--}
+run "$D/harness" synth "$D/s" 20 58 0.89 "$SRC"
 for args in "3 70 0.38" "6 70 0.38" "4 86 0.35" "7 70 0.40" "2 86 0.40"; do
   run "$D/harness" synth "$D/s" $args "$SRC"
 done
@@ -36,7 +37,14 @@ PANORAMA_FORCE_METHOD=gyro run "$D/harness" synth "$D/s" 4 76 0.55 "$SRC" screen
 REGRESS=${PANORAMA_REGRESS:-/tmp/opencode/pano-regress}
 if [ -d "$REGRESS" ]; then
   for dir in "$REGRESS"/*/; do
-    [ -f "$dir/manifest.json" ] && run "$D/harness" replay "${dir%/}"
+    if [ -f "$dir/manifest.json" ]; then
+      # Pair residuals belong to the rotation fallback, not OpenCV's global estimator.
+      if [ -s "$dir/expect.txt" ]; then
+        PANORAMA_FORCE_METHOD=rotation run "$D/harness" replay "${dir%/}"
+      else
+        run "$D/harness" replay "${dir%/}"
+      fi
+    fi
   done
 fi
 exit $status

@@ -1854,9 +1854,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         double cylinderFocal = 0;
         bool gyroUsed = false;
         progress(30);
-        double spanLow = 1e9, spanHigh = -1e9;
-        for (double yaw : yawDegrees) { spanLow = std::min(spanLow, yaw); spanHigh = std::max(spanHigh, yaw); }
-        const double span = spanHigh - spanLow;
+        double span = 0;
+        for (size_t i = 1; i < yawDegrees.size(); ++i)
+            span += std::abs(std::remainder(yawDegrees[i] - yawDegrees[i-1], 360.));
         const bool cylindrical = yawDegrees.size() == images.size() && !yawDegrees.empty()
                 && span + fieldOfViewDegrees <= kCylindricalMaxSpanDegrees;
         // Expected sweep width from the gyro. A feature result far from it is a mis-registration
@@ -1865,8 +1865,67 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         const bool haveGyro = yawDegrees.size() == images.size() && span > 1.0;
         const char* forced = std::getenv("PANORAMA_FORCE_METHOD");  // host harness only
         const std::string force = forced == nullptr ? "" : forced;
-        // Primary: image-measured pair rotations seeded by the gyro, centre strips, levelled.
-        if (yawDegrees.size() == images.size() && sweepAxis == 0
+        // Let OpenCV register the entire sweep before using our pairwise recovery path.
+        // A partial component is not success: never silently lose the ends of a sweep.
+        if (force.empty() && images.size() >= 2 && span + fieldOfViewDegrees < 320.) {
+            try {
+                auto engine = cv::Stitcher::create(cv::Stitcher::PANORAMA);
+                if (images.size() > 6) {
+                    // Dense sweeps need only nearby matches. Avoid quadratic matching.
+                    engine->setRegistrationResol(.32);
+                    engine->setFeaturesMatcher(cv::makePtr<cv::detail::BestOf2NearestRangeMatcher>(3));
+                }
+                auto status = engine->estimateTransform(images);
+                if (isCancelled()) return "Panorama stitching cancelled";
+                if (status == cv::Stitcher::OK && engine->component().size() == images.size()) {
+                    auto cams = engine->cameras();
+                    const double scale = engine->workScale();
+                    bool dense = haveGyro && images.size() >= 7 && cams.size() == images.size() && scale > 0;
+                    for (size_t i = 1; dense && i < cams.size(); ++i) {
+                        cv::Mat turn = cams[i-1].R.t() * cams[i].R;
+                        double angle = std::acos(std::max(-1., std::min(1., (cv::trace(turn)[0]-1)*.5)));
+                        dense = angle * 180 / kPi < fieldOfViewDegrees * .29;
+                    }
+                    // Register with all the pixels. For small steps compose only the centre
+                    // strips, retaining the outward half of the two end frames.
+                    std::vector<cv::Mat> strips;
+                    bool level = sweepAxis == 0 && scale > 0 && cams.size() == images.size()
+                            && levelWithGravity(cams, pitchDegrees, rollDegrees, note);
+                    if (dense || level) {
+                        bool reverse = haveGyro && std::remainder(yawDegrees[1]-yawDegrees[0],360.) < 0;
+                        for (size_t i = 0; i < cams.size(); ++i) {
+                            int trim = dense ? images[i].cols * 28 / 100 : 0;
+                            int left = i == (reverse ? cams.size()-1 : 0) ? 0 : trim;
+                            int right = i == (reverse ? 0 : cams.size()-1) ? 0 : trim;
+                            strips.push_back(images[i].colRange(left, images[i].cols-right));
+                            cams[i].focal /= scale;
+                            cams[i].ppx = cams[i].ppx / scale - left;
+                            cams[i].ppy /= scale;
+                        }
+                        auto stripEngine = cv::Stitcher::create(cv::Stitcher::PANORAMA);
+                        stripEngine->setRegistrationResol(cv::Stitcher::ORIG_RESOL);
+                        if (stripEngine->setTransform(strips, cams) == cv::Stitcher::OK)
+                            engine = stripEngine;
+                        else dense = false;
+                    }
+                    progress(65);
+                    cv::Mat result;
+                    if (engine->composePanorama(result) == cv::Stitcher::OK &&
+                        result.rows >= images[0].rows / 2 && result.cols >= images[0].cols * .8 &&
+                        (!haveGyro || (result.cols > images[0].cols * expectedSpanDegrees / fieldOfViewDegrees * .55
+                         && result.cols < images[0].cols * expectedSpanDegrees / fieldOfViewDegrees * 1.8))) {
+                        validity = engine->resultMask().getMat(cv::ACCESS_READ).clone();
+                        panorama = result;
+                        geometry.method = 0;
+                        note += dense ? "OpenCV panorama strips; " : "OpenCV panorama; ";
+                    }
+                }
+            } catch (const cv::Exception& error) {
+                reasons += "OpenCV panorama: " + error.err + "; ";
+            }
+        }
+        const bool standard = !panorama.empty();
+        if (panorama.empty() && yawDegrees.size() == images.size() && sweepAxis == 0
                 && (force.empty() || force == "rotation")) {
             try {
                 std::string rotationNote;
@@ -2038,7 +2097,9 @@ std::string panoramaStitch(const std::vector<std::string>& sources, const std::v
         }
         if (panorama.empty())
             return std::string("Panorama failed: ") + reasons;
-        if (gyroUsed) {
+        if (standard) {
+            panorama = autoCrop(panorama, validity, geometry, note);
+        } else if (gyroUsed) {
             note += "no gpano; ";
             geometry.reprojected = false;
             geometry.gpanoValid = false;

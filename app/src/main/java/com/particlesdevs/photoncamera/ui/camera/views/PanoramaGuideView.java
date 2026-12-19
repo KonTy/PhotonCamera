@@ -130,7 +130,7 @@ public class PanoramaGuideView extends View {
         float frame = Math.min(Math.min(userW, userH) * 0.28f, 150f * density);
         float slotCross = vertical ? frame * aspect : frame;
         float slotAlong = vertical ? frame : frame * aspect;
-        float step = slotAlong * 0.55f;
+        float step = slotAlong * 0.14f;
         float slide = hasLive ? (float) Math.max(0d, Math.min(1.15d, 1d - current.targetOffset())) : 0f;
         float capturedSpan = captured.isEmpty() ? 0f : slotAlong + step * (captured.size() - 1);
         float span = Math.max(slotAlong, capturedSpan) + (hasLive ? slide * step : 0f);
@@ -160,7 +160,14 @@ public class PanoramaGuideView extends View {
         float at = capturedStart;
         for (int i = 0; i < captured.size(); i++) {
             android.graphics.RectF dest = slot(vertical, at, slotAlong, slotCross, crossCenter);
+            // Show the same centre-strip progression as the dense composition.
+            float low = i == 0 ? 0 : (slotAlong - step) / 2;
+            float high = i == captured.size()-1 ? slotAlong : (slotAlong + step) / 2;
+            canvas.save();
+            if (vertical) canvas.clipRect(dest.left, dest.bottom-high, dest.right, dest.bottom-low);
+            else canvas.clipRect(dest.left+low, dest.top, dest.left+high, dest.bottom);
             drawSlot(canvas, captured.get(i), dest, false);
+            canvas.restore();
             at += step;
         }
         if (hasLive) {

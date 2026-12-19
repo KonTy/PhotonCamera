@@ -12,6 +12,32 @@ import static org.junit.Assert.*;
 public class PanoramaFlowTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void continuousSweepTracksSensorPixelsAndKeepsBothEnds() throws Exception {
+        SweepTracker tracker = new SweepTracker();
+        int stride = 400;
+        byte[] data = new byte[stride * 288];
+        new java.util.Random(7).nextBytes(data);
+        tracker.sample(java.nio.ByteBuffer.wrap(data),384,288,stride,1);
+        tracker.keep();
+        tracker.sample(java.nio.ByteBuffer.wrap(data),384,288,stride,1);
+        assertTrue(Double.isNaN(tracker.travel(false)));
+        byte[] moved = new byte[data.length];
+        System.arraycopy(data, stride*32, moved, 0, data.length-stride*32);
+        tracker.sample(java.nio.ByteBuffer.wrap(moved),384,288,stride,1);
+        double travel = tracker.travel(true);
+        assertEquals(8./72, travel, 1e-6);
+        tracker.reset();
+        assertTrue(Double.isNaN(tracker.travel(true)));
+        PanoramaCaptureSession session = new PanoramaCaptureSession(PanoramaCaptureSpec.continuous(58,73));
+        Path frame = temporary.newFile().toPath();
+        for (int i=0; i<=120; i++) {
+            PanoramaMotion motion = new PanoramaMotion(1L+i*50_000_000L, i, 0, 0, 20);
+            session.accept(frame, motion, travel);
+        }
+        assertTrue(session.frames().size() >= 20);
+        assertTrue(session.sweepDegrees() >= 116);
+    }
+
     @Test public void repeatedSweepRejectsCachedImageAndCapturesWithoutStopping() throws Exception {
         PanoramaStreamWatchdog clock = new PanoramaStreamWatchdog();
         long start = 2_000_000_000_000L;
