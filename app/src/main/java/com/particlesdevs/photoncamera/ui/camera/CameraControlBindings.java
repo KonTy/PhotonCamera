@@ -539,6 +539,11 @@ final class CameraControlBindings {
         }
 
         @Override public String label() {
+            if (button != null && button.getId() == com.particlesdevs.photoncamera.R.id.grid_toggle_button) {
+                int current = index.getAsInt();
+                List<String> names = labels.get();
+                if (current >= 0 && current < names.size()) return names.get(current);
+            }
             if (button instanceof android.widget.TextView t && t.getText().length() > 0) return t.getText().toString();
             return null;
         }
@@ -568,12 +573,9 @@ final class CameraControlBindings {
                 case "person": return "Person";
                 case "auto": return "Auto";
                 case "center": return "Center";
-                case "spot": return "Spot S";
-                case "spot_m": return "Spot M";
-                case "spot_l": return "Spot L";
+                case "spot": return "Spot";
                 case "zone": return "Zone";
                 case "wide": return "Wide";
-                case "regions": return "Multi";
                 default: return label;
             }
         }

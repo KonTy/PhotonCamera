@@ -631,14 +631,9 @@ final class CameraQuickSettings {
                 choices.add(new Choice("wide", text(R.string.quick_wide_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("zone", text(R.string.quick_zone_area), maximum != null && maximum >= 1));
                 choices.add(new Choice("center", text(R.string.quick_center_area), maximum != null && maximum >= 1));
-                choices.add(new Choice("regions", text(R.string.quick_multi_area), maximum != null && maximum >= 3));
                 choices.add(new Choice("spot", text(R.string.quick_spot_area), maximum != null && maximum >= 1));
-                choices.add(new Choice("spot_m", text(R.string.quick_spot_medium), maximum != null && maximum >= 1));
-                choices.add(new Choice("spot_l", text(R.string.quick_spot_large), maximum != null && maximum >= 1));
                 choices.add(choice("legacy", text(R.string.quick_legacy_area)));
-                choices.add(new Choice("person", text(R.string.quick_person_eye_area), maximum != null && maximum >= 1
-                        && characteristics() != null && SubjectAutoFocus.detectionMode(characteristics()
-                        .get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)) != 0));
+                choices.add(new Choice("person", text(R.string.quick_person_eye_area), maximum != null && maximum >= 1));
                 detail = text(R.string.quick_af_area_detail);
                 break;
             case METERING:
@@ -887,12 +882,8 @@ final class CameraQuickSettings {
         Choice selected = null;
         for (Choice choice : entry.choices) if (choice.value.equals(value)) selected = choice;
         if (field == Field.AF_AREA && selected != null && !selected.enabled) {
-            Integer max = characteristics() == null ? null
-                    : characteristics().get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
-            boolean zone = "regions".equals(value) && max != null && max > 0;
-            ConflictConfirm.ask(selected.label + " isn’t supported by this lens. Switch to "
-                    + (zone ? "Zone (one focus region)" : "Auto area") + " instead?",
-                    () -> select(Field.AF_AREA, zone ? "zone" : "auto"));
+            ConflictConfirm.ask(selected.label + " isn’t supported by this lens. Switch to Auto area instead?",
+                    () -> select(Field.AF_AREA, "auto"));
             return false;
         }
         if (selected == null || !selected.enabled) {
@@ -1167,6 +1158,7 @@ final class CameraQuickSettings {
                 FocusSettings.Update focus = FocusSettings.pick(PreferenceKeys.getAfRegionPolicy(), value);
                 changes.put(Key.KEY_AF_REGION_POLICY, focus.area);
                 changes.put(Key.KEY_AF_SUBJECT, focus.subject);
+                changes.put(Key.KEY_TAPPED_SUBJECT_FOCUS, "0");
                 if (FocusSettings.SUBJECT_PERSON.equals(focus.subject)) changes.put(Key.KEY_SUBJECT_FOCUS_TARGET, "AUTO_EYE");
                 break;
             case METERING: changes.put(Key.KEY_AE_METERING_STD, value); break;

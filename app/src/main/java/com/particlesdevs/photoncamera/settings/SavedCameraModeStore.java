@@ -18,6 +18,30 @@ import java.util.UUID;
 
 public final class SavedCameraModeStore {
     private static final String KEY = "saved_camera_modes_v1";
+    private static final String LAST = "last_capture_v1:";
+
+    /** Working copies are separate from the user's named presets and pin ordering. */
+    public void remember(String identity, SavedCameraMode snapshot) {
+        if (identity.startsWith("saved:")) return;
+        preferences.edit().putString(LAST + identity + ":" + snapshot.cameraId(),
+                encode(snapshot).toString()).putString(LAST + identity, snapshot.cameraId()).apply();
+    }
+
+    public SavedCameraMode remembered(String identity, String lens) {
+        String raw = preferences.getString(LAST + identity + ":" + lens, null);
+        if (raw == null) {
+            String previous = preferences.getString(LAST + identity, null);
+            if (previous == null) return null;
+            raw = preferences.getString(LAST + identity + ":" + previous, null);
+        }
+        return raw == null ? null : decode(com.google.gson.JsonParser.parseString(raw).getAsJsonObject());
+    }
+
+    public void selectedPreset(String id) {
+        preferences.edit().putString("selected_preset_v1", id).apply();
+    }
+
+    public String selectedPreset() { return preferences.getString("selected_preset_v1", null); }
     private static final int MAX_MODES = 32;
     private static final Object WRITE_LOCK = new Object();
     private final SharedPreferences preferences;

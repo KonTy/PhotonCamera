@@ -58,7 +58,7 @@ public class PreviewMeteringCropTest {
             assertEquals(crop.centerX(), region.centerX());
             assertEquals(crop.centerY(), region.centerY());
             assertEquals(crop.width() / divisor, region.width());
-            assertEquals(crop.height() / divisor, region.height());
+            assertEquals(policy.equals("wide") ? 300 : crop.height() / divisor, region.height());
             assertTrue(crop.contains(region));
         }
         assertEquals(new Rect(100, 200, 1100, 1000), crop);
@@ -85,13 +85,20 @@ public class PreviewMeteringCropTest {
         assertEquals(122, scaled.getMeteringWeight());
     }
 
+    @Test public void zoneClampsAtEdgesAndRotatesInTheZoomedSensorCrop() {
+        Rect crop = new Rect(300, 150, 1500, 1050);
+        assertEquals(new Rect(300,750,700,1050), CaptureController.focusRegions("zone", crop, 1, 0, 1, 0, false)[0].getRect());
+        assertEquals(new Rect(300,150,700,450), CaptureController.focusRegions("zone", crop, 1, 0, 1, 90, false)[0].getRect());
+        assertEquals(new Rect(1100,750,1500,1050), CaptureController.focusRegions("zone", crop, 1, 0, 1, 0, true)[0].getRect());
+    }
+
     @Test public void everyFixedAreaUsesTheSameFractionInPreviewAndSensorSpace() {
         Rect crop = new Rect(480, 360, 2400, 1440);
-        for (String policy : new String[]{"spot", "spot_m", "spot_l", "center", "zone", "wide"}) {
+        for (String policy : new String[]{"spot", "center", "zone", "wide"}) {
             Rect area = CaptureController.focusRegions(policy, crop, 1)[0].getRect();
             float fraction = CaptureController.fixedAfAreaFraction(policy);
             assertEquals(crop.width() * fraction, area.width(), 1f);
-            assertEquals(crop.height() * fraction, area.height(), 1f);
+            assertEquals(crop.height() * (policy.equals("wide") ? .375f : fraction), area.height(), 1f);
             assertEquals(crop.centerX(), area.centerX());
             assertEquals(crop.centerY(), area.centerY());
         }
@@ -99,7 +106,7 @@ public class PreviewMeteringCropTest {
 
     @Test
     @Config(shadows = SubjectFocusPolicyTest.BuilderShadow.class)
-    public void actualZoneApplicationRetainsManualFocusAndNeverWritesExposureOrWhiteBalance() {
+    public void actualZoneApplicationRetainsManualFocusAndMetersOnlySupportedChannels() {
         CameraCharacteristics previous = CaptureController.mCameraCharacteristics;
         CameraCharacteristics characteristics = mock(CameraCharacteristics.class);
         CaptureController.mCameraCharacteristics = characteristics;
@@ -113,11 +120,13 @@ public class PreviewMeteringCropTest {
                 manual.FOCUS = 0;
                 ReflectionHelpers.setField(controller, "paramController", manual);
                 controller.mTouchFocus = mock(TouchFocus.class);
+                controller.mSensorOrientation = 90;
                 controller.mPreviewRequestBuilder = Shadow.newInstanceOf(CaptureRequest.Builder.class);
                 SubjectFocusPolicyTest.BuilderShadow builder = Shadow.extract(controller.mPreviewRequestBuilder);
                 builder.values = new HashMap<>();
                 builder.values.put(CaptureRequest.SCALER_CROP_REGION.getName(), new Rect(100, 200, 1100, 1000));
                 when(characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF)).thenReturn(1);
+                when(characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE)).thenReturn(1);
                 doReturn(true).when(controller).canEditCaptureConfiguration();
                 doNothing().when(controller).clearSubjectFocusOwnership();
                 doNothing().when(controller).rebuildPreviewBuilder();
@@ -126,12 +135,13 @@ public class PreviewMeteringCropTest {
                     controller.applyFocusConfiguration(false);
                     MeteringRectangle[] actual = controller.mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS);
                     assertArrayEquals(CaptureController.focusRegions(policy, new Rect(100, 200, 1100, 1000), 1), actual);
+                    assertArrayEquals(actual, controller.mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AE_REGIONS));
                     assertEquals(0, manual.FOCUS, 0);
                 }
                 verifyNoInteractions(manual);
                 verify(controller.mTouchFocus, times(2)).clearFocusOwnership();
-                assertEquals(Arrays.asList(CaptureRequest.CONTROL_AF_REGIONS.getName(),
-                        CaptureRequest.CONTROL_AF_REGIONS.getName()), builder.writes);
+                assertFalse(builder.writes.contains(CaptureRequest.CONTROL_AWB_REGIONS.getName()));
+                assertFalse(builder.writes.contains(CaptureRequest.CONTROL_AE_MODE.getName()));
                 verify(controller, times(2)).rebuildPreviewBuilder();
             }
         } finally {

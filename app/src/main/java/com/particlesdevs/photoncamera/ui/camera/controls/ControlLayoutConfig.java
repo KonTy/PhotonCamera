@@ -14,7 +14,7 @@ public final class ControlLayoutConfig {
 
     private static final List<String> R4 = Arrays.asList("overflow", "ev", "iso", "shutter", "aperture", "focus", "histogram");
     /** Less-used controls behind the R4 overflow cell. */
-    private static final List<String> OVERFLOW = Arrays.asList("wb");
+    private static final List<String> OVERFLOW = Arrays.asList("wb", "grid");
     private static final List<String> OVERLAY_PORTRAIT = Arrays.asList(
             "night_preset", "speed", "stealth", "timer", "frames", "fps", "quad", "format", "resolution", "aspect", "focus_area", "stabilization", "codec", "bit_depth", "bitrate");
     private static final List<String> OVERLAY_LANDSCAPE = Arrays.asList(

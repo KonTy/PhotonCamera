@@ -453,7 +453,7 @@ public class LiveModePickerAdmissionTest extends ModePickerAdmissionTest {
         seedAdmittedDual();
         pick(3);
         MockedStatic<PreferenceKeys> preferences = ReflectionHelpers.getField(this, "preferences");
-        preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("regions");
+        preferences.when(PreferenceKeys::getAfRegionPolicy).thenReturn("zone");
         when(CaptureController.mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF)).thenReturn(3);
         Rect active = new Rect(0, 0, 4096, 3072);
         when(CaptureController.mCameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)).thenReturn(active);
@@ -461,14 +461,14 @@ public class LiveModePickerAdmissionTest extends ModePickerAdmissionTest {
         camera.applyFocusConfiguration(false);
         android.hardware.camera2.params.MeteringRectangle[] full =
                 camera.mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS);
-        assertEquals(3, full.length);
+        assertEquals(1, full.length);
         for (android.hardware.camera2.params.MeteringRectangle region : full) assertTrue(active.contains(region.getRect()));
         Rect zoomed = new Rect(1024, 768, 3072, 2304);
         camera.mPreviewRequestBuilder.set(CaptureRequest.SCALER_CROP_REGION, zoomed);
         camera.rebuildPreviewBuilder();
         android.hardware.camera2.params.MeteringRectangle[] cropped =
                 camera.mPreviewRequestBuilder.get(CaptureRequest.CONTROL_AF_REGIONS);
-        assertEquals(3, cropped.length);
+        assertEquals(1, cropped.length);
         for (android.hardware.camera2.params.MeteringRectangle region : cropped) assertTrue(zoomed.contains(region.getRect()));
         assertTrue(cropped[0].getWidth() < full[0].getWidth());
         assertEquals(Integer.valueOf(CaptureRequest.CONTROL_AF_MODE_OFF),

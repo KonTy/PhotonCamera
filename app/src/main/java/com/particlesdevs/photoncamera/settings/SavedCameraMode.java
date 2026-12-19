@@ -20,7 +20,8 @@ public record SavedCameraMode(String id, String name, CameraMode baseMode, Strin
         VIDEO_SLOW_MOTION, VIDEO_REGULAR_SLOW_MOTION, VIDEO_HDR_SESSION, VIDEO_SDR_SESSION,
         VIDEO_USE_LOGICAL_ID, VIDEO_LOGICAL_ID, VIDEO_LOGICAL_LENSES,
         RAW_DOWNSCALE, RAW_CROP, RAW_APV_P210,
-        SPOT_WB, SPOT_WB_GAINS, SPOT_WB_TRANSFORM, SPOT_WB_TINT
+        SPOT_WB, SPOT_WB_GAINS, SPOT_WB_TRANSFORM, SPOT_WB_TINT,
+        GRID, AF_SUBJECT, SCREEN_OFF, BRACKET, STILL_FRAMES, PHOTO_STEADY, AE_METERING
     }
 
     public record Manual(double iso, double exposureNs, double ev, double focusDiopters,

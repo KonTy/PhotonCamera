@@ -61,40 +61,37 @@ public class ParamController implements Observer {
     }
 
     public void setShutter(long shutterNs, int currentISO) {
-        CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
-        if (builder == null) {
-            Log.w(TAG, "setShutter(): mPreviewRequestBuilder is null");
-            return;
-        }
-        if (shutterNs == ManualParamModel.EXPOSURE_AUTO) {
-            if (currentISO == ManualParamModel.ISO_AUTO)// check if ISO is Auto
-            {
-                captureController.resetPreviewAEMode();
-            }
-        } else {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
-            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.clamp(shutterNs, 1000L, Long.MAX_VALUE,
-                    com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps()));
-            builder.set(CaptureRequest.SENSOR_SENSITIVITY, captureController.mPreviewIso);
-        }
-        captureController.rebuildPreviewBuilder();
+        applyExposure(shutterNs, currentISO);
     }
 
     public void setISO(int isoVal, double currentExposure) {
+        applyExposure((long) currentExposure, isoVal);
+    }
+
+    private void applyExposure(long shutter, int iso) {
         CaptureRequest.Builder builder = captureController.mPreviewRequestBuilder;
-        if (builder == null) {
-            Log.w(TAG, "setISO(): mPreviewRequestBuilder is null");
-            return;
-        }
-        if (isoVal == ManualParamModel.ISO_AUTO) {
-            if (currentExposure == ManualParamModel.EXPOSURE_AUTO) // check if Exposure is Auto
-            {
-                captureController.resetPreviewAEMode();
+        if (builder == null) return;
+        boolean priority = false;
+        if (android.os.Build.VERSION.SDK_INT >= 36 && CaptureController.mCameraCharacteristics != null) {
+            int[] modes = CaptureController.mCameraCharacteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_PRIORITY_MODES);
+            if (modes != null && modes.length > 0) {
+                int wanted = (shutter > 0) == (iso > 0) ? CaptureRequest.CONTROL_AE_PRIORITY_MODE_OFF
+                        : shutter > 0 ? CaptureRequest.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
+                        : CaptureRequest.CONTROL_AE_PRIORITY_MODE_SENSOR_SENSITIVITY_PRIORITY;
+                for (int mode : modes) if (mode == wanted && wanted != 0) priority = true;
+                builder.set(CaptureRequest.CONTROL_AE_PRIORITY_MODE, priority ? wanted : 0);
             }
+        }
+        if (iso <= 0 && shutter <= 0) {
+            captureController.resetPreviewAEMode();
         } else {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
-            builder.set(CaptureRequest.SENSOR_SENSITIVITY, isoVal);
-            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, captureController.mPreviewExposureTime);
+            builder.set(CaptureRequest.CONTROL_AE_MODE, priority ? CaptureRequest.CONTROL_AE_MODE_ON : CaptureRequest.CONTROL_AE_MODE_OFF);
+            if (shutter > 0) builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME,
+                    com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.clamp(shutter, 1000L, Long.MAX_VALUE,
+                            com.particlesdevs.photoncamera.circularbarlib.control.ShutterStops.videoFps()));
+            else if (!priority) builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, captureController.mPreviewExposureTime);
+            if (iso > 0) builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso);
+            else if (!priority) builder.set(CaptureRequest.SENSOR_SENSITIVITY, captureController.mPreviewIso);
         }
         captureController.rebuildPreviewBuilder();
     }

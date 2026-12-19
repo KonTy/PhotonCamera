@@ -822,6 +822,7 @@ public class CameraFragment extends Fragment {
     }
 
     private void pauseOwnedCamera() {
+        if (mCameraUIView instanceof CameraUIViewImpl ui) ui.rememberBeforePause();
         ++resumeResourceGeneration;
         if (mCameraUIView != null) {
             mCameraUIView.cancelHoldVideo();

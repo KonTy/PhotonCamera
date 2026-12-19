@@ -332,6 +332,12 @@ public class TouchFocus {
     private void processAdmittedTouchToFocus(float fx, float fy, View source, float sourceX, float sourceY,
                                              boolean toggleExistingFocus) {
         if (!DiagnosticWriteScope.allowStatusWrite("touchFocus.tap")) return;
+        if (toggleExistingFocus && "zone".equals(PreferenceKeys.getAfRegionPolicy()) && !PreferenceKeys.isPersonAf()) {
+            int w = viewfinderFrame.getWidth(), h = viewfinderFrame.getHeight();
+            if (w > 0 && h > 0 && !captureController.isLivePreviewChangePending())
+                captureController.moveZone(FocusSettings.zoneCenter(fx/w), FocusSettings.zoneCenter(fy/h));
+            return;
+        }
         View circleParent = focusCircleView.getParent() instanceof View ? (View) focusCircleView.getParent() : null;
         float circleX = fx, circleY = fy;
         if (source != null && circleParent != null) {
@@ -357,6 +363,14 @@ public class TouchFocus {
             return;
         }
         focusCircleView.removeCallbacks(hideFocusCircleRunnable);
+        if (toggleExistingFocus && "legacy".equals(PreferenceKeys.getAfRegionPolicy()) && !PreferenceKeys.isPersonAf()) {
+            clearSubjectOwnership();
+            captureController.stopObjectTrack();
+            hideFocusCircleView();
+            startFocusSequence(region);
+            if (isTouchFocus) captureController.startObjectTrack(fx, fy, viewfinderFrame);
+            return;
+        }
         boolean fixedArea = !PreferenceKeys.isPersonAf() && FocusSettings.divisor(PreferenceKeys.getAfRegionPolicy()) > 0;
         if (!fixedArea && circleParent != null && captureController.trySelectSubjectFocus(sourceX, sourceY, source, isTouchFocus)) {
             captureController.stopObjectTrack();
@@ -536,7 +550,7 @@ public class TouchFocus {
      * flat-on-table); the gravity sensor is the fallback. Values are normalized
      * to the gravity scale, where 90 = natural portrait upright.
      */
-    private int currentGravityRotation() {
+    public int currentGravityRotation() {
         try {
             Display display = viewfinderFrame.getDisplay();
             if (display != null) return Gravity.rotationForDisplay(display.getRotation());
@@ -897,7 +911,7 @@ public class TouchFocus {
      * hold expires or the scene changes, so a stale lock cannot leave later shots blurry.
      */
     private void releaseHeldFocusIfDue(CaptureResult result) {
-        if (!hold.isArmed()) return;
+        if (!hold.isArmed() || captureController.isObjectTracking()) return;
         if (!isTouchFocus || !captureController.isPreviewIdleForFocusRelease()) return;
         Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         Integer iso = result.get(CaptureResult.SENSOR_SENSITIVITY);

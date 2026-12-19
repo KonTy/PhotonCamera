@@ -140,7 +140,8 @@ final class CameraControlsController {
             android.graphics.Rect chip = new android.graphics.Rect(at[0], at[1], at[0] + anchor.getWidth(), at[1] + anchor.getHeight());
             int[] rowAt = new int[2];
             strip.getLocationOnScreen(rowAt);
-            int rowBottom = Math.max(chip.bottom, rowAt[1] + strip.getHeight());
+            int rowBottom = strip == r4 && orientation == Orientation.LANDSCAPE
+                    ? rowAt[1] : Math.max(chip.bottom, rowAt[1] + strip.getHeight());
             View host = fragment.cameraFragmentBinding.getRoot();
             overlay.setSelectedId(d.id);
             popup = OverlayOptionsPopup.show(host, chip, rowBottom, d.label, options, "focus_area".equals(d.id), value -> {

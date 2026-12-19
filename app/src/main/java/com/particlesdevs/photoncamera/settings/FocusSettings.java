@@ -14,7 +14,8 @@ public final class FocusSettings {
 
     public static String area(String storedArea) {
         if (storedArea == null || storedArea.isEmpty()) return AREA_DEFAULT;
-        if ("small".equals(storedArea)) return "spot";
+        if ("small".equals(storedArea) || "spot_m".equals(storedArea) || "spot_l".equals(storedArea)) return "spot";
+        if ("regions".equals(storedArea)) return "zone";
         return SUBJECT_PERSON.equals(storedArea) ? LEGACY_PERSON_AREA : storedArea;
     }
 
@@ -24,12 +25,19 @@ public final class FocusSettings {
         return switch (policy) {
             case "wide" -> 2;
             case "zone" -> 3;
-            case "center", "regions" -> 5;
-            case "spot_l" -> 6;
-            case "spot_m" -> 8;
+            case "center" -> 5;
             case "spot", "small" -> 10;
             default -> 0;
         };
+    }
+
+    public static float heightFraction(String area) {
+        int d = divisor(area);
+        return d == 0 ? 0 : ("wide".equals(area) ? .75f : 1f) / d;
+    }
+
+    public static float zoneCenter(float v) {
+        return Math.max(1f/6, Math.min(5f/6, v));
     }
 
     public static String subject(String storedSubject, String storedArea) {

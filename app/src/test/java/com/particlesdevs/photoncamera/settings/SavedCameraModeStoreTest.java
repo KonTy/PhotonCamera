@@ -51,6 +51,17 @@ public class SavedCameraModeStoreTest {
                 () -> loaded.settings().put(SavedCameraMode.Setting.VIDEO_FPS, "60"));
     }
 
+    @Test public void concertPresetCannotReplaceBuiltInVideoMemory() {
+        SavedCameraMode video = store.save("Video", CameraMode.VIDEO, "2", 1,
+                new SavedCameraMode.Manual(0,0,0,-1,0), Map.of(SavedCameraMode.Setting.AF_AREA,"zone"));
+        SavedCameraMode concert = store.save("Concert", CameraMode.VIDEO, "2", 1,
+                new SavedCameraMode.Manual(0,8403361,0,.25,4000), Map.of(SavedCameraMode.Setting.AF_AREA,"wide"));
+        store.remember("built-in:video", video);
+        store.remember("saved:" + concert.id(), concert);
+        assertEquals(video, new SavedCameraModeStore(preferences).remembered("built-in:video", "2"));
+        assertEquals(concert, store.find(concert.id()));
+    }
+
     @Test public void sameNamesHaveDistinctStableIdentitiesAndRemovalDoesNotEraseOtherModes() {
         SavedCameraMode first = save("Photo");
         SavedCameraMode second = save("Photo");

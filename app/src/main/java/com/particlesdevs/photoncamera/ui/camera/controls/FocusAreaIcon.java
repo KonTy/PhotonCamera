@@ -32,9 +32,6 @@ final class FocusAreaIcon extends Drawable {
                 c.drawCircle(22, 11, 4, paint);
                 c.drawArc(13, 18, 31, 29, 185, 170, false, paint);
                 break;
-            case "regions":
-                for (int x = 12; x <= 32; x += 10) c.drawRect(x-3, 11, x+3, 19, paint);
-                break;
             case "legacy":
                 FocusMarks.corners(c, paint, 22, 15, 17, 17, 4);
                 c.drawCircle(22, 15, 3, paint);
@@ -44,11 +41,10 @@ final class FocusAreaIcon extends Drawable {
                     c.drawRect(x-1.5f, y-1.5f, x+1.5f, y+1.5f, paint);
                 break;
             case "zone": FocusMarks.area(c, paint, area, 22, 15, 23, 17, 4); break;
-            case "wide": FocusMarks.corners(c, paint, 22, 15, 30, 18, 5); break;
+            case "wide": FocusMarks.corners(c, paint, 22, 15, 30, 13, 5); break;
             case "center": FocusMarks.corners(c, paint, 22, 15, 15, 12, 4); break;
             default:
-                int size = "spot_l".equals(area) ? 18 : "spot_m".equals(area) ? 13 : 9;
-                FocusMarks.area(c, paint, area, 22, 15, size, size, 5);
+                FocusMarks.area(c, paint, area, 22, 15, 9, 9, 5);
         }
         c.restore();
     }

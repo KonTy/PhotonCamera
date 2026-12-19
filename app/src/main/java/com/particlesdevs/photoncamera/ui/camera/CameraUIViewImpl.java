@@ -125,6 +125,7 @@ public class CameraUIViewImpl implements CameraUIView {
         android.content.SharedPreferences savedModes = cameraFragment.requireContext()
                 .getSharedPreferences("saved_camera_modes", android.content.Context.MODE_PRIVATE);
         mSavedModes = new SavedCameraModeStore(savedModes);
+        mSelectedSavedMode = mSavedModes.selectedPreset();
         if (SavedCameraModePreferences.needsRecovery(savedModes)) {
             mSavedModePreferences = new SavedCameraModePreferences(
                     PhotonCamera.getSettingsManagerStatic().getDefaultPreferences(), savedModes);
@@ -302,10 +303,17 @@ public class CameraUIViewImpl implements CameraUIView {
     }
 
     boolean selectSavedMode(String id) {
+        return recallMode(id, null);
+    }
+
+    private String recallPresetId;
+
+    private boolean recallMode(String id, SavedCameraMode workingCopy) {
         if (!allowModeManagement()) return false;
         CaptureController camera = cameraFragment.captureController;
         try {
-            SavedCameraMode mode = mSavedModes.find(id);
+            SavedCameraMode mode = workingCopy == null ? mSavedModes.find(id) : workingCopy;
+            recallPresetId = workingCopy == null ? id : null;
             java.util.Map<String, String> values = SavedCameraModePreferences.prepare(mode);
             new SavedCameraModeManualRestore(mode);
             requireSavedSensor(mode);
@@ -320,6 +328,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 if (console == null) throw new IllegalStateException("Current console is unavailable");
                 mRecallOriginal = SavedCameraModeCapture.capture("Previous settings", sessionMode(),
                         camera, console.getManualParamModel());
+                mSavedModes.remember(activeModeIdentity(), mRecallOriginal);
                 if (needsCaptureModeOverrides(QuickModeOrder.idFor(sessionMode()))) {
                     CaptureModeOverrides overrides = captureModeOverrides();
                     mRecallCaptureModeCheckpoint = overrides.checkpoint();
@@ -328,7 +337,7 @@ public class CameraUIViewImpl implements CameraUIView {
                     camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
                     PhotonCamera.getSettings().loadCache();
                 }
-                mModePicker.beginExternalSelection("saved:" + id);
+                mModePicker.beginExternalSelection(workingCopy == null ? "saved:" + id : id);
                 mRecallTicket = camera.beginSavedModeRecall(mode.cameraId(), mode.baseMode());
                 mRecallMode = mode;
                 mSavedModePreferences.preserve(values);
@@ -389,10 +398,49 @@ public class CameraUIViewImpl implements CameraUIView {
             throw new IllegalArgumentException(String.join("; ", unavailable));
     }
 
+    private boolean restoreOnResume = true;
+
+    void rememberBeforePause() {
+        if (mDestroyed || mRecallMode != null || mSavedModes == null || cameraFragment.captureController == null) return;
+        CaptureController camera = cameraFragment.captureController;
+        if (!camera.canEditCaptureConfiguration() || cameraFragment.getManualModeConsole() == null) return;
+        try {
+            SavedCameraMode current = SavedCameraModeCapture.capture("Last preview", sessionMode(), camera,
+                    cameraFragment.getManualModeConsole().getManualParamModel());
+            mSavedModes.remember(activeModeIdentity(), current);
+            restoreOnResume = true;
+        } catch (IllegalArgumentException | IllegalStateException error) {
+            Log.w(TAG, "Unable to save the closing preview", error);
+        }
+    }
+
+    private void restorePreviewControls(CaptureController camera, String identity, int retries) {
+        if (!restoreOnResume || mDestroyed || mRecallMode != null || camera != cameraFragment.captureController
+                || !identity.equals(activeModeIdentity()) || camera.hasOwnedVideoAttempt()) return;
+        if (!camera.canEditCaptureConfiguration()) {
+            if (retries > 0) mModePicker.postDelayed(() -> restorePreviewControls(camera, identity, retries-1), 100);
+            return;
+        }
+        restoreOnResume = false;
+        try {
+            SavedCameraMode previous = identity.startsWith("saved:") ? mSavedModes.find(mSelectedSavedMode)
+                    : mSavedModes.remembered(identity, PreferenceKeys.getCameraID());
+            if (previous == null || previous.baseMode() != sessionMode()
+                    || !previous.cameraId().equals(PreferenceKeys.getCameraID())) return;
+            requireSavedSensor(previous);
+            replaySavedManual(camera, previous);
+            refreshCaptureSettings();
+        } catch (IllegalArgumentException | IllegalStateException | android.hardware.camera2.CameraAccessException error) {
+            Log.w(TAG, "Could not restore preview controls", error);
+        }
+    }
+
     public void onPreviewSessionReady() {
         if (mDestroyed) return;
         CaptureController camera = cameraFragment.captureController;
         if (mRecallMode == null) {
+            if (restoreOnResume && mSavedUndo == null && mSavedModes != null && camera != null && mQuickModes != null)
+                restorePreviewControls(camera, activeModeIdentity(), 30);
             restoreSavedUndo(camera);
             if (mQuickModes != null) rebuildModePicker();
             if (mMoreModes != null) mMoreModes.rebuild();
@@ -436,8 +484,18 @@ public class CameraUIViewImpl implements CameraUIView {
             if (!camera.completeSavedModeRecall(ticket))
                 throw new IllegalStateException("Saved mode lost its capture-session owner");
             mSavedModePreferences.finish();
+            String frames = mode.settings().get(SavedCameraMode.Setting.STILL_FRAMES);
+            String steady = mode.settings().get(SavedCameraMode.Setting.PHOTO_STEADY);
+            if (frames != null) PreferenceKeys.setStillFrames(frames);
+            if (steady != null) {
+                PreferenceKeys.setPhotoStabilization(mode.baseMode(), steady);
+                camera.applyPhotoStabilization();
+            }
             mRecallCaptureModeCheckpoint = null;
-            mSelectedSavedMode = mode.id();
+            mSelectedSavedMode = recallPresetId;
+            restoreOnResume = false;
+            mSavedModes.selectedPreset(mSelectedSavedMode);
+            camera.setScreenOffRecordingRequested(PreferenceKeys.isVideoScreenOffRecording());
             mRecallMode = null;
             mRecallTicket = 0;
             mRecallRebinding = false;
@@ -1037,6 +1095,21 @@ public class CameraUIViewImpl implements CameraUIView {
             return false;
         }
         String previousSavedMode = mSelectedSavedMode;
+        if (mSavedModes != null && !id.equals(activeModeIdentity())) {
+            try {
+                SavedCameraMode remembered = mSavedModes.remembered(id, PreferenceKeys.getCameraID());
+                if (remembered != null && remembered.baseMode() == cameraMode)
+                    return recallMode(id, remembered);
+                var console = cameraFragment.getManualModeConsole();
+                if (console != null && cameraFragment.captureController.canEditCaptureConfiguration()) {
+                    mSavedModes.remember(activeModeIdentity(), SavedCameraModeCapture.capture(
+                            "Previous settings", sessionMode(), cameraFragment.captureController,
+                            console.getManualParamModel()));
+                }
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Cannot snapshot current mode", error);
+            }
+        }
         SavedCameraMode previousUndo = mSavedUndo;
         Log.d(TAG, "Current Mode:" + cameraMode.name());
         initModeState(cameraMode);
@@ -1105,6 +1178,7 @@ public class CameraUIViewImpl implements CameraUIView {
                 return false;
             }
             mSelectedSavedMode = null;
+            if (mSavedModes != null) mSavedModes.selectedPreset(null);
             mSavedUndo = null;
             rememberFamilyMode(cameraMode);
             rebuildModePicker();

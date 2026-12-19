@@ -34,6 +34,9 @@ public final class SavedCameraModePreferences {
             Key key = key(setting);
             if (key == null) continue;
             String value = mode.settings().get(setting);
+            if (value == null && setting == Setting.AF_SUBJECT) value = "off";
+            if (value == null && setting == Setting.SCREEN_OFF) value = "0";
+            if (value == null && (setting == Setting.GRID || setting == Setting.BRACKET || setting == Setting.AE_METERING)) continue;
             if (value == null && setting == Setting.TIMELAPSE_MOVIE) value = "0";
             if (value == null && setting == Setting.ASTRO) value = "0";
             if (value == null && setting == Setting.HYPERLAPSE) value = "0";
@@ -180,6 +183,9 @@ public final class SavedCameraModePreferences {
 
     private static void validate(Setting setting, String value) {
         switch (setting) {
+            case GRID: case BRACKET: case AE_METERING:
+                Integer.parseInt(value); break;
+            case AF_SUBJECT: oneOf(value, "off", "person"); break;
             case VIDEO_CODEC:
                 oneOf(value, "avc", "hevc"); break;
             case VIDEO_COLOR:
@@ -249,6 +255,11 @@ public final class SavedCameraModePreferences {
 
     private static Key key(Setting setting) {
         switch (setting) {
+            case GRID: return Key.KEY_SHOW_GRID;
+            case BRACKET: return Key.KEY_BRACKETING_MODE;
+            case AE_METERING: return Key.KEY_AE_METERING_STD;
+            case AF_SUBJECT: return Key.KEY_AF_SUBJECT;
+            case SCREEN_OFF: return Key.KEY_VIDEO_SCREEN_OFF;
             case PHOTO_RESOLUTION: return Key.KEY_PHOTO_RESOLUTION;
             case VIDEO_RESOLUTION: return Key.KEY_VIDEO_RESOLUTION;
             case VIDEO_CODEC: return Key.KEY_VIDEO_HEVC;
@@ -290,6 +301,7 @@ public final class SavedCameraModePreferences {
             case RAW_DOWNSCALE: return Key.KEY_RAWVIDEO_DOWNSCALE_4X;
             case RAW_CROP: return Key.KEY_RAWVIDEO_CROP_169;
             case RAW_APV_P210: return Key.KEY_RAWVIDEO_APV_P210_INPUT;
+            case STILL_FRAMES: case PHOTO_STEADY:
             case SPOT_WB: case SPOT_WB_GAINS: case SPOT_WB_TRANSFORM: case SPOT_WB_TINT:
                 return null;
             default: throw new IllegalArgumentException("Unknown saved setting");

@@ -52,14 +52,12 @@
     <string name="quick_auto_area">Automatic area</string>
     <string name="quick_legacy_area">Existing area policy</string>
     <string name="quick_center_area">Center</string>
-    <string name="quick_spot_area">Spot S</string>
-    <string name="quick_spot_medium">Spot M</string>
-    <string name="quick_spot_large">Spot L</string>
+    <string name="quick_spot_area">Spot</string>
     <string name="quick_zone_area">Zone</string>
     <string name="quick_wide_area">Wide center zone</string>
     <string name="quick_multi_area">Three regions</string>
     <string name="quick_focus_detail">AF-S acquires and holds focus. AF-C photo continuously adjusts focus; AF-C video favors smooth transitions. The camera controls actual lens speed. Selecting a focus mode exits manual focus.</string>
-    <string name="quick_af_area_detail">Choose a centered autofocus area, or tap the preview to override it. Tap the new box again to return. Manual focus stays fixed until you tap or switch to autofocus.</string>
+    <string name="quick_af_area_detail">The area guides automatic focus, exposure and supported white balance. Tap to move Zone. In Wide, Center or Spot, tap to override, then tap the box again to return.</string>
     <string name="quick_settings_requested">Configured values, not measured output. Recording validates the complete camera/encoder configuration at the shutter.</string>
     <string name="quick_unavailable">Unavailable on this lens or capture backend</string>
     <string name="quick_stop_recording">Stop recording to change this setting.</string>

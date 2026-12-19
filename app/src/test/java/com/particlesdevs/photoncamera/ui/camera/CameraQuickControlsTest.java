@@ -785,14 +785,14 @@ public class CameraQuickControlsTest {
 
     @Test public void smallAndWideZonesUseExistingPreferencesAndRetainFocusMode() {
         String previousAf = prefs.getString(Key.KEY_AF_MODE.mValue, null);
-        for (String policy : new String[]{"spot", "spot_m", "spot_l", "zone", "wide"}) {
+        for (String policy : new String[]{"spot", "zone", "wide"}) {
             binding.captureQuickControls.show();
             tile(CameraQuickSettings.Field.AF_AREA);
             option(policy);
             assertEquals(policy, PreferenceKeys.getAfRegionPolicy());
             assertEquals(previousAf, prefs.getString(Key.KEY_AF_MODE.mValue, null));
         }
-        verify(camera, times(5)).applyFocusConfiguration(false);
+        verify(camera, times(3)).applyFocusConfiguration(false);
         verify(camera, never()).applyFocusConfiguration(true);
         assertTrue(settings.entry(CameraQuickSettings.Field.FOCUS).detail.contains("lens speed"));
         assertTrue(settings.entry(CameraQuickSettings.Field.RESPONSE).detail.contains("not lens motor speed"));
@@ -809,15 +809,13 @@ public class CameraQuickControlsTest {
         verify(camera, never()).applyFocusConfiguration(anyBoolean());
     }
 
-    @Test public void multiOnSingleRegionLensOffersZoneAndWaitsForConfirmation() {
+    @Test public void singleRegionLensOffersZoneAndOneSpotWithoutMulti() {
         when(CaptureController.mCameraCharacteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF))
                 .thenReturn(1);
-        java.util.List<Runnable> accepted = new java.util.ArrayList<>();
-        ConflictConfirm.setHandler((message, label, yes) -> accepted.add(yes));
-        String before = PreferenceKeys.getAfRegionPolicy();
-        assertFalse(settings.select(CameraQuickSettings.Field.AF_AREA, "regions"));
-        assertEquals(before, PreferenceKeys.getAfRegionPolicy());
-        accepted.get(0).run();
+        var choices = settings.entry(CameraQuickSettings.Field.AF_AREA).choices;
+        assertEquals(1, choices.stream().filter(c -> c.value.startsWith("spot")).count());
+        assertFalse(choices.stream().anyMatch(c -> c.value.equals("regions")));
+        assertTrue(settings.select(CameraQuickSettings.Field.AF_AREA, "zone"));
         assertEquals("zone", PreferenceKeys.getAfRegionPolicy());
         verify(camera).applyFocusConfiguration(false);
     }

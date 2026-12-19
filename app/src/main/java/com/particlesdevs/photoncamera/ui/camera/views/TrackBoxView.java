@@ -50,9 +50,12 @@ public class TrackBoxView extends View {
     }
 
     /** This view spans the visible finder, unlike the full-screen GL surface behind it. */
-    public void showArea(String policy) {
+    private float areaX, areaY;
+    public void showArea(String policy, float x, float y) {
         if (FocusSettings.divisor(policy) == 0) { update(NONE, null); return; }
-        if (state == AREA && policy.equals(area)) return;
+        if (state == AREA && policy.equals(area) && areaX == x && areaY == y) return;
+        areaX = x;
+        areaY = y;
         model.reset();
         state = AREA;
         area = policy;
@@ -86,15 +89,12 @@ public class TrackBoxView extends View {
         if (state == NONE) return;
         if (state == AREA) {
             float dp = getResources().getDisplayMetrics().density;
-            int count = "regions".equals(area) ? 3 : 1;
             int divisor = FocusSettings.divisor(area);
             for (int pass = 0; pass < 2; pass++) {
                 areaPaint.setStrokeWidth((pass == 0 ? 2.8f : 1.5f) * dp);
                 areaPaint.setColor(pass == 0 ? 0xFF141414 : 0xFFFFFFFF);
-                for (int i = 1; i <= count; i++) {
-                    FocusMarks.area(canvas, areaPaint, area, getWidth() * i / (count + 1f), getHeight()/2f,
-                            getWidth() / (float) divisor, getHeight() / (float) divisor, 16 * dp);
-                }
+                FocusMarks.area(canvas, areaPaint, area, getWidth() * areaX, getHeight() * areaY,
+                        getWidth() / (float) divisor, getHeight() * FocusSettings.heightFraction(area), 16 * dp);
             }
             return;
         }

@@ -5,6 +5,7 @@ import android.hardware.camera2.params.RggbChannelVector;
 import com.google.gson.JsonArray;
 import com.particlesdevs.photoncamera.api.CameraMode;
 import com.particlesdevs.photoncamera.capture.CaptureController;
+import com.particlesdevs.photoncamera.capture.StillFrameOptions;
 import com.particlesdevs.photoncamera.circularbarlib.control.ManualParamModel;
 import com.particlesdevs.photoncamera.manual.ParamController;
 import java.util.EnumMap;
@@ -31,6 +32,17 @@ public final class SavedCameraModeCapture {
             if (cameraId == null || cameraId.trim().isEmpty())
                 throw new IllegalStateException("Current camera route is unavailable");
             Map<Setting, String> settings = currentSettings();
+            settings.put(Setting.GRID, Integer.toString(PreferenceKeys.getGridValue()));
+            settings.put(Setting.AF_SUBJECT, PreferenceKeys.isPersonAf() ? "person" : "off");
+            settings.put(Setting.SCREEN_OFF, flag(PreferenceKeys.isVideoScreenOffRecording()));
+            settings.put(Setting.BRACKET, Integer.toString(PreferenceKeys.getBracketingMode()));
+            settings.put(Setting.AE_METERING, Integer.toString(PreferenceKeys.getAeMeteringStd()));
+            if (StillFrameOptions.supports(mode)) {
+                String frames = PreferenceKeys.getStillFrames();
+                String steady = PreferenceKeys.getPhotoStabilization(mode);
+                if (frames != null) settings.put(Setting.STILL_FRAMES, frames);
+                if (steady != null) settings.put(Setting.PHOTO_STEADY, steady);
+            }
             ParamController parameters = camera.getParamController();
             if (parameters == null)
                 throw new IllegalStateException("Current manual controls are unavailable");

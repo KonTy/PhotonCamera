@@ -45,7 +45,7 @@ public final class OverlayOptionsPopup {
         android.widget.GridLayout grid = null;
         if (focusArea) {
             grid = new android.widget.GridLayout(c);
-            grid.setColumnCount(host.getRootView().getWidth() >= 420 * dp ? 5 : 3);
+            grid.setColumnCount(host.getRootView().getWidth() >= 350 * dp ? 4 : 3);
             list.addView(grid);
         }
         for (ControlOption o : options) {
